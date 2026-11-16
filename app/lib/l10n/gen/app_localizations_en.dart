@@ -1,0 +1,2741 @@
+// ignore: unused_import
+import 'package:intl/intl.dart' as intl;
+import 'app_localizations.dart';
+
+// ignore_for_file: type=lint
+
+/// The translations for English (`en`).
+class AppLocalizationsEn extends AppLocalizations {
+  AppLocalizationsEn([String locale = 'en']) : super(locale);
+
+  @override
+  String get appTitle => 'Fedi3';
+
+  @override
+  String get navTimeline => 'Timeline';
+
+  @override
+  String get navCompose => 'Compose';
+
+  @override
+  String get navNotifications => 'Notifications';
+
+  @override
+  String get navSearch => 'Search';
+
+  @override
+  String get navChat => 'Chat';
+
+  @override
+  String get settingsRelaysHint =>
+      'Choose relays, discover peers, and check connectivity.';
+
+  @override
+  String get navRelays => 'Relays';
+
+  @override
+  String get navSettings => 'Settings';
+
+  @override
+  String get save => 'Save';
+
+  @override
+  String get cancel => 'Cancel';
+
+  @override
+  String get ok => 'OK';
+
+  @override
+  String err(String error) {
+    return 'Error: $error';
+  }
+
+  @override
+  String get copy => 'Copy';
+
+  @override
+  String get copied => 'Copied';
+
+  @override
+  String get enabled => 'Enabled';
+
+  @override
+  String get disabled => 'Disabled';
+
+  @override
+  String get coreAuthErrorTitle => 'Core authentication failed';
+
+  @override
+  String get coreAuthErrorHint =>
+      'Check the internal token in Security settings. If a separate development core is running, use the same token or stop it and start the core from the app.';
+
+  @override
+  String get networkErrorTitle => 'Network issue';
+
+  @override
+  String get networkErrorHint => 'Check your connection and try again.';
+
+  @override
+  String get networkErrorRetry => 'Retry';
+
+  @override
+  String get timelineTitle => 'Timeline';
+
+  @override
+  String get timelineTabHome => 'Home';
+
+  @override
+  String get timelineTabLocal => 'Local';
+
+  @override
+  String get timelineTabFollowing => 'Following';
+
+  @override
+  String get timelineTabDiscover => 'Discover';
+
+  @override
+  String get coreOnline => 'Core online';
+
+  @override
+  String get coreOffline => 'Core offline';
+
+  @override
+  String get timelineTabSocial => 'Social';
+
+  @override
+  String get timelineTabFederated => 'Federated';
+
+  @override
+  String get searchTitle => 'Search';
+
+  @override
+  String get searchHint => 'Search posts, users, hashtags';
+
+  @override
+  String get searchTabPosts => 'Posts';
+
+  @override
+  String get searchTabUsers => 'Users';
+
+  @override
+  String get searchTabHashtags => 'Hashtags';
+
+  @override
+  String get searchEmpty => 'Type to search';
+
+  @override
+  String get searchRecent => 'Recent searches';
+
+  @override
+  String get searchClearHistory => 'Clear history';
+
+  @override
+  String get searchNoResults => 'No results';
+
+  @override
+  String get searchShowingFor => 'Showing results for';
+
+  @override
+  String get searchSourceAll => 'All';
+
+  @override
+  String get searchSourceLocal => 'Local';
+
+  @override
+  String get searchSourceRelay => 'Relay';
+
+  @override
+  String searchTagCount(int count) {
+    return '$count posts';
+  }
+
+  @override
+  String get chatTitle => 'Chat';
+
+  @override
+  String get chatThreadTitle => 'Conversation';
+
+  @override
+  String get chatNewTitle => 'New chat';
+
+  @override
+  String get chatNewTooltip => 'Start a new chat';
+
+  @override
+  String get chatNewMissingFields => 'Add recipients and a message.';
+
+  @override
+  String get chatNewFailed => 'Failed to create chat.';
+
+  @override
+  String get chatRecipients => 'Recipients';
+
+  @override
+  String get chatRecipientsHint =>
+      'e.g. @alice@example.com, https://server/users/bob';
+
+  @override
+  String get chatMessage => 'Message';
+
+  @override
+  String get chatMessageHint => 'Write a message…';
+
+  @override
+  String get chatCreate => 'Create';
+
+  @override
+  String get chatSend => 'Send';
+
+  @override
+  String get chatRefresh => 'Refresh';
+
+  @override
+  String get chatThreadsEmpty => 'No chats yet';
+
+  @override
+  String get chatE2eBadge => 'End-to-end encrypted';
+
+  @override
+  String get announcementsTitle => 'Announcements';
+
+  @override
+  String get announcementsSubtitle => 'Official updates from the maintainers';
+
+  @override
+  String get announcementsEmpty => 'No announcements available.';
+
+  @override
+  String get announcementsRefresh => 'Refresh';
+
+  @override
+  String get announcementsNewAlert => 'New announcements from the maintainers';
+
+  @override
+  String get announcementsOpen => 'Open';
+
+  @override
+  String get announcementsOffline =>
+      'Cannot reach the repository: showing the last cached copy.';
+
+  @override
+  String get announcementsSource => 'Git source';
+
+  @override
+  String announcementsLastSync(String when) {
+    return 'Last check: $when';
+  }
+
+  @override
+  String get announcementsMarkRead => 'Mark as read';
+
+  @override
+  String get chatEmptyHint =>
+      'End-to-end encrypted conversations will appear here.';
+
+  @override
+  String get chatEmpty => 'No messages yet';
+
+  @override
+  String get chatNoMessages => 'No messages';
+
+  @override
+  String get chatDirectMessage => 'Direct message';
+
+  @override
+  String get chatGroup => 'Group chat';
+
+  @override
+  String get chatMessageDeleted => 'Message deleted';
+
+  @override
+  String get chatMessageEmpty => 'Empty message';
+
+  @override
+  String get chatEdit => 'Edit';
+
+  @override
+  String get chatDelete => 'Delete';
+
+  @override
+  String get chatEditTitle => 'Edit message';
+
+  @override
+  String get chatDeleteTitle => 'Delete message';
+
+  @override
+  String get chatDeleteHint => 'This will remove the message for everyone.';
+
+  @override
+  String get chatSave => 'Save';
+
+  @override
+  String get chatNewDmTab => 'Message';
+
+  @override
+  String get chatNewGroupTab => 'Group';
+
+  @override
+  String get chatNewSearchHint => 'Search mutual contacts';
+
+  @override
+  String get chatNewMutualEmpty => 'No mutual contacts';
+
+  @override
+  String get chatNewMutualHint =>
+      'Follow someone and have them follow you back to start a chat.';
+
+  @override
+  String get chatNewSortTitle => 'Sort';
+
+  @override
+  String get chatNewSortInteractions => 'Interactions';
+
+  @override
+  String get chatNewSortAlpha => 'A-Z';
+
+  @override
+  String chatNewInteractions(int count) {
+    return 'Interactions: $count';
+  }
+
+  @override
+  String get chatNewGroupName => 'Group name';
+
+  @override
+  String get chatNewGroupNameHint => 'e.g. Project team';
+
+  @override
+  String get chatNewCreateGroup => 'Create group';
+
+  @override
+  String chatNewSelectedCount(int count) {
+    return '$count selected';
+  }
+
+  @override
+  String get chatNewGroupDefault => 'Group';
+
+  @override
+  String get chatRoleOwner => 'Owner';
+
+  @override
+  String get chatRoleAdmin => 'Admin';
+
+  @override
+  String get chatRoleMember => 'Member';
+
+  @override
+  String get chatRoleChange => 'Change role';
+
+  @override
+  String get callAudio => 'Audio call';
+
+  @override
+  String get callVideo => 'Video call';
+
+  @override
+  String get callIncoming => 'Incoming call';
+
+  @override
+  String get callIncomingVideo => 'Video call';
+
+  @override
+  String get callIncomingAudio => 'Audio call';
+
+  @override
+  String get callAccept => 'Accept';
+
+  @override
+  String get callDecline => 'Decline';
+
+  @override
+  String get chatAudioNote => 'Audio note';
+
+  @override
+  String get chatVideoNote => 'Video message';
+
+  @override
+  String get chatSendNote => 'Send note';
+
+  @override
+  String get callNoPermission => 'Microphone permission denied';
+
+  @override
+  String get callMute => 'Mute';
+
+  @override
+  String get callUnmute => 'Unmute';
+
+  @override
+  String get callCamera => 'Camera';
+
+  @override
+  String get callScreenShare => 'Share screen';
+
+  @override
+  String get callEnd => 'End call';
+
+  @override
+  String get callConnecting => 'Connecting…';
+
+  @override
+  String get callWaiting => 'Waiting…';
+
+  @override
+  String get callNoAnswer => 'No answer';
+
+  @override
+  String get chatSearchAllTitle => 'Search chats';
+
+  @override
+  String get chatSearchAllHint => 'Search all conversations';
+
+  @override
+  String get chatSearchTooltip => 'Search messages';
+
+  @override
+  String get chatSearchHint => 'Search in chat';
+
+  @override
+  String get chatSearchNoResults => 'No messages found';
+
+  @override
+  String get chatForward => 'Forward';
+
+  @override
+  String get chatForwardTitle => 'Forward to…';
+
+  @override
+  String get chatForwarded => 'Message forwarded';
+
+  @override
+  String get chatMediaFallback => 'Attachment';
+
+  @override
+  String get chatNewMessage => 'New message';
+
+  @override
+  String get chatNewMessageBody => 'You have a new message.';
+
+  @override
+  String get chatOpen => 'Open';
+
+  @override
+  String get chatGif => 'GIF';
+
+  @override
+  String get chatGifSearchHint => 'Search GIFs…';
+
+  @override
+  String get chatGifEmpty => 'No GIFs found';
+
+  @override
+  String get chatGifMissingKey =>
+      'Add a GIF API key in Settings to enable search.';
+
+  @override
+  String get chatEdited => 'edited';
+
+  @override
+  String get chatRecordingEmpty => 'Nothing was recorded. Try again.';
+
+  @override
+  String get chatStatusPending => 'Pending';
+
+  @override
+  String get chatStatusQueued => 'Queued';
+
+  @override
+  String get chatStatusSent => 'Sent';
+
+  @override
+  String get chatStatusDelivered => 'Delivered';
+
+  @override
+  String get chatStatusSeenAll => 'Read by everyone';
+
+  @override
+  String get chatStatusSeen => 'Seen';
+
+  @override
+  String get chatReply => 'Reply';
+
+  @override
+  String get chatReplyClear => 'Cancel reply';
+
+  @override
+  String get chatReplyAttachment => 'Attachment';
+
+  @override
+  String get chatReplyUnknown => 'Original message';
+
+  @override
+  String get chatMembers => 'Members';
+
+  @override
+  String get chatRename => 'Rename chat';
+
+  @override
+  String get chatRenameHint => 'New chat title';
+
+  @override
+  String get chatAddMember => 'Add member';
+
+  @override
+  String get chatAddMemberHint => 'Search or paste an actor';
+
+  @override
+  String get chatRemoveMember => 'Remove member';
+
+  @override
+  String get chatReact => 'React';
+
+  @override
+  String get chatDeleteThread => 'Delete chat';
+
+  @override
+  String get chatDeleteThreadHint =>
+      'This chat will be removed from your device.';
+
+  @override
+  String get chatDeleteGroup => 'Delete group';
+
+  @override
+  String get chatDeleteGroupHint =>
+      'The group will be deleted for every member.';
+
+  @override
+  String get chatLeaveGroup => 'Leave group';
+
+  @override
+  String get chatLeaveGroupHint =>
+      'The group will remain available to the other members.';
+
+  @override
+  String get chatMoreActions => 'More actions';
+
+  @override
+  String get chatPin => 'Pin chat';
+
+  @override
+  String get chatUnpin => 'Unpin chat';
+
+  @override
+  String get chatPinMessage => 'Pin message';
+
+  @override
+  String get chatUnpinMessage => 'Unpin message';
+
+  @override
+  String get chatPinned => 'Message pinned';
+
+  @override
+  String get chatPinnedMessage => 'PINNED MESSAGE';
+
+  @override
+  String get chatUnpinned => 'Message unpinned';
+
+  @override
+  String get chatInviteLink => 'Copy invite link';
+
+  @override
+  String get chatInviteCopied => 'Invite link copied';
+
+  @override
+  String get chatJoinTitle => 'Join a group';
+
+  @override
+  String get chatJoinHint => 'Paste the invite link (fedi3://chat/...)';
+
+  @override
+  String get chatJoinAction => 'Join';
+
+  @override
+  String get chatJoinInvalid => 'Invalid invite link';
+
+  @override
+  String get chatJoinSuccess => 'You joined the group';
+
+  @override
+  String chatTyping(String name) {
+    return '$name is typing…';
+  }
+
+  @override
+  String chatTypingMany(String names) {
+    return '$names are typing…';
+  }
+
+  @override
+  String get timelineHomeTooltip =>
+      'Generic timeline (Global P2P + Legacy). Shows incoming/outgoing interactions, including with users you don\'t follow and who don\'t follow you.';
+
+  @override
+  String get timelineLocalTooltip =>
+      'Follower/Following timeline (P2P + Legacy). Only profiles with a follow/follower relationship.';
+
+  @override
+  String get timelineSocialTooltip =>
+      'Social timeline (P2P). Best-effort global feed via gossip/DHT (discover peers beyond legacy).';
+
+  @override
+  String get timelineFederatedTooltip =>
+      'Federated timeline (P2P + Legacy). Public content seen by your instance across federation.';
+
+  @override
+  String get timelineLayoutColumns => 'Switch to columns';
+
+  @override
+  String get timelineLayoutTabs => 'Switch to tabs';
+
+  @override
+  String get coreStart => 'Start core';
+
+  @override
+  String get coreStop => 'Stop core';
+
+  @override
+  String get timelineEmptyHint =>
+      'Follow people or explore the Fediverse to fill this timeline.';
+
+  @override
+  String get listNoItems => 'No items';
+
+  @override
+  String get listEnd => 'End';
+
+  @override
+  String get listLoadMore => 'Load more';
+
+  @override
+  String timelineNewPosts(int count) {
+    return '$count new posts';
+  }
+
+  @override
+  String get timelineShowNewPosts => 'Show';
+
+  @override
+  String get timelineShowNewPostsHint => 'Click to show without reloading';
+
+  @override
+  String get timelineRefreshTitle => 'Refresh';
+
+  @override
+  String get timelineRefreshHint =>
+      'Force reload and pull from legacy while you were offline';
+
+  @override
+  String get activityBoost => 'Boost';
+
+  @override
+  String get activityReply => 'Reply';
+
+  @override
+  String get activityLike => 'Like';
+
+  @override
+  String get activityReact => 'React';
+
+  @override
+  String get activityReplyTitle => 'Reply';
+
+  @override
+  String get activityReplyHint => 'Write a reply.';
+
+  @override
+  String get activityCancel => 'Cancel';
+
+  @override
+  String get activitySend => 'Send';
+
+  @override
+  String get activityUnsupported => 'Unsupported item';
+
+  @override
+  String get activityViewRaw => 'View raw';
+
+  @override
+  String get activityHideRaw => 'Hide raw';
+
+  @override
+  String get noteInReplyTo => 'In reply to';
+
+  @override
+  String noteBoostedBy(String name) {
+    return 'Boosted by $name';
+  }
+
+  @override
+  String get noteThreadTitle => 'Thread';
+
+  @override
+  String get noteThreadUp => 'In reply to';
+
+  @override
+  String get noteShowThread => 'Show thread';
+
+  @override
+  String get noteHideThread => 'Hide thread';
+
+  @override
+  String get noteLoadingThread => 'Loading…';
+
+  @override
+  String get noteShowReplies => 'Show replies';
+
+  @override
+  String get noteHideReplies => 'Hide replies';
+
+  @override
+  String get noteLoadingReplies => 'Loading replies…';
+
+  @override
+  String get noteReactionLoading => 'Loading reactions…';
+
+  @override
+  String get noteReactionAdd => 'Add reaction';
+
+  @override
+  String get noteContentWarning => 'Content warning';
+
+  @override
+  String get noteShowContent => 'Show';
+
+  @override
+  String get noteHideContent => 'Hide';
+
+  @override
+  String get noteActions => 'Actions';
+
+  @override
+  String get noteEdit => 'Edit';
+
+  @override
+  String get noteDelete => 'Delete';
+
+  @override
+  String get noteDeleted => 'Note deleted';
+
+  @override
+  String get noteEditTitle => 'Edit note';
+
+  @override
+  String get noteEditContentHint => 'Edit content';
+
+  @override
+  String get noteEditSummaryHint => 'Content warning (optional)';
+
+  @override
+  String get noteSensitiveLabel => 'Sensitive content';
+
+  @override
+  String get noteEditSave => 'Save';
+
+  @override
+  String get noteEditMissingAudience => 'Missing audience';
+
+  @override
+  String get noteDeleteTitle => 'Delete note';
+
+  @override
+  String get noteDeleteHint => 'Are you sure you want to delete this note?';
+
+  @override
+  String get noteDeleteConfirm => 'Delete';
+
+  @override
+  String get noteDeleteMissingAudience => 'Missing audience';
+
+  @override
+  String get timeAgoJustNow => 'just now';
+
+  @override
+  String timeAgoMinutes(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count minutes ago',
+      one: '1 minute ago',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String timeAgoHours(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count hours ago',
+      one: '1 hour ago',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String timeAgoDays(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count days ago',
+      one: '1 day ago',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String timeAgoMonths(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count months ago',
+      one: '1 month ago',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String timeAgoYears(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count years ago',
+      one: '1 year ago',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get firstRunTitle => 'Welcome';
+
+  @override
+  String get firstRunIntro =>
+      'Do you want to use an existing account or create a new one?';
+
+  @override
+  String get firstRunLoginTitle => 'Log in (existing setup)';
+
+  @override
+  String get firstRunLoginHint =>
+      'Enter the settings of an existing account/setup.';
+
+  @override
+  String get firstRunCreateTitle => 'Create new account';
+
+  @override
+  String get firstRunCreateHint =>
+      'Create a new local identity and configure relay endpoints.';
+
+  @override
+  String get firstRunRelayPreviewTitle => 'Relay network preview';
+
+  @override
+  String get firstRunRelayPreviewRelays => 'Relays';
+
+  @override
+  String get firstRunRelayPreviewPeers => 'Peers';
+
+  @override
+  String get firstRunRelayPreviewEmpty => 'No data yet';
+
+  @override
+  String get firstRunRelayPreviewError => 'Failed to load relay preview.';
+
+  @override
+  String get relayDirectoryTitle => 'Relay directory';
+
+  @override
+  String get relayDirectoryHint =>
+      'Relays published in relays/relays.json, ranked by the latency measured from this device.';
+
+  @override
+  String get relayDirectoryRefresh => 'Refresh';
+
+  @override
+  String get relayDirectoryMeasuring => 'Measuring relay latency…';
+
+  @override
+  String get relayDirectoryEmpty => 'No relays available';
+
+  @override
+  String relayDirectoryError(String error) {
+    return 'Directory unavailable: $error';
+  }
+
+  @override
+  String get relayDirectoryAddYours => 'Add your relay';
+
+  @override
+  String get relayDirectoryUse => 'Use';
+
+  @override
+  String relayDirectoryRank(int rank) {
+    return '#$rank';
+  }
+
+  @override
+  String get relayDirectoryTapHint => 'Tap a relay to use it.';
+
+  @override
+  String relayLatencyMs(int ms) {
+    return '$ms ms';
+  }
+
+  @override
+  String get relayLatencyOffline => 'unreachable';
+
+  @override
+  String get relayLatencyTlsMismatch => 'TLS host mismatch';
+
+  @override
+  String get relayLatencyTlsCertificate => 'invalid TLS certificate';
+
+  @override
+  String get relayLatencyTimeout => 'timeout';
+
+  @override
+  String get relayLatencyHttpError => 'HTTP error';
+
+  @override
+  String get relayLatencyNetworkError => 'network error';
+
+  @override
+  String relayLatencyMeasuredAt(String time) {
+    return 'Measured at $time';
+  }
+
+  @override
+  String get onboardingCreateTitle => 'Create account';
+
+  @override
+  String get onboardingCreateIntro =>
+      'Fill the required fields to create a new setup. The core will start automatically after saving.';
+
+  @override
+  String get onboardingLoginTitle => 'Log in';
+
+  @override
+  String get onboardingLoginIntro =>
+      'Enter your existing setup fields. The core will start automatically after saving.';
+
+  @override
+  String get onboardingImportBackup => 'Import backup JSON';
+
+  @override
+  String get onboardingRelaySelect => 'Relay selection';
+
+  @override
+  String get onboardingRelayDiscover => 'Discover';
+
+  @override
+  String get onboardingRelayDiscovering => 'Discovering…';
+
+  @override
+  String get onboardingRelayListHint =>
+      'Pick a relay from the shared list or enter one manually.';
+
+  @override
+  String get onboardingRelayPick => 'Select a relay';
+
+  @override
+  String get onboardingRelayCustom => 'Use custom relay settings';
+
+  @override
+  String get onboardingAdvanced => 'Advanced settings';
+
+  @override
+  String get onboardingRecoveryTitle => 'Recovery code';
+
+  @override
+  String get onboardingInstanceUrl => 'Instance URL (https://...)';
+
+  @override
+  String get onboardingRecoveryCode => 'Recovery code (relay token)';
+
+  @override
+  String get onboardingConnect => 'Connect';
+
+  @override
+  String get onboardingManualConfig => 'Configure manually';
+
+  @override
+  String get onboardingRecoveryHint =>
+      'Keep these codes: you need them to access your identity on another device or after a restore.';
+
+  @override
+  String get onboardingCopy => 'Copy';
+
+  @override
+  String get composeTitle => 'Compose';
+
+  @override
+  String composeCharCount(int used, int max) {
+    return '$used/$max';
+  }
+
+  @override
+  String composeCoreNotRunning(String settings, String start) {
+    return 'Core not running: go to $settings and press $start.';
+  }
+
+  @override
+  String get composeWhatsHappening => 'Write what you think.';
+
+  @override
+  String get composePublic => 'Public';
+
+  @override
+  String get composePublicHint => 'If off: followers-only';
+
+  @override
+  String get backgroundServiceTitle => 'Background notifications';
+
+  @override
+  String get backgroundServiceHint =>
+      'Keep notifications arriving while the app is in the background. Fedi3 wakes only when something new arrives, so no core or P2P swarm stays running while idle. A small persistent notification is shown.';
+
+  @override
+  String get backgroundServiceRunning => 'Service active';
+
+  @override
+  String get backgroundServiceIdle => 'Service paused (app in foreground)';
+
+  @override
+  String get backgroundServiceNotificationBody => 'Checking for new activity';
+
+  @override
+  String get composeAddMediaTitle => 'Add media';
+
+  @override
+  String get composeAddMediaHint => 'Images, videos or audio';
+
+  @override
+  String get composeDropMediaTitle => 'Drop your media here';
+
+  @override
+  String get composeDropMediaHint =>
+      'Images, videos or audio — or choose files';
+
+  @override
+  String get composeChooseFiles => 'Choose files';
+
+  @override
+  String get composeAddMediaPath => 'Add media (path)';
+
+  @override
+  String get replyRemoveAttachment => 'Remove attachment';
+
+  @override
+  String get composeAddMedia => 'Attach media';
+
+  @override
+  String get composeDropHere => 'Drop files to attach';
+
+  @override
+  String get composeClearDraft => 'Clear draft';
+
+  @override
+  String get composeDraftSaved => 'Draft saved';
+
+  @override
+  String get composeDraftRestored => 'Draft restored';
+
+  @override
+  String get composeDraftCleared => 'Draft cleared';
+
+  @override
+  String get composeDraftResumeTooltip => 'Resume draft';
+
+  @override
+  String get composeDraftDeleteTooltip => 'Delete draft';
+
+  @override
+  String get composeQuickHint => 'What\'s happening in the Fediverse?';
+
+  @override
+  String get translationTitle => 'Translation';
+
+  @override
+  String get translationHint => 'DeepL or DeepLX settings';
+
+  @override
+  String get translationProviderLabel => 'Provider';
+
+  @override
+  String get translationProviderDeepL => 'DeepL';
+
+  @override
+  String get translationProviderDeepLX => 'DeepLX';
+
+  @override
+  String get translationAuthKeyLabel => 'Auth key';
+
+  @override
+  String get translationAuthKeyHint => 'DeepL API key';
+
+  @override
+  String get translationUseProLabel => 'Pro account';
+
+  @override
+  String get translationUseProHint =>
+      'Use api.deepl.com instead of api-free.deepl.com';
+
+  @override
+  String get translationDeepLXUrlLabel => 'DeepLX endpoint';
+
+  @override
+  String get translationDeepLXUrlHint => 'https://api.deeplx.org/translate';
+
+  @override
+  String get translationTimeoutLabel => 'Timeout';
+
+  @override
+  String translationTimeoutValue(int seconds) {
+    String _temp0 = intl.Intl.pluralLogic(
+      seconds,
+      locale: localeName,
+      other: '# seconds',
+      one: '# second',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String translationTargetLabel(String lang) {
+    return 'Target language: $lang';
+  }
+
+  @override
+  String get noteTranslate => 'Translate';
+
+  @override
+  String get noteShowTranslation => 'Show translation';
+
+  @override
+  String get noteShowOriginal => 'Show original';
+
+  @override
+  String noteTranslatedFrom(String lang) {
+    return 'Translated from $lang';
+  }
+
+  @override
+  String noteTranslateFailed(String error) {
+    return 'Translation failed: $error';
+  }
+
+  @override
+  String get composePost => 'Post';
+
+  @override
+  String get composeAttachments => 'Attachments';
+
+  @override
+  String composeMediaId(String id) {
+    return 'mediaId=$id';
+  }
+
+  @override
+  String get composeFileFallback => 'file';
+
+  @override
+  String get composeMediaFilePathLabel => 'Media file path (desktop/dev)';
+
+  @override
+  String get composeMediaFilePathHint =>
+      'C:\\\\path\\\\img.png or /home/user/img.png';
+
+  @override
+  String get composeNotUploaded => 'Not uploaded';
+
+  @override
+  String get composeQueuedOk => 'OK: queued for delivery';
+
+  @override
+  String get composeErrEmptyContent => 'ERR: empty content';
+
+  @override
+  String composeErrUnableReadFile(String error) {
+    return 'ERR: unable to read file: $error';
+  }
+
+  @override
+  String composeErrUnablePickFile(String error) {
+    return 'ERR: file picker failed: $error';
+  }
+
+  @override
+  String composeErrInvalidMediaType(String type) {
+    return 'ERR: invalid media type: $type';
+  }
+
+  @override
+  String composeErrGeneric(String error) {
+    return 'ERR: $error';
+  }
+
+  @override
+  String get settingsTitle => 'Settings';
+
+  @override
+  String get settingsCore => 'Core';
+
+  @override
+  String settingsCoreRunning(int handle) {
+    return 'Running (handle=$handle)';
+  }
+
+  @override
+  String get settingsCoreStopped => 'Stopped';
+
+  @override
+  String get savedTitle => 'Saved';
+
+  @override
+  String get savedHint => 'Available offline';
+
+  @override
+  String get savedEmptyTitle => 'No saved posts';
+
+  @override
+  String get savedEmptyHint => 'Tap the bookmark on a post to find it here.';
+
+  @override
+  String get savedRefresh => 'Refresh saved';
+
+  @override
+  String get settingsAccount => 'Account';
+
+  @override
+  String get settingsFollowSection => 'Follow / Unfollow';
+
+  @override
+  String get settingsActorUrlLabel => 'Actor URL (https://...)';
+
+  @override
+  String get settingsFollow => 'Follow';
+
+  @override
+  String get settingsUnfollow => 'Unfollow';
+
+  @override
+  String get settingsAdvancedDev => 'Advanced (dev)';
+
+  @override
+  String get settingsAdvancedDevHint => 'Start/Stop + migration status';
+
+  @override
+  String get settingsResetApp => 'Reset app (clear config)';
+
+  @override
+  String get profileEditTitle => 'Profile';
+
+  @override
+  String get profileEditAction => 'Edit profile';
+
+  @override
+  String get profileLoadMore => 'Load more';
+
+  @override
+  String get profileEditHint => 'Public profile, avatar, banner, fields';
+
+  @override
+  String get profileDisplayName => 'Display name';
+
+  @override
+  String get profileBio => 'Bio';
+
+  @override
+  String get profileFollowers => 'Followers';
+
+  @override
+  String get profileFollowing => 'Following';
+
+  @override
+  String get profileAvatar => 'Avatar';
+
+  @override
+  String get profileBanner => 'Banner';
+
+  @override
+  String get profilePickFile => 'Choose file';
+
+  @override
+  String get profileFilePathHint => 'File path (desktop)';
+
+  @override
+  String get profileUpload => 'Upload';
+
+  @override
+  String get profileUploadOk => 'OK: uploaded';
+
+  @override
+  String get profileSave => 'Save';
+
+  @override
+  String get profileSavedOk => 'OK: saved (core restarted)';
+
+  @override
+  String profileErrSave(String error) {
+    return 'Save failed: $error';
+  }
+
+  @override
+  String profileErrUpload(String error) {
+    return 'Upload failed: $error';
+  }
+
+  @override
+  String get profileErrCoreNotRunning => 'Core not running.';
+
+  @override
+  String get profileFieldsTitle => 'Profile fields';
+
+  @override
+  String get profileFieldAdd => 'Add field';
+
+  @override
+  String get profileFieldEdit => 'Edit field';
+
+  @override
+  String get profileFieldName => 'Name';
+
+  @override
+  String get profileFieldValue => 'Value';
+
+  @override
+  String get profileFieldNameEmpty => '(empty)';
+
+  @override
+  String get privacyTitle => 'Privacy';
+
+  @override
+  String get privacyHint => 'Account privacy settings';
+
+  @override
+  String get privacyLockedAccount => 'Locked account (manual follow approval)';
+
+  @override
+  String get privacyLockedAccountHint =>
+      'When enabled, incoming follow requests require approval.';
+
+  @override
+  String get telemetrySectionTitle => 'Diagnostics';
+
+  @override
+  String get telemetryEnabled => 'Local diagnostics';
+
+  @override
+  String get telemetryEnabledHint =>
+      'Save diagnostic errors and performance information on this device. Nothing is uploaded automatically; you can export the log manually.';
+
+  @override
+  String get telemetryMonitoringEnabled => 'Client monitoring (debug/staging)';
+
+  @override
+  String get telemetryMonitoringHint =>
+      'Keep a local diagnostics log for troubleshooting.';
+
+  @override
+  String get telemetryOpen => 'Open diagnostics';
+
+  @override
+  String get telemetryTitle => 'Diagnostics';
+
+  @override
+  String get telemetryRefresh => 'Refresh';
+
+  @override
+  String get telemetryExport => 'Export';
+
+  @override
+  String get telemetryExportEmpty => 'No diagnostics to export';
+
+  @override
+  String get telemetryClear => 'Clear';
+
+  @override
+  String get telemetryEmpty => 'No diagnostics yet';
+
+  @override
+  String get securityTitle => 'Security';
+
+  @override
+  String get securityHint => 'Tokens and internal endpoints';
+
+  @override
+  String get securityInternalToken => 'Internal token';
+
+  @override
+  String get securityInternalTokenHint =>
+      'Used to protect internal API endpoints';
+
+  @override
+  String get securityRegenerate => 'Regenerate';
+
+  @override
+  String get securityHintInternalEndpoints =>
+      'Keep this token private. If exposed, others on your network could call internal endpoints.';
+
+  @override
+  String get moderationTitle => 'Moderation';
+
+  @override
+  String get moderationHintTitle => 'Block lists and policies';
+
+  @override
+  String get moderationBlockedDomains => 'Blocked domains';
+
+  @override
+  String get moderationBlockedDomainsHint =>
+      'One per line (example.com or *.example.com)';
+
+  @override
+  String get moderationBlockedActors => 'Blocked actors';
+
+  @override
+  String get moderationBlockedActorsHint => 'One actor URL per line';
+
+  @override
+  String get moderationHint =>
+      'Blocks apply to inbound and outbound interactions.';
+
+  @override
+  String get networkingTitle => 'Networking';
+
+  @override
+  String get networkingHintTitle => 'Relay, P2P, and AP relays';
+
+  @override
+  String get networkingRelay => 'Relay public base URL';
+
+  @override
+  String get networkingRelayWs => 'Relay WebSocket';
+
+  @override
+  String get networkingBind => 'Local bind';
+
+  @override
+  String get networkingP2p => 'P2P';
+
+  @override
+  String get networkingRelaysTitle => 'Relay discovery';
+
+  @override
+  String networkingRelaysCount(int count) {
+    return '$count relays known';
+  }
+
+  @override
+  String get networkingRelaysEmpty => 'No relays yet';
+
+  @override
+  String get networkingRelayDirectoryTitle => 'Shared relay directory';
+
+  @override
+  String get networkingRelayDirectoryHint =>
+      'Ranked by latency measured from this device. Refresh to probe again.';
+
+  @override
+  String get relayAdminTitle => 'Relay admin';
+
+  @override
+  String get relayAdminHint => 'Manage relay users and audit';
+
+  @override
+  String get relayAdminRelayWsLabel => 'Relay WS';
+
+  @override
+  String get relayAdminTokenLabel => 'Admin token';
+
+  @override
+  String get relayAdminTokenHint => 'Paste admin token';
+
+  @override
+  String get relayAdminTokenMissing => 'Add an admin token to use relay admin.';
+
+  @override
+  String get relayAdminUsers => 'Users';
+
+  @override
+  String get relayAdminAudit => 'Audit';
+
+  @override
+  String get relayAdminRegister => 'Register';
+
+  @override
+  String get relayAdminRegisterHint => 'username (e.g. alice)';
+
+  @override
+  String get relayAdminUsername => 'Username';
+
+  @override
+  String get relayAdminGenerateToken => 'Generate token';
+
+  @override
+  String get relayAdminRotate => 'Rotate token';
+
+  @override
+  String get relayAdminEnable => 'Enable';
+
+  @override
+  String get relayAdminDisable => 'Disable';
+
+  @override
+  String get relayAdminDelete => 'Delete';
+
+  @override
+  String get relayAdminAuditFailed => 'Failed';
+
+  @override
+  String get relayAdminUserEnabled => 'Enabled';
+
+  @override
+  String get relayAdminUserDisabled => 'Disabled';
+
+  @override
+  String get relayAdminUserSearchHint => 'Search users…';
+
+  @override
+  String relayAdminDeleteConfirm(String username) {
+    return 'Delete user $username?';
+  }
+
+  @override
+  String get relayAdminAuditExport => 'Export audit';
+
+  @override
+  String relayAdminAuditExported(String path) {
+    return 'Audit exported: $path';
+  }
+
+  @override
+  String get relayAdminAuditSearchHint => 'Search audit…';
+
+  @override
+  String get relayAdminAuditFailedOnly => 'Failed only';
+
+  @override
+  String get relayAdminAuditReverse => 'Reverse order';
+
+  @override
+  String relayAdminUsersCount(int count) {
+    return 'Users: $count';
+  }
+
+  @override
+  String relayAdminUsersDisabledCount(int count) {
+    return 'Disabled: $count';
+  }
+
+  @override
+  String get relayAdminAuditLast => 'Last audit';
+
+  @override
+  String get networkingRelaysError => 'Relay sync failed';
+
+  @override
+  String get networkingApRelays => 'ActivityPub relays';
+
+  @override
+  String get networkingApRelaysEmpty => 'No AP relays configured';
+
+  @override
+  String get networkingEditAccount => 'Edit account/networking';
+
+  @override
+  String get networkingHint => 'Some changes require restarting the core.';
+
+  @override
+  String get networkingAnchorTitle => 'Identity (anchor)';
+
+  @override
+  String get networkingAnchorLabel => 'Identity anchor URL';
+
+  @override
+  String get networkingAnchorHint =>
+      'Leave empty to keep your identity on the relay. Set a static domain (e.g. https://alice.example) to decouple identity from the relay.';
+
+  @override
+  String get networkingAnchorInvalid =>
+      'Invalid URL: use http:// or https:// without a trailing slash.';
+
+  @override
+  String get networkingAnchorSave => 'Save anchor';
+
+  @override
+  String get backupTitle => 'Backup';
+
+  @override
+  String get backupHint => 'Export/import your Fedi3 profile and settings';
+
+  @override
+  String get backupExportTitle => 'Export';
+
+  @override
+  String get backupExportHint => 'Creates a JSON backup (config + UI prefs).';
+
+  @override
+  String get backupExportSave => 'Save backup file';
+
+  @override
+  String get backupExportCopy => 'Copy backup JSON';
+
+  @override
+  String get backupExportOk => 'OK: copied to clipboard';
+
+  @override
+  String get backupExportSaved => 'OK: saved backup file';
+
+  @override
+  String get backupImportTitle => 'Import';
+
+  @override
+  String get backupImportHint =>
+      'Paste a previously exported JSON backup here.';
+
+  @override
+  String get backupImportApply => 'Import now';
+
+  @override
+  String get backupImportFile => 'Import from file';
+
+  @override
+  String get backupImportOk => 'OK: imported (core restarted)';
+
+  @override
+  String backupErr(String error) {
+    return 'Backup error: $error';
+  }
+
+  @override
+  String get statusRelay => 'Relay';
+
+  @override
+  String get statusP2p => 'P2P';
+
+  @override
+  String get statusMailbox => 'Mailbox';
+
+  @override
+  String get statusWebrtc => 'WebRTC';
+
+  @override
+  String get statusRelayRtt => 'R';
+
+  @override
+  String get statusP2pRtt => 'P';
+
+  @override
+  String get statusMailboxRtt => 'M';
+
+  @override
+  String get statusRelayTraffic => 'R ↑/↓';
+
+  @override
+  String get statusP2pTraffic => 'P ↑/↓';
+
+  @override
+  String get statusMailboxTraffic => 'M ↑/↓';
+
+  @override
+  String get statusWebrtcTraffic => 'W ↑/↓';
+
+  @override
+  String get statusCoreStoppedShort => 'core off';
+
+  @override
+  String get statusUnknownShort => '?';
+
+  @override
+  String get presenceChangeTooltip => 'Change status';
+
+  @override
+  String get suggestedTitle => 'Suggested accounts';
+
+  @override
+  String get suggestedHint =>
+      'Active people across the Fediverse you might follow';
+
+  @override
+  String get trendingTitle => 'Discover';
+
+  @override
+  String get trendingHint => 'Trending hashtags across the Fediverse';
+
+  @override
+  String get presenceTitle => 'Status';
+
+  @override
+  String get presenceHint => 'Choose how you appear to others.';
+
+  @override
+  String get presenceOnline => 'Online';
+
+  @override
+  String get presenceBusy => 'Busy';
+
+  @override
+  String get presenceAfk => 'AFK';
+
+  @override
+  String get presenceOffline => 'Offline';
+
+  @override
+  String get statusConnectedShort => 'on';
+
+  @override
+  String get statusDisconnectedShort => 'off';
+
+  @override
+  String get statusNoPeersShort => '0/0';
+
+  @override
+  String get settingsOk => 'OK';
+
+  @override
+  String settingsErr(String error) {
+    return 'ERR: $error';
+  }
+
+  @override
+  String get relaysTitle => 'Relays';
+
+  @override
+  String get relaysCurrent => 'Current relay';
+
+  @override
+  String get relaysOnlineUsers => 'Online users';
+
+  @override
+  String get relaysOnlinePeers => 'Online peers';
+
+  @override
+  String get relaysTotalUsers => 'Known users';
+
+  @override
+  String get relaysPeersSeen => 'Peers seen';
+
+  @override
+  String get relaysRelayCount => 'Relays in mesh';
+
+  @override
+  String get relaysViewRaw => 'View raw telemetry';
+
+  @override
+  String get relaysTelemetry => 'Telemetry';
+
+  @override
+  String get relaysKnown => 'Known relays';
+
+  @override
+  String relaysLastSeenLabel(String time) {
+    return 'Last seen $time';
+  }
+
+  @override
+  String relaysLastSeen(String ms) {
+    return 'last_seen=$ms';
+  }
+
+  @override
+  String get relaysPeersTitle => 'Known peers';
+
+  @override
+  String get relaysPeersSearchHint => 'Search peers';
+
+  @override
+  String get relaysPeersEmpty => 'No peers found';
+
+  @override
+  String get relaysRecommended => 'Recommended';
+
+  @override
+  String relaysLatency(int ms) {
+    return 'Latency: $ms ms';
+  }
+
+  @override
+  String get relaysCoverageTitle => 'Search coverage';
+
+  @override
+  String relaysCoverageUsers(int indexed, int total) {
+    return '$indexed/$total users indexed';
+  }
+
+  @override
+  String relaysCoverageLast(String ms) {
+    return 'Last index: $ms';
+  }
+
+  @override
+  String get onboardingTitle => 'Fedi3 setup';
+
+  @override
+  String get onboardingIntro =>
+      'Create your local instance and connect it to a relay (for legacy compatibility).';
+
+  @override
+  String get onboardingUsername => 'Username';
+
+  @override
+  String get onboardingDomain => 'Domain (handle: user@domain)';
+
+  @override
+  String get onboardingRelayPublicUrl =>
+      'Relay public URL (https://relay... or http://127.0.0.1:8787)';
+
+  @override
+  String get onboardingRelayWs => 'Relay WS (wss://... or ws://127.0.0.1:8787)';
+
+  @override
+  String get onboardingRelayToken => 'Relay token';
+
+  @override
+  String get onboardingBind => 'Local bind (host:port)';
+
+  @override
+  String get onboardingInternalToken => 'Internal token (UI ↔ core)';
+
+  @override
+  String get onboardingEnableP2p => 'Enable P2P';
+
+  @override
+  String get onboardingSave => 'Save & open app';
+
+  @override
+  String get onboardingRelayTokenTooShort =>
+      'Relay token too short (min 16 characters).';
+
+  @override
+  String get editAccountTitle => 'Edit account';
+
+  @override
+  String get editAccountSave => 'Save';
+
+  @override
+  String get editAccountCoreRunningWarning =>
+      'Core is running: it will be stopped automatically before saving to avoid inconsistencies.';
+
+  @override
+  String get editAccountRelayPublicUrl =>
+      'Relay public URL (https://relay.example.com)';
+
+  @override
+  String get editAccountRelayWs => 'Relay WS (wss://relay.example.com)';
+
+  @override
+  String get editAccountRegenerateInternal => 'Regenerate internal token';
+
+  @override
+  String get devCoreTitle => 'Dev core controls';
+
+  @override
+  String get devCoreConfigSaved => 'Config (saved)';
+
+  @override
+  String get devCoreStart => 'Start';
+
+  @override
+  String get devCoreStop => 'Stop';
+
+  @override
+  String get devCoreFetchMigration => 'Fetch migration status';
+
+  @override
+  String devCoreVersion(String version) {
+    return 'Core version: $version';
+  }
+
+  @override
+  String devCoreNotLoaded(String error) {
+    return 'Core not loaded: $error';
+  }
+
+  @override
+  String get notificationsTitle => 'Notifications';
+
+  @override
+  String get notificationsEmpty => 'No notifications';
+
+  @override
+  String get notificationsToday => 'Today';
+
+  @override
+  String get notificationsYesterday => 'Yesterday';
+
+  @override
+  String get notificationsEarlier => 'Earlier';
+
+  @override
+  String get notificationsCoreNotRunning => 'Core not running.';
+
+  @override
+  String get notificationsGeneric => 'Notification';
+
+  @override
+  String get notificationsFollow => 'New follower';
+
+  @override
+  String get notificationsFollowAccepted => 'Follow accepted';
+
+  @override
+  String get notificationsFollowRejected => 'Follow rejected';
+
+  @override
+  String get notificationsLike => 'Liked your post';
+
+  @override
+  String get notificationsReact => 'Reacted to your post';
+
+  @override
+  String get notificationsBoost => 'Boosted your post';
+
+  @override
+  String get notificationsMentionOrReply => 'Mention / reply';
+
+  @override
+  String get uiSettingsTitle => 'Appearance & language';
+
+  @override
+  String get uiSettingsHint => 'Theme, language, density, font size';
+
+  @override
+  String get uiLanguage => 'Language';
+
+  @override
+  String get uiLanguageSystem => 'System default';
+
+  @override
+  String get uiTheme => 'Theme';
+
+  @override
+  String get uiThemeSystem => 'System';
+
+  @override
+  String get uiThemeLight => 'Light';
+
+  @override
+  String get uiThemeDark => 'Dark';
+
+  @override
+  String get uiDensity => 'Density';
+
+  @override
+  String get uiDensityNormal => 'Normal';
+
+  @override
+  String get uiDensityCompact => 'Compact';
+
+  @override
+  String get uiAccent => 'Accent color';
+
+  @override
+  String get uiFontSize => 'Font size';
+
+  @override
+  String get uiFontSizeHint => 'Affects the whole app';
+
+  @override
+  String get gifSettingsTitle => 'GIFs';
+
+  @override
+  String get gifSettingsHint => 'Giphy API key';
+
+  @override
+  String get gifProviderLabel => 'Provider';
+
+  @override
+  String get gifProviderHint => 'Use your own API key to enable GIF search.';
+
+  @override
+  String get gifProviderTenor => 'Tenor';
+
+  @override
+  String get gifProviderGiphy => 'Giphy';
+
+  @override
+  String get gifApiKeyLabel => 'API key';
+
+  @override
+  String get gifApiKeyHint => 'Paste your Giphy API key';
+
+  @override
+  String get gifSettingsDefaultHint =>
+      'You can use the default Giphy key for now.';
+
+  @override
+  String get gifSettingsUseDefault => 'Use default key';
+
+  @override
+  String get composeContentWarningTitle => 'Content warning';
+
+  @override
+  String get composeContentWarningHint => 'Hide content behind a warning';
+
+  @override
+  String get composeContentWarningTextLabel => 'Warning text';
+
+  @override
+  String get composeSensitiveMediaTitle => 'Sensitive media';
+
+  @override
+  String get composeSensitiveMediaHint => 'Mark media as sensitive';
+
+  @override
+  String get composeEmojiButton => 'Emoji';
+
+  @override
+  String get composeMfmCheatsheet => 'MFM cheatsheet';
+
+  @override
+  String get composerBlockStyle => 'Block style';
+
+  @override
+  String get composerParagraph => 'Paragraph';
+
+  @override
+  String get composerH1 => 'Heading 1';
+
+  @override
+  String get composerH2 => 'Heading 2';
+
+  @override
+  String get composerH3 => 'Heading 3';
+
+  @override
+  String get composerQuote => 'Quote';
+
+  @override
+  String get composerFont => 'Font';
+
+  @override
+  String get composerSans => 'Sans serif';
+
+  @override
+  String get composerSerif => 'Serif';
+
+  @override
+  String get composerMono => 'Monospace';
+
+  @override
+  String get composerSize => 'Size';
+
+  @override
+  String get composerSizeS => 'Small';
+
+  @override
+  String get composerSizeL => 'Large';
+
+  @override
+  String get composerSizeXL => 'Extra large';
+
+  @override
+  String get composerAlignLeft => 'Align left';
+
+  @override
+  String get composerAlignCenter => 'Center';
+
+  @override
+  String get composerAlignRight => 'Align right';
+
+  @override
+  String get composerUndo => 'Undo';
+
+  @override
+  String get composerRedo => 'Redo';
+
+  @override
+  String get composerEdit => 'Edit';
+
+  @override
+  String get composerPreview => 'Preview';
+
+  @override
+  String get composerBold => 'Bold';
+
+  @override
+  String get composerItalic => 'Italic';
+
+  @override
+  String get composerStrike => 'Strikethrough';
+
+  @override
+  String get composerCode => 'Code';
+
+  @override
+  String get composerLink => 'Link';
+
+  @override
+  String get composerBulletList => 'Bullet list';
+
+  @override
+  String get composerNumberedList => 'Numbered list';
+
+  @override
+  String get composerDivider => 'Divider';
+
+  @override
+  String get composerEmoji => 'Emoji';
+
+  @override
+  String composerStats(int words, int chars, int minutes) {
+    return '$words words · $chars characters · $minutes min read';
+  }
+
+  @override
+  String get composerPreviewMode => 'Live preview';
+
+  @override
+  String get composerPreviewEmpty => 'Type something to see the preview.';
+
+  @override
+  String get composerInsertLink => 'Insert link';
+
+  @override
+  String get composerLinkUrl => 'URL';
+
+  @override
+  String get composerInsert => 'Insert';
+
+  @override
+  String get composeMfmCheatsheetTitle => 'MFM cheatsheet';
+
+  @override
+  String get composeMfmCheatsheetBody =>
+      '**bold** -> bold\n*italic* -> italic\n~~strike~~ -> strike\n`code` -> inline code\n#tag -> hashtag\n:emoji: -> custom emoji\nLine breaks: new line';
+
+  @override
+  String get close => 'Close';
+
+  @override
+  String get composeVisibilityTitle => 'Visibility';
+
+  @override
+  String get composeVisibilityHint => 'Who can see this post';
+
+  @override
+  String get composeVisibilityPublic => 'Public';
+
+  @override
+  String get composeVisibilityHome => 'Home';
+
+  @override
+  String get composeVisibilityFollowers => 'Followers only';
+
+  @override
+  String get composeVisibilityDirect => 'Direct';
+
+  @override
+  String get composeVisibilityDirectLabel => 'Direct recipient';
+
+  @override
+  String get composeVisibilityDirectHint => '@user@host or actor URL';
+
+  @override
+  String get composeVisibilityDirectMissing => 'Direct recipient is required';
+
+  @override
+  String get composeExpand => 'Write a post';
+
+  @override
+  String get composeExpandTitle => 'Composer';
+
+  @override
+  String get uiEmojiPaletteTitle => 'Emoji palette';
+
+  @override
+  String get uiEmojiPaletteHint => 'Edit quick emojis';
+
+  @override
+  String get emojiPaletteAddLabel => 'Add emoji';
+
+  @override
+  String get emojiPaletteAddHint => '😀 or :shortcode:';
+
+  @override
+  String get emojiPaletteAddButton => 'Add';
+
+  @override
+  String get emojiPaletteEmpty => 'No emojis yet.';
+
+  @override
+  String get emojiPickerTitle => 'Emoji';
+
+  @override
+  String get emojiPickerClose => 'Close';
+
+  @override
+  String get emojiPickerSearchLabel => 'Search';
+
+  @override
+  String get emojiPickerSearchHint => 'Emoji or :shortcode:';
+
+  @override
+  String get emojiPickerPalette => 'Palette';
+
+  @override
+  String get emojiPickerRecent => 'Recent';
+
+  @override
+  String get emojiPickerCommon => 'Common';
+
+  @override
+  String get emojiPickerCustom => 'Custom emojis';
+
+  @override
+  String get reactionPickerTitle => 'Reactions';
+
+  @override
+  String get reactionPickerClose => 'Close';
+
+  @override
+  String get reactionPickerSearchLabel => 'Search or custom';
+
+  @override
+  String get reactionPickerSearchHint => 'Emoji or :shortcode:';
+
+  @override
+  String get reactionPickerRecent => 'Recent';
+
+  @override
+  String get reactionPickerCommon => 'Common';
+
+  @override
+  String get reactionPickerNoteEmojis => 'This note emojis';
+
+  @override
+  String get reactionPickerGlobalEmojis => 'Global custom emojis';
+
+  @override
+  String get uiEmojiPickerTitle => 'Emoji picker';
+
+  @override
+  String get uiEmojiPickerSizeLabel => 'Size';
+
+  @override
+  String get uiEmojiPickerColumnsLabel => 'Columns';
+
+  @override
+  String get uiEmojiPickerStyleLabel => 'Custom emoji style';
+
+  @override
+  String get uiEmojiPickerStyleImage => 'Image';
+
+  @override
+  String get uiEmojiPickerStyleText => 'Text';
+
+  @override
+  String get uiEmojiPickerPresetLabel => 'Preset';
+
+  @override
+  String get uiEmojiPickerPresetCompact => 'Compact';
+
+  @override
+  String get uiEmojiPickerPresetComfort => 'Comfort';
+
+  @override
+  String get uiEmojiPickerPresetLarge => 'Large';
+
+  @override
+  String get uiEmojiPickerPreviewLabel => 'Preview';
+
+  @override
+  String get p2pRelayReserveLabel =>
+      'P2P relay reserve (multiaddr, one per line)';
+
+  @override
+  String get postDeliveryModeLabel => 'Post delivery mode';
+
+  @override
+  String get postDeliveryP2pRelay => 'P2P + Relay (fallback after 5s)';
+
+  @override
+  String get postDeliveryP2pOnly => 'P2P only (never relay)';
+
+  @override
+  String get webrtcSectionTitle => 'WebRTC (ICE/TURN)';
+
+  @override
+  String get webrtcSectionHint => 'Use TURN/STUN as P2P fallback (recommended)';
+
+  @override
+  String get webrtcAutofill => 'Auto-fill ICE from relay';
+
+  @override
+  String get webrtcIceUrlsLabel => 'WebRTC ICE URLs (one per line)';
+
+  @override
+  String get webrtcIceUsernameLabel => 'WebRTC ICE username';
+
+  @override
+  String get webrtcIceCredentialLabel => 'WebRTC ICE credential';
+
+  @override
+  String get fileTypeJson => 'JSON';
+
+  @override
+  String get notificationsMarkAllRead => 'Mark all read';
+
+  @override
+  String get notificationsFilterAll => 'All';
+
+  @override
+  String get notificationsFilterMentions => 'Mentions';
+
+  @override
+  String get notificationsFilterReactions => 'Reactions';
+
+  @override
+  String get notificationsFilterFollows => 'Follows';
+
+  @override
+  String get notificationsFilterBoosts => 'Boosts';
+
+  @override
+  String get notificationsFilterLikes => 'Likes';
+
+  @override
+  String get notificationsFollowedBack => 'Followed back';
+
+  @override
+  String get notificationsFollowBack => 'Follow back';
+
+  @override
+  String notificationsFollowBackFailed(String error) {
+    return 'Follow back failed: $error';
+  }
+
+  @override
+  String get notificationsReply => 'Reply';
+
+  @override
+  String get timelineFiltersTooltip => 'Filters';
+
+  @override
+  String get timelineFiltersTitle => 'Filters';
+
+  @override
+  String get timelineFilterMedia => 'Media';
+
+  @override
+  String get timelineFilterReply => 'Reply';
+
+  @override
+  String get timelineFilterBoost => 'Boost';
+
+  @override
+  String get timelineFilterMention => 'Mention';
+
+  @override
+  String get mediaDownload => 'Download';
+
+  @override
+  String get mediaShare => 'Share';
+
+  @override
+  String get mediaAutoplayOn => 'Autoplay on';
+
+  @override
+  String get mediaAutoplayOff => 'Autoplay off';
+
+  @override
+  String get mediaMuted => 'Muted';
+
+  @override
+  String get mediaSoundOn => 'Sound on';
+
+  @override
+  String get mediaOpenInBrowser => 'Open in browser';
+
+  @override
+  String get mediaDownloaded => 'Downloaded';
+
+  @override
+  String mediaDownloadFailed(String error) {
+    return 'Download failed: $error';
+  }
+
+  @override
+  String get noteThreadMuted => 'Thread muted';
+
+  @override
+  String get noteUnmute => 'Unmute';
+
+  @override
+  String get activityNotificationTitle => 'New activity';
+
+  @override
+  String get activityNotificationBody => 'You have new activity on Fedi3.';
+
+  @override
+  String get noteMoreActions => 'More actions';
+
+  @override
+  String get noteBookmark => 'Bookmark';
+
+  @override
+  String get noteUnbookmark => 'Remove bookmark';
+
+  @override
+  String get notePin => 'Pin';
+
+  @override
+  String get noteUnpin => 'Unpin';
+
+  @override
+  String get noteMute => 'Mute thread';
+
+  @override
+  String get noteLinkCopied => 'Link copied';
+
+  @override
+  String get noteUsers => 'Users';
+
+  @override
+  String noteReactionsTitle(String label) {
+    return 'Reactions $label';
+  }
+
+  @override
+  String get semanticsAvatar => 'Avatar';
+
+  @override
+  String get semanticsMedia => 'Media attachment';
+
+  @override
+  String get onboardingErrUsername =>
+      'Username must be 1-64 characters: letters, digits or underscore.';
+
+  @override
+  String get onboardingErrDomain => 'Enter a valid domain (e.g. example.com).';
+
+  @override
+  String get onboardingErrPublicUrl =>
+      'Public URL must be an absolute http(s) URL.';
+
+  @override
+  String get onboardingErrRelayWs =>
+      'Relay WebSocket URL must start with ws:// or wss://.';
+
+  @override
+  String get onboardingErrBind =>
+      'Bind address must be host:port (e.g. 127.0.0.1:8788).';
+
+  @override
+  String get settingsFollowRequests => 'Follow requests';
+
+  @override
+  String get settingsFollowRequestsHint =>
+      'Approve or reject people who want to follow this locked account.';
+
+  @override
+  String get followRequestsTitle => 'Follow requests';
+
+  @override
+  String get followRequestsEmpty => 'No pending requests.';
+
+  @override
+  String get followRequestsApprove => 'Approve';
+
+  @override
+  String get followRequestsReject => 'Reject';
+
+  @override
+  String followRequestsApproved(String handle) {
+    return 'Approved $handle';
+  }
+
+  @override
+  String followRequestsRejected(String handle) {
+    return 'Rejected $handle';
+  }
+
+  @override
+  String followRequestsLoadFailed(String error) {
+    return 'Could not load follow requests: $error';
+  }
+
+  @override
+  String get followRequestsCoreStopped =>
+      'Start the core to see follow requests.';
+
+  @override
+  String get networkingDiscoveryTitle => 'Peer discovery';
+
+  @override
+  String get networkingPublicDiscovery =>
+      'Use the public IPFS network for discovery';
+
+  @override
+  String get networkingPublicDiscoveryHint =>
+      'Additional bootstrap and peer discovery. Fedi3 messages are not stored in IPFS.';
+
+  @override
+  String get networkingPeerExchange =>
+      'Remember peers and exchange signed contacts';
+
+  @override
+  String get networkingPeerExchangeHint =>
+      'Reconnect known peers and help the Fedi3 network grow. Public contact announcements expose network addresses.';
+
+  @override
+  String get networkingBootstrapLabel => 'Independent Fedi3 bootstrap nodes';
+
+  @override
+  String get networkingBootstrapHint =>
+      'One libp2p multiaddress per line. Changes restart the local core.';
+
+  @override
+  String get profileImagesTitle => 'Profile images';
+
+  @override
+  String get profileImageDropHint =>
+      'Drop an image here or click to choose one';
+
+  @override
+  String get profilePasteImage => 'Paste image';
+
+  @override
+  String get profileRemoveImage => 'Remove image';
+
+  @override
+  String get profileDetailsTitle => 'Profile details';
+
+  @override
+  String get backupScopeWarning =>
+      'Encrypted settings backup: does not include cryptographic identity, messages or media. Transferring the same identity also requires a protected copy of the core data folder. Keep the passphrase separately.';
+
+  @override
+  String get backupPassphrase => 'Passphrase (at least 12 characters)';
+
+  @override
+  String get configRecoveryTitle => 'Configuration unavailable';
+
+  @override
+  String get keyringUnavailableHint =>
+      'Unlock your system keyring, then Retry. Linux requires libsecret and an active Secret Service (GNOME Keyring or KWallet). Your existing configuration is preserved.';
+
+  @override
+  String get corruptConfigHint =>
+      'The configuration and its backup could not be read. Restore a valid copy of the file, then Retry. Existing data is preserved.';
+
+  @override
+  String get clientUpdatesTitle => 'Client updates';
+
+  @override
+  String get clientUpdatesHint =>
+      'Check official releases. Downloads are verified before installation.';
+
+  @override
+  String get clientUpdatesCheck => 'Check for updates';
+
+  @override
+  String clientUpdatesAvailable(String version) {
+    return 'Version $version is available';
+  }
+
+  @override
+  String clientUpdatesVersion(String version) {
+    return 'Installed version: $version';
+  }
+
+  @override
+  String get clientUpdatesCurrent => 'No newer stable release is available.';
+
+  @override
+  String get clientUpdatesRelease => 'View release';
+
+  @override
+  String get clientUpdatesDownload => 'Download verified update';
+
+  @override
+  String get clientUpdatesVerified => 'Download complete. SHA256 verified.';
+
+  @override
+  String get clientUpdatesManual =>
+      'Close Fedi3 before replacing the installed application with the new package. Keep your profile data. On mobile, use your installation source or store.';
+
+  @override
+  String get clientUpdatesInstall => 'Install AppImage update';
+
+  @override
+  String get clientUpdatesFolder => 'Open download folder';
+
+  @override
+  String get clientUpdatesRestart =>
+      'Update installed. Close and reopen Fedi3 to use it. The previous AppImage is saved with the .previous suffix.';
+
+  @override
+  String get chatGroupCreated => 'Group created';
+
+  @override
+  String get chatGroupRenamed => 'Group renamed';
+
+  @override
+  String get chatMemberAdded => 'Member added';
+
+  @override
+  String get chatMemberRemoved => 'Member removed';
+
+  @override
+  String get chatMemberLeft => 'Member left';
+
+  @override
+  String get chatThreadDeleted => 'Chat deleted';
+
+  @override
+  String chatSendFailed(String error) {
+    return 'Could not send: $error';
+  }
+
+  @override
+  String get retry => 'Retry';
+
+  @override
+  String get audioSettingsTitle => 'Audio';
+
+  @override
+  String get audioSettingsHint =>
+      'Choose the microphone and audio output used by calls on this PC, then test them.';
+
+  @override
+  String get audioInputTitle => 'Microphone';
+
+  @override
+  String get audioInputHint => 'Audio source for calls.';
+
+  @override
+  String get audioOutputTitle => 'Audio output';
+
+  @override
+  String get audioOutputHint => 'Headphones or speakers for calls.';
+
+  @override
+  String get audioSystemDefault => 'System default';
+
+  @override
+  String get audioDeviceMissing =>
+      'Device unavailable (the default will be used)';
+
+  @override
+  String get audioNoDevices => 'No devices detected.';
+
+  @override
+  String get audioRefresh => 'Refresh list';
+
+  @override
+  String get audioTestMic => 'Test microphone';
+
+  @override
+  String get audioStopTest => 'Stop';
+
+  @override
+  String get audioTestMicHint =>
+      'Records 5 seconds with the chosen microphone and plays it back on the chosen output.';
+
+  @override
+  String get audioDefaultMicHint =>
+      'The recorder cannot reach the chosen device: using the default.';
+
+  @override
+  String get audioTestOutput => 'Play test tone';
+
+  @override
+  String get audioTestOutputHint =>
+      'Plays a sound on the chosen output without changing the system audio.';
+
+  @override
+  String get audioAppliedHint =>
+      'Changes apply to the next calls. When a device is unavailable, the call uses the default.';
+
+  @override
+  String get audioScreenShareHint =>
+      'During screen sharing, system audio is captured from the default output. If no call output is chosen, the app moves the call to another device so the other side does not hear its own voice.';
+
+  @override
+  String get callSwitchCamera => 'Switch camera';
+
+  @override
+  String get callSwitchCameraFailed => 'Could not switch the camera.';
+
+  @override
+  String get onboardingLoginWithQr => 'Log in with QR';
+
+  @override
+  String get pairingTitle => 'Show QR for another device';
+
+  @override
+  String get pairingIntro =>
+      'This device exports the account already signed in here. On the other device, open Login → Log in with QR to scan this code. It expires after 10 minutes. Do not create another account.';
+
+  @override
+  String get pairingRegenerate => 'New code';
+
+  @override
+  String get pairingWaiting =>
+      'QR ready. Scan it with the device you want to link.';
+
+  @override
+  String get pairingPreparing => 'Preparing the QR code…';
+
+  @override
+  String get pairingLoginFirst => 'Log in on this device first.';
+
+  @override
+  String get pairingExpired => 'The pairing code expired. Generate a new one.';
+
+  @override
+  String get pairingInvalidUrl =>
+      'This account has no relay configured, so QR login is unavailable.';
+
+  @override
+  String pairingError(String error) {
+    return 'Could not prepare the QR code: $error';
+  }
+
+  @override
+  String get linkDeviceTitle => 'Log in with QR';
+
+  @override
+  String get linkDeviceIntro =>
+      'Scan the QR code shown by the device that is already logged in to this account.';
+
+  @override
+  String get linkDeviceSuccess => 'Logged in. Syncing…';
+
+  @override
+  String get linkDeviceExpired =>
+      'This QR code expired. Ask the logged-in device for a new one.';
+
+  @override
+  String get linkDeviceInvalidCode =>
+      'This QR code is not a Fedi3 pairing code.';
+
+  @override
+  String linkDeviceError(String error) {
+    return 'Could not log in: $error';
+  }
+
+  @override
+  String get linkDeviceUnsupported =>
+      'Camera scanning is available on Android and iOS only.';
+
+  @override
+  String get settingsLinkDevice => 'Link a new device';
+
+  @override
+  String get settingsLinkDeviceHint =>
+      'Add this account to another phone or computer.';
+
+  @override
+  String get networkingDeviceSync => 'Sync activity across devices';
+
+  @override
+  String get networkingDeviceSyncHint =>
+      'Replicate chats, receipts and call signalling to every linked client of this account.';
+
+  @override
+  String get pairingAuthenticationRejected =>
+      'The relay rejected this device’s account token. This screen creates a QR; to scan the QR shown on your PC, use Login → Log in with QR on the phone. Keep existing account data and use a device that is already connected to generate the code.';
+}
