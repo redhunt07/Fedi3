@@ -177,3 +177,10 @@ keep-alive engine when the Keystore is unavailable to that engine. Desktop
 clients do not use it to bypass a locked vault. Legacy desktop copies (including
 a pending temporary file) are removed after successful vault access; unavailable
 vaults preserve them for recovery without loading them.
+
+## Building on Linux
+
+The native desktop tray/window code also builds during Flutter tests. On Debian
+or Ubuntu, install `libgtk-3-dev libx11-dev libxi-dev` alongside the existing
+Flutter and media prerequisites (`libmpv-dev`). These are build dependencies;
+GTK/X11/Xi runtime libraries are supplied by the target system or Flatpak runtime.

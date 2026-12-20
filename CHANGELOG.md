@@ -5,7 +5,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
-## [0.12.8] - 2026-12-20
+## [0.12.8] - 2026-12-21
 
 - Refresh cached TURN credentials before expiry and when account credentials change.
 - Handle video poster decoder failures without leaving an unhandled timeout; validate uploaded posters as actual decodable images before replacing previews.

@@ -180,3 +180,10 @@ desktop non la usano per aggirare un portachiavi bloccato. Le vecchie copie
 desktop, compreso l'eventuale file temporaneo, vengono eliminate dopo l'accesso
 riuscito al portachiavi; se questo è indisponibile restano conservate per il
 recupero, senza essere caricate.
+
+## Compilazione su Linux
+
+Il codice nativo di tray e finestra viene compilato anche durante i test Flutter.
+Su Debian o Ubuntu installa `libgtk-3-dev libx11-dev libxi-dev` insieme ai
+prerequisiti Flutter e media esistenti (`libmpv-dev`). Sono dipendenze di build;
+le librerie GTK/X11/Xi a runtime arrivano dal sistema o dal runtime Flatpak.

@@ -15,6 +15,9 @@ finish-args:
   - --socket=pulseaudio
   - --device=dri
   - --talk-name=org.freedesktop.secrets
+  - --talk-name=org.kde.StatusNotifierWatcher
+  # The exec launcher runs as sandbox PID 2; Fedi3 creates a single tray item.
+  - --own-name=org.kde.StatusNotifierItem-2-1
   - --env=LD_LIBRARY_PATH=/app/lib
   - --env=LIBMPV_LIBRARY_PATH=/app/lib/libmpv.so
 
