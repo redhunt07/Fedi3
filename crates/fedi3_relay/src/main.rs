@@ -11159,8 +11159,10 @@ mod tests {
 
     #[test]
     fn ed25519_signature_roundtrip() {
-        use rand::rngs::OsRng;
-        let signing = ed25519_dalek::SigningKey::generate(&mut OsRng);
+        use rand::{rngs::OsRng, RngCore as _};
+        let mut seed = [0u8; 32];
+        OsRng.fill_bytes(&mut seed);
+        let signing = ed25519_dalek::SigningKey::from_bytes(&seed);
         let verifying = signing.verifying_key();
         let message = b"relay-signed-request";
         let sig = signing.sign(message);

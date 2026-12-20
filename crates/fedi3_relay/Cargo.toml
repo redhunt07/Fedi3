@@ -1,6 +1,6 @@
 [package]
 name = "fedi3_relay"
-version = "0.12.6"
+version = "0.12.7"
 edition = "2021"
 license = "AGPL-3.0-only"
 
@@ -26,7 +26,7 @@ anyhow = "1"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots", "json"] }
 httpdate = "1"
 aes-gcm = { version = "0.10", features = ["std"] }
-ed25519-dalek = { version = "2", features = ["rand_core", "pkcs8", "pem"] }
+ed25519-dalek = { version = "3", features = ["pkcs8", "pem"] }
 subtle = "2"
 async-trait = "0.1"
 # Use the current HTTPS client, without the legacy rustls 0.21 / Hyper 0.14 stack.

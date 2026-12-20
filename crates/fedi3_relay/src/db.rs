@@ -812,7 +812,10 @@ CREATE INDEX IF NOT EXISTS forward_receipts_created ON forward_receipts(created_
 
     pub(super) fn load_or_create_signing_keypair_b64(&self) -> Result<(String, String)> {
         let generate = || {
-            let signing = ed25519_dalek::SigningKey::generate(&mut rand::rngs::OsRng);
+            use rand::RngCore as _;
+            let mut seed = [0u8; 32];
+            rand::rngs::OsRng.fill_bytes(&mut seed);
+            let signing = ed25519_dalek::SigningKey::from_bytes(&seed);
             (
                 B64.encode(signing.verifying_key().to_bytes()),
                 B64.encode(signing.to_bytes()),

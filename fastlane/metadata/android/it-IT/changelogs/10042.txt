@@ -1,0 +1,1 @@
+Aggiornamenti di sicurezza per le dipendenze JSON, URL, Noise ed Ed25519. Identità, chiavi e dati esistenti preservati. Include le correzioni a profili, Scopri, ricerca, cache media e P2P mobile.

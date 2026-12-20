@@ -5,6 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.12.7] - 2026-12-20
+
+- Update JSON, URL, Noise and Ed25519 dependencies to address advisories published after 0.12.6; preserve existing signing-key encoding and account identity.
+
 ## [0.12.6] - 2026-11-16
 
 - Populate Discover from both cached public P2P and federated posts, deduplicating before stable pagination and excluding private inbox/outbox history.
