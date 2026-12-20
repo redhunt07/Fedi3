@@ -47,6 +47,10 @@ fi
 
 rm -rf "$appdir"
 mkdir -p "$appdir/usr"
+if [[ ! -s "$bundle_dir/lib/libcnativeapi.so" ]]; then
+  echo "Missing desktop native assets: $bundle_dir/lib/libcnativeapi.so" >&2
+  exit 1
+fi
 cp -a "$bundle_dir/." "$appdir/usr/"
 
 mkdir -p "$appdir/usr/lib"

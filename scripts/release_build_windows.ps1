@@ -32,6 +32,9 @@ $releaseDir = Join-Path $appDir "build\\windows\\x64\\runner\\Release"
 $coreDest = Join-Path $releaseDir "fedi3_core.dll"
 if (!(Test-Path $coreDll)) { throw "fedi3_core.dll not found at $coreDll" }
 if (!(Test-Path $releaseDir)) { throw "Release dir not found at $releaseDir" }
+if (!(Test-Path (Join-Path $releaseDir "cnativeapi.dll"))) {
+    throw "Missing desktop native asset cnativeapi.dll in $releaseDir"
+}
 Copy-Item $coreDll $coreDest -Force
 
 $exePath = Join-Path $releaseDir "Fedi3.exe"
