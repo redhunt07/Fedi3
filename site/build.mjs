@@ -247,7 +247,7 @@ const sitemap = `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
 ${urls.map((u) => `  <url>
     <loc>${SITE}/${u}</loc>
-    <lastmod>2026-11-16</lastmod>
+    <lastmod>2026-12-20</lastmod>
     <changefreq>monthly</changefreq>
     <priority>${u === '' || u === 'it/' ? '1.0' : u.includes('vs/') || u === 'download/' || u === 'it/download/' ? '0.9' : '0.8'}</priority>
   </url>`).join('\n')}
@@ -258,6 +258,20 @@ write('sitemap.xml', sitemap);
 // ---------------------------------------------------------------- feed
 
 const feedEntries = [
+  {
+    title: 'Fedi3 0.12.6: profili, cache media e P2P mobile su HTTPS',
+    link: `${REPO}/releases/tag/v0.12.6`,
+    date: '2026-11-16',
+    updated: '2026-11-16T20:13:11Z',
+    summary: 'Cronologia profili e risposte recuperate, suggerimenti follow corretti, ricerca combinata senza 503, cache media persistente e trasporto P2P WSS sulla porta 443.',
+  },
+  {
+    title: 'Fedi3 0.12.5: cronologia profili e P2P WSS su Android',
+    link: `${REPO}/releases/tag/v0.12.5`,
+    date: '2026-11-16',
+    updated: '2026-11-16T19:13:13Z',
+    summary: 'Ripristino di post, risposte e media nei profili, coerenza dei seguiti, ricerca e contesto DNS nativo Android per P2P su HTTPS.',
+  },
   {
     title: 'Fedi3 0.12.4: note vocali e video, allegati nelle risposte',
     link: `${REPO}/releases/tag/v0.12.4`,

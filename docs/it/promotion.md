@@ -108,24 +108,24 @@ maintainer disponibile a rispondere per qualche ora, funziona meglio.
 
 ### Annuncio di release (italiano, breve)
 
-> È uscita Fedi3 0.12.4: un'app social federata in cui l'account vive in un core
+> È uscita Fedi3 0.12.6: un'app social federata in cui l'account vive in un core
 > Rust locale sul tuo dispositivo. Le chiavi restano in locale, i messaggi di chat sono cifrati
 > end-to-end e un livello P2P ti rende raggiungibile senza server. ActivityPub ti
 > tiene collegato a Mastodon e Misskey. Linux, Windows e Android con checksum.
 > Pre-1.0, e lo diciamo.
 > https://fedi3.redhunt07.ovh/it — la pagina del relay ora mostra la rete in tempo reale.
-> Correzioni audio/video e allegati nelle risposte ai post. I file media non sono E2EE.
+> Profili, cache media persistente, ricerca combinata e P2P mobile su HTTPS/443. I file media non sono E2EE.
 > #fediverso #ActivityPub #softwarelibero
 
 ### Annuncio di release (inglese, breve)
 
-> Fedi3 0.12.4 is out. A federated social app where the account lives in a local
+> Fedi3 0.12.6 is out. A federated social app where the account lives in a local
 > Rust core on your device: keys stay local, chat messages are end-to-end encrypted, and a
 > P2P layer keeps you reachable without a server. ActivityPub keeps you
 > connected to Mastodon and Misskey. Linux, Windows, Android, checksums
 > published. Still pre-1.0, and honest about it.
 > https://fedi3.redhunt07.ovh/
-> Voice/video playback fixes and media attachments in post replies. Media files are not E2EE.
+> Profile history, persistent media cache, combined search and mobile P2P on HTTPS/443. Media files are not E2EE.
 > #FediVerse #ActivityPub #OpenSource
 
 ### Show HN
