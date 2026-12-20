@@ -91,7 +91,12 @@ La configurazione viene salvata in modo atomico nella directory dati dell'app, c
   (`res/raw/fedi3_activity`, `fedi3_chat`, `fedi3_call`).
 - Le chiamate in arrivo suonano con una notifica di sistema mentre l'app è in background;
   il prompt di chiamata si apre appena l'app torna in primo piano.
-- La condivisione schermo richiede un foreground service `mediaProjection` su Android;
+- La condivisione schermo richiede un foreground service `mediaProjection` su Android.
+  Android 14+ rifiuta l'avvio tipizzato finché l'app-op della proiezione non esiste,
+  quindi il servizio parte come `dataSync` mentre il dialogo di consenso è aperto e
+  passa a `mediaProjection` appena l'utente accetta. Su MIUI/HyperOS il flusso ha due
+  passaggi (consenso, poi scelta dell'app da condividere); il servizio viene fermato
+  quando la condivisione termina.
   l'app avvia `ScreenShareService` prima di chiedere la proiezione e lo ferma alla fine.
 - Le chiamate usano WebRTC tra client. Android richiede `ACCESS_NETWORK_STATE` e `ACCESS_WIFI_STATE`: senza questi permessi il network monitor di WebRTC lancia un'eccezione e manda in crash il processo alla prima chiamata.
 - Le chiamate richiedono un relay TURN raggiungibile quando un interlocutore è dietro una VPN o un NAT dell'operatore: STUN scopre solo gli indirizzi e non può ritrasmettere i media. Il client ricava gli endpoint `turn:` dall'host del relay quando sono configurate le credenziali ICE, e il relay pubblica il proprio pool coturn agli account autenticati (`FEDI3_RELAY_TURN_*`). Offerte e risposte includono i candidati raccolti in una breve finestra; un percorso media fallito avvia fino a due riavvii ICE automatici e poi propone «Riprova». Il signaling può concludersi mentre i media non passano: la schermata di chiamata mostra lo stato ICE, non solo «risposta ricevuta».

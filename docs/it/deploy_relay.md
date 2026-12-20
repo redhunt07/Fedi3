@@ -29,15 +29,26 @@ Compila i campi essenziali:
 - Mesh dei relay (opzionale): `FEDI3_RELAY_SEED_RELAYS`, `FEDI3_RELAY_PEER_SYNC_SECS` e
   `FEDI3_RELAY_PEER_MAX_HOPS`; i peer si possono gestire anche da `/admin/peers`.
 - `TURN_REALM`, `TURN_PASS`, `TURN_EXTERNAL_IP` (IP pubblico) — necessarie per coturn. TURN parte solo quando `turn` è aggiunto a `COMPOSE_PROFILES`.
-  Con il profilo `turn` attivo, il relay pubblica anche le credenziali coturn
-  agli utenti autenticati (`GET /_fedi3/relay/turn/{username}`), ricavando gli
-  URL da `FEDI3_DOMAIN` e `TURN_PORT`. Si possono sovrascrivere con
-  `FEDI3_RELAY_TURN_URLS`/`FEDI3_RELAY_TURN_PORT`/`FEDI3_RELAY_TURN_USERNAME`/
-  `FEDI3_RELAY_TURN_CREDENTIAL`, oppure montare un pool multi-operatore con
-  `FEDI3_RELAY_TURN_POOL_FILE`. Senza TURN le chiamate falliscono quando
-  entrambi gli interlocutori sono dietro NAT simmetrico o VPN.
-  Il container TURN riceve soltanto il proprio parametro di porta nell’ambiente,
-  non le credenziali del DB o del relay; le credenziali TURN sono passate al servizio.
+  Con il profilo `turn` attivo, il relay pubblica i server ICE agli utenti
+  autenticati (`GET /_fedi3/relay/turn/{username}`), ricavando gli URL da
+  `FEDI3_DOMAIN` e `TURN_PORT`. Esistono due modalità di credenziali:
+  - a scadenza (consigliata): impostare lo stesso valore in `TURN_SECRET`
+    (coturn) e `FEDI3_RELAY_TURN_SECRET` (relay). Il relay restituisce
+    `username="<scadenza>:<utente>"` e una credenziale HMAC-SHA1 che scade dopo
+    `FEDI3_RELAY_TURN_TTL_SECS` (default 3600, limitato a 60..86400). coturn gira
+    con `--use-auth-secret`, quindi i suoi account statici `--user` sono ignorati.
+  - statica (legacy): lasciare vuoti entrambi i segreti; il relay pubblica
+    `FEDI3_RELAY_TURN_USERNAME`/`FEDI3_RELAY_TURN_CREDENTIAL` a tutti gli utenti.
+  Gli URL si sovrascrivono con `FEDI3_RELAY_TURN_URLS`/`FEDI3_RELAY_TURN_PORT`,
+  oppure si monta un pool multi-operatore con `FEDI3_RELAY_TURN_POOL_FILE` (un
+  pool montato esclude le credenziali automatiche). Se il dominio del relay è
+  dietro un proxy che non inoltra UDP (per esempio il cloud arancione di
+  Cloudflare), impostare `FEDI3_RELAY_TURN_URLS` sull'IP di origine: altrimenti
+  i client risolvono l'indirizzo del proxy, lo STUN continua a funzionare ma
+  ogni allocazione TURN fallisce. Senza TURN le chiamate
+  falliscono quando entrambi gli interlocutori sono dietro NAT simmetrico o VPN.
+  Il container TURN riceve solo le proprie impostazioni; il segreto condiviso è
+  l’unico valore necessario a entrambe le parti.
   Healthcheck STUN e limite memoria sono presenti anche nel compose standalone.
 
 ## 2) Avvio

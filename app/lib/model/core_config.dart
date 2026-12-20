@@ -50,6 +50,7 @@ class CoreConfig {
     this.p2pPublicDiscovery = true,
     this.p2pPeerExchange = true,
     this.webrtcEnable = false,
+    this.conferenceEnable = false,
     List<String> webrtcIceUrls = const [],
     this.webrtcIceUsername,
     this.webrtcIceCredential,
@@ -78,6 +79,7 @@ class CoreConfig {
   final bool p2pPublicDiscovery;
   final bool p2pPeerExchange;
   final bool webrtcEnable;
+  final bool conferenceEnable;
   final List<String> webrtcIceUrls;
   final String? webrtcIceUsername;
   final String? webrtcIceCredential;
@@ -130,6 +132,7 @@ class CoreConfig {
     bool? p2pPublicDiscovery,
     bool? p2pPeerExchange,
     bool? webrtcEnable,
+    bool? conferenceEnable,
     List<String>? webrtcIceUrls,
     Object? webrtcIceUsername = _unset,
     Object? webrtcIceCredential = _unset,
@@ -168,6 +171,7 @@ class CoreConfig {
       p2pPublicDiscovery: p2pPublicDiscovery ?? this.p2pPublicDiscovery,
       p2pPeerExchange: p2pPeerExchange ?? this.p2pPeerExchange,
       webrtcEnable: webrtcEnable ?? this.webrtcEnable,
+      conferenceEnable: conferenceEnable ?? this.conferenceEnable,
       webrtcIceUrls: webrtcIceUrls ?? this.webrtcIceUrls,
       webrtcIceUsername: webrtcIceUsername == _unset
           ? this.webrtcIceUsername
@@ -280,6 +284,9 @@ class CoreConfig {
       p2pPeerExchange: json['p2pPeerExchange'] == null
           ? true
           : _bool(json['p2pPeerExchange']),
+      conferenceEnable: json['conferenceEnable'] == null
+          ? false
+          : _bool(json['conferenceEnable']),
       webrtcEnable: json['webrtcEnable'] == null
           ? p2pEnable
           : _bool(json['webrtcEnable']),
@@ -331,6 +338,7 @@ class CoreConfig {
         'p2pPublicDiscovery': p2pPublicDiscovery,
         'p2pPeerExchange': p2pPeerExchange,
         'webrtcEnable': webrtcEnable,
+        'conferenceEnable': conferenceEnable,
         'webrtcIceUrls': webrtcIceUrls,
         'webrtcIceUsername': webrtcIceUsername,
         'webrtcIceCredential': webrtcIceCredential,
@@ -373,6 +381,7 @@ class CoreConfig {
         'peer_exchange_enable': p2pPeerExchange,
         if (p2pRelayReserve.isNotEmpty) 'relay_reserve': p2pRelayReserve,
         'webrtc_enable': webrtcEnable,
+        'conference_enable': conferenceEnable,
         // webrtc-rs currently supports UDP TURN only. Preserve TCP/TLS URLs
         // in app settings for the native audio/video calling implementation.
         if (webrtcIceUrls.isNotEmpty)

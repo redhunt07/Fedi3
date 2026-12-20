@@ -11,6 +11,7 @@ import 'package:desktop_drop/desktop_drop.dart';
 import 'package:file_selector/file_selector.dart';
 
 import '../../core/core_api.dart';
+import '../../services/media_upload_service.dart';
 import '../../l10n/l10n_ext.dart';
 import '../../state/app_state.dart';
 import '../../state/draft_store.dart';
@@ -561,7 +562,8 @@ class _ComposeScreenState extends State<ComposeScreen> {
           mediaIds.add(m.coreMediaId!);
           continue;
         }
-        final resp = await api.uploadMedia(bytes: m.bytes, filename: m.name);
+        final resp = await MediaUploadService.upload(api,
+            bytes: m.bytes, filename: m.name);
         final id = (resp['id'] as String?)?.trim();
         if (id != null && id.isNotEmpty) {
           m.coreMediaId = id;

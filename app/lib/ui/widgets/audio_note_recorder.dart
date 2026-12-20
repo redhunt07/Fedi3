@@ -52,8 +52,16 @@ class _AudioNoteRecorderState extends State<AudioNoteRecorder> {
       final dir = await getTemporaryDirectory();
       _path =
           '${dir.path}/fedi3_note_${DateTime.now().microsecondsSinceEpoch}.m4a';
+      // Speech-optimised AAC-LC: mono 48 kHz at 96 kbps is transparent for
+      // voice and roughly a third of the previous default payload
+      // (128 kbps stereo 44.1 kHz).
       await _recorder.start(
-        const RecordConfig(encoder: AudioEncoder.aacLc),
+        const RecordConfig(
+          encoder: AudioEncoder.aacLc,
+          bitRate: 96000,
+          sampleRate: 48000,
+          numChannels: 1,
+        ),
         path: _path!,
       );
       _ticker = Timer.periodic(const Duration(seconds: 1), (_) {

@@ -38,8 +38,11 @@ may retain only their original language.
 - [Decentralization model](decentralization.md)
 - [P2P network](p2p_network.md)
 - [Network resilience](network_resilience.md)
+- [P2P stack review: calls, chat, screen sharing](p2p_reference_review.md)
+- [P2P implementation plan](p2p_implementation_plan.md)
 - [Push-forward receipts](push_forward_receipts.md)
 - [Interoperability](interop.md)
+- [Media codec and compression](media_codec.md)
 - [Protocol compatibility](../PROTOCOL_COMPATIBILITY.md)
 
 ## Client

@@ -30,6 +30,7 @@ workspace plus a Flutter app and deployment assets.
 - `crates/fedi3_core/`: local Rust core (FFI to app).
 - `crates/fedi3_relay/`: public relay service.
 - `crates/fedi3_protocol/`: shared protocol types.
+- `crates/fedi3_media/`: shared media codec/compression, previews and call media policy.
 - `crates/fedi3_p2p_infra/`: P2P infra mailbox/peer services.
 - `deploy/`: Dockerfiles, compose, entrypoints, infra assets.
 - `relays/`: shared relay directory (`relays.json`) and contribution guide.
@@ -78,6 +79,11 @@ flutter run
 - `docs/it/`: Italian counterparts of every document.
 - `docs/audit/`: historical audit reports and remediation plans.
 - `docs/openapi.yaml`: OpenAPI 3.1 specification for core and relay.
+- `docs/media_codec.md`: media codec/compression policy, previews and call profiles.
+- `docs/p2p_reference_review.md`: P2P call/chat/screen-sharing architecture
+  review and adoption options against a reference open-source P2P suite.
+- `docs/p2p_implementation_plan.md`: phased implementation plan (TURN per user,
+  Android screen sharing, direct signalling, conference, handover, revocation).
 - `docs/relay_directory.md`: shared relay directory, latency ranking and discovery.
 - `docs/promotion.md`: launch kit for directories, fediverse presence and post templates.
 - `docs/website.md`: generated public site, build, deploy and checks.
@@ -117,6 +123,7 @@ flutter run
 - `crates/fedi3_core/`: local core (AP, P2P, storage, HTTP, FFI bridge).
 - `crates/fedi3_relay/`: relay service, media storage, relay mesh.
 - `crates/fedi3_protocol/`: protocol types and shared models.
+- `crates/fedi3_media/`: media codec/compression shared by core and relay.
 - `crates/fedi3_p2p_infra/`: P2P mailbox and infra services.
 
 ### Flutter

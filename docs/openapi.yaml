@@ -247,6 +247,11 @@ paths:
         Core: token interno. Relay: Bearer dell'utente; quota prenotata
         atomicamente prima dello storage. Content-Type deve corrispondere
         al contenuto; SVG non è accettato. X-Filename fornisce l'estensione.
+        Le immagini passano dal codec condiviso: WebP lossless per PNG/GIF/WebP
+        statiche, JPEG qualità 92 se più piccolo, ridimensionamento oltre 4096
+        px, blurhash e anteprima derivata. Audio/video mantengono il codec
+        efficiente originale. La risposta può includere `width`, `height` e
+        `blurhash`.
       security:
         - internalToken: []
         - relayToken: []
@@ -277,6 +282,56 @@ paths:
           description: MIME non supportato o firma del file non corrispondente
         '502':
           description: Storage non disponibile; prenotazione conservata se la pulizia non riesce
+  /users/{username}/media/{mediaId}/poster:
+    post:
+      tags: [core, relay]
+      summary: Carica il poster (primo frame) di un video
+      description: |
+        Core: token interno; salva `<stem>.thumb` accanto alla copia locale e
+        inoltra il poster al relay quando l'account rispecchia i media lì.
+        Relay: Bearer dell'utente; salva il poster nello storage come anteprima
+        derivata, senza modificare quota o metadati. Il corpo è un'immagine
+        JPEG/PNG/WebP generata dal client con il player. Il poster è poi servito
+        da `GET /users/{username}/media/{mediaId}?thumb=1`.
+      security:
+        - internalToken: []
+        - relayToken: []
+      parameters:
+        - $ref: '#/components/parameters/Username'
+        - name: mediaId
+          in: path
+          required: true
+          schema: {type: string}
+      requestBody:
+        required: true
+        content:
+          image/jpeg:
+            schema: {type: string, format: binary}
+          image/png:
+            schema: {type: string, format: binary}
+          image/webp:
+            schema: {type: string, format: binary}
+      responses:
+        '201':
+          description: Poster salvato come anteprima derivata
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: {type: string}
+                  thumb: {type: boolean}
+        '400':
+          description: Corpo vuoto o media id non valido
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '415':
+          description: Il corpo non è un'immagine riconosciuta
+        '502':
+          description: Storage del poster non disponibile
+
   /users/{username}/media/{mediaId}:
     get:
       tags: [core, relay]
@@ -288,6 +343,16 @@ paths:
           in: path
           required: true
           schema: {type: string}
+        - name: thumb
+          in: query
+          description: |
+            Restituisce l'anteprima derivata (`<stem>.thumb`) se disponibile,
+            con Content-Type rilevato dai magic bytes. Se manca risponde 404
+            senza trasmettere l'originale: per un video eviterebbe di scaricare
+            l'intero file solo per un poster. Il client ricade sull'originale
+            (immagini) o sul primo frame del player (video). I server non Fedi3
+            ignorano il parametro.
+          schema: {type: boolean, default: false}
         - name: Range
           in: header
           description: "Relay: un singolo intervallo bytes, anche suffisso"
@@ -2030,6 +2095,8 @@ components:
         type:
           type: string
           example: Image
+        id:
+          type: string
         mediaType:
           type: string
         url:
@@ -2037,6 +2104,18 @@ components:
           format: uri
         name:
           type: string
+        size:
+          type: integer
+          format: int64
+        width:
+          type: integer
+          minimum: 1
+        height:
+          type: integer
+          minimum: 1
+        blurhash:
+          type: string
+          description: Placeholder compatto per il caricamento progressivo
     Note:
       type: object
       required: [type, id, attributedTo, content, published]

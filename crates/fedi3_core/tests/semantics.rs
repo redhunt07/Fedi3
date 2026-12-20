@@ -817,6 +817,132 @@ async fn h05_valid_small_image_is_accepted() {
 }
 
 #[tokio::test]
+async fn h05_multi_pixel_image_gets_a_blurhash_preview() {
+    // Regression: the blurhash encoder requires RGBA bytes. Passing RGB bytes
+    // made it index past the buffer and panic for any image larger than 2 px.
+    let core = TestCore::new().unwrap();
+    let img = image::RgbImage::from_fn(4, 4, |x, y| {
+        image::Rgb([(x * 60) as u8, (y * 60) as u8, 128])
+    });
+    let mut png = Vec::new();
+    image::DynamicImage::ImageRgb8(img)
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .unwrap();
+    let resp = upload_media(&core, "grid.png", "image/png", png).await;
+    assert_eq!(resp.status(), StatusCode::CREATED);
+    let v: Value = serde_json::from_str(&resp.text().await.unwrap()).unwrap();
+    assert_eq!(v["width"], 4);
+    assert_eq!(v["height"], 4);
+    let blurhash = v["blurhash"].as_str().unwrap_or_default();
+    assert!(
+        !blurhash.is_empty(),
+        "a multi-pixel image must get a blurhash preview"
+    );
+}
+
+#[tokio::test]
+async fn h05_image_upload_exposes_a_derived_preview() {
+    let core = TestCore::new().unwrap();
+    let resp = upload_media(&core, "pixel.png", "image/png", pixel_png()).await;
+    assert_eq!(resp.status(), StatusCode::CREATED);
+    let v: Value = serde_json::from_str(&resp.text().await.unwrap()).unwrap();
+    let id = v["id"].as_str().unwrap().to_string();
+    let thumb = TestCore::client()
+        .get(core.url(&format!("/users/{}/media/{}?thumb=1", core.username, id)))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(thumb.status(), StatusCode::OK);
+    let content_type = thumb
+        .headers()
+        .get("content-type")
+        .and_then(|h| h.to_str().ok())
+        .unwrap_or_default();
+    assert!(content_type == "image/webp" || content_type == "image/jpeg");
+    let bytes = thumb.bytes().await.unwrap();
+    assert!(bytes.starts_with(b"RIFF") || bytes.starts_with(&[0xFF, 0xD8, 0xFF]));
+}
+
+fn pixel_jpeg() -> Vec<u8> {
+    let img = image::RgbImage::from_pixel(8, 8, image::Rgb([40u8, 120, 200]));
+    let mut out = Vec::new();
+    image::DynamicImage::ImageRgb8(img)
+        .write_to(
+            &mut std::io::Cursor::new(&mut out),
+            image::ImageFormat::Jpeg,
+        )
+        .unwrap();
+    out
+}
+
+fn fake_mp4() -> Vec<u8> {
+    let mut v = Vec::new();
+    v.extend_from_slice(&24u32.to_be_bytes());
+    v.extend_from_slice(b"ftypmp42");
+    v.extend_from_slice(&0u32.to_be_bytes());
+    v.extend_from_slice(b"mp42isom");
+    v
+}
+
+#[tokio::test]
+async fn video_poster_is_stored_and_served_as_preview() {
+    let core = TestCore::new().unwrap();
+    let upload = upload_media(&core, "clip.mp4", "video/mp4", fake_mp4()).await;
+    assert_eq!(upload.status(), StatusCode::CREATED);
+    let media: Value = upload.json().await.unwrap();
+    let id = media["id"].as_str().unwrap().to_string();
+    assert!(id.ends_with(".mp4"));
+
+    let missing = TestCore::client()
+        .get(core.url(&format!("/users/{}/media/{}?thumb=1", core.username, id)))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(
+        missing.status(),
+        StatusCode::NOT_FOUND,
+        "a video without a poster must not stream the whole file for ?thumb=1"
+    );
+
+    let poster = pixel_jpeg();
+    let stored = TestCore::client()
+        .post(core.url(&format!("/users/{}/media/{}/poster", core.username, id)))
+        .header("X-Fedi3-Internal", INTERNAL_TOKEN)
+        .header("Content-Type", "image/jpeg")
+        .body(poster.clone())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(stored.status(), StatusCode::CREATED);
+
+    let invalid = TestCore::client()
+        .post(core.url(&format!("/users/{}/media/{}/poster", core.username, id)))
+        .header("X-Fedi3-Internal", INTERNAL_TOKEN)
+        .header("Content-Type", "image/jpeg")
+        .body("not an image")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(invalid.status(), StatusCode::UNSUPPORTED_MEDIA_TYPE);
+
+    let thumb = TestCore::client()
+        .get(core.url(&format!("/users/{}/media/{}?thumb=1", core.username, id)))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(thumb.status(), StatusCode::OK);
+    assert_eq!(
+        thumb
+            .headers()
+            .get("content-type")
+            .and_then(|h| h.to_str().ok())
+            .unwrap_or_default(),
+        "image/jpeg"
+    );
+    assert_eq!(thumb.bytes().await.unwrap(), poster);
+}
+
+#[tokio::test]
 async fn media_only_reply_keeps_parent_and_uploaded_attachment_in_outbox() {
     let core = TestCore::new().unwrap();
     let upload = upload_media(&core, "reply.png", "image/png", pixel_png()).await;

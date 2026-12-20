@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 import '../core/core_http.dart';
@@ -107,15 +108,77 @@ class RelayCapabilities {
     }
   }
 
+  /// Last successful pool, keyed by relay and account. The relay may issue
+  /// time-limited credentials, so a cached pool is reused for a short window
+  /// only and refreshed on every new call after that.
+  static List<Map<String, dynamic>>? _cachedTurnPool;
+  static String? _cachedTurnPoolKey;
+  static DateTime? _cachedTurnPoolAt;
+  static const Duration _turnPoolCacheTtl = Duration(minutes: 5);
+
   static Future<List<Map<String, dynamic>>> turnPool(CoreConfig config) async {
-    try {
-      final response = await _request(config, 'turn', 'GET');
-      if (response.statusCode != 200) return [];
-      return parseTurnPool(jsonDecode(response.body));
-    } catch (_) {
-      // ICE still tries explicit operator configuration and the STUN defaults.
-      return [];
+    final key = '${config.relayWs}|${config.username}|${config.relayToken}';
+    final cachedAt = _cachedTurnPoolAt;
+    if (_cachedTurnPool != null &&
+        _cachedTurnPoolKey == key &&
+        cachedAt != null &&
+        DateTime.now().difference(cachedAt) < _turnPoolCacheTtl &&
+        _credentialsRemainValid(_cachedTurnPool!, DateTime.now())) {
+      return _cachedTurnPool!;
     }
+    for (var attempt = 0; attempt < 3; attempt++) {
+      try {
+        final response = await _request(config, 'turn', 'GET');
+        if (response.statusCode == 200) {
+          final pool = parseTurnPool(jsonDecode(response.body));
+          if (pool.isNotEmpty) {
+            _cachedTurnPool = pool;
+            _cachedTurnPoolKey = key;
+            _cachedTurnPoolAt = DateTime.now();
+            return pool;
+          }
+          debugPrint('Fedi3 TURN pool empty (attempt ${attempt + 1})');
+        } else {
+          debugPrint(
+              'Fedi3 TURN pool HTTP ${response.statusCode} (attempt ${attempt + 1})');
+          // A redirect or a client error will not improve by retrying.
+          if (response.statusCode != 429 && response.statusCode < 500) {
+            return const [];
+          }
+        }
+      } catch (e) {
+        debugPrint('Fedi3 TURN pool error (attempt ${attempt + 1}): $e');
+      }
+      if (attempt < 2) {
+        await Future<void>.delayed(const Duration(milliseconds: 400));
+      }
+    }
+    // ICE still tries explicit operator configuration and the STUN defaults.
+    return const [];
+  }
+
+  // TURN REST usernames are `<expiry>:<account>`. A relay can issue credentials
+  // with a shorter lifetime than our five-minute cache; refresh before expiry.
+  // Usernames without that prefix belong to the legacy static-credential pool.
+  static bool _credentialsRemainValid(
+      List<Map<String, dynamic>> pool, DateTime now) {
+    final deadline =
+        now.add(const Duration(seconds: 15)).millisecondsSinceEpoch ~/ 1000;
+    return pool.every((entry) {
+      final username = entry['username'] as String? ?? '';
+      final separator = username.indexOf(':');
+      if (separator <= 0) return true;
+      final expiry = int.tryParse(username.substring(0, separator));
+      return expiry == null || expiry > deadline;
+    });
+  }
+
+  /// Drops the cached pool (tests and account switches).
+  @visibleForTesting
+  static void resetTurnPoolCache() {
+    _cachedTurnPool = null;
+    _cachedTurnPoolKey = null;
+    _cachedTurnPoolAt = null;
   }
 
   static List<Map<String, dynamic>> parseTurnPool(Object? raw) {

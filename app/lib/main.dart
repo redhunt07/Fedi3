@@ -11,6 +11,7 @@ import 'package:path_provider/path_provider.dart';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:desktop_webview_window/desktop_webview_window.dart';
 import 'package:media_kit/media_kit.dart';
 
@@ -22,6 +23,7 @@ import 'core/fedi3_core.dart' show CorePowerMode;
 import 'l10n/gen/app_localizations.dart';
 import 'services/core_event_stream.dart';
 import 'services/call_activity_marker.dart';
+import 'services/desktop_tray.dart';
 import 'services/incoming_call_notifications.dart';
 import 'services/notification_service.dart';
 import 'services/relay_spool_poller.dart';
@@ -31,6 +33,18 @@ import 'services/telemetry_service.dart';
 Future<void> main(List<String> args) async {
   await runZonedGuarded(() async {
     WidgetsFlutterBinding.ensureInitialized();
+    // A frozen UI reports "not responding" without any clue. Logging only the
+    // frames that blew the budget points at the real culprit (build or raster)
+    // instead of guessing.
+    SchedulerBinding.instance.addTimingsCallback((timings) {
+      for (final t in timings) {
+        if (t.totalSpan.inMilliseconds >= 120) {
+          debugPrint('[frame] build=${t.buildDuration.inMilliseconds}ms '
+              'raster=${t.rasterDuration.inMilliseconds}ms '
+              'total=${t.totalSpan.inMilliseconds}ms');
+        }
+      }
+    });
     if (kDebugMode) debugPrint('[startup] binding ready');
     final headlessPush =
         Platform.isAndroid && args.contains('--unifiedpush-bg');
@@ -92,6 +106,23 @@ Future<void> main(List<String> args) async {
     };
 
     runApp(AppRoot(appState: appState));
+    // Desktop: closing the window hides the app in the tray, the core keeps
+    // running; the tray menu restores it or quits for real (stopping the core).
+    // The native tray is created only after the first frame: initializing it
+    // before runApp leaves the GTK window without a painted surface here.
+    // FEDI3_NO_TRAY=1 keeps the plain window for debugging the desktop shell.
+    if (Platform.environment['FEDI3_NO_TRAY'] != '1') {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        unawaited(DesktopTray.initialize(
+          locale: appState.prefs.flutterLocale,
+          onQuit: () async {
+            try {
+              await appState.stopCore().timeout(const Duration(seconds: 20));
+            } catch (_) {}
+          },
+        ));
+      });
+    }
   }, (error, stack) {
     TelemetryService.record(
       'zone_error',

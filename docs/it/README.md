@@ -38,8 +38,11 @@ I rapporti storici in [`audit/`](audit/) possono conservare solo la lingua origi
 - [Modello di decentralizzazione](decentralization.md)
 - [Rete P2P](p2p_network.md)
 - [Resilienza della rete](network_resilience.md)
+- [Revisione dello stack P2P: chiamate, chat, condivisione schermo](p2p_reference_review.md)
+- [Piano di implementazione P2P](p2p_implementation_plan.md)
 - [Push-forward receipts](push_forward_receipts.md)
 - [Interoperabilità](interop.md)
+- [Codec e compressione dei media](media_codec.md)
 - [Compatibilità di protocollo](../../PROTOCOL_COMPATIBILITY.md)
 
 ## Client

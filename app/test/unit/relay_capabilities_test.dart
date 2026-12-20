@@ -8,7 +8,10 @@ import '../support/fake_http.dart';
 import '../support/test_config.dart';
 
 void main() {
-  tearDown(CoreHttp.reset);
+  tearDown(() {
+    RelayCapabilities.resetTurnPoolCache();
+    CoreHttp.reset();
+  });
 
   test('TURN operators keep distinct credentials for each native ICE URL', () {
     final pool = RelayCapabilities.parseTurnPool([
@@ -48,6 +51,69 @@ void main() {
     expect(client.requests.single.url.host, 'relay.example');
     expect(client.requests.single.headers['Authorization'],
         'Bearer ${cfg.relayToken}');
+  });
+
+  test('TURN provisioning retries transient relay failures', () async {
+    final client =
+        FakeHttpClient(defaultResponse: FakeHttpResponse(statusCode: 503));
+    CoreHttp.useTestClient(client);
+    final cfg = buildTestConfig().copyWith(relayWs: 'wss://relay.example');
+    expect(await RelayCapabilities.turnPool(cfg), isEmpty);
+    expect(client.requests, hasLength(3));
+  });
+
+  test('TURN provisioning caches a successful pool for the session', () async {
+    final client = FakeHttpClient();
+    client.json('GET', '/_fedi3/relay/turn/alice', [
+      {
+        'urls': ['turn:relay.example:3478?transport=udp'],
+        'username': 'relay',
+        'credential': 'secret',
+      }
+    ]);
+    CoreHttp.useTestClient(client);
+    final cfg = buildTestConfig().copyWith(relayWs: 'wss://relay.example');
+    final first = await RelayCapabilities.turnPool(cfg);
+    final second = await RelayCapabilities.turnPool(cfg);
+    expect(first, hasLength(1));
+    expect(second, first);
+    expect(client.requests, hasLength(1));
+  });
+
+  test('TURN cache refreshes credentials close to their expiry', () async {
+    final client = FakeHttpClient();
+    final expiry =
+        DateTime.now().add(const Duration(seconds: 5)).millisecondsSinceEpoch ~/
+            1000;
+    client.json('GET', '/_fedi3/relay/turn/alice', [
+      {
+        'urls': ['turn:relay.example:3478'],
+        'username': '$expiry:alice',
+        'credential': 'short-lived'
+      }
+    ]);
+    CoreHttp.useTestClient(client);
+    final cfg = buildTestConfig().copyWith(relayWs: 'wss://relay.example');
+    await RelayCapabilities.turnPool(cfg);
+    await RelayCapabilities.turnPool(cfg);
+    expect(client.requests, hasLength(2));
+  });
+
+  test('TURN cache refreshes after account credentials change', () async {
+    final client = FakeHttpClient();
+    client.json('GET', '/_fedi3/relay/turn/alice', [
+      {
+        'urls': ['turn:relay.example:3478'],
+        'username': 'static',
+        'credential': 'secret'
+      }
+    ]);
+    CoreHttp.useTestClient(client);
+    final cfg = buildTestConfig().copyWith(relayWs: 'wss://relay.example');
+    await RelayCapabilities.turnPool(cfg);
+    await RelayCapabilities.turnPool(
+        cfg.copyWith(relayToken: 'replacement-token-1234'));
+    expect(client.requests, hasLength(2));
   });
 
   test('push registration sends only provider and opaque device token',

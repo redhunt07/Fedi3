@@ -29,6 +29,18 @@ connessione al nodo annunciato. Gli indirizzi LAN, loopback, DNS e riservati non
 vengono propagati via PEX; i bootstrap configurati e i contatti appresi
 direttamente possono invece usare DNS e indirizzi LAN.
 
+I peer Fedi3 conosciuti e persistiti da sessioni precedenti sono usati anche
+come seed di bootstrap della DHT privata, così la discovery non dipende da un
+singolo bootstrap configurato (il relay). Il nodo conserva e serve localmente i
+propri record di discovery (modalità server Kademlia).
+
+I record di discovery applicativi (`/fedi3/peer/<peer_id>` e
+`/fedi3/did/<did>`) sono firmati con la chiave RSA dell'account, hanno una
+scadenza esplicita di dieci minuti e vengono rifiutati alla lettura se firma,
+identità o scadenza non corrispondono. I record senza firma (v1, client più
+vecchi) sono ancora accettati come legacy. Il record DHT porta la stessa
+scadenza, così le voci stantie scompaiono dalla rete.
+
 Gli annunci provano il controllo del Peer ID, non la titolarità di un account
 ActivityPub. Non contengono account, chat, credenziali o chiavi private. Gli
 indirizzi pubblici e il Peer ID sono visibili ai partecipanti alla discovery.

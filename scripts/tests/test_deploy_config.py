@@ -67,11 +67,19 @@ def main():
         assert relay['FEDI3_RELAY_PG_USER'] == pg['POSTGRES_USER']
         assert relay['FEDI3_RELAY_PG_DB'] == pg['POSTGRES_DB']
         turn = config(files[1])['coturn']
+        # The turn entrypoint is a shell that reads its settings from the
+        # container environment at runtime, so the contract is the exact env
+        # key set plus the external IP reaching the command through env
+        # substitution (the literal value no longer appears in the command).
+        turn_env = {'TURN_PORT', 'TURN_SECRET', 'TURN_REALM', 'TURN_EXTERNAL_IP',
+                    'TURN_MIN_PORT', 'TURN_MAX_PORT', 'TURN_USER', 'TURN_PASS'}
         for service in (root['turn'], turn):
             assert not service['image'].endswith(':latest')
-            assert set(service['environment']) == {'TURN_PORT'}
+            assert set(service['environment']) == turn_env
+            assert service['environment']['TURN_EXTERNAL_IP'] == '198.51.100.1'
             assert str(service['mem_limit']) not in ('0', '') and service['healthcheck']['test']
-            assert '--external-ip=198.51.100.1' in service['command']
+            command = ' '.join(service['command'])
+            assert '--external-ip' in command and 'TURN_EXTERNAL_IP' in command
         p2p = config(files[2])['fedi3_p2p_infra']
         for key in ['FEDI3_P2P_EXTERNAL_ADDR', 'FEDI3_P2P_PEER_ID_FILE',
                     'FEDI3_P2P_RELAY_MAX_CIRCUITS', 'FEDI3_P2P_RELAY_MAX_CIRCUITS_PER_PEER',

@@ -1979,6 +1979,7 @@ class _AttachmentsGrid extends StatelessWidget {
         onOpen: () => onOpen(attachments.indexOf(a)),
         autoplay: autoplay,
         muted: muted,
+        poster: true,
       );
     }
 
@@ -2001,6 +2002,7 @@ class _AttachmentsGrid extends StatelessWidget {
                 onOpen: () => onOpen(attachments.indexOf(display[i])),
                 autoplay: autoplay,
                 muted: muted,
+                poster: true,
               ),
               if (i == display.length - 1 && items.length > display.length)
                 Container(

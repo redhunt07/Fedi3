@@ -103,6 +103,8 @@ pub struct ApState {
     pub inbox_limiter: Arc<Mutex<HashMap<String, RateState>>>,
     /// Maximum accepted request body size (bytes), shared with the axum body limit.
     pub max_body_bytes: usize,
+    /// Conference signalling and SFU host (`p2p.conference_enable`).
+    pub conference: Arc<crate::conference::ConferenceManager>,
 }
 
 #[derive(Clone, Debug)]
@@ -263,6 +265,12 @@ pub async fn handle_request(state: &ApState, req: Request<Body>) -> Response<Bod
         ("POST", p) if p == format!("/users/{}/media", state.cfg.username) => {
             media_upload(state, req).await
         }
+        ("POST", p)
+            if p.starts_with(&format!("/users/{}/media/", state.cfg.username))
+                && p.ends_with("/poster") =>
+        {
+            media_poster(state, req).await
+        }
         ("GET", p) if p.starts_with(&format!("/users/{}/media/", state.cfg.username)) => {
             media_get(state, req).await
         }
@@ -403,6 +411,13 @@ pub async fn handle_request(state: &ApState, req: Request<Body>) -> Response<Bod
         ("GET", "/_fedi3/chat/search") => chat_search_all_get(state, req).await,
         ("POST", "/_fedi3/chat/call/signal") => chat_call_signal_post(state, req).await,
         ("GET", "/_fedi3/chat/call/signals") => chat_call_signals_get(state, req).await,
+        ("GET", "/_fedi3/conference/state") => conference_state_get(state, req).await,
+        ("GET", "/_fedi3/conference/poll") => conference_poll_get(state, req).await,
+        ("POST", "/_fedi3/conference/start") => conference_start_post(state, req).await,
+        ("POST", "/_fedi3/conference/join") => conference_join_post(state, req).await,
+        ("POST", "/_fedi3/conference/answer") => conference_answer_post(state, req).await,
+        ("POST", "/_fedi3/conference/candidate") => conference_candidate_post(state, req).await,
+        ("POST", "/_fedi3/conference/leave") => conference_leave_post(state, req).await,
         ("GET", "/_fedi3/chat/thread/search") => chat_thread_search_get(state, req).await,
         ("GET", "/_fedi3/chat/thread/pin") => chat_thread_pin_get(state, req).await,
         ("POST", "/_fedi3/chat/thread/pin") => chat_thread_pin_post(state, req).await,
@@ -875,32 +890,59 @@ async fn media_upload(state: &ApState, req: Request<Body>) -> Response<Body> {
             .unwrap_or_else(|| "application/octet-stream".to_string())
     });
 
-    // H-05: magic-byte validation and bounded decoding before the bytes are persisted.
-    let decoded_image = if effective_media_type
-        .to_ascii_lowercase()
-        .starts_with("image/")
-    {
-        if !media_store::is_supported_image(&bytes) {
-            return simple(
-                StatusCode::UNSUPPORTED_MEDIA_TYPE,
-                "unsupported or non-image payload",
-            );
-        }
-        match media_store::decode_image_limited(&bytes) {
-            Ok(img) => Some(img),
-            Err(e) => {
+    // H-05 + media codec: every image is validated, decoded with bounded limits and
+    // re-encoded only when that saves space without degrading the media. Audio and
+    // video are sniffed and kept byte-for-byte (they are already compressed by the
+    // capture stack), so the codec policy never introduces generation loss.
+    let sniffed = fedi3_media::sniff(&bytes, Some(&effective_media_type));
+    let mut image_output: Option<fedi3_media::ImageOutput> = None;
+    if sniffed.kind == fedi3_media::MediaKind::Image && !fedi3_media::is_bmff_image(&bytes) {
+        let payload = bytes.clone();
+        let opts = fedi3_media::ImageOptions::default();
+        match tokio::task::spawn_blocking(move || fedi3_media::encode_image(&payload, None, &opts))
+            .await
+        {
+            Ok(Ok(encoded)) => image_output = Some(encoded),
+            Ok(Err(e)) => {
                 return simple(
                     StatusCode::UNSUPPORTED_MEDIA_TYPE,
-                    &format!("image decode failed: {e}"),
+                    &format!("image codec failed: {e}"),
+                )
+            }
+            Err(e) => {
+                return simple(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    &format!("image codec task failed: {e}"),
                 )
             }
         }
-    } else {
-        None
+    }
+
+    let (upload_bytes, upload_filename, upload_content_type) = match image_output.as_ref() {
+        Some(encoded) => {
+            let stem = std::path::Path::new(&filename)
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .filter(|s| !s.is_empty())
+                .unwrap_or("upload");
+            (
+                encoded.bytes.clone(),
+                format!("{stem}.{}", encoded.ext),
+                Some(encoded.mime.clone()),
+            )
+        }
+        None => (bytes.clone(), filename.clone(), content_type.clone()),
     };
 
     let saved = if should_mirror_to_relay(state) {
-        match relay_upload_and_cache(state, &filename, content_type.as_deref(), &bytes).await {
+        match relay_upload_and_cache(
+            state,
+            &upload_filename,
+            upload_content_type.as_deref(),
+            &upload_bytes,
+        )
+        .await
+        {
             Ok(v) => v,
             Err(e) => {
                 warn!("relay mirror failed: {e:#}");
@@ -909,9 +951,9 @@ async fn media_upload(state: &ApState, req: Request<Body>) -> Response<Body> {
                     .save_upload(
                         &state.cfg.username,
                         &state.cfg.public_base_url,
-                        &filename,
-                        content_type.as_deref(),
-                        &bytes,
+                        &upload_filename,
+                        upload_content_type.as_deref(),
+                        &upload_bytes,
                     )
                     .await
                 {
@@ -928,9 +970,9 @@ async fn media_upload(state: &ApState, req: Request<Body>) -> Response<Body> {
             .save_upload(
                 &state.cfg.username,
                 &state.cfg.public_base_url,
-                &filename,
-                content_type.as_deref(),
-                &bytes,
+                &upload_filename,
+                upload_content_type.as_deref(),
+                &upload_bytes,
             )
             .await
         {
@@ -939,13 +981,28 @@ async fn media_upload(state: &ApState, req: Request<Body>) -> Response<Body> {
         }
     };
 
-    let mut response = saved.response.clone();
-    if let Some(img) = decoded_image.as_ref() {
-        response.width = Some(img.width());
-        response.height = Some(img.height());
-        if response.blurhash.is_none() {
-            response.blurhash = compute_blurhash(img);
+    // The derived preview lives next to the local copy and is served with
+    // `?thumb=1` by the media route. Backends without a local copy (WebDAV)
+    // simply fall back to the original media URL.
+    if let (Some(encoded), Some(local_name)) = (image_output.as_ref(), saved.local_name.as_deref())
+    {
+        if let Some(thumb) = encoded.thumb.as_ref() {
+            let thumb_name = fedi3_media::thumbnail_key(local_name);
+            if media_store::is_valid_media_id(&thumb_name) {
+                let dir = media_store::media_dir(&state.data_dir);
+                let _ = std::fs::create_dir_all(&dir);
+                if let Err(e) = std::fs::write(dir.join(&thumb_name), &thumb.bytes) {
+                    warn!("failed to persist media preview {thumb_name}: {e}");
+                }
+            }
         }
+    }
+
+    let mut response = saved.response.clone();
+    if let Some(encoded) = image_output.as_ref() {
+        response.width = Some(encoded.width);
+        response.height = Some(encoded.height);
+        response.blurhash = encoded.blurhash.clone();
     }
 
     let me = canonical_actor_url(&state.cfg);
@@ -968,6 +1025,110 @@ async fn media_upload(state: &ApState, req: Request<Body>) -> Response<Body> {
         body,
     )
         .into_response()
+}
+
+async fn media_poster(state: &ApState, req: Request<Body>) -> Response<Body> {
+    let (parts, body) = req.into_parts();
+    if let Err(resp) = require_internal(state, &parts.headers) {
+        return resp;
+    }
+    let path = parts.uri.path().to_string();
+    let prefix = format!("/users/{}/media/", state.cfg.username);
+    let Some(rest) = path.strip_prefix(&prefix) else {
+        return simple(StatusCode::NOT_FOUND, "not found");
+    };
+    let Some(id) = rest.strip_suffix("/poster") else {
+        return simple(StatusCode::NOT_FOUND, "not found");
+    };
+    if !media_store::is_valid_media_id(id) {
+        return simple(StatusCode::BAD_REQUEST, "invalid media id");
+    }
+    if let Some(declared) = parts
+        .headers
+        .get(header::CONTENT_LENGTH)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.parse::<u64>().ok())
+    {
+        if declared > state.max_body_bytes as u64 {
+            return simple(StatusCode::PAYLOAD_TOO_LARGE, "body too large");
+        }
+    }
+    let bytes = match axum::body::to_bytes(body, state.max_body_bytes).await {
+        Ok(b) => b.to_vec(),
+        Err(_) => return simple(StatusCode::PAYLOAD_TOO_LARGE, "body too large"),
+    };
+    if bytes.is_empty() {
+        return simple(StatusCode::BAD_REQUEST, "empty poster");
+    }
+    let payload = bytes.clone();
+    let valid = tokio::task::spawn_blocking(move || {
+        fedi3_media::image_codec::decode_image_limited(&payload).is_ok()
+    })
+    .await
+    .unwrap_or(false);
+    if !valid {
+        return simple(StatusCode::UNSUPPORTED_MEDIA_TYPE, "poster is not an image");
+    }
+    let thumb_name = fedi3_media::thumbnail_key(id);
+    if !media_store::is_valid_media_id(&thumb_name) {
+        return simple(StatusCode::BAD_REQUEST, "invalid preview id");
+    }
+    let dir = media_store::media_dir(&state.data_dir);
+    let _ = std::fs::create_dir_all(&dir);
+    if let Err(e) = std::fs::write(dir.join(&thumb_name), &bytes) {
+        return simple(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &format!("store preview failed: {e}"),
+        );
+    }
+
+    // A relay-backed core keeps the local preview for its own `?thumb=1`
+    // route and forwards the poster to the relay that stores the original.
+    let relay_base = state.cfg.relay_base_url.as_deref().unwrap_or("").trim();
+    let relay_token = state.cfg.relay_token.as_deref().unwrap_or("").trim();
+    if state.post_delivery_mode != PostDeliveryMode::P2pOnly
+        && !relay_base.is_empty()
+        && !relay_token.is_empty()
+    {
+        let url = format!(
+            "{}/users/{}/media/{id}/poster",
+            relay_base.trim_end_matches('/'),
+            state.cfg.username
+        );
+        let mime = poster_mime(&bytes);
+        match state
+            .http
+            .post(url)
+            .header("Authorization", format!("Bearer {relay_token}"))
+            .header(header::CONTENT_TYPE, mime)
+            .body(bytes.clone())
+            .send()
+            .await
+        {
+            Ok(resp) if resp.status().is_success() => {}
+            Ok(resp) => warn!("relay poster upload failed: {}", resp.status()),
+            Err(e) => warn!("relay poster upload failed: {e:#}"),
+        }
+    }
+
+    (
+        StatusCode::CREATED,
+        [("Content-Type", "application/json; charset=utf-8")],
+        serde_json::json!({"id": id, "thumb": true}).to_string(),
+    )
+        .into_response()
+}
+
+fn poster_mime(bytes: &[u8]) -> &'static str {
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        "image/png"
+    } else if bytes.starts_with(b"\xff\xd8\xff") {
+        "image/jpeg"
+    } else if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") {
+        "image/webp"
+    } else {
+        "application/octet-stream"
+    }
 }
 
 fn should_mirror_to_relay(state: &ApState) -> bool {
@@ -1048,47 +1209,17 @@ async fn relay_upload_and_cache(
     })
 }
 
-fn compute_blurhash(img: &image::DynamicImage) -> Option<String> {
-    let mut rgb = img.to_rgb8();
-    let (mut w, mut h) = rgb.dimensions();
-    if w == 0 || h == 0 {
-        return None;
-    }
-    const MAX_DIM: u32 = 256;
-    if w > MAX_DIM || h > MAX_DIM {
-        let max_dim = w.max(h) as f32;
-        let scale = (max_dim / MAX_DIM as f32).max(1.0);
-        let new_w = ((w as f32) / scale).round().max(1.0) as u32;
-        let new_h = ((h as f32) / scale).round().max(1.0) as u32;
-        rgb = image::imageops::resize(&rgb, new_w, new_h, image::imageops::FilterType::Triangle);
-        w = new_w;
-        h = new_h;
-    }
-    // Keep CPU bounded for very large images.
-    if (w as u64).saturating_mul(h as u64) > 12_000_000 {
-        return None;
-    }
-    // blurhash expects pixels in RGB order.
-    let pixels = rgb.into_raw();
-    let expected = (w as usize).saturating_mul(h as usize).saturating_mul(3);
-    if pixels.len() != expected {
-        return None;
-    }
-
-    // `blurhash` has had occasional panics on some inputs; never crash the core due to a preview hash.
-    match std::panic::catch_unwind(|| blurhash::encode(4, 3, w, h, &pixels)) {
-        Ok(Ok(v)) => Some(v),
-        Ok(Err(_)) => None,
-        Err(_) => {
-            warn!(
-                w,
-                h,
-                bytes = pixels.len(),
-                "blurhash encode panicked; skipping"
-            );
-            None
-        }
-    }
+fn wants_thumbnail(query: Option<&str>) -> bool {
+    query
+        .map(|q| {
+            q.split('&').any(|pair| {
+                let mut it = pair.splitn(2, '=');
+                let key = it.next().unwrap_or("");
+                let value = it.next().unwrap_or("");
+                key == "thumb" && (value == "1" || value.eq_ignore_ascii_case("true"))
+            })
+        })
+        .unwrap_or(false)
 }
 
 async fn media_get(state: &ApState, req: Request<Body>) -> Response<Body> {
@@ -1099,6 +1230,29 @@ async fn media_get(state: &ApState, req: Request<Body>) -> Response<Body> {
     };
     if !media_store::is_valid_media_id(stored_name) {
         return simple(StatusCode::BAD_REQUEST, "invalid media id");
+    }
+
+    // Feed and chat tiles request the derived preview instead of the full
+    // original. A missing preview (remote media, WebDAV backend) falls through
+    // to the normal media path.
+    if wants_thumbnail(req.uri().query()) {
+        let thumb_name = fedi3_media::thumbnail_key(stored_name);
+        if media_store::is_valid_media_id(&thumb_name) {
+            if let Ok((thumb_bytes, _)) = media_store::load_media(&state.data_dir, &thumb_name) {
+                return (
+                    StatusCode::OK,
+                    [
+                        ("Content-Type", fedi3_media::thumbnail_mime(&thumb_bytes)),
+                        ("Cache-Control", "public, max-age=31536000, immutable"),
+                    ],
+                    thumb_bytes,
+                )
+                    .into_response();
+            }
+        }
+        // A preview request must not stream the full video: clients fall back
+        // to the original URL when the preview is genuinely absent.
+        return simple(StatusCode::NOT_FOUND, "no preview");
     }
 
     if let Ok(Some(item)) = state.social.get_media(stored_name) {
@@ -1801,6 +1955,21 @@ async fn net_metrics_prom(state: &ApState, req: Request<Body>) -> Response<Body>
         out.push_str("# TYPE fedi3_core_queue_dead counter\n");
         out.push_str(&format!("fedi3_core_queue_dead {}\n", stats.dead));
     }
+    out.push_str("# TYPE fedi3_core_chat_direct_total counter\n");
+    out.push_str(&format!(
+        "fedi3_core_chat_direct_total {}\n",
+        net.chat_direct_total.load(Ordering::Relaxed)
+    ));
+    out.push_str("# TYPE fedi3_core_chat_relay_total counter\n");
+    out.push_str(&format!(
+        "fedi3_core_chat_relay_total {}\n",
+        net.chat_relay_total.load(Ordering::Relaxed)
+    ));
+    out.push_str("# TYPE fedi3_core_chat_queued_total counter\n");
+    out.push_str(&format!(
+        "fedi3_core_chat_queued_total {}\n",
+        net.chat_queued_total.load(Ordering::Relaxed)
+    ));
     out.push_str("# TYPE fedi3_core_db_ok gauge\n");
     out.push_str(&format!("fedi3_core_db_ok {}\n", if db_ok { 1 } else { 0 }));
     (
@@ -10872,4 +11041,280 @@ mod request_origin_tests {
             Some("203.0.113.8")
         );
     }
+}
+
+// ---- Conference (SFU-lite) -------------------------------------------------
+
+/// Sends conference signals over the signed chat envelope, one per recipient.
+pub async fn send_conference_signals(
+    state: &ApState,
+    thread_id: &str,
+    outbound: Vec<crate::conference::Outbound>,
+) {
+    for signal in outbound {
+        let data = serde_json::json!({
+            "call_id": format!("urn:fedi3:chat:conf:{}", chat::random_id()),
+            "action": signal.wire.action,
+            "to": signal.to_actor,
+            "data": signal.wire,
+        });
+        let payload = chat::ChatPayload {
+            op: "call".to_string(),
+            text: Some(serde_json::to_string(&data).unwrap_or_default()),
+            reply_to: None,
+            message_id: Some(format!("urn:fedi3:chat:conf:{}", chat::random_id())),
+            status: None,
+            thread_id: Some(thread_id.to_string()),
+            attachments: None,
+            action: Some(signal.wire.action.clone()),
+            targets: Some(vec![signal.to_actor.clone()]),
+            members: None,
+            title: None,
+            reaction: None,
+        };
+        let envelope_id = format!("urn:fedi3:chat:msg:{}", chat::random_id());
+        let outcome =
+            dispatch_chat_payload_to_members(state, thread_id, &payload, &envelope_id).await;
+        if outcome.sent == 0 && outcome.queued == 0 {
+            warn!(
+                thread=%thread_id,
+                action=%signal.wire.action,
+                to=%signal.to_actor,
+                "conference signal not delivered"
+            );
+        }
+    }
+}
+
+#[derive(serde::Deserialize)]
+struct ConferenceStartReq {
+    thread_id: String,
+    #[serde(default)]
+    room_id: Option<String>,
+    #[serde(default)]
+    host_peer_id: Option<String>,
+    #[serde(default)]
+    members: Option<Vec<String>>,
+}
+
+async fn conference_start_post(state: &ApState, req: Request<Body>) -> Response<Body> {
+    let (parts, body) = req.into_parts();
+    if let Err(resp) = require_internal(state, &parts.headers) {
+        return resp;
+    }
+    let bytes = match axum::body::to_bytes(body, 64 * 1024).await {
+        Ok(b) => b.to_vec(),
+        Err(_) => return simple(StatusCode::BAD_REQUEST, "invalid body"),
+    };
+    let input: ConferenceStartReq = match serde_json::from_slice(&bytes) {
+        Ok(v) => v,
+        Err(_) => return simple(StatusCode::BAD_REQUEST, "invalid json"),
+    };
+    if input.thread_id.trim().is_empty() {
+        return simple(StatusCode::BAD_REQUEST, "missing thread_id");
+    }
+    let self_actor = local_actor(state);
+    let members = input.members.unwrap_or_else(|| {
+        state
+            .social
+            .list_chat_members(&input.thread_id)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(actor, _)| actor)
+            .collect()
+    });
+    if !members
+        .iter()
+        .any(|m| m.trim_end_matches('/') == self_actor.trim_end_matches('/'))
+    {
+        return simple(StatusCode::FORBIDDEN, "not a member");
+    }
+    let room_id = input
+        .room_id
+        .unwrap_or_else(|| format!("urn:fedi3:conference:{}", chat::random_id()));
+    match state
+        .conference
+        .start_host(
+            &input.thread_id,
+            &room_id,
+            input.host_peer_id.as_deref().unwrap_or_default(),
+            members,
+        )
+        .await
+    {
+        Ok(started) => {
+            send_conference_signals(state, &input.thread_id, started.outbound).await;
+            axum::Json(serde_json::json!({
+                "ok": true,
+                "room_id": started.room_id,
+                "offer": started.self_offer,
+            }))
+            .into_response()
+        }
+        Err(e) => simple(StatusCode::CONFLICT, &e.to_string()),
+    }
+}
+
+#[derive(serde::Deserialize)]
+struct ConferenceJoinReq {
+    thread_id: String,
+    room_id: String,
+    host_actor: String,
+    #[serde(default)]
+    host_peer_id: Option<String>,
+}
+
+async fn conference_join_post(state: &ApState, req: Request<Body>) -> Response<Body> {
+    let (parts, body) = req.into_parts();
+    if let Err(resp) = require_internal(state, &parts.headers) {
+        return resp;
+    }
+    let bytes = match axum::body::to_bytes(body, 64 * 1024).await {
+        Ok(b) => b.to_vec(),
+        Err(_) => return simple(StatusCode::BAD_REQUEST, "invalid body"),
+    };
+    let input: ConferenceJoinReq = match serde_json::from_slice(&bytes) {
+        Ok(v) => v,
+        Err(_) => return simple(StatusCode::BAD_REQUEST, "invalid json"),
+    };
+    if input.thread_id.trim().is_empty()
+        || input.room_id.trim().is_empty()
+        || input.host_actor.trim().is_empty()
+    {
+        return simple(StatusCode::BAD_REQUEST, "missing fields");
+    }
+    match state
+        .conference
+        .join(
+            &input.thread_id,
+            &input.room_id,
+            &input.host_actor,
+            input.host_peer_id.as_deref().unwrap_or_default(),
+        )
+        .await
+    {
+        Ok(outbound) => {
+            let sent = outbound.len();
+            send_conference_signals(state, &input.thread_id, outbound).await;
+            axum::Json(serde_json::json!({"ok": true, "sent": sent})).into_response()
+        }
+        Err(e) => simple(StatusCode::CONFLICT, &e.to_string()),
+    }
+}
+
+#[derive(serde::Deserialize)]
+struct ConferenceSdpReq {
+    #[serde(default)]
+    thread_id: Option<String>,
+    sdp: String,
+}
+
+async fn conference_answer_post(state: &ApState, req: Request<Body>) -> Response<Body> {
+    let (parts, body) = req.into_parts();
+    if let Err(resp) = require_internal(state, &parts.headers) {
+        return resp;
+    }
+    let bytes = match axum::body::to_bytes(body, 1024 * 1024).await {
+        Ok(b) => b.to_vec(),
+        Err(_) => return simple(StatusCode::BAD_REQUEST, "invalid body"),
+    };
+    let input: ConferenceSdpReq = match serde_json::from_slice(&bytes) {
+        Ok(v) => v,
+        Err(_) => return simple(StatusCode::BAD_REQUEST, "invalid json"),
+    };
+    match state.conference.app_answer(&input.sdp).await {
+        Ok(outbound) => {
+            let thread_id = match input.thread_id {
+                Some(t) => t,
+                None => current_conference_thread(state).await,
+            };
+            send_conference_signals(state, &thread_id, outbound).await;
+            axum::Json(serde_json::json!({"ok": true})).into_response()
+        }
+        Err(e) => simple(StatusCode::CONFLICT, &e.to_string()),
+    }
+}
+
+#[derive(serde::Deserialize)]
+struct ConferenceCandidateReq {
+    #[serde(default)]
+    thread_id: Option<String>,
+    candidate: serde_json::Value,
+}
+
+async fn conference_candidate_post(state: &ApState, req: Request<Body>) -> Response<Body> {
+    let (parts, body) = req.into_parts();
+    if let Err(resp) = require_internal(state, &parts.headers) {
+        return resp;
+    }
+    let bytes = match axum::body::to_bytes(body, 256 * 1024).await {
+        Ok(b) => b.to_vec(),
+        Err(_) => return simple(StatusCode::BAD_REQUEST, "invalid body"),
+    };
+    let input: ConferenceCandidateReq = match serde_json::from_slice(&bytes) {
+        Ok(v) => v,
+        Err(_) => return simple(StatusCode::BAD_REQUEST, "invalid json"),
+    };
+    match state.conference.app_candidate(input.candidate).await {
+        Ok(outbound) => {
+            let thread_id = match input.thread_id {
+                Some(t) => t,
+                None => current_conference_thread(state).await,
+            };
+            send_conference_signals(state, &thread_id, outbound).await;
+            axum::Json(serde_json::json!({"ok": true})).into_response()
+        }
+        Err(e) => simple(StatusCode::CONFLICT, &e.to_string()),
+    }
+}
+
+async fn conference_leave_post(state: &ApState, req: Request<Body>) -> Response<Body> {
+    let (parts, _body) = req.into_parts();
+    if let Err(resp) = require_internal(state, &parts.headers) {
+        return resp;
+    }
+    let thread_id = current_conference_thread(state).await;
+    let outbound = state.conference.leave().await;
+    send_conference_signals(state, &thread_id, outbound).await;
+    axum::Json(serde_json::json!({"ok": true})).into_response()
+}
+
+async fn conference_state_get(state: &ApState, req: Request<Body>) -> Response<Body> {
+    let (parts, _body) = req.into_parts();
+    if let Err(resp) = require_internal(state, &parts.headers) {
+        return resp;
+    }
+    axum::Json(state.conference.state_json().await).into_response()
+}
+
+/// Polls the conference: returns the local client's pending ICE candidates and
+/// pushes the host's candidates to the participants.
+async fn conference_poll_get(state: &ApState, req: Request<Body>) -> Response<Body> {
+    let (parts, _body) = req.into_parts();
+    if let Err(resp) = require_internal(state, &parts.headers) {
+        return resp;
+    }
+    let candidates = state.conference.take_app_candidates().await;
+    let mut outbound = state.conference.poll_candidates().await;
+    outbound.extend(state.conference.heartbeat().await);
+    outbound.extend(state.conference.evaluate_host_loss().await);
+    let thread_id = current_conference_thread(state).await;
+    send_conference_signals(state, &thread_id, outbound).await;
+    axum::Json(serde_json::json!({
+        "ok": true,
+        "state": state.conference.state_json().await,
+        "candidates": candidates,
+    }))
+    .into_response()
+}
+
+async fn current_conference_thread(state: &ApState) -> String {
+    state
+        .conference
+        .state_json()
+        .await
+        .get("thread_id")
+        .and_then(|v| v.as_str())
+        .unwrap_or_default()
+        .to_string()
 }

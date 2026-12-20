@@ -318,6 +318,16 @@ impl PeerBook {
             .collect()
     }
 
+    /// Known peers usable as Kademlia bootstrap seeds. Unlike `candidates`
+    /// this does not consume the reconnection backoff schedule.
+    pub(super) fn seed_candidates(&self, now: i64) -> Vec<(PeerId, Vec<String>)> {
+        self.peers
+            .iter()
+            .filter(|(_, p)| p.learned_at_ms >= now - CACHE_TTL_MS)
+            .map(|(id, p)| (*id, p.addrs.clone()))
+            .collect()
+    }
+
     pub(super) fn candidates(
         &mut self,
         now: i64,
@@ -564,6 +574,45 @@ mod tests {
             read_contacts(&mut input).await.unwrap_err().kind(),
             std::io::ErrorKind::InvalidData
         );
+    }
+
+    #[test]
+    fn seed_candidates_expose_known_peers_without_backoff() {
+        let now = 10 * CACHE_TTL_MS;
+        let own = identity::Keypair::generate_ed25519().public().to_peer_id();
+        let peer = identity::Keypair::generate_ed25519().public().to_peer_id();
+        let mut book = PeerBook {
+            path: PathBuf::from("/tmp/fedi3-seed-test.json"),
+            peers: HashMap::new(),
+            attempts: HashMap::new(),
+            own_peer: own,
+        };
+        book.peers.insert(
+            peer,
+            KnownPeer {
+                peer_id: peer.to_string(),
+                addrs: vec!["/ip4/203.0.113.7/tcp/4001".into()],
+                learned_at_ms: now,
+                last_success_ms: now,
+                contact: None,
+            },
+        );
+        let stale = identity::Keypair::generate_ed25519().public().to_peer_id();
+        book.peers.insert(
+            stale,
+            KnownPeer {
+                peer_id: stale.to_string(),
+                addrs: vec!["/ip4/203.0.113.8/tcp/4001".into()],
+                learned_at_ms: now - CACHE_TTL_MS - 1,
+                last_success_ms: now,
+                contact: None,
+            },
+        );
+        let seeds = book.seed_candidates(now);
+        assert_eq!(seeds.len(), 1);
+        assert_eq!(seeds[0].0, peer);
+        assert_eq!(seeds[0].1, vec!["/ip4/203.0.113.7/tcp/4001"]);
+        assert!(book.attempts.is_empty());
     }
 
     #[test]

@@ -8,7 +8,9 @@ import 'package:flutter/services.dart';
 
 import '../../l10n/l10n_ext.dart';
 import '../../services/link_preview_repository.dart';
+import '../../services/web_video_service.dart';
 import '../utils/open_url.dart';
+import 'fedi_media_player.dart';
 
 class LinkPreviewCard extends StatelessWidget {
   const LinkPreviewCard({super.key, required this.url});
@@ -29,6 +31,9 @@ class LinkPreviewCard extends StatelessWidget {
           return _skeleton(context, host: host, url: u);
         }
         if (p == null) return _fallback(host: host, url: u);
+        if (p.youtubeVideoId != null || (p.videoUrl ?? '').trim().isNotEmpty) {
+          return _VideoPreviewCard(preview: p);
+        }
 
         final title = p.title.isNotEmpty ? p.title : host;
         final desc = p.description;
@@ -193,6 +198,186 @@ class _CopyLinkButton extends StatelessWidget {
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text(context.l10n.copied)));
       },
+    );
+  }
+}
+
+class _VideoPreviewCard extends StatefulWidget {
+  const _VideoPreviewCard({required this.preview});
+
+  final LinkPreview preview;
+
+  @override
+  State<_VideoPreviewCard> createState() => _VideoPreviewCardState();
+}
+
+class _VideoPreviewCardState extends State<_VideoPreviewCard> {
+  WebVideoSource? _source;
+  bool _loading = false;
+  bool _failed = false;
+
+  Future<void> _start() async {
+    if (_source != null || _loading) return;
+    setState(() {
+      _loading = true;
+      _failed = false;
+    });
+    WebVideoSource? source;
+    if (widget.preview.youtubeVideoId != null) {
+      source = await WebVideoService.instance.resolve(widget.preview.url);
+    } else {
+      final stream = (widget.preview.videoUrl ?? '').trim();
+      if (stream.isNotEmpty) {
+        source = WebVideoSource(
+          streamUrl: stream,
+          posterUrl: widget.preview.imageUrl,
+          title: widget.preview.title,
+          provider: widget.preview.siteName,
+        );
+      }
+    }
+    if (!mounted) return;
+    setState(() {
+      _source = source;
+      _loading = false;
+      _failed = source == null;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final preview = widget.preview;
+    final poster = preview.imageUrl.trim();
+    final title = preview.title.isNotEmpty
+        ? preview.title
+        : (Uri.tryParse(preview.url)?.host ?? preview.url);
+    final provider = preview.siteName.isNotEmpty
+        ? preview.siteName
+        : (Uri.tryParse(preview.url)?.host ?? '');
+
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          AspectRatio(
+            aspectRatio: 16 / 9,
+            child: _source != null
+                ? FediMediaPlayer(
+                    url: _source!.streamUrl,
+                    autoplay: true,
+                    loop: false,
+                    fit: BoxFit.contain,
+                    showControls: true,
+                    posterUrl: _source!.posterUrl.isNotEmpty
+                        ? _source!.posterUrl
+                        : poster,
+                  )
+                : Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      if (poster.isNotEmpty)
+                        Image.network(
+                          poster,
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, __, ___) =>
+                              const ColoredBox(color: Colors.black),
+                        )
+                      else
+                        const ColoredBox(color: Colors.black),
+                      InkWell(
+                        onTap: _start,
+                        child: ColoredBox(
+                          color: Colors.black.withAlpha(70),
+                          child: Center(
+                            child: _loading
+                                ? const SizedBox(
+                                    width: 34,
+                                    height: 34,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: Colors.white,
+                                    ),
+                                  )
+                                : Icon(
+                                    _failed
+                                        ? Icons.error_outline
+                                        : Icons.play_circle_fill,
+                                    color: Colors.white,
+                                    size: 56,
+                                  ),
+                          ),
+                        ),
+                      ),
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        bottom: 0,
+                        child: Container(
+                          padding: const EdgeInsets.fromLTRB(12, 18, 48, 10),
+                          decoration: const BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [Colors.transparent, Colors.black87],
+                            ),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                title,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                              if (provider.isNotEmpty)
+                                Text(
+                                  provider,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    color: Colors.white70,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              if (_failed)
+                                TextButton(
+                                  onPressed: () => openUrlExternal(preview.url),
+                                  style: TextButton.styleFrom(
+                                    foregroundColor: Colors.white,
+                                    padding: EdgeInsets.zero,
+                                    minimumSize: const Size(0, 28),
+                                    tapTargetSize:
+                                        MaterialTapTargetSize.shrinkWrap,
+                                  ),
+                                  child: const Text('Apri nel browser'),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      Positioned(
+                        top: 4,
+                        right: 4,
+                        child: IconButton(
+                          tooltip: 'Open in browser',
+                          onPressed: () => openUrlExternal(preview.url),
+                          icon: const Icon(
+                            Icons.open_in_new,
+                            color: Colors.white,
+                            size: 20,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+          ),
+        ],
+      ),
     );
   }
 }

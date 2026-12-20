@@ -94,15 +94,28 @@ autenticati con il proprio token relay, tramite
 `GET /_fedi3/relay/turn/{username}` con `Cache-Control: no-store`.
 
 Quando non è montato alcun file di pool, il relay deriva un pool a singolo
-operatore da `FEDI3_RELAY_TURN_USERNAME`, `FEDI3_RELAY_TURN_CREDENTIAL`, un elenco
-opzionale `FEDI3_RELAY_TURN_URLS` e `FEDI3_RELAY_TURN_PORT` (predefinito 3478),
-usando l'host pubblico del relay. Compose li collega ai valori `TURN_USER`,
-`TURN_PASS` e `TURN_PORT` usati dal profilo `turn`, così abilitare coturn lo
-pubblica anche ai client. Una credenziale vuota disabilita il provisioning
-automatico. Rotazione e quote di allocazione restano responsabilità
-dell'operatore; usare credenziali con scope ristretto, mai un segreto
-amministrativo TURN. Non c'è creazione automatica di account commerciali o
-comunitari e nessuna garanzia implicita di disponibilità del servizio.
+operatore da `FEDI3_RELAY_TURN_URLS` e `FEDI3_RELAY_TURN_PORT` (predefinito
+3478), usando l'host pubblico del relay. Sono disponibili due modalità di
+credenziali:
+
+- **a scadenza (consigliata):** con `FEDI3_RELAY_TURN_SECRET` impostato, il
+  relay restituisce credenziali per account `<scadenza>:<utente>` più un valore
+  HMAC-SHA1, valide per `FEDI3_RELAY_TURN_TTL_SECS` (default 3600, limitato a
+  60..86400). coturn deve girare con `--use-auth-secret` e
+  `static-auth-secret`; in questa modalità i suoi account statici `--user` sono
+  ignorati. L'endpoint è rate limited e una credenziale divulgata smette di
+  funzionare alla scadenza.
+- **statica (legacy):** con il segreto vuoto, il relay pubblica la coppia
+  condivisa `FEDI3_RELAY_TURN_USERNAME`/`FEDI3_RELAY_TURN_CREDENTIAL` a tutti
+  gli utenti autenticati. Una credenziale vuota disabilita il provisioning
+  automatico.
+
+Compose collega questi valori a `TURN_SECRET`, `TURN_USER`, `TURN_PASS` e
+`TURN_PORT` usati dal profilo `turn`, così abilitare coturn lo pubblica anche ai
+client. Rotazione e quote di allocazione restano responsabilità dell'operatore;
+preferire la modalità a scadenza, mai un segreto amministrativo TURN. Non c'è
+creazione automatica di account commerciali o comunitari e nessuna garanzia
+implicita di disponibilità del servizio.
 
 La schermata di chiamata Flutter carica il pool una volta per chiamata e aggiunge
 ogni server con le proprie credenziali a ICE. Quando le credenziali ICE sono

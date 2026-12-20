@@ -18,6 +18,7 @@ class LinkPreview {
     required this.siteName,
     this.playerUrl,
     this.youtubeVideoId,
+    this.videoUrl,
   });
 
   final String url;
@@ -27,6 +28,10 @@ class LinkPreview {
   final String siteName;
   final String? playerUrl;
   final String? youtubeVideoId;
+
+  /// Direct stream URL scraped from the page (or the URL itself when it points
+  /// at a video file). YouTube links resolve it lazily in the player card.
+  final String? videoUrl;
 }
 
 class LinkPreviewRepository {
@@ -76,6 +81,21 @@ class LinkPreviewRepository {
       return summary ?? _youtubeFallback(url, ytId);
     }
 
+    // A direct video URL needs no page download; media_kit can open it.
+    if (_looksLikeVideoFile(uri.path)) {
+      final name = uri.pathSegments.isNotEmpty
+          ? Uri.decodeComponent(uri.pathSegments.last)
+          : url;
+      return LinkPreview(
+        url: url,
+        title: name,
+        description: '',
+        imageUrl: '',
+        siteName: uri.host,
+        videoUrl: url,
+      );
+    }
+
     http.Response resp;
     try {
       resp = await _client.get(
@@ -108,14 +128,21 @@ class LinkPreviewRepository {
         '';
     final imageUrl = _firstMeta(html, property: 'og:image') ?? '';
     final siteName = _firstMeta(html, property: 'og:site_name') ?? '';
+    final videoUrl = _videoUrlFromHtml(html, uri) ?? '';
 
-    if (title.isEmpty && description.isEmpty && imageUrl.isEmpty) return null;
+    if (title.isEmpty &&
+        description.isEmpty &&
+        imageUrl.isEmpty &&
+        videoUrl.isEmpty) {
+      return null;
+    }
     return LinkPreview(
       url: url,
       title: _decodeHtmlEntities(title).trim(),
       description: _decodeHtmlEntities(description).trim(),
       imageUrl: imageUrl.trim(),
       siteName: _decodeHtmlEntities(siteName).trim(),
+      videoUrl: videoUrl.isEmpty ? null : videoUrl,
     );
   }
 
@@ -202,6 +229,77 @@ class LinkPreviewRepository {
         if (id.isNotEmpty) return id;
       }
     }
+    return null;
+  }
+
+  static bool _looksLikeVideoFile(String path) {
+    final p = path.toLowerCase();
+    return p.endsWith('.mp4') ||
+        p.endsWith('.webm') ||
+        p.endsWith('.mov') ||
+        p.endsWith('.m4v') ||
+        p.endsWith('.ogv') ||
+        p.endsWith('.mkv') ||
+        p.endsWith('.m3u8') ||
+        p.endsWith('.mpd');
+  }
+
+  static String? _videoUrlFromHtml(String html, Uri base) {
+    String? resolve(String? raw) {
+      final value = raw?.trim() ?? '';
+      if (value.isEmpty) return null;
+      if (value.startsWith('//')) return '${base.scheme}:$value';
+      final parsed = Uri.tryParse(value);
+      if (parsed == null) return null;
+      final resolved = parsed.hasScheme ? parsed : base.resolveUri(parsed);
+      if (resolved.scheme != 'http' && resolved.scheme != 'https') return null;
+      return resolved.toString();
+    }
+
+    for (final key in const [
+      'og:video:secure_url',
+      'og:video:url',
+      'og:video',
+      'twitter:player:stream',
+    ]) {
+      final patterns = [
+        RegExp(
+          '<meta[^>]+(?:property|name)=["\']${RegExp.escape(key)}["\'][^>]*content=["\']([^"\']+)["\']',
+          caseSensitive: false,
+        ),
+        RegExp(
+          '<meta[^>]+content=["\']([^"\']+)["\'][^>]*(?:property|name)=["\']${RegExp.escape(key)}["\']',
+          caseSensitive: false,
+        ),
+      ];
+      for (final re in patterns) {
+        final m = re.firstMatch(html);
+        if (m != null) {
+          final resolved = resolve(m.group(1));
+          if (resolved != null) return resolved;
+        }
+      }
+    }
+
+    final videoSrc = RegExp(
+      '<video[^>]+src=["\']([^"\']+)["\']',
+      caseSensitive: false,
+    ).firstMatch(html);
+    if (videoSrc != null) {
+      final resolved = resolve(videoSrc.group(1));
+      if (resolved != null) return resolved;
+    }
+    final sourceSrc = RegExp(
+      '<source[^>]+src=["\']([^"\']+)["\']',
+      caseSensitive: false,
+    ).firstMatch(html);
+    if (sourceSrc != null) {
+      final resolved = resolve(sourceSrc.group(1));
+      if (resolved != null) return resolved;
+    }
+
+    final jsonLd = RegExp(r'"contentUrl"\s*:\s*"([^"]+)"').firstMatch(html);
+    if (jsonLd != null) return resolve(jsonLd.group(1));
     return null;
   }
 

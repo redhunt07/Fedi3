@@ -97,12 +97,15 @@ services:
       - FEDI3_RELAY_HTTP_POOL_IDLE_TIMEOUT_SECS=${FEDI3_RELAY_HTTP_POOL_IDLE_TIMEOUT_SECS:-90}
       - FEDI3_RELAY_HTTP_POOL_MAX_IDLE_PER_HOST=${FEDI3_RELAY_HTTP_POOL_MAX_IDLE_PER_HOST:-8}
       # TURN provisioning for calls: when no pool file is mounted, the relay
-      # publishes coturn credentials to authenticated clients. Empty credential
-      # disables automatic provisioning.
+      # publishes coturn credentials to authenticated clients. With
+      # FEDI3_RELAY_TURN_SECRET set they are time-limited and per user; empty
+      # secret keeps the legacy static TURN_USER/TURN_PASS pair.
       - FEDI3_RELAY_TURN_URLS=${FEDI3_RELAY_TURN_URLS:-}
       - FEDI3_RELAY_TURN_PORT=${TURN_PORT:-3478}
       - FEDI3_RELAY_TURN_USERNAME=${TURN_USER:-relay}
       - FEDI3_RELAY_TURN_CREDENTIAL=${TURN_PASS:-}
+      - FEDI3_RELAY_TURN_SECRET=${TURN_SECRET:-}
+      - FEDI3_RELAY_TURN_TTL_SECS=${FEDI3_RELAY_TURN_TTL_SECS:-3600}
       - HTTP_PROXY=${HTTP_PROXY:-}
       - HTTPS_PROXY=${HTTPS_PROXY:-}
       - NO_PROXY=${NO_PROXY:-}
@@ -318,29 +321,49 @@ services:
     mem_limit: 512m
     environment:
       - TURN_PORT=${TURN_PORT:-3478}
+      - TURN_SECRET=${TURN_SECRET:-}
+      # The shell entrypoint reads these at runtime, so they must be present in
+      # the container environment (compose substitution alone is not enough).
+      - TURN_REALM=${TURN_REALM:-}
+      - TURN_EXTERNAL_IP=${TURN_EXTERNAL_IP:-}
+      - TURN_MIN_PORT=${TURN_MIN_PORT:-49152}
+      - TURN_MAX_PORT=${TURN_MAX_PORT:-65535}
+      - TURN_USER=${TURN_USER:-relay}
+      - TURN_PASS=${TURN_PASS:-}
     healthcheck:
       test: ["CMD-SHELL", "turnutils_stunclient -p $$TURN_PORT 127.0.0.1 | grep -q 'UDP reflexive addr' "]
       interval: 30s
       timeout: 5s
       start_period: 15s
       retries: 3
+    # coturn accepts one auth mechanism at a time: TURN_SECRET switches to
+    # time-limited REST credentials (static --user accounts are then ignored);
+    # without it the legacy static account stays active.
+    entrypoint: ["/bin/sh", "-c"]
     command:
-      - "-n"
-      - "--log-file=stdout"
-      - "--fingerprint"
-      - "--no-cli"
-      - "--realm=${TURN_REALM:?set TURN_REALM in .env}"
-      - "--listening-port=${TURN_PORT:-3478}"
-      - "--listening-ip=0.0.0.0"
-      # Empty is accepted by coturn, but a public IP is required for clients
-      # behind NAT. scripts/install_server.sh detects and validates it.
-      - "--external-ip=${TURN_EXTERNAL_IP:-}"
-      - "--min-port=${TURN_MIN_PORT:-49152}"
-      - "--max-port=${TURN_MAX_PORT:-65535}"
-      - "--lt-cred-mech"
-      - "--user=${TURN_USER:-relay}:${TURN_PASS:?set TURN_PASS in .env}"
-      - "--no-tlsv1"
-      - "--no-tlsv1_1"
+      - |
+        set -eu
+        if [ -n "$${TURN_SECRET:-}" ]; then
+          auth="--use-auth-secret --static-auth-secret=$${TURN_SECRET}"
+        else
+          auth="--lt-cred-mech --user=$${TURN_USER:-relay}:$${TURN_PASS:?set TURN_PASS in .env}"
+        fi
+        # Publish the external address as its own local mapping: binding the
+        # relay sockets to 0.0.0.0 without it makes coturn reject peers that
+        # live on the relay's public IP (two allocations on the same server).
+        if [ -n "$${TURN_EXTERNAL_IP:-}" ]; then
+          ext="--external-ip=$${TURN_EXTERNAL_IP}/$${TURN_EXTERNAL_IP}"
+        else
+          ext=""
+        fi
+        exec turnserver -n --log-file=stdout --fingerprint --no-cli \
+          --realm="$${TURN_REALM:?set TURN_REALM in .env}" \
+          --listening-port="$${TURN_PORT:-3478}" \
+          --listening-ip=0.0.0.0 \
+          $${ext} \
+          --min-port="$${TURN_MIN_PORT:-49152}" \
+          --max-port="$${TURN_MAX_PORT:-65535}" \
+          $${auth} --no-tlsv1 --no-tlsv1_1
     logging: *default-logging
 
 volumes:

@@ -1,7 +1,7 @@
 name: fedi3
 description: Personal ActivityPub instance client (Flutter UI + Rust core)
 publish_to: "none"
-version: 0.12.7+6042
+version: 0.12.8+6043
 
 environment:
   # Keep the Dart language baseline; locked dependencies require Dart >=3.13.
@@ -48,6 +48,10 @@ dependencies:
   mobile_scanner: ^7.5.0
   material_ui: ^1.11.0
   cupertino_ui: ^1.1.6
+  youtube_explode_dart: ^3.1.0
+  visibility_detector: ^0.4.0+2
+  window_manager: ^0.7.0
+  tray_manager: ^0.9.0
 
 dev_dependencies:
   file_selector_platform_interface: ^2.7.0

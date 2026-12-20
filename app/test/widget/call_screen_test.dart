@@ -4,8 +4,11 @@ import 'dart:async';
 import 'package:fedi3/core/core_http.dart';
 import 'package:fedi3/ui/screens/call_screen.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, debugDefaultTargetPlatformOverride;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_webrtc/flutter_webrtc.dart';
 
 import '../support/fake_http.dart';
 import '../support/pump_app.dart';
@@ -172,6 +175,168 @@ void main() {
         lessThan(nativeCalls.indexOf('addCandidate')));
     // Receiving an SDP answer alone must not claim a connected media session.
     expect(find.text('Connecting…'), findsWidgets);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump();
+  });
+
+  testWidgets(
+      'Android video call exposes screen sharing and arms the projection service',
+      (tester) async {
+    await setUpPumpEnv(tester);
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final nativeCalls = <String>[];
+    final keepAliveCalls = <String>[];
+    final displayCapture = Completer<Map<String, dynamic>>();
+    for (final name in ['FlutterWebRTC.Event', 'FlutterWebRTC/Texture1']) {
+      messenger.setMockMethodCallHandler(
+          MethodChannel(name), (_) async => null);
+    }
+    messenger.setMockMethodCallHandler(
+        const MethodChannel('org.fedi3.client/keepalive'), (call) async {
+      keepAliveCalls.add(call.method);
+      return true;
+    });
+    messenger.setMockMethodCallHandler(
+        const MethodChannel('FlutterWebRTC.Method'), (call) async {
+      nativeCalls.add(call.method);
+      switch (call.method) {
+        case 'createVideoRenderer':
+          return {'textureId': 1};
+        case 'getUserMedia':
+          return {
+            'streamId': 'local-test',
+            'audioTracks': [
+              {'id': 'mic', 'label': 'Mic', 'kind': 'audio', 'enabled': true}
+            ],
+            'videoTracks': [
+              {'id': 'cam', 'label': 'Cam', 'kind': 'video', 'enabled': true}
+            ]
+          };
+        case 'getDisplayMedia':
+          return displayCapture.future;
+        case 'mediaStreamTrackSwitchCamera':
+          // Android returns the new facing direction: false is a successful
+          // switch to the rear camera, not a failure.
+          return false;
+        default:
+          return null;
+      }
+    });
+    addTearDown(() {
+      for (final channel in [
+        'FlutterWebRTC.Method',
+        'org.fedi3.client/keepalive',
+      ]) {
+        messenger.setMockMethodCallHandler(MethodChannel(channel), null);
+      }
+    });
+    final client =
+        FakeHttpClient(defaultResponse: FakeHttpResponse(body: '{"items":[]}'));
+    CoreHttp.useTestClient(client);
+    addTearDown(CoreHttp.reset);
+
+    await pumpScreen(
+        tester,
+        CallScreen(
+          appState: buildTestAppState(config: buildTestConfig()),
+          threadId: 'thread-screen',
+          title: 'Bob',
+          mediaType: 'video',
+        ));
+    await tester.pump();
+    final shareButton = find.byIcon(Icons.screen_share_rounded);
+    expect(shareButton, findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.cameraswitch_rounded));
+    await tester.pump();
+    expect(nativeCalls, contains('mediaStreamTrackSwitchCamera'));
+    expect(find.text('Could not switch the camera.'), findsNothing);
+    final localPreview = tester.widget<RTCVideoView>(find.byType(RTCVideoView));
+    expect(localPreview.mirror, isFalse);
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(shareButton);
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(keepAliveCalls, contains('startScreenShare'));
+    expect(nativeCalls, contains('getDisplayMedia'));
+    // A second tap while the OS consent dialog is pending must not create a
+    // second native capture session.
+    await tester.tap(shareButton);
+    await tester.pump();
+    expect(nativeCalls.where((m) => m == 'getDisplayMedia'), hasLength(1));
+    displayCapture.complete({
+      'streamId': 'screen-test',
+      'audioTracks': [],
+      'videoTracks': [
+        {'id': 'screen', 'label': 'Screen', 'kind': 'video', 'enabled': true}
+      ]
+    });
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(tester.takeException(), isNull);
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump();
+    expect(keepAliveCalls, contains('stopScreenShare'));
+  });
+
+  testWidgets('signal polling is a slow safety net, not a 400 ms heartbeat',
+      (tester) async {
+    await setUpPumpEnv(tester);
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    for (final name in ['FlutterWebRTC.Event', 'FlutterWebRTC/Texture1']) {
+      messenger.setMockMethodCallHandler(
+          MethodChannel(name), (_) async => null);
+    }
+    messenger.setMockMethodCallHandler(
+        const MethodChannel('FlutterWebRTC.Method'), (call) async {
+      switch (call.method) {
+        case 'createVideoRenderer':
+          return {'textureId': 1};
+        case 'getUserMedia':
+          return {
+            'streamId': 'local-test',
+            'audioTracks': [
+              {'id': 'mic', 'label': 'Mic', 'kind': 'audio', 'enabled': true}
+            ],
+            'videoTracks': []
+          };
+        default:
+          return null;
+      }
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(
+        const MethodChannel('FlutterWebRTC.Method'), null));
+    final client =
+        FakeHttpClient(defaultResponse: FakeHttpResponse(body: '{"items":[]}'));
+    CoreHttp.useTestClient(client);
+    addTearDown(CoreHttp.reset);
+
+    await pumpScreen(
+        tester,
+        CallScreen(
+          appState: buildTestAppState(config: buildTestConfig()),
+          threadId: 'thread-poll',
+          title: 'Bob',
+          mediaType: 'audio',
+        ));
+    await tester.pump();
+    final initial =
+        client.requestsFor('GET', '/_fedi3/chat/call/signals').length;
+    // 1.5 s of ringing: the old 400 ms timer produced three extra fetches.
+    for (var i = 0; i < 15; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    final extra =
+        client.requestsFor('GET', '/_fedi3/chat/call/signals').length - initial;
+    expect(extra, lessThanOrEqualTo(1));
     await tester.pumpWidget(const SizedBox());
     await tester.pump();
   });

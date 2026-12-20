@@ -2119,6 +2119,15 @@ class AppLocalizationsIt extends AppLocalizations {
   String get close => 'Chiudi';
 
   @override
+  String get trayShow => 'Apri Fedi3';
+
+  @override
+  String get trayQuit => 'Chiudi Fedi3';
+
+  @override
+  String get trayTooltip => 'Fedi3 resta in esecuzione in background';
+
+  @override
   String get composeVisibilityTitle => 'Visibilità';
 
   @override
@@ -2272,6 +2281,17 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get webrtcAutofill => 'Auto-popola ICE da relay';
+
+  @override
+  String get conferenceBadge =>
+      'Media instradati dall\'host · non cifrati end-to-end';
+
+  @override
+  String get conferenceSectionTitle => 'Conferenze scalabili (SFU)';
+
+  @override
+  String get conferenceSectionHint =>
+      'Le chiamate di gruppo instradano i media tramite l\'host invece di una mesh completa: meno upload, ma i media non sono cifrati end-to-end';
 
   @override
   String get webrtcIceUrlsLabel => 'WebRTC ICE URLs (una per riga)';

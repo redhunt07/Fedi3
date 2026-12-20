@@ -9,6 +9,7 @@ import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/core_api.dart';
+import '../../services/media_upload_service.dart';
 import '../../l10n/l10n_ext.dart';
 import '../../utils/mfm_codec.dart';
 
@@ -79,8 +80,11 @@ class _ReplyComposerState extends State<ReplyComposer> {
       final mediaIds = <String>[];
       for (final media in _media) {
         if (media.id == null) {
-          final response = await widget.api
-              .uploadMedia(bytes: media.bytes, filename: media.name);
+          final response = await MediaUploadService.upload(
+            widget.api,
+            bytes: media.bytes,
+            filename: media.name,
+          );
           final id = response['id']?.toString().trim() ?? '';
           if (id.isEmpty) throw StateError('Media upload returned no ID');
           media.id = id;

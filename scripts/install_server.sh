@@ -442,7 +442,7 @@ ensure_docker() {
   elif [[ $EUID -ne 0 ]]; then
     target_user="$USER"
   fi
-  if [[ -n "$target_user" ]] && ! id -nG "$target_user" | tr ' ' '\n' | grep -qx docker; then
+  if [[ -n "$target_user" ]] && ! id -nG "$target_user" | tr ' ' '\n' | grep -x docker >/dev/null; then
     as_root usermod -aG docker "$target_user" || true
     info "Added $target_user to the docker group (log out and back in to use docker without sudo)"
   fi
@@ -680,9 +680,9 @@ check_dns() {
 port_in_use() {
   local proto="$1" port="$2"
   if [[ "$proto" == "tcp" ]]; then
-    ss -ltnH 2>/dev/null | awk '{print $4}' | grep -qE "[:.]${port}$"
+    ss -ltnH 2>/dev/null | awk '{print $4}' | grep -E "[:.]${port}$" >/dev/null
   else
-    ss -lunH 2>/dev/null | awk '{print $4}' | grep -qE "[:.]${port}$"
+    ss -lunH 2>/dev/null | awk '{print $4}' | grep -E "[:.]${port}$" >/dev/null
   fi
 }
 
@@ -941,10 +941,10 @@ configure_firewall() {
   mapfile -t ports < <(firewall_ports)
 
   local ufw_active=0 firewalld_active=0
-  if command -v ufw >/dev/null 2>&1 && as_root ufw status 2>/dev/null | head -n1 | grep -qi "status: active"; then
+  if command -v ufw >/dev/null 2>&1 && as_root ufw status 2>/dev/null | awk 'NR == 1' | grep -i "status: active" >/dev/null; then
     ufw_active=1
   fi
-  if command -v firewall-cmd >/dev/null 2>&1 && as_root firewall-cmd --state 2>/dev/null | grep -q "running"; then
+  if command -v firewall-cmd >/dev/null 2>&1 && as_root firewall-cmd --state 2>/dev/null | grep "running" >/dev/null; then
     firewalld_active=1
   fi
 

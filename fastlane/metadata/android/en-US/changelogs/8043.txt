@@ -1,0 +1,1 @@
+Shared media pipeline, previews and playback controls; call/TURN improvements; optional host-routed conferences; desktop tray. Includes security updates. Existing Android debug certificate retained.

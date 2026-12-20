@@ -362,6 +362,92 @@ async fn media_upload_requires_token_and_rejects_html() {
 }
 
 #[tokio::test]
+async fn media_video_poster_is_served_as_preview() {
+    let relay = TestRelay::start().await;
+    relay.register("alice", &user_token()).await;
+    let bearer = format!("Bearer {}", user_token());
+    let mut mp4 = Vec::new();
+    mp4.extend_from_slice(&24u32.to_be_bytes());
+    mp4.extend_from_slice(b"ftypmp42");
+    mp4.extend_from_slice(&0u32.to_be_bytes());
+    mp4.extend_from_slice(b"mp42isom");
+    let upload = relay
+        .post_bytes_with(
+            "/users/alice/media",
+            &mp4,
+            &[
+                ("Content-Type", "video/mp4"),
+                ("X-Filename", "clip.mp4"),
+                ("Authorization", &bearer),
+            ],
+        )
+        .await;
+    assert_eq!(upload.status(), 201);
+    let value: Value = upload.json().await.unwrap();
+    let id = value["id"].as_str().unwrap().to_string();
+    assert!(id.ends_with(".mp4"));
+
+    let missing = relay.get(&format!("/users/alice/media/{id}?thumb=1")).await;
+    assert_eq!(missing.status(), 404);
+
+    let jpeg = B64.decode("/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAAIAAgDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDIooor68+VP//Z").unwrap();
+    let poster = relay
+        .post_bytes_with(
+            &format!("/users/alice/media/{id}/poster"),
+            &jpeg,
+            &[("Content-Type", "image/jpeg"), ("Authorization", &bearer)],
+        )
+        .await;
+    assert_eq!(poster.status(), 201);
+
+    let invalid = relay
+        .post_bytes_with(
+            &format!("/users/alice/media/{id}/poster"),
+            b"not an image",
+            &[("Content-Type", "image/jpeg"), ("Authorization", &bearer)],
+        )
+        .await;
+    assert_eq!(invalid.status(), 415);
+
+    let thumb = relay.get(&format!("/users/alice/media/{id}?thumb=1")).await;
+    assert_eq!(thumb.status(), 200);
+    assert_eq!(thumb.headers()["content-type"], "image/jpeg");
+    assert_eq!(thumb.bytes().await.unwrap(), jpeg);
+}
+
+#[tokio::test]
+async fn media_image_upload_serves_a_derived_preview() {
+    let relay = TestRelay::start().await;
+    relay.register("alice", &user_token()).await;
+    let bearer = format!("Bearer {}", user_token());
+    let png = B64
+        .decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==")
+        .unwrap();
+    let upload = relay
+        .post_bytes_with(
+            "/users/alice/media",
+            &png,
+            &[
+                ("Content-Type", "image/png"),
+                ("X-Filename", "pixel.png"),
+                ("Authorization", &bearer),
+            ],
+        )
+        .await;
+    assert_eq!(upload.status(), 201);
+    let value: Value = upload.json().await.unwrap();
+    let id = value["id"].as_str().unwrap().to_string();
+    assert!(value["width"].as_u64().unwrap() >= 1);
+    assert!(value["height"].as_u64().unwrap() >= 1);
+    assert!(!value["blurhash"].as_str().unwrap_or_default().is_empty());
+
+    let thumb = relay.get(&format!("/users/alice/media/{id}?thumb=1")).await;
+    assert_eq!(thumb.status(), 200);
+    assert_eq!(thumb.headers()["content-type"], "image/webp");
+    assert!(!thumb.bytes().await.unwrap().is_empty());
+}
+
+#[tokio::test]
 async fn media_upload_get_delete_roundtrip() {
     let relay = TestRelay::start().await;
     relay.register("alice", &user_token()).await;

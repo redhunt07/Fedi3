@@ -191,7 +191,7 @@ if [[ "$MODE" != "p2p" ]]; then
   [[ -f "/etc/nginx/conf.d/${DOMAIN}.conf" ]] || \
     die "Domain $DOMAIN is not configured in YunoHost; run: yunohost domain add $DOMAIN"
 
-  if ! as_root yunohost domain list 2>/dev/null | awk '{print $1}' | grep -qx "$DOMAIN"; then
+  if ! as_root yunohost domain list 2>/dev/null | awk '{print $1}' | grep -x "$DOMAIN" >/dev/null; then
     warn "Domain $DOMAIN is not listed by 'yunohost domain list'; verify it in the YunoHost admin"
   fi
 
@@ -257,8 +257,8 @@ if [[ "$MODE" != "p2p" ]]; then
   as_root mkdir -p "$NGINX_DIR"
   nginx_tmp="$(mktemp)"
   nginx_lua=0
-  if nginx -V 2>&1 | grep -qi lua \
-    || nginx -T 2>/dev/null | grep -qi lua \
+  if nginx -V 2>&1 | grep -i lua >/dev/null \
+    || nginx -T 2>/dev/null | grep -i lua >/dev/null \
     || [[ -f /usr/lib/nginx/modules/ngx_http_lua_module.so ]] \
     || [[ -f /usr/share/nginx/modules/ngx_http_lua_module.so ]]; then
     nginx_lua=1

@@ -1584,6 +1584,7 @@ async fn main() {
             get(account_sync::get_state).put(account_sync::put_state),
         )
         .route("/users/:user/media", post(media_upload))
+        .route("/users/:user/media/:id/poster", post(media_poster))
         .route(
             "/users/:user/media/:id",
             get(media_get).delete(media_delete),
@@ -3055,7 +3056,7 @@ async fn cleanup_pending_media_uploads(state: &AppState, cutoff: i64) -> Result<
         .expired_media_reservations(&state.media_cfg.backend, cutoff)
         .await?
     {
-        state.media_backend.delete(&item.storage_key).await?;
+        delete_media_blobs(state, &item.storage_key).await?;
         state.db.delete_media_item(&item.username, &item.id).await?;
     }
     Ok(())
@@ -3115,7 +3116,42 @@ async fn media_upload(
     if !media_type_allowed(media_type) || !media_signature_matches(media_type, &bytes) {
         return (StatusCode::UNSUPPORTED_MEDIA_TYPE, "unsupported media type").into_response();
     }
-    let id = generate_media_id(&ext);
+    // Shared media codec: images are re-encoded only when that saves space
+    // without visible loss and get a feed preview; audio/video keep their
+    // efficient codec byte-for-byte.
+    let sniffed = fedi3_media::sniff(&bytes, Some(media_type));
+    let mut encoded_image: Option<fedi3_media::ImageOutput> = None;
+    if sniffed.kind == fedi3_media::MediaKind::Image && !fedi3_media::is_bmff_image(&bytes) {
+        let payload = bytes.clone();
+        let opts = fedi3_media::ImageOptions::default();
+        match tokio::task::spawn_blocking(move || fedi3_media::encode_image(&payload, None, &opts))
+            .await
+        {
+            Ok(Ok(encoded)) => encoded_image = Some(encoded),
+            Ok(Err(e)) => {
+                // The signature already matched the declared image type. If a
+                // client sends a decodable-looking but corrupt payload, keep it
+                // unchanged (no preview) instead of rejecting the upload.
+                warn!("image codec skipped: {e:#}");
+            }
+            Err(e) => {
+                return (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    format!("image codec task failed: {e}"),
+                )
+                    .into_response()
+            }
+        }
+    }
+    let (stored_bytes, stored_type, ext) = match encoded_image.as_ref() {
+        Some(encoded) => (
+            Bytes::from(encoded.bytes.clone()),
+            encoded.mime.clone(),
+            encoded.ext.clone(),
+        ),
+        None => (bytes.clone(), media_type.to_string(), ext),
+    };
+    let id = generate_media_id(&safe_extension(&ext));
     let prefix = state.cfg.media_prefix.trim().trim_matches('/').to_string();
     let prefix = if prefix.is_empty() {
         String::new()
@@ -3128,8 +3164,8 @@ async fn media_upload(
         username: user.clone(),
         backend: state.media_cfg.backend.clone(),
         storage_key: storage_key.clone(),
-        media_type: media_type.to_string(),
-        size: bytes.len() as i64,
+        media_type: stored_type.clone(),
+        size: stored_bytes.len() as i64,
         created_at_ms: now_ms(),
     };
     match state
@@ -3148,19 +3184,23 @@ async fn media_upload(
     }
     let saved = match state
         .media_backend
-        .save_upload(&storage_key, media_type, &bytes)
+        .save_upload(&storage_key, &stored_type, &stored_bytes)
         .await
     {
-        Ok(saved) if saved.size == bytes.len() as u64 && saved.storage_key == storage_key => saved,
+        Ok(saved)
+            if saved.size == stored_bytes.len() as u64 && saved.storage_key == storage_key =>
+        {
+            saved
+        }
         _ => {
-            if state.media_backend.delete(&storage_key).await.is_ok() {
+            if delete_media_blobs(&state, &storage_key).await.is_ok() {
                 let _ = state.db.delete_media_item(&user, &id).await;
             }
             return (StatusCode::BAD_GATEWAY, "media storage failed").into_response();
         }
     };
     if !matches!(state.db.finish_media_upload(&item).await, Ok(true)) {
-        if state.media_backend.delete(&storage_key).await.is_ok() {
+        if delete_media_blobs(&state, &storage_key).await.is_ok() {
             let _ = state.db.delete_media_item(&user, &id).await;
         }
         return (
@@ -3169,14 +3209,35 @@ async fn media_upload(
         )
             .into_response();
     }
+    if let Some(thumb) = encoded_image
+        .as_ref()
+        .and_then(|encoded| encoded.thumb.as_ref())
+    {
+        let thumb_key = fedi3_media::thumbnail_key(&storage_key);
+        let thumb_bytes = Bytes::from(thumb.bytes.clone());
+        if let Err(e) = state
+            .media_backend
+            .save_upload(&thumb_key, &thumb.mime, &thumb_bytes)
+            .await
+        {
+            warn!(thumb_key, "failed to persist media preview: {e:#}");
+        }
+    }
     let (scheme, host) = origin_for_links_with_cfg(&state.cfg, &headers);
     let url = format!("{scheme}://{host}/users/{user}/media/{id}");
-    let body = serde_json::json!({
+    let mut body = serde_json::json!({
       "id": id,
       "url": url,
       "mediaType": saved.media_type,
       "size": saved.size
     });
+    if let Some(encoded) = encoded_image.as_ref() {
+        body["width"] = serde_json::json!(encoded.width);
+        body["height"] = serde_json::json!(encoded.height);
+        if let Some(blurhash) = encoded.blurhash.as_ref() {
+            body["blurhash"] = serde_json::json!(blurhash);
+        }
+    }
     (
         StatusCode::CREATED,
         [(
@@ -3186,6 +3247,82 @@ async fn media_upload(
         body.to_string(),
     )
         .into_response()
+}
+
+async fn media_poster(
+    State(state): State<AppState>,
+    Path((user, id)): Path<(String, String)>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    if !is_valid_username(&user) {
+        return (StatusCode::BAD_REQUEST, "invalid user").into_response();
+    }
+    if id.is_empty() || id.contains("..") || id.contains('/') || id.contains('\\') {
+        return (StatusCode::BAD_REQUEST, "invalid media id").into_response();
+    }
+    let Some(token) = bearer_token(&headers) else {
+        return (StatusCode::UNAUTHORIZED, "missing token").into_response();
+    };
+    let db = state.db.clone();
+    let ok = db.verify_user_token(&user, &token).await.unwrap_or(false);
+    let item = match db.get_media_item(&user, &id).await {
+        Ok(v) => v,
+        Err(_) => return (StatusCode::BAD_GATEWAY, "db error").into_response(),
+    };
+    drop(db);
+    if !ok {
+        return (StatusCode::UNAUTHORIZED, "invalid token").into_response();
+    }
+    let Some(item) = item else {
+        return (StatusCode::NOT_FOUND, "not found").into_response();
+    };
+    if body.is_empty() {
+        return (StatusCode::BAD_REQUEST, "empty poster").into_response();
+    }
+    let payload = body.clone();
+    let valid = tokio::task::spawn_blocking(move || {
+        fedi3_media::image_codec::decode_image_limited(&payload).is_ok()
+    })
+    .await
+    .unwrap_or(false);
+    if !valid {
+        return (StatusCode::UNSUPPORTED_MEDIA_TYPE, "poster is not an image").into_response();
+    }
+    let thumb_key = fedi3_media::thumbnail_key(&item.storage_key);
+    let mime = poster_mime(&body);
+    if let Err(e) = state
+        .media_backend
+        .save_upload(&thumb_key, mime, &body)
+        .await
+    {
+        return (
+            StatusCode::BAD_GATEWAY,
+            format!("preview storage failed: {e:#}"),
+        )
+            .into_response();
+    }
+    (
+        StatusCode::CREATED,
+        [(
+            http::header::CONTENT_TYPE,
+            "application/json; charset=utf-8",
+        )],
+        serde_json::json!({"id": id, "thumb": true}).to_string(),
+    )
+        .into_response()
+}
+
+fn poster_mime(bytes: &[u8]) -> &'static str {
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        "image/png"
+    } else if bytes.starts_with(b"\xff\xd8\xff") {
+        "image/jpeg"
+    } else if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") {
+        "image/webp"
+    } else {
+        "application/octet-stream"
+    }
 }
 
 async fn media_delete(
@@ -3215,7 +3352,7 @@ async fn media_delete(
     let Some(item) = item else {
         return (StatusCode::NOT_FOUND, "not found").into_response();
     };
-    if let Err(e) = state.media_backend.delete(&item.storage_key).await {
+    if let Err(e) = delete_media_blobs(&state, &item.storage_key).await {
         return (StatusCode::BAD_GATEWAY, format!("delete failed: {e:#}")).into_response();
     }
     let db = state.db.clone();
@@ -3225,9 +3362,34 @@ async fn media_delete(
     (StatusCode::OK, "deleted").into_response()
 }
 
+fn wants_thumbnail(query: Option<&str>) -> bool {
+    query
+        .map(|q| {
+            q.split('&').any(|pair| {
+                let mut it = pair.splitn(2, '=');
+                let key = it.next().unwrap_or("");
+                let value = it.next().unwrap_or("");
+                key == "thumb" && (value == "1" || value.eq_ignore_ascii_case("true"))
+            })
+        })
+        .unwrap_or(false)
+}
+
+/// Delete the stored blob together with its derived preview.
+///
+/// The original blob error is propagated (callers decide whether to retry);
+/// the preview is best-effort so a missing preview never blocks a deletion.
+async fn delete_media_blobs(state: &AppState, storage_key: &str) -> Result<()> {
+    state.media_backend.delete(storage_key).await?;
+    let thumb_key = fedi3_media::thumbnail_key(storage_key);
+    let _ = state.media_backend.delete(&thumb_key).await;
+    Ok(())
+}
+
 async fn media_get(
     State(state): State<AppState>,
     Path((user, id)): Path<(String, String)>,
+    OriginalUri(uri): OriginalUri,
     headers: HeaderMap,
 ) -> Response {
     if !is_valid_username(&user) {
@@ -3243,7 +3405,13 @@ async fn media_get(
             drop(db);
             let is_online = { state.tunnels.read().await.contains_key(&user) };
             if is_online {
-                let media_path = format!("/users/{user}/media/{id}");
+                // Preserve the preview request so a core that owns the media
+                // can answer it directly.
+                let media_path = if wants_thumbnail(uri.query()) {
+                    format!("/users/{user}/media/{id}?thumb=1")
+                } else {
+                    format!("/users/{user}/media/{id}")
+                };
                 let mut media_headers = HeaderMap::new();
                 for name in [
                     header::RANGE,
@@ -3271,6 +3439,56 @@ async fn media_get(
         Err(_) => return (StatusCode::BAD_GATEWAY, "db error").into_response(),
     };
     drop(db);
+    if wants_thumbnail(uri.query()) {
+        let thumb_key = fedi3_media::thumbnail_key(&item.storage_key);
+        if let Ok(body) = state.media_backend.load(&thumb_key, None).await {
+            if let Ok(bytes) = axum::body::to_bytes(body, 8 * 1024 * 1024).await {
+                let etag = format!("\"{}\"", token_hash_hex(&format!("{thumb_key}:thumb")));
+                let not_modified = headers
+                    .get(http::header::IF_NONE_MATCH)
+                    .and_then(|h| h.to_str().ok())
+                    .map(|value| {
+                        value
+                            .split(',')
+                            .any(|v| v.trim() == "*" || v.trim().trim_start_matches("W/") == etag)
+                    })
+                    .unwrap_or(false);
+                let mut out = HeaderMap::new();
+                out.insert(
+                    http::header::CONTENT_TYPE,
+                    HeaderValue::from_static(fedi3_media::thumbnail_mime(&bytes)),
+                );
+                out.insert(
+                    http::header::CACHE_CONTROL,
+                    HeaderValue::from_static("public, max-age=31536000, immutable"),
+                );
+                out.insert(
+                    http::header::ETAG,
+                    HeaderValue::from_str(&etag).expect("hex ETag"),
+                );
+                out.insert(
+                    http::header::X_CONTENT_TYPE_OPTIONS,
+                    HeaderValue::from_static("nosniff"),
+                );
+                out.insert(
+                    http::header::CONTENT_SECURITY_POLICY,
+                    HeaderValue::from_static("default-src 'none'; sandbox"),
+                );
+                if not_modified {
+                    return (StatusCode::NOT_MODIFIED, out, axum::body::Body::empty())
+                        .into_response();
+                }
+                out.insert(
+                    http::header::CONTENT_LENGTH,
+                    HeaderValue::from_str(&bytes.len().to_string()).expect("numeric length"),
+                );
+                return (StatusCode::OK, out, bytes).into_response();
+            }
+        }
+        // Never stream a full video for a preview request: the client falls
+        // back to the original URL when no preview was generated.
+        return (StatusCode::NOT_FOUND, "no preview").into_response();
+    }
     let size = item.size.max(0) as u64;
     let etag = format!(
         "\"{}\"",
@@ -8193,7 +8411,7 @@ async fn admin_delete_user(
                 )
                     .into_response();
             }
-            if state.media_backend.delete(&item.storage_key).await.is_err()
+            if delete_media_blobs(&state, &item.storage_key).await.is_err()
                 || state.db.delete_media_item(&user, &item.id).await.is_err()
             {
                 return (
@@ -10551,6 +10769,63 @@ mod tests {
             .await
             .unwrap()
             .is_empty());
+    }
+
+    #[tokio::test]
+    async fn media_thumbnail_route_serves_the_derived_preview() {
+        let (state, _dir) = test_state(test_cfg()).await;
+        state
+            .db
+            .create_user("alice", "test-user-token-123456")
+            .await
+            .unwrap();
+        let storage_key = "alice/pic.webp".to_string();
+        state
+            .media_backend
+            .save_upload(
+                &storage_key,
+                "image/webp",
+                &Bytes::from_static(b"original-image"),
+            )
+            .await
+            .unwrap();
+        let thumb = Bytes::from_static(b"RIFF\x00\x00\x00\x00WEBPpreview");
+        state
+            .media_backend
+            .save_upload(
+                &fedi3_media::thumbnail_key(&storage_key),
+                "image/webp",
+                &thumb,
+            )
+            .await
+            .unwrap();
+        let item = MediaItem {
+            id: "pic.webp".into(),
+            username: "alice".into(),
+            backend: "local".into(),
+            storage_key: storage_key.clone(),
+            media_type: "image/webp".into(),
+            size: 14,
+            created_at_ms: now_ms(),
+        };
+        assert_eq!(
+            state.db.reserve_media_item(&item, 100).await.unwrap(),
+            MediaReservation::Reserved
+        );
+        assert!(state.db.finish_media_upload(&item).await.unwrap());
+        let uri: axum::http::Uri = "/users/alice/media/pic.webp?thumb=1".parse().unwrap();
+        let response = media_get(
+            State(state.clone()),
+            Path(("alice".to_string(), "pic.webp".to_string())),
+            OriginalUri(uri),
+            hmap(&[]),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(response.into_body(), 1 << 20)
+            .await
+            .unwrap();
+        assert_eq!(&body[..], &thumb[..]);
     }
 
     #[tokio::test]

@@ -131,135 +131,17 @@ fn sanitized_ext(filename: &str) -> String {
         .to_ascii_lowercase()
 }
 
-/// H-05: hard cap on a single decoded image dimension.
-pub const MAX_IMAGE_DIM: u32 = 8192;
-/// H-05: hard cap on decoder allocations (guards decompression bombs).
-pub const MAX_IMAGE_ALLOC_BYTES: u64 = 512 * 1024 * 1024;
+/// H-05: image validation and bounded decoding live in the shared media
+/// codec crate so the core and the relay apply the same limits.
+pub use fedi3_media::image_codec::{decode_image_limited, MAX_IMAGE_ALLOC_BYTES, MAX_IMAGE_DIM};
 
 /// H-05: validate image magic bytes before handing the buffer to the decoder.
 pub fn is_supported_image(bytes: &[u8]) -> bool {
-    if bytes.len() >= 8 && bytes[0..8] == [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A] {
-        return true;
-    }
-    if bytes.len() >= 3 && bytes[0..3] == [0xFF, 0xD8, 0xFF] {
-        return true;
-    }
-    if bytes.len() >= 6 && (&bytes[0..6] == b"GIF87a" || &bytes[0..6] == b"GIF89a") {
-        return true;
-    }
-    if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
-        return true;
-    }
-    false
-}
-
-/// H-05: decode an image with strict dimension and allocation limits.
-///
-/// `ImageReader::decode` without limits can allocate hundreds of MB for a small compressed
-/// PNG; the limits here reject oversized images before decoding instead of OOMing the core.
-pub fn decode_image_limited(bytes: &[u8]) -> anyhow::Result<image::DynamicImage> {
-    let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes));
-    reader = reader.with_guessed_format().context("guess image format")?;
-    let mut limits = image::Limits::default();
-    limits.max_image_width = Some(MAX_IMAGE_DIM);
-    limits.max_image_height = Some(MAX_IMAGE_DIM);
-    limits.max_alloc = Some(MAX_IMAGE_ALLOC_BYTES);
-    reader.limits(limits);
-    reader.decode().context("decode image")
+    fedi3_media::sniff(bytes, None).kind == fedi3_media::MediaKind::Image
 }
 
 pub fn probe_image_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
-    // PNG: signature + IHDR
-    if bytes.len() >= 24 && &bytes[0..8] == b"\x89PNG\r\n\x1a\n" {
-        let w = u32::from_be_bytes(bytes[16..20].try_into().ok()?);
-        let h = u32::from_be_bytes(bytes[20..24].try_into().ok()?);
-        if w > 0 && h > 0 {
-            return Some((w, h));
-        }
-    }
-
-    // GIF: "GIF87a"/"GIF89a" little-endian width/height at offset 6.
-    if bytes.len() >= 10 && (&bytes[0..6] == b"GIF87a" || &bytes[0..6] == b"GIF89a") {
-        let w = u16::from_le_bytes(bytes[6..8].try_into().ok()?) as u32;
-        let h = u16::from_le_bytes(bytes[8..10].try_into().ok()?) as u32;
-        if w > 0 && h > 0 {
-            return Some((w, h));
-        }
-    }
-
-    // JPEG: scan for SOF0/SOF2 markers.
-    if bytes.len() >= 4 && bytes[0] == 0xFF && bytes[1] == 0xD8 {
-        let mut i = 2usize;
-        while i + 4 < bytes.len() {
-            if bytes[i] != 0xFF {
-                i += 1;
-                continue;
-            }
-            // Skip fill bytes 0xFF.
-            while i < bytes.len() && bytes[i] == 0xFF {
-                i += 1;
-            }
-            if i >= bytes.len() {
-                break;
-            }
-            let marker = bytes[i];
-            i += 1;
-
-            // Standalone markers without length.
-            if marker == 0xD9 || marker == 0xDA {
-                break;
-            }
-            if i + 2 > bytes.len() {
-                break;
-            }
-            let seg_len = u16::from_be_bytes(bytes[i..i + 2].try_into().ok()?) as usize;
-            if seg_len < 2 || i + seg_len > bytes.len() {
-                break;
-            }
-
-            // SOF0 (0xC0) / SOF2 (0xC2) contain dimensions.
-            if marker == 0xC0 || marker == 0xC2 {
-                if i + 7 >= bytes.len() {
-                    break;
-                }
-                let h = u16::from_be_bytes(bytes[i + 3..i + 5].try_into().ok()?) as u32;
-                let w = u16::from_be_bytes(bytes[i + 5..i + 7].try_into().ok()?) as u32;
-                if w > 0 && h > 0 {
-                    return Some((w, h));
-                }
-                break;
-            }
-            i += seg_len;
-        }
-    }
-
-    // WebP: "RIFF....WEBP" + chunk VP8X/VP8L/VP8.
-    if bytes.len() >= 30 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
-        // Look for VP8X chunk for extended dims.
-        let mut i = 12usize;
-        while i + 8 <= bytes.len() {
-            let chunk = &bytes[i..i + 4];
-            let size = u32::from_le_bytes(bytes[i + 4..i + 8].try_into().ok()?) as usize;
-            i += 8;
-            if i + size > bytes.len() {
-                break;
-            }
-            if chunk == b"VP8X" && size >= 10 && i + 10 <= bytes.len() {
-                // bytes[i+4..i+7] width-1 (24-bit LE), bytes[i+7..i+10] height-1
-                let w = (bytes[i + 4] as u32)
-                    | ((bytes[i + 5] as u32) << 8)
-                    | ((bytes[i + 6] as u32) << 16);
-                let h = (bytes[i + 7] as u32)
-                    | ((bytes[i + 8] as u32) << 8)
-                    | ((bytes[i + 9] as u32) << 16);
-                return Some((w + 1, h + 1));
-            }
-            // Chunks are padded to even size.
-            i += size + (size % 2);
-        }
-    }
-
-    None
+    fedi3_media::image_dimensions(bytes)
 }
 
 pub struct LocalFsMediaBackend {

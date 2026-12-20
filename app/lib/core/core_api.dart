@@ -1434,6 +1434,26 @@ class CoreApi {
     return _decodeMap(resp, 'media upload');
   }
 
+  /// Stores a first-frame poster for a video upload.
+  ///
+  /// The local core keeps a preview next to its media copy and forwards it to
+  /// the relay when the account mirrors media there.
+  Future<void> uploadMediaPoster({
+    required String mediaId,
+    required Uint8List bytes,
+  }) async {
+    final user = Uri.encodeComponent(config.username.trim());
+    final id = Uri.encodeComponent(mediaId);
+    final uri = _internal('/users/$user/media/$id/poster');
+    await _request(
+      method: 'POST',
+      uri: uri,
+      headers: {..._internalHeaders, 'Content-Type': 'image/jpeg'},
+      body: bytes,
+      okStatus: const {200, 201},
+    );
+  }
+
   Future<void> postNote({
     required String content,
     required bool public,
@@ -1590,6 +1610,140 @@ class CoreApi {
     });
   }
 
+  /// Starts a conference as host: the core creates the SFU and returns the
+  /// offer the local client must apply.
+  Future<ConferenceStart> startConference({
+    required String threadId,
+    String? roomId,
+    String? hostPeerId,
+    List<String>? members,
+  }) async {
+    final uri = _internal('/_fedi3/conference/start');
+    final resp = await _request(
+      method: 'POST',
+      uri: uri,
+      headers: _jsonHeaders,
+      body: jsonEncode({
+        'thread_id': threadId,
+        if (roomId != null && roomId.isNotEmpty) 'room_id': roomId,
+        if (hostPeerId != null && hostPeerId.isNotEmpty)
+          'host_peer_id': hostPeerId,
+        if (members != null && members.isNotEmpty) 'members': members,
+      }),
+      anySuccess: false,
+      okStatus: const {200},
+    );
+    final map = _decodeMap(resp, 'conference start');
+    return ConferenceStart(
+      roomId: map['room_id']?.toString() ?? '',
+      offer: map['offer']?.toString() ?? '',
+    );
+  }
+
+  /// Joins a conference hosted by another account.
+  Future<void> joinConference({
+    required String threadId,
+    required String roomId,
+    required String hostActor,
+    String? hostPeerId,
+  }) async {
+    final uri = _internal('/_fedi3/conference/join');
+    await _request(
+      method: 'POST',
+      uri: uri,
+      headers: _jsonHeaders,
+      body: jsonEncode({
+        'thread_id': threadId,
+        'room_id': roomId,
+        'host_actor': hostActor,
+        if (hostPeerId != null && hostPeerId.isNotEmpty)
+          'host_peer_id': hostPeerId,
+      }),
+      anySuccess: true,
+    );
+  }
+
+  /// Applies the answer produced by the local client.
+  Future<void> answerConference({required String sdp, String? threadId}) async {
+    final uri = _internal('/_fedi3/conference/answer');
+    await _request(
+      method: 'POST',
+      uri: uri,
+      headers: _jsonHeaders,
+      body: jsonEncode({
+        'sdp': sdp,
+        if (threadId != null && threadId.isNotEmpty) 'thread_id': threadId,
+      }),
+      anySuccess: true,
+    );
+  }
+
+  /// Forwards a local ICE candidate to the conference host.
+  Future<void> addConferenceCandidate({
+    required Map<String, dynamic> candidate,
+    String? threadId,
+  }) async {
+    final uri = _internal('/_fedi3/conference/candidate');
+    await _request(
+      method: 'POST',
+      uri: uri,
+      headers: _jsonHeaders,
+      body: jsonEncode({
+        'candidate': candidate,
+        if (threadId != null && threadId.isNotEmpty) 'thread_id': threadId,
+      }),
+      anySuccess: true,
+    );
+  }
+
+  /// Polls the conference: pending local candidates and the current state.
+  Future<ConferencePoll> pollConference() async {
+    final uri = _internal('/_fedi3/conference/poll');
+    final resp = await _request(
+      method: 'GET',
+      uri: uri,
+      headers: _internalHeaders,
+      okStatus: const {200},
+    );
+    final map = _decodeMap(resp, 'conference poll');
+    final rawState = map['state'];
+    final state = rawState is Map
+        ? ConferenceState.fromJson(rawState.cast<String, dynamic>())
+        : const ConferenceState();
+    final rawCandidates = map['candidates'];
+    final candidates = rawCandidates is List
+        ? rawCandidates
+            .whereType<Map>()
+            .map((m) => m.cast<String, dynamic>())
+            .toList(growable: false)
+        : const <Map<String, dynamic>>[];
+    return ConferencePoll(state: state, candidates: candidates);
+  }
+
+  /// Current conference state (role, roster, pending offer).
+  Future<ConferenceState> conferenceState() async {
+    final uri = _internal('/_fedi3/conference/state');
+    final resp = await _request(
+      method: 'GET',
+      uri: uri,
+      headers: _internalHeaders,
+      okStatus: const {200},
+    );
+    return ConferenceState.fromJson(_decodeMap(resp, 'conference state'));
+  }
+
+  /// Leaves the conference and announces the end when hosting it.
+  Future<void> leaveConference() async {
+    final uri = _internal('/_fedi3/conference/leave');
+    await _request(
+      method: 'POST',
+      uri: uri,
+      headers: _jsonHeaders,
+      body: jsonEncode(<String, dynamic>{}),
+      anySuccess: true,
+    );
+  }
+
   Future<void> like({
     required String objectId,
     required String objectActor,
@@ -1608,4 +1762,61 @@ class CoreApi {
       'object': objectId,
     });
   }
+}
+
+/// Result of starting a conference as host.
+class ConferenceStart {
+  const ConferenceStart({required this.roomId, required this.offer});
+
+  final String roomId;
+  final String offer;
+}
+
+/// Conference state exposed by the core.
+class ConferenceState {
+  const ConferenceState({
+    this.active = false,
+    this.roomId = '',
+    this.threadId = '',
+    this.role = '',
+    this.hostPeerId = '',
+    this.participants = const [],
+    this.offer,
+    this.e2e = false,
+  });
+
+  final bool active;
+  final String roomId;
+  final String threadId;
+  final String role;
+  final String hostPeerId;
+  final List<String> participants;
+  final String? offer;
+  final bool e2e;
+
+  factory ConferenceState.fromJson(Map<String, dynamic> json) {
+    final raw = json['participants'];
+    final participants = raw is List
+        ? raw.map((e) => e.toString()).where((e) => e.isNotEmpty).toList()
+        : const <String>[];
+    final offer = json['offer']?.toString();
+    return ConferenceState(
+      active: json['active'] == true,
+      roomId: json['room_id']?.toString() ?? '',
+      threadId: json['thread_id']?.toString() ?? '',
+      role: json['role']?.toString() ?? '',
+      hostPeerId: json['host_peer_id']?.toString() ?? '',
+      participants: participants,
+      offer: offer == null || offer.isEmpty ? null : offer,
+      e2e: json['e2e'] == true,
+    );
+  }
+}
+
+/// Poll result: the state plus the ICE candidates the local client must add.
+class ConferencePoll {
+  const ConferencePoll({required this.state, required this.candidates});
+
+  final ConferenceState state;
+  final List<Map<String, dynamic>> candidates;
 }

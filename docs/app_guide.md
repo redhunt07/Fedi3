@@ -92,8 +92,11 @@ The configuration is saved atomically in the app data directory, with `600` perm
   (`res/raw/fedi3_activity`, `fedi3_chat`, `fedi3_call`).
 - Incoming calls ring with a system notification while the app is in the background; the
   call prompt opens as soon as the app is brought forward.
-- Screen sharing needs a `mediaProjection` foreground service on Android; the app starts
-  `ScreenShareService` before requesting the projection and stops it when sharing ends.
+- Screen sharing needs a `mediaProjection` foreground service on Android. Android 14+
+  rejects the typed start until the projection app-op exists, so the app starts
+  `ScreenShareService` as `dataSync` while the consent dialog is open and switches it to
+  `mediaProjection` as soon as the user accepts. On MIUI/HyperOS the flow has two steps
+  (consent, then the app to share); the service is stopped when sharing ends.
 - Calls use WebRTC between clients. Android needs `ACCESS_NETWORK_STATE` and `ACCESS_WIFI_STATE`: without them the WebRTC network monitor throws and aborts the process on the first call.
 - Calls need a reachable TURN relay when a peer is behind a VPN or carrier-grade NAT: STUN only discovers addresses and cannot relay media. The client derives `turn:` endpoints from the relay host when ICE credentials are configured, and the relay publishes its coturn pool to authenticated accounts (`FEDI3_RELAY_TURN_*`). Offers and answers carry the candidates gathered in a short window; a failed media path triggers up to two automatic ICE restarts and then offers a Retry action. Signaling can complete while media fails: the call screen shows the ICE state, not just "answered".
 - On desktop, **Settings > Audio** selects the microphone and the output used by calls and tests them. The microphone test records five seconds with a live level meter and plays the recording back on the chosen output; the output test plays a short tone without changing the system-wide default. A missing device falls back to the system default at call time. On Linux the AppImage uses the host GStreamer and PulseAudio/PipeWire stack for playback and routing; install `gstreamer` with its base/good plugins and `pipewire-pulse` or `pulseaudio`. Screen sharing keeps the microphone and adds the PC system audio as a second track, so the far end hears both. The system audio comes from the default output: when no call output is chosen, the app moves the call to another device for the duration of the share, so the other side does not hear its own voice through the loopback; an explicitly chosen output is kept. Camera video is shown with its native aspect ratio instead of being cropped to the tile. On Android and iOS, video calls have a button to switch between the front and back camera.

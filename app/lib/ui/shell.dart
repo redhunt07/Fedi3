@@ -1269,17 +1269,17 @@ class _RailButtonState extends State<_RailButton>
   @override
   void initState() {
     super.initState();
-    // Keep the particle field alive for as long as the section is selected.
-    // Flutter mutes tickers while the app is not visible, so this does not
-    // keep the engine awake in the background.
-    if (widget.active) _spin.repeat();
+    // Play the particle field when the section becomes selected, then settle.
+    // A perpetual ticker here keeps the whole shell painting every frame on an
+    // idle screen, which is the idle CPU/GPU drain reported on desktop.
+    if (widget.active) _spin.repeat(count: 3);
   }
 
   @override
   void didUpdateWidget(covariant _RailButton oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.active && !oldWidget.active) {
-      _spin.repeat();
+      _spin.repeat(count: 3);
     } else if (!widget.active && _spin.isAnimating) {
       _spin.stop();
       _spin.value = 0;

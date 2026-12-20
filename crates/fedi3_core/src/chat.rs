@@ -14,6 +14,7 @@ use rand::rngs::OsRng;
 use rand::RngCore;
 use serde::{Deserialize, Serialize};
 use sha2::Sha256;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 use tracing::{debug, warn};
 
@@ -267,7 +268,34 @@ pub async fn store_incoming_payload(
         state.cfg.public_base_url.trim_end_matches('/'),
         state.cfg.username
     );
+    if payload.op == "call" {
+        if let Some(action) = payload.action.as_deref() {
+            if crate::conference::ConferenceWire::is_conference(action) {
+                if let Err(e) = handle_inbound_conference(state, env, payload).await {
+                    warn!(thread=%env.thread_id, action=%action, "conference signal failed: {e}");
+                }
+            }
+        }
+    }
     store_incoming_payload_db(&state.social, &local_actor, env, payload)
+}
+
+/// Routes a conference signal to the local conference state machine and sends
+/// the signals it produces (offers, renegotiations, candidates, roster).
+async fn handle_inbound_conference(
+    state: &ApState,
+    env: &ChatEnvelope,
+    payload: &ChatPayload,
+) -> Result<()> {
+    let raw: serde_json::Value = serde_json::from_str(payload.text.as_deref().unwrap_or("{}"))?;
+    let data = raw.get("data").unwrap_or(&raw);
+    let wire: crate::conference::ConferenceWire = serde_json::from_value(data.clone())?;
+    let outbound = state
+        .conference
+        .on_inbound(&env.sender_actor, &wire)
+        .await?;
+    crate::ap::send_conference_signals(state, env.thread_id.trim(), outbound).await;
+    Ok(())
 }
 
 /// H-17: DB-only implementation of inbound chat storage, shared by every inbound path.
@@ -589,8 +617,16 @@ pub async fn send_envelope_to_peer(
         tokio::time::sleep(Duration::from_millis(300)).await;
         send_envelope_over_http(state, actor_id, &bytes).await
     };
-    let outcome = first_chat_route(direct, relay).await;
+    let (outcome, route) = first_chat_route(direct, relay).await;
     if outcome.is_ok() {
+        match route {
+            ChatRoute::Direct => {
+                state.net.chat_direct_total.fetch_add(1, Ordering::Relaxed);
+            }
+            ChatRoute::Relay => {
+                state.net.chat_relay_total.fetch_add(1, Ordering::Relaxed);
+            }
+        }
         return outcome;
     }
     // Mailboxes are a durability fallback, not a prerequisite for live delivery.
@@ -609,13 +645,22 @@ pub async fn send_envelope_to_peer(
             .await
             .is_ok()
         {
+            state.net.chat_queued_total.fetch_add(1, Ordering::Relaxed);
             return Ok(ChatSendOutcome::Queued);
         }
     }
     outcome
 }
 
-async fn first_chat_route<P, H>(direct: P, relay: H) -> Result<ChatSendOutcome>
+/// Which route delivered an envelope; counted as a metric so the relay-free
+/// share stays measurable (F2 acceptance criterion).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ChatRoute {
+    Direct,
+    Relay,
+}
+
+async fn first_chat_route<P, H>(direct: P, relay: H) -> (Result<ChatSendOutcome>, ChatRoute)
 where
     P: std::future::Future<Output = Result<ChatSendOutcome>>,
     H: std::future::Future<Output = Result<ChatSendOutcome>>,
@@ -623,12 +668,18 @@ where
     tokio::pin!(direct, relay);
     tokio::select! {
         result = &mut direct => match result {
-            Ok(outcome) => Ok(outcome),
-            Err(direct_error) => relay.await.with_context(|| format!("chat P2P failed: {direct_error}")),
+            Ok(outcome) => (Ok(outcome), ChatRoute::Direct),
+            Err(direct_error) => (
+                relay.await.with_context(|| format!("chat P2P failed: {direct_error}")),
+                ChatRoute::Relay,
+            ),
         },
         result = &mut relay => match result {
-            Ok(outcome) => Ok(outcome),
-            Err(relay_error) => direct.await.with_context(|| format!("chat relay failed: {relay_error}")),
+            Ok(outcome) => (Ok(outcome), ChatRoute::Relay),
+            Err(relay_error) => (
+                direct.await.with_context(|| format!("chat relay failed: {relay_error}")),
+                ChatRoute::Direct,
+            ),
         },
     }
 }
@@ -1322,6 +1373,7 @@ mod route_tests {
         )
         .await
         .unwrap()
+        .0
         .unwrap();
         assert_eq!(outcome, ChatSendOutcome::RelayAccepted);
     }
@@ -1334,6 +1386,7 @@ mod route_tests {
         assert_eq!(
             first_chat_route(direct, async { Err(anyhow::anyhow!("relay offline")) })
                 .await
+                .0
                 .unwrap(),
             ChatSendOutcome::Sent
         );
@@ -1345,6 +1398,7 @@ mod route_tests {
                 Err(anyhow::anyhow!("relay offline"))
             })
             .await
+            .0
             .is_err()
         );
     }

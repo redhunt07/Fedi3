@@ -479,6 +479,11 @@ fn delete_local_media_files(dir: &Path, names: &[String]) -> Result<()> {
         }
         let path = dir.join(n);
         let _ = std::fs::remove_file(path);
+        // Drop the derived preview together with the original.
+        let thumb = fedi3_media::thumbnail_key(n);
+        if !thumb.contains("..") && !thumb.contains('/') && !thumb.contains('\\') {
+            let _ = std::fs::remove_file(dir.join(thumb));
+        }
     }
     Ok(())
 }

@@ -86,14 +86,25 @@ returned only to enabled accounts authenticated using their own relay token,
 through `GET /_fedi3/relay/turn/{username}` with `Cache-Control: no-store`.
 
 When no pool file is mounted, the relay derives a single-operator pool from
-`FEDI3_RELAY_TURN_USERNAME`, `FEDI3_RELAY_TURN_CREDENTIAL`, an optional
-`FEDI3_RELAY_TURN_URLS` list and `FEDI3_RELAY_TURN_PORT` (default 3478), using
-the public relay host. Compose wires these from the `TURN_USER`, `TURN_PASS`
-and `TURN_PORT` values used by the `turn` profile, so enabling coturn also
-publishes it to clients. An empty credential disables automatic provisioning.
-Rotation and allocation quotas remain the operator's responsibility; use scoped
-credentials, never a TURN administrative secret. There is no automatic commercial
-or community account creation and no implied service availability guarantee.
+`FEDI3_RELAY_TURN_URLS` and `FEDI3_RELAY_TURN_PORT` (default 3478), using the
+public relay host. Two credential modes are available:
+
+- **time-limited (recommended):** with `FEDI3_RELAY_TURN_SECRET` set, the relay
+  returns per-account credentials `<expiry>:<user>` plus an HMAC-SHA1 value,
+  valid for `FEDI3_RELAY_TURN_TTL_SECS` (default 3600, clamped to 60..86400).
+  coturn must run with `--use-auth-secret` and `static-auth-secret`; in that
+  mode its static `--user` accounts are ignored. The endpoint is rate limited
+  and a leaked credential stops working at expiry.
+- **static (legacy):** with the secret empty, the relay publishes the shared
+  `FEDI3_RELAY_TURN_USERNAME`/`FEDI3_RELAY_TURN_CREDENTIAL` pair to every
+  authenticated user. An empty credential disables automatic provisioning.
+
+Compose wires these from `TURN_SECRET`, `TURN_USER`, `TURN_PASS` and `TURN_PORT`
+used by the `turn` profile, so enabling coturn also publishes it to clients.
+Rotation and allocation quotas remain the operator's responsibility; prefer the
+time-limited mode, never a TURN administrative secret. There is no automatic
+commercial or community account creation and no implied service availability
+guarantee.
 
 The Flutter call screen loads the pool once per call and adds each server with its
 own credentials to ICE. When ICE credentials are configured but no `turn:` URL was

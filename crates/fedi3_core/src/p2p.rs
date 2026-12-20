@@ -10,6 +10,7 @@ use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
 use fedi3_protocol::{RelayHttpRequest, RelayHttpResponse};
 use futures_util::{future::Either, StreamExt};
 use http::Request;
+use libp2p::kad::store::RecordStore;
 use libp2p::kad::{Quorum, Record};
 use libp2p::multiaddr::Protocol;
 use libp2p::Transport;
@@ -19,12 +20,12 @@ use libp2p::{
     core::upgrade,
     dcutr, gossipsub, identify, identity, kad, mdns, noise, ping, quic, relay, request_response,
     swarm::{derive_prelude::*, SwarmEvent},
-    tcp, websocket, yamux, Multiaddr, PeerId, Swarm,
+    tcp, upnp, websocket, yamux, Multiaddr, PeerId, Swarm,
 };
 use std::sync::Arc;
 use std::{
     collections::{HashMap, HashSet},
-    time::Duration,
+    time::{Duration, Instant},
 };
 use tokio::sync::watch;
 use tokio::sync::{mpsc, oneshot};
@@ -133,6 +134,8 @@ pub struct P2pConfig {
     pub webrtc_connect_timeout_secs: Option<u64>,
     /// Idle TTL seconds for open sessions.
     pub webrtc_idle_ttl_secs: Option<u64>,
+    /// Enable the SFU-lite conference host; the E2E mesh stays the default.
+    pub conference_enable: Option<bool>,
 }
 
 impl Default for P2pConfig {
@@ -165,6 +168,7 @@ impl Default for P2pConfig {
             webrtc_ice_credential: None,
             webrtc_connect_timeout_secs: Some(20),
             webrtc_idle_ttl_secs: Some(300),
+            conference_enable: Some(false),
         }
     }
 }
@@ -193,12 +197,26 @@ impl P2pConfig {
     }
 }
 
+/// Discovery records are signed with the account RSA key and expire quickly:
+/// a DHT record with `publisher: None` is otherwise writable by any peer.
+pub const RECORD_TTL_MS: i64 = 10 * 60 * 1000;
+const RECORD_CLOCK_SKEW_MS: i64 = 60 * 1000;
+
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct PeerDiscoveryRecord {
     pub peer_id: String,
     pub actor: String,
     pub addrs: Vec<String>,
     pub updated_at_ms: i64,
+    /// Record expiry (ms). v1 records have no expiry and are accepted as legacy.
+    #[serde(default)]
+    pub expires_at_ms: i64,
+    /// Account RSA public key (SPKI PEM) that signed this record.
+    #[serde(default)]
+    pub public_key_pem: String,
+    /// Base64 RSA-SHA256 signature over the record with this field cleared.
+    #[serde(default)]
+    pub signature_b64: Option<String>,
     pub v: u32,
 }
 
@@ -208,7 +226,87 @@ pub struct DidDiscoveryRecord {
     pub actor: String,
     pub peers: Vec<DidPeer>,
     pub updated_at_ms: i64,
+    #[serde(default)]
+    pub expires_at_ms: i64,
+    #[serde(default)]
+    pub public_key_pem: String,
+    #[serde(default)]
+    pub signature_b64: Option<String>,
     pub v: u32,
+}
+
+fn peer_record_payload(rec: &PeerDiscoveryRecord) -> Result<Vec<u8>> {
+    let mut clone = rec.clone();
+    clone.signature_b64 = None;
+    Ok(serde_json::to_vec(&clone)?)
+}
+
+fn did_record_payload(rec: &DidDiscoveryRecord) -> Result<Vec<u8>> {
+    let mut clone = rec.clone();
+    clone.signature_b64 = None;
+    Ok(serde_json::to_vec(&clone)?)
+}
+
+/// Sign a peer discovery record with the account key. Sets `expires_at_ms`,
+/// `public_key_pem` and `signature_b64`.
+pub fn sign_peer_record(rec: &mut PeerDiscoveryRecord, private_key_pem: &str) -> Result<()> {
+    rec.expires_at_ms = now_ms() + RECORD_TTL_MS;
+    rec.public_key_pem = fedi3_protocol::crypto::rsa_public_pem(private_key_pem)?;
+    rec.signature_b64 = None;
+    let payload = peer_record_payload(rec)?;
+    let sig = crate::http_sig::sign_bytes_rsa_sha256(private_key_pem, &payload)?;
+    rec.signature_b64 = Some(B64.encode(sig));
+    Ok(())
+}
+
+pub fn sign_did_record(rec: &mut DidDiscoveryRecord, private_key_pem: &str) -> Result<()> {
+    rec.expires_at_ms = now_ms() + RECORD_TTL_MS;
+    rec.public_key_pem = fedi3_protocol::crypto::rsa_public_pem(private_key_pem)?;
+    rec.signature_b64 = None;
+    let payload = did_record_payload(rec)?;
+    let sig = crate::http_sig::sign_bytes_rsa_sha256(private_key_pem, &payload)?;
+    rec.signature_b64 = Some(B64.encode(sig));
+    Ok(())
+}
+
+/// Verify integrity and freshness. v1 records are accepted as legacy so an
+/// upgraded peer can still read records published by older clients.
+pub fn verify_peer_record(rec: &PeerDiscoveryRecord, now: i64) -> bool {
+    if rec.v < 2 {
+        return true;
+    }
+    let Some(sig_b64) = rec.signature_b64.as_deref() else {
+        return false;
+    };
+    if rec.expires_at_ms <= now.saturating_sub(RECORD_CLOCK_SKEW_MS) {
+        return false;
+    }
+    let Ok(sig) = B64.decode(sig_b64.as_bytes()) else {
+        return false;
+    };
+    let Ok(payload) = peer_record_payload(rec) else {
+        return false;
+    };
+    crate::http_sig::verify_bytes_rsa_sha256(&rec.public_key_pem, &payload, &sig).is_ok()
+}
+
+pub fn verify_did_record(rec: &DidDiscoveryRecord, now: i64) -> bool {
+    if rec.v < 2 {
+        return true;
+    }
+    let Some(sig_b64) = rec.signature_b64.as_deref() else {
+        return false;
+    };
+    if rec.expires_at_ms <= now.saturating_sub(RECORD_CLOCK_SKEW_MS) {
+        return false;
+    }
+    let Ok(sig) = B64.decode(sig_b64.as_bytes()) else {
+        return false;
+    };
+    let Ok(payload) = did_record_payload(rec) else {
+        return false;
+    };
+    crate::http_sig::verify_bytes_rsa_sha256(&rec.public_key_pem, &payload, &sig).is_ok()
 }
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
@@ -453,6 +551,7 @@ enum BehaviourEvent {
     PublicKad(kad::Event),
     Exchange(request_response::Event<Vec<SignedContact>, Vec<SignedContact>>),
     Autonat(autonat::Event),
+    Upnp(upnp::Event),
     Relay(relay::client::Event),
     Dcutr(dcutr::Event),
     Gossip(gossipsub::Event),
@@ -516,6 +615,11 @@ impl From<autonat::Event> for BehaviourEvent {
         Self::Autonat(v)
     }
 }
+impl From<upnp::Event> for BehaviourEvent {
+    fn from(v: upnp::Event) -> Self {
+        Self::Upnp(v)
+    }
+}
 impl From<relay::client::Event> for BehaviourEvent {
     fn from(v: relay::client::Event) -> Self {
         Self::Relay(v)
@@ -555,6 +659,7 @@ struct Behaviour {
         request_response::Behaviour<discovery::ExchangeCodec>,
     >,
     autonat: autonat::Behaviour,
+    upnp: upnp::tokio::Behaviour,
     relay: relay::client::Behaviour,
     dcutr: dcutr::Behaviour,
     gossip: gossipsub::Behaviour,
@@ -695,7 +800,10 @@ where
         [(Fedi3Protocol, request_response::ProtocolSupport::Full)],
         request_response::Config::default(),
     );
-    let kad = discovery::private_kad(peer_id);
+    let mut kad = discovery::private_kad(peer_id);
+    // Fedi3 discovery records must be stored and served by this node even
+    // when it has no upstream peers; client mode would skip the local store.
+    kad.set_mode(Some(kad::Mode::Server));
     let public_dht = public_enabled
         .then(|| {
             let mut kad = kad::Behaviour::new(peer_id, kad::store::MemoryStore::new(peer_id));
@@ -753,6 +861,7 @@ where
         public_dht,
         exchange,
         autonat,
+        upnp: upnp::tokio::Behaviour::default(),
         relay: relay_behaviour,
         dcutr,
         gossip,
@@ -859,6 +968,18 @@ where
             }
         }
     }
+    // Persisted Fedi3 peers are valid private-DHT seeds: discovery must not
+    // depend on one configured relay bootstrap. A peer learned in an earlier
+    // session can still answer a record lookup when the relay is unreachable.
+    for (_seed_peer, addrs) in peer_book.seed_candidates(now_ms()) {
+        for s in addrs {
+            if let Ok(a) = s.parse::<Multiaddr>() {
+                if dialable(&a) {
+                    boot.insert(a);
+                }
+            }
+        }
+    }
     for addr in boot {
         // If the multiaddr includes /p2p/<peer>, register it for kad.
         let mut peer_for_kad: Option<PeerId> = None;
@@ -909,7 +1030,10 @@ where
         actor: self_actor_url,
         addrs: self_addrs,
         updated_at_ms: now_ms(),
-        v: 1,
+        expires_at_ms: 0,
+        public_key_pem: String::new(),
+        signature_b64: None,
+        v: 2,
     };
     let prefer_relay_addrs_cfg = cfg.prefer_relay_addrs.unwrap_or(false);
     let mut dynamic_relay_only = force_relay_only;
@@ -976,8 +1100,12 @@ where
         kad::QueryId,
         oneshot::Sender<Result<Option<DidDiscoveryRecord>>>,
     > = HashMap::new();
+    // Expected identity for each lookup, so a record cannot answer another key.
+    let mut kad_pending_peer_key: HashMap<kad::QueryId, String> = HashMap::new();
+    let mut kad_pending_did_key: HashMap<kad::QueryId, String> = HashMap::new();
     let mut did_publish_pending: HashSet<kad::QueryId> = HashSet::new();
     let mut kad_bootstrapped = false;
+    let mut self_republished = false;
     let public_seeds: Vec<String> = cfg.public_bootstrap.clone().unwrap_or_else(|| {
         discovery::PUBLIC_BOOTSTRAPS
             .iter()
@@ -1026,14 +1154,17 @@ where
     if discovery_enabled {
         // Try to publish immediately (will replicate when peers are known).
         self_record.updated_at_ms = now_ms();
+        let _ = sign_peer_record(&mut self_record, &private_key_pem);
         if let Ok(value) = serde_json::to_vec(&self_record) {
             let key = kad_key_for_peer(&peer_id.to_string());
             let record = Record {
                 key,
                 value,
                 publisher: None,
-                expires: None,
+                expires: Some(Instant::now() + Duration::from_millis(RECORD_TTL_MS as u64)),
             };
+            let _ = swarm.behaviour_mut().kad.store_mut().put(record.clone());
+            info!(record_peer = %self_record.peer_id, "kad self peer record stored");
             let _ = swarm.behaviour_mut().kad.put_record(record, Quorum::One);
         }
 
@@ -1221,6 +1352,8 @@ where
                 });
                 kad_pending.retain(|_, tx| !tx.is_closed());
                 kad_pending_did.retain(|_, tx| !tx.is_closed());
+                kad_pending_peer_key.retain(|k, _| kad_pending.contains_key(k));
+                kad_pending_did_key.retain(|k, _| kad_pending_did.contains_key(k));
             }
             _ = shutdown.changed() => {
                 if *shutdown.borrow() {
@@ -1250,14 +1383,16 @@ where
                         }
                     }
                     self_record.updated_at_ms = now_ms();
+                    let _ = sign_peer_record(&mut self_record, &private_key_pem);
                     if let Ok(value) = serde_json::to_vec(&self_record) {
                         let key = kad_key_for_peer(&peer_id.to_string());
                         let record = Record {
                             key,
                             value,
                             publisher: None,
-                            expires: None,
+                            expires: Some(Instant::now() + Duration::from_millis(RECORD_TTL_MS as u64)),
                         };
+                        let _ = swarm.behaviour_mut().kad.store_mut().put(record.clone());
                         let _ = swarm.behaviour_mut().kad.put_record(record, Quorum::One);
                     }
 
@@ -1403,11 +1538,13 @@ where
                     OutboundMsg::KadGetPeer { peer_id, resp_tx } => {
                         let key = kad_key_for_peer(&peer_id);
                         let q = swarm.behaviour_mut().kad.get_record(key);
+                        kad_pending_peer_key.insert(q, peer_id.clone());
                         kad_pending.insert(q, resp_tx);
                     }
                     OutboundMsg::KadGetDid { did, resp_tx } => {
                         let key = kad_key_for_did(&did);
                         let q = swarm.behaviour_mut().kad.get_record(key);
+                        kad_pending_did_key.insert(q, did.clone());
                         kad_pending_did.insert(q, resp_tx);
                     }
                 }
@@ -1483,6 +1620,9 @@ where
                     }
                     SwarmEvent::ConnectionEstablished { peer_id: remote_peer, endpoint, .. } => {
                         connected_peers.insert(remote_peer);
+                        // Debug diagnostics: tells a relay circuit apart from a
+                        // direct connection, which is what survives relay loss.
+                        tracing::debug!(peer = %remote_peer, ?endpoint, "p2p connection established");
                         // While suspended, drop connections we opened for DHT
                         // discovery, but keep inbound ones: they are peers
                         // delivering traffic through the relay, and closing
@@ -1504,6 +1644,36 @@ where
                         metrics.p2p_connected_peers_set(connected_peers.len() as u64);
                         if !kad_bootstrapped && !swarm_suspended {
                             kad_bootstrapped = swarm.behaviour_mut().kad.bootstrap().is_ok();
+                            // The record published before any peer existed is only
+                            // local. Republish it once the DHT has peers so remote
+                            // lookups can find it (the DID record already follows
+                            // the same post-merge path).
+                            if kad_bootstrapped && !self_republished {
+                                self_republished = true;
+                                self_record.updated_at_ms = now_ms();
+                                let _ = sign_peer_record(&mut self_record, &private_key_pem);
+                                if let Ok(value) = serde_json::to_vec(&self_record) {
+                                    let key = kad_key_for_peer(&peer_id.to_string());
+                                    let record = Record {
+                                        key,
+                                        value,
+                                        publisher: None,
+                                        expires: Some(
+                                            Instant::now()
+                                                + Duration::from_millis(RECORD_TTL_MS as u64),
+                                        ),
+                                    };
+                                    let _ = swarm.behaviour_mut().kad.store_mut().put(record.clone());
+                                    let _ = swarm
+                                        .behaviour_mut()
+                                        .kad
+                                        .put_record(record, Quorum::One);
+                                    info!(
+                                        record_peer = %self_record.peer_id,
+                                        "kad self peer record republished after bootstrap"
+                                    );
+                                }
+                            }
                         }
                     }
                     SwarmEvent::ConnectionClosed { peer_id: remote_peer, num_established, .. } => {
@@ -1766,29 +1936,56 @@ where
                                     _ => None,
                                 };
 
+                                let now = now_ms();
                                 if let Some(tx) = tx_peer {
-                                    let rec = value_opt
+                                    let expected = kad_pending_peer_key.remove(&id);
+                                    let raw = value_opt
                                         .as_deref()
                                         .and_then(|b| serde_json::from_slice::<PeerDiscoveryRecord>(b).ok());
+                                    if let Some(r) = raw.as_ref() {
+                                        tracing::debug!(
+                                            record_peer = %r.peer_id,
+                                            expected = ?expected,
+                                            v = r.v,
+                                            expires_at_ms = r.expires_at_ms,
+                                            verified = verify_peer_record(r, now),
+                                            "kad peer record"
+                                        );
+                                    } else {
+                                        tracing::debug!(expected = ?expected, "kad peer record missing");
+                                    }
+                                    let rec = raw
+                                        .filter(|r| expected.as_deref().map(|e| r.peer_id == e).unwrap_or(true))
+                                        .filter(|r| verify_peer_record(r, now));
                                     let _ = tx.send(Ok(rec));
                                 }
                                 if let Some(tx) = tx_did {
+                                    let expected = kad_pending_did_key.remove(&id);
                                     let rec = value_opt
                                         .as_deref()
-                                        .and_then(|b| serde_json::from_slice::<DidDiscoveryRecord>(b).ok());
+                                        .and_then(|b| serde_json::from_slice::<DidDiscoveryRecord>(b).ok())
+                                        .filter(|r| expected.as_deref().map(|e| r.did == e).unwrap_or(true))
+                                        .filter(|r| verify_did_record(r, now));
                                     let _ = tx.send(Ok(rec));
                                 }
 
                                 if publish_did {
-                                    let merged = merge_did_record(value_opt.as_deref(), &did, &self_record);
-                                    if let Ok(value) = serde_json::to_vec(&merged) {
-                                        let record = Record {
-                                            key: kad_key_for_did(&did),
-                                            value,
-                                            publisher: None,
-                                            expires: None,
-                                        };
-                                        let _ = swarm.behaviour_mut().kad.put_record(record, Quorum::One);
+                                    let existing = value_opt
+                                        .as_deref()
+                                        .and_then(|b| serde_json::from_slice::<DidDiscoveryRecord>(b).ok())
+                                        .filter(|r| verify_did_record(r, now));
+                                    let mut merged = merge_did_record(existing.as_ref(), &did, &self_record);
+                                    if sign_did_record(&mut merged, &private_key_pem).is_ok() {
+                                        if let Ok(value) = serde_json::to_vec(&merged) {
+                                            let record = Record {
+                                                key: kad_key_for_did(&did),
+                                                value,
+                                                publisher: None,
+                                                expires: Some(Instant::now() + Duration::from_millis(RECORD_TTL_MS as u64)),
+                                            };
+                                            let _ = swarm.behaviour_mut().kad.store_mut().put(record.clone());
+                                            let _ = swarm.behaviour_mut().kad.put_record(record, Quorum::One);
+                                        }
                                     }
                                 }
                             }
@@ -1814,10 +2011,38 @@ where
                             _ => {}
                         }
                     }
+                    SwarmEvent::Behaviour(BehaviourEvent::Upnp(ev)) => match ev {
+                        upnp::Event::NewExternalAddr { external_addr, .. } => {
+                            swarm.add_external_address(external_addr.clone());
+                            observed_addrs.insert(external_addr.clone());
+                            info!(%external_addr, "upnp external address mapped");
+                        }
+                        upnp::Event::ExpiredExternalAddr { external_addr, .. } => {
+                            swarm.remove_external_address(&external_addr);
+                            observed_addrs.remove(&external_addr);
+                            info!(%external_addr, "upnp external address expired");
+                        }
+                        other => tracing::info!(?other, "upnp event"),
+                    },
                     SwarmEvent::Behaviour(BehaviourEvent::Relay(ev)) => {
                         tracing::info!(?ev, "relay client event");
                     }
-                    SwarmEvent::Behaviour(BehaviourEvent::Dcutr(_)) => {}
+                    SwarmEvent::Behaviour(BehaviourEvent::Dcutr(event)) => {
+                        // A successful hole punch means this peer no longer
+                        // depends on the relay circuit for direct traffic.
+                        match &event.result {
+                            Ok(connection_id) => tracing::debug!(
+                                peer = %event.remote_peer_id,
+                                ?connection_id,
+                                "dcutr direct connection established"
+                            ),
+                            Err(error) => tracing::debug!(
+                                peer = %event.remote_peer_id,
+                                %error,
+                                "dcutr hole punch failed"
+                            ),
+                        }
+                    }
                     _ => {}
                 }
             }
@@ -1973,7 +2198,7 @@ fn kad_key_for_did(did: &str) -> kad::RecordKey {
 }
 
 fn merge_did_record(
-    existing: Option<&[u8]>,
+    existing: Option<&DidDiscoveryRecord>,
     did: &str,
     self_record: &PeerDiscoveryRecord,
 ) -> DidDiscoveryRecord {
@@ -1981,12 +2206,10 @@ fn merge_did_record(
     let mut peers: Vec<DidPeer> = Vec::new();
     let mut actor: Option<String> = None;
     let mut updated_at_ms: Option<i64> = None;
-    if let Some(bytes) = existing {
-        if let Ok(r) = serde_json::from_slice::<DidDiscoveryRecord>(bytes) {
-            peers = r.peers;
-            actor = Some(r.actor);
-            updated_at_ms = Some(r.updated_at_ms);
-        }
+    if let Some(r) = existing {
+        peers = r.peers.clone();
+        actor = Some(r.actor.clone());
+        updated_at_ms = Some(r.updated_at_ms);
     }
 
     // Keep only relatively recent peers to reduce staleness.
@@ -2031,7 +2254,10 @@ fn merge_did_record(
         actor,
         peers,
         updated_at_ms: now,
-        v: 1,
+        expires_at_ms: 0,
+        public_key_pem: String::new(),
+        signature_b64: None,
+        v: 2,
     }
 }
 
@@ -2531,5 +2757,119 @@ mod relay_transport_priority_tests {
                 .unwrap();
         assert!(relay_address_priority(&wss) < relay_address_priority(&tcp));
         assert!(relay_address_priority(&tcp) < relay_address_priority(&quic));
+    }
+}
+
+#[cfg(test)]
+mod discovery_record_tests {
+    use super::*;
+
+    fn test_key() -> String {
+        fedi3_protocol::crypto::rsa_generate_private_pem().unwrap()
+    }
+
+    fn peer_record(now: i64) -> PeerDiscoveryRecord {
+        PeerDiscoveryRecord {
+            peer_id: "12D3KooWTestPeer".to_string(),
+            actor: "https://relay.example/users/alice".to_string(),
+            addrs: vec!["/ip4/203.0.113.5/tcp/4001".to_string()],
+            updated_at_ms: now,
+            expires_at_ms: 0,
+            public_key_pem: String::new(),
+            signature_b64: None,
+            v: 2,
+        }
+    }
+
+    fn did_record(now: i64) -> DidDiscoveryRecord {
+        DidDiscoveryRecord {
+            did: "did:key:test".to_string(),
+            actor: "https://relay.example/users/alice".to_string(),
+            peers: vec![DidPeer {
+                peer_id: "12D3KooWTestPeer".to_string(),
+                addrs: vec!["/ip4/203.0.113.5/tcp/4001".to_string()],
+                last_seen_ms: now,
+            }],
+            updated_at_ms: now,
+            expires_at_ms: 0,
+            public_key_pem: String::new(),
+            signature_b64: None,
+            v: 2,
+        }
+    }
+
+    #[test]
+    fn signed_peer_record_roundtrip_and_tamper() {
+        let pem = test_key();
+        let now = now_ms();
+        let mut rec = peer_record(now);
+        sign_peer_record(&mut rec, &pem).unwrap();
+        assert!(rec.expires_at_ms > now);
+        assert!(!rec.public_key_pem.is_empty());
+        assert!(verify_peer_record(&rec, now));
+
+        let mut tampered = rec.clone();
+        tampered
+            .addrs
+            .push("/ip4/198.51.100.9/tcp/4001".to_string());
+        assert!(!verify_peer_record(&tampered, now));
+
+        let mut wrong_key = rec.clone();
+        wrong_key.public_key_pem = fedi3_protocol::crypto::rsa_public_pem(&test_key()).unwrap();
+        assert!(!verify_peer_record(&wrong_key, now));
+    }
+
+    #[test]
+    fn expired_peer_record_is_rejected_and_legacy_is_accepted() {
+        let pem = test_key();
+        let now = now_ms();
+        let mut rec = peer_record(now);
+        sign_peer_record(&mut rec, &pem).unwrap();
+        rec.expires_at_ms = now - 120_000;
+        assert!(!verify_peer_record(&rec, now));
+
+        let legacy = PeerDiscoveryRecord {
+            v: 1,
+            ..peer_record(now)
+        };
+        assert!(verify_peer_record(&legacy, now));
+        let unsigned_v2 = peer_record(now);
+        assert!(!verify_peer_record(&unsigned_v2, now));
+    }
+
+    #[test]
+    fn signed_did_record_roundtrip_and_tamper() {
+        let pem = test_key();
+        let now = now_ms();
+        let mut rec = did_record(now);
+        sign_did_record(&mut rec, &pem).unwrap();
+        assert!(verify_did_record(&rec, now));
+
+        let mut tampered = rec.clone();
+        tampered.peers[0]
+            .addrs
+            .push("/ip4/198.51.100.9/tcp/4001".to_string());
+        assert!(!verify_did_record(&tampered, now));
+
+        let mut expired = rec.clone();
+        expired.expires_at_ms = now - 120_000;
+        assert!(!verify_did_record(&expired, now));
+    }
+
+    #[test]
+    fn merge_did_record_ignores_invalid_existing_and_keeps_peers() {
+        let now = now_ms();
+        let self_rec = peer_record(now);
+        let mut existing = did_record(now);
+        existing.peers.push(DidPeer {
+            peer_id: "12D3KooWOther".to_string(),
+            addrs: vec!["/ip4/203.0.113.6/tcp/4001".to_string()],
+            last_seen_ms: now,
+        });
+        let merged = merge_did_record(Some(&existing), "did:key:test", &self_rec);
+        assert_eq!(merged.v, 2);
+        assert_eq!(merged.peers.len(), 2);
+        assert!(merged.peers.iter().any(|p| p.peer_id == "12D3KooWOther"));
+        assert!(merged.peers.iter().any(|p| p.peer_id == "12D3KooWTestPeer"));
     }
 }

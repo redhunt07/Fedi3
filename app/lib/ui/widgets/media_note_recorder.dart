@@ -11,6 +11,7 @@ import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../../l10n/l10n_ext.dart';
+import '../../services/call_media_policy.dart';
 
 import '../theme/ui_tokens.dart';
 
@@ -57,15 +58,11 @@ class _MediaNoteRecorderState extends State<MediaNoteRecorder> {
         await _renderer!.initialize();
       }
       _stream = await navigator.mediaDevices.getUserMedia({
-        'audio': true,
-        'video': widget.video
-            ? {
-                'facingMode': 'user',
-                'width': 1280,
-                'height': 720,
-                'frameRate': 30
-              }
-            : false,
+        // Mono 48 kHz audio keeps video notes and voice notes small without
+        // degrading speech; the camera captures 720p30 and the platform
+        // hardware encoder compresses it.
+        'audio': CallMediaPolicy.audioConstraints(desktop: false),
+        'video': widget.video ? CallMediaPolicy.videoConstraints() : false,
       });
       if (_renderer != null) {
         // Starting the muxer before the camera delivers a frame produces a

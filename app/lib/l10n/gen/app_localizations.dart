@@ -3944,6 +3944,24 @@ abstract class AppLocalizations {
   /// **'Close'**
   String get close;
 
+  /// No description provided for @trayShow.
+  ///
+  /// In en, this message translates to:
+  /// **'Open Fedi3'**
+  String get trayShow;
+
+  /// No description provided for @trayQuit.
+  ///
+  /// In en, this message translates to:
+  /// **'Quit Fedi3'**
+  String get trayQuit;
+
+  /// No description provided for @trayTooltip.
+  ///
+  /// In en, this message translates to:
+  /// **'Fedi3 keeps running in the background'**
+  String get trayTooltip;
+
   /// No description provided for @composeVisibilityTitle.
   ///
   /// In en, this message translates to:
@@ -4249,6 +4267,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Auto-fill ICE from relay'**
   String get webrtcAutofill;
+
+  /// No description provided for @conferenceBadge.
+  ///
+  /// In en, this message translates to:
+  /// **'Media routed by the host · not end-to-end encrypted'**
+  String get conferenceBadge;
+
+  /// No description provided for @conferenceSectionTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Scalable conferences (SFU)'**
+  String get conferenceSectionTitle;
+
+  /// No description provided for @conferenceSectionHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Group calls route media through the host instead of a full mesh: lower upload, but media is not end-to-end encrypted'**
+  String get conferenceSectionHint;
 
   /// No description provided for @webrtcIceUrlsLabel.
   ///

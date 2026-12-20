@@ -3,8 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import 'dart:io';
-
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 /// Starts and stops the Android foreground service required before a
@@ -17,7 +16,9 @@ class ScreenShareService {
   static const MethodChannel _channel =
       MethodChannel('org.fedi3.client/keepalive');
 
-  static bool get supported => Platform.isAndroid;
+  /// Uses the Flutter target platform, not `dart:io`'s host platform, so widget
+  /// tests on a Linux host still exercise the Android path.
+  static bool get supported => defaultTargetPlatform == TargetPlatform.android;
 
   static Future<void> start() async {
     if (!supported) return;

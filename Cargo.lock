@@ -1585,16 +1585,16 @@ dependencies = [
 
 [[package]]
 name = "fedi3_core"
-version = "0.12.7"
+version = "0.12.8"
 dependencies = [
  "aes-gcm 0.10.3",
  "anyhow",
  "async-trait",
  "axum",
  "base64 0.22.1",
- "blurhash",
  "bytes",
  "directories",
+ "fedi3_media",
  "fedi3_protocol",
  "futures-util",
  "hex",
@@ -1610,6 +1610,7 @@ dependencies = [
  "pqcrypto-traits",
  "rand 0.8.8",
  "reqwest",
+ "rtc",
  "rusqlite",
  "rustls",
  "serde",
@@ -1628,8 +1629,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "fedi3_media"
+version = "0.12.8"
+dependencies = [
+ "anyhow",
+ "blurhash",
+ "image",
+ "tracing",
+]
+
+[[package]]
 name = "fedi3_p2p_infra"
-version = "0.12.7"
+version = "0.12.8"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1649,7 +1660,7 @@ dependencies = [
 
 [[package]]
 name = "fedi3_protocol"
-version = "0.12.7"
+version = "0.12.8"
 dependencies = [
  "anyhow",
  "aws-lc-rs",
@@ -1664,7 +1675,7 @@ dependencies = [
 
 [[package]]
 name = "fedi3_push_gateway"
-version = "0.12.7"
+version = "0.12.8"
 dependencies = [
  "aes-gcm 0.10.3",
  "anyhow",
@@ -1686,7 +1697,7 @@ dependencies = [
 
 [[package]]
 name = "fedi3_relay"
-version = "0.12.7"
+version = "0.12.8"
 dependencies = [
  "aes-gcm 0.10.3",
  "anyhow",
@@ -1700,8 +1711,10 @@ dependencies = [
  "deadpool-postgres",
  "ed25519-dalek",
  "fedi3_core",
+ "fedi3_media",
  "fedi3_protocol",
  "futures-util",
+ "hmac 0.12.1",
  "http",
  "httpdate",
  "rand 0.8.8",
@@ -1710,6 +1723,7 @@ dependencies = [
  "rusqlite",
  "serde",
  "serde_json",
+ "sha1 0.10.7",
  "sha2 0.10.9",
  "subtle",
  "tokio",

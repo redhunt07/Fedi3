@@ -19,6 +19,7 @@ import '../../services/core_event_stream.dart';
 import '../../services/audio_devices.dart';
 import '../../services/call_activity_marker.dart';
 import '../../services/call_ice_config.dart';
+import '../../services/call_media_policy.dart';
 import '../../services/relay_capabilities.dart';
 import '../../services/screen_share_service.dart';
 import '../../state/app_state.dart';
@@ -37,6 +38,9 @@ class CallScreen extends StatefulWidget {
     this.incoming = false,
     this.callId,
     this.remoteActor,
+    this.conference = false,
+    this.conferenceRoomId,
+    this.conferenceHostActor,
   });
 
   final AppState appState;
@@ -47,6 +51,11 @@ class CallScreen extends StatefulWidget {
   final bool incoming;
   final String? callId;
   final String? remoteActor;
+
+  /// Forces conference mode even when the setting is off (guest invite path).
+  final bool conference;
+  final String? conferenceRoomId;
+  final String? conferenceHostActor;
 
   /// Number of call screens currently mounted. The shell uses it to keep
   /// transient banners (announcements, new messages) off the call controls.
@@ -69,14 +78,18 @@ class _CallScreenState extends State<CallScreen> {
   RTCVideoRenderer? _localRenderer;
   final Map<String, RTCRtpSender> _videoSenders = {};
   final Map<String, RTCRtpSender> _audioSenders = {};
-  final Map<String, RTCRtpSender> _addedScreenVideo = {};
-  final Map<String, RTCRtpSender> _addedScreenAudio = {};
+  // Screen-sharing senders are reserved before the first offer so sharing
+  // reuses stable transceivers instead of appending new m-lines: libwebrtc
+  // rejects a re-offer whose m-line order changed (see _createPc).
+  final Map<String, RTCRtpSender> _screenVideoSenders = {};
+  final Map<String, RTCRtpSender> _screenAudioSenders = {};
   MediaStreamTrack? _cameraTrack;
   MediaStreamTrack? _micTrack;
   bool _micOn = true;
   bool _cameraOn = true;
   bool _frontCamera = true;
   bool _screenSharing = false;
+  bool _screenShareBusy = false;
   String? _screenShareOutputBackup;
   bool _screenShareOutputChanged = false;
   bool _ended = false;
@@ -96,6 +109,16 @@ class _CallScreenState extends State<CallScreen> {
   bool _fetching = false;
   final Map<String, int> _iceRestarts = {};
   Timer? _connectWatchdog;
+  // Conference (SFU) mode: the core hosts the forwarding node and this client
+  // connects to it with a single peer connection instead of building a mesh.
+  RTCPeerConnection? _conferencePc;
+  RTCRtpSender? _conferenceVideoSender;
+  Timer? _conferencePollTimer;
+  String _conferenceRole = '';
+  String? _conferenceAppliedOffer;
+  bool _conferenceConnected = false;
+  bool _conferencePolling = false;
+  final Map<String, String> _conferenceTrackActors = {};
 
   /// Two fresh ICE generations usually repair a path that broke after the
   /// first candidate exchange; further attempts only delay the error message.
@@ -136,6 +159,11 @@ class _CallScreenState extends State<CallScreen> {
     _durationTimer?.cancel();
     _mediaStatsTimer?.cancel();
     _connectWatchdog?.cancel();
+    _conferencePollTimer?.cancel();
+    final conferencePc = _conferencePc;
+    _conferencePc = null;
+    _conferenceVideoSender = null;
+    if (conferencePc != null) unawaited(_disposeConferencePeer(conferencePc));
     for (final r in _remoteRenderers.values) {
       r.dispose();
     }
@@ -153,8 +181,233 @@ class _CallScreenState extends State<CallScreen> {
     if (stream != null) unawaited(stream.dispose());
     _localStream = null;
     _screenStream = null;
+    unawaited(ScreenShareService.stop());
     unawaited(Helper.setSpeakerphoneOn(false));
     super.dispose();
+  }
+
+  Future<void> _disposeConferencePeer(RTCPeerConnection pc) async {
+    try {
+      await pc.close().timeout(const Duration(seconds: 3));
+    } catch (error) {
+      debugPrint('Conference peer close failed: $error');
+    } finally {
+      // Release native resources even if transport shutdown fails or times out.
+      try {
+        await pc.dispose();
+      } catch (error) {
+        debugPrint('Conference peer dispose failed: $error');
+      }
+    }
+  }
+
+  /// Starts or joins a conference through the core SFU: the local client gets
+  /// one peer connection to the forwarding host instead of one per participant.
+  Future<void> _startConference() async {
+    final cfg = widget.appState.config;
+    if (cfg == null) return;
+    final api = CoreApi(config: cfg);
+    try {
+      if (widget.incoming) {
+        _conferenceRole = 'guest';
+        debugPrint('[conf] guest join room=${widget.conferenceRoomId}');
+        await api.joinConference(
+          threadId: widget.threadId,
+          roomId: widget.conferenceRoomId ?? '',
+          hostActor: widget.conferenceHostActor ?? widget.remoteActor ?? '',
+        );
+        debugPrint('[conf] guest joined');
+      } else {
+        final started = await api.startConference(threadId: widget.threadId);
+        _conferenceRole = 'host';
+        await _applyConferenceOffer(started.offer);
+      }
+      debugPrint('[conf] role=$_conferenceRole polling');
+      if (_ended || !mounted) return;
+      _conferencePollTimer = Timer.periodic(
+        const Duration(seconds: 2),
+        (_) => unawaited(_pollConference()),
+      );
+      await _pollConference();
+      if (mounted) setState(() {});
+    } catch (e) {
+      debugPrint('[conf] start failed: $e');
+      if (mounted && !_ended) setState(() => _error = e.toString());
+    }
+  }
+
+  Future<RTCPeerConnection> _conferencePeer() async {
+    final existing = _conferencePc;
+    if (existing != null) return existing;
+    final servers = await _iceServers();
+    if (_ended || !mounted) throw StateError('call ended during ICE setup');
+    final pc = await createPeerConnection({
+      'iceServers': servers,
+      'sdpSemantics': 'unified-plan',
+    });
+    _conferencePc = pc;
+    final stream = _localStream;
+    if (stream != null) {
+      for (final track in stream.getTracks()) {
+        final sender = await pc.addTrack(track, stream);
+        if (track.kind == 'video') _conferenceVideoSender = sender;
+        // One upload per participant: the conference keeps the full 720p/1.5
+        // Mbps profile instead of the per-peer downscale used by the mesh.
+        await CallMediaPolicy.tuneSender(sender,
+            video: track.kind == 'video', group: false);
+      }
+    }
+    pc.onIceCandidate = (candidate) {
+      if (candidate.candidate == null) return;
+      final cfg = widget.appState.config;
+      if (cfg == null) return;
+      unawaited(CoreApi(config: cfg).addConferenceCandidate(
+        candidate: {
+          'candidate': candidate.candidate,
+          // The Rust SFU deserializes RTCIceCandidateInit, which expects
+          // sdpMLineIndex; keep the snake_case keys for the call path too.
+          'sdp_mid': candidate.sdpMid,
+          'sdpMid': candidate.sdpMid,
+          'sdp_mline_index': candidate.sdpMLineIndex,
+          'sdpMLineIndex': candidate.sdpMLineIndex,
+        },
+        threadId: widget.threadId,
+      ).catchError((_) {}));
+    };
+    pc.onTrack = (event) async {
+      final trackId = event.track.id ?? '';
+      var actor = _conferenceTrackActors[trackId];
+      if (actor == null) {
+        // The SFU names the forwarded stream `conference-<actor>`; the plugin
+        // may hand the receiving side an opaque track id, so the stream id is
+        // the reliable source of the participant behind the tile.
+        final streamId =
+            event.streams.isNotEmpty ? event.streams.first.id : null;
+        if (streamId != null && streamId.startsWith('conference-')) {
+          actor = streamId.substring('conference-'.length);
+        }
+        actor ??= _conferenceActorForTrack(trackId) ?? 'sfu-$trackId';
+        _conferenceTrackActors[trackId] = actor;
+      }
+      if (event.track.kind != 'video') return;
+      MediaStream remote;
+      if (event.streams.isNotEmpty) {
+        remote = event.streams.first;
+      } else {
+        remote = await createLocalMediaStream('remote-$actor');
+        await remote.addTrack(event.track);
+      }
+      _participants.add(actor);
+      await _ensureRenderer(actor, remote);
+      if (mounted) setState(() {});
+    };
+    pc.onConnectionState = (state) {
+      _conferenceConnected =
+          state == RTCPeerConnectionState.RTCPeerConnectionStateConnected;
+      if (_conferenceConnected) {
+        _connecting = false;
+        _error = null;
+        if (mounted) setState(() {});
+      }
+    };
+    return pc;
+  }
+
+  /// The SFU names each forwarded track `<source actor>-Video`/`-Audio`, so the
+  /// grid can label every remote tile with the participant it belongs to.
+  String? _conferenceActorForTrack(String trackId) {
+    for (final suffix in const ['-Video', '-Audio']) {
+      if (trackId.endsWith(suffix)) {
+        return trackId.substring(0, trackId.length - suffix.length);
+      }
+    }
+    return null;
+  }
+
+  Future<void> _applyConferenceOffer(String offer) async {
+    if (offer.isEmpty || _conferenceAppliedOffer == offer) return;
+    _conferenceAppliedOffer = offer;
+    final cfg = widget.appState.config;
+    if (cfg == null) return;
+    // A new offer after the host changed (election) must not be applied to a
+    // peer connection that is still tied to the dead host.
+    if (_conferencePc != null && !_conferenceConnected) {
+      final dead = _conferencePc;
+      _conferencePc = null;
+      _conferenceVideoSender = null;
+      _conferenceTrackActors.clear();
+      if (dead != null) {
+        unawaited(_disposeConferencePeer(dead));
+      }
+    }
+    final pc = await _conferencePeer();
+    await pc.setRemoteDescription(RTCSessionDescription(offer, 'offer'));
+    final answer = await pc.createAnswer();
+    await pc.setLocalDescription(answer);
+    final local = await _settledLocalDescription(pc, answer);
+    await CoreApi(config: cfg).answerConference(
+      sdp: local.sdp ?? answer.sdp ?? '',
+      threadId: widget.threadId,
+    );
+    if (mounted) setState(() => _connecting = true);
+  }
+
+  /// Polls the core for the host offer, the roster and the ICE candidates the
+  /// local client must add.
+  Future<void> _pollConference() async {
+    final cfg = widget.appState.config;
+    if (cfg == null || _ended || !mounted || _conferencePolling) return;
+    _conferencePolling = true;
+    try {
+      final poll = await CoreApi(config: cfg).pollConference();
+      if (_ended || !mounted) return;
+      final pc = await _conferencePeer();
+      for (final candidate in poll.candidates) {
+        final value = candidate['candidate']?.toString() ?? '';
+        final mid =
+            candidate['sdp_mid']?.toString() ?? candidate['sdpMid']?.toString();
+        final index = (candidate['sdp_mline_index'] as num?)?.toInt() ??
+            (candidate['sdpMLineIndex'] as num?)?.toInt();
+        // Adding a candidate without an m-line index aborts libwebrtc on
+        // Android, so drop it instead of crashing the call.
+        if (value.isEmpty || index == null) continue;
+        try {
+          await pc.addCandidate(RTCIceCandidate(value, mid, index));
+        } catch (_) {}
+      }
+      final state = poll.state;
+      if (!state.active) {
+        // The host closed the room: a guest must not stay on a dead call.
+        unawaited(_end(notify: false));
+        return;
+      }
+      if (state.role.isNotEmpty && state.role != _conferenceRole) {
+        final old = _conferencePc;
+        _conferencePc = null;
+        _conferenceVideoSender = null;
+        _conferenceAppliedOffer = null;
+        _conferenceTrackActors.clear();
+        _conferenceConnected = false;
+        if (old != null) unawaited(_disposeConferencePeer(old));
+        _conferenceRole = state.role;
+        if (mounted) setState(() {});
+      }
+      final offer = state.offer;
+      if (offer != null && _conferenceAppliedOffer != offer) {
+        await _applyConferenceOffer(offer);
+      }
+      var changed = false;
+      for (final actor in state.participants) {
+        final trimmed = actor.trim();
+        if (trimmed.isEmpty || trimmed == _selfActor) continue;
+        if (_participants.add(trimmed)) changed = true;
+      }
+      if (changed && mounted) setState(() {});
+    } catch (_) {
+      // A later poll retries transient signalling failures.
+    } finally {
+      _conferencePolling = false;
+    }
   }
 
   Future<void> _start() async {
@@ -201,25 +454,16 @@ class _CallScreenState extends State<CallScreen> {
           // A removed device falls back to the system default.
         }
       }
-      final audioConstraints = desktop && effectiveInput != null
-          ? <String, dynamic>{
-              'optional': [
-                {'sourceId': effectiveInput},
-              ],
-              'echoCancellation': true,
-              'noiseSuppression': true,
-              'autoGainControl': true,
-            }
-          : true;
+      // Mono 48 kHz Opus with echo cancellation and noise suppression: the
+      // speech bitrate stays low without any perceptible quality loss.
+      final audioConstraints = CallMediaPolicy.audioConstraints(
+        desktop: desktop,
+        inputDeviceId: effectiveInput,
+      );
       final stream = await navigator.mediaDevices.getUserMedia({
         'audio': audioConstraints,
         'video': widget.mediaType == 'video'
-            ? {
-                'facingMode': 'user',
-                'width': 1280,
-                'height': 720,
-                'frameRate': 30
-              }
+            ? CallMediaPolicy.videoConstraints()
             : false,
       });
       if (_ended || !mounted) {
@@ -239,7 +483,11 @@ class _CallScreenState extends State<CallScreen> {
       if (_localRenderer != null && widget.mediaType == 'video') {
         _localRenderer!.srcObject = _localStream;
       }
-      if (widget.incoming && widget.remoteActor != null) {
+      debugPrint(
+          '[conf] start conference=${widget.conference} mode=$_conferenceMode incoming=${widget.incoming}');
+      if (_conferenceMode) {
+        await _startConference();
+      } else if (widget.incoming && widget.remoteActor != null) {
         _participants.add(widget.remoteActor!);
         await _signal('accept');
         // A lost accept leaves both peers waiting forever: keep re-announcing
@@ -259,9 +507,9 @@ class _CallScreenState extends State<CallScreen> {
       _durationTimer = Timer.periodic(const Duration(seconds: 1), (_) {
         if (mounted) setState(() {});
       });
-      _signalTimer = Timer.periodic(const Duration(milliseconds: 400), (_) {
-        _fetchSignals();
-      });
+      // Signals are pushed by the core SSE stream below; this timer is only a
+      // safety net for a dropped event, not the primary delivery path.
+      _scheduleSignalPoll();
       _streamSub = CoreEventStream(config: widget.appState.config!)
           .stream(kind: 'chat')
           .listen((ev) {
@@ -274,6 +522,24 @@ class _CallScreenState extends State<CallScreen> {
     } catch (e) {
       if (mounted) setState(() => _error = e.toString());
     }
+  }
+
+  /// Polling cadence used only when an SSE event is missed.
+  ///
+  /// Ringing and setup need a short interval because the user is waiting; once
+  /// media is connected the call state changes rarely, so a slower cadence
+  /// avoids waking the isolate every few hundred milliseconds.
+  void _scheduleSignalPoll() {
+    _signalTimer?.cancel();
+    if (_ended || !mounted) return;
+    final delay = _connected.isEmpty
+        ? const Duration(seconds: 2)
+        : const Duration(seconds: 5);
+    _signalTimer = Timer(delay, () {
+      if (_ended || !mounted) return;
+      unawaited(_fetchSignals());
+      _scheduleSignalPoll();
+    });
   }
 
   void _startSignalRetry(String action, {Map<String, dynamic>? data}) {
@@ -418,6 +684,7 @@ class _CallScreenState extends State<CallScreen> {
         _participants.remove(from);
         _connected.remove(from);
         await _closePeer(from);
+        _scheduleSignalPoll();
         if (mounted) setState(() {});
         if (!widget.isGroup && _participants.isEmpty) _end(notify: false);
         break;
@@ -426,6 +693,7 @@ class _CallScreenState extends State<CallScreen> {
         _participants.remove(from);
         _connected.remove(from);
         await _closePeer(from);
+        _scheduleSignalPoll();
         if (mounted) setState(() {});
         if (_participants.isEmpty) _end(notify: false);
         break;
@@ -437,9 +705,19 @@ class _CallScreenState extends State<CallScreen> {
 
   Future<List<Map<String, dynamic>>>? _communityIce;
 
-  Future<RTCPeerConnection> _peer(String actor) async {
-    final existing = _pcs[actor];
-    if (existing != null) return existing;
+  /// True when this call uses the SFU instead of a full mesh.
+  /// Conference mode is decided by the caller: only the device that starts a
+  /// group call may promote it to an SFU room, while a callee follows the
+  /// invite (a mesh group call must not be turned into a conference by a flag
+  /// that happens to be enabled on the receiving device).
+  bool get _conferenceMode =>
+      widget.conference ||
+      (!widget.incoming &&
+          widget.isGroup &&
+          (widget.appState.config?.conferenceEnable ?? false));
+
+  /// ICE servers for a call peer connection, including the relay TURN pool.
+  Future<List<Map<String, dynamic>>> _iceServers() async {
     final cfg = widget.appState.config;
     final iceUrls = cfg?.webrtcIceUrls ?? const <String>[];
     // The relay host also serves coturn. Passing it makes configured TURN
@@ -468,6 +746,13 @@ class _CallScreenState extends State<CallScreen> {
         known.add(url);
       }
     }
+    return servers;
+  }
+
+  Future<RTCPeerConnection> _peer(String actor) async {
+    final existing = _pcs[actor];
+    if (existing != null) return existing;
+    final servers = await _iceServers();
     if (_ended || !mounted) throw StateError('call ended during ICE setup');
     final pc = await createPeerConnection({
       'iceServers': servers,
@@ -490,12 +775,18 @@ class _CallScreenState extends State<CallScreen> {
         'sdp_mline_index': candidate.sdpMLineIndex,
       });
     };
-    pc.onTrack = (event) {
-      if (event.streams.isEmpty) return;
-      final stream = event.streams.first;
-      if (event.track.kind == 'video') {
-        _ensureRenderer(actor, stream);
+    pc.onTrack = (event) async {
+      if (event.track.kind != 'video') return;
+      // A track attached later with replaceTrack on a reserved transceiver can
+      // arrive without a MediaStream; wrap it so the remote view still works.
+      MediaStream stream;
+      if (event.streams.isNotEmpty) {
+        stream = event.streams.first;
+      } else {
+        stream = await createLocalMediaStream('remote-$actor');
+        await stream.addTrack(event.track);
       }
+      await _ensureRenderer(actor, stream);
     };
     pc.onConnectionState = (state) {
       if (state == RTCPeerConnectionState.RTCPeerConnectionStateConnected) {
@@ -518,14 +809,57 @@ class _CallScreenState extends State<CallScreen> {
         _connected.remove(actor);
         _connecting = false;
       }
+      // A connected call can slow the safety-net poll down.
+      _scheduleSignalPoll();
       if (mounted) setState(() {});
     };
     if (_localStream != null) {
       for (final track in _localStream!.getTracks()) {
         final sender = await pc.addTrack(track, _localStream!);
-        if (track.kind == 'video') _videoSenders[actor] = sender;
-        if (track.kind == 'audio') _audioSenders[actor] = sender;
+        if (track.kind == 'video') {
+          _videoSenders[actor] = sender;
+          await CallMediaPolicy.tuneSender(sender,
+              video: true, group: widget.isGroup);
+        }
+        if (track.kind == 'audio') {
+          _audioSenders[actor] = sender;
+          await CallMediaPolicy.tuneSender(sender,
+              video: false, group: widget.isGroup);
+        }
       }
+      // Opus first on the audio transceiver, before the first offer.
+      await CallMediaPolicy.preferAudioCodec(pc);
+    }
+    // Reserve the screen-sharing m-lines now, before the first offer. Adding
+    // tracks after negotiation appends new m-lines, and libwebrtc rejects the
+    // re-offer when their order does not match the previous offer/answer.
+    // Sharing later only swaps tracks on these senders, so the media sections
+    // stay identical and no renegotiation is needed. Both peers reserve them,
+    // so the offer and the answer carry the same sections in the same order.
+    // A bridge without transceiver support keeps the addTrack fallback below.
+    if (_cameraTrack == null) {
+      try {
+        final videoTx = await pc.addTransceiver(
+          kind: RTCRtpMediaType.RTCRtpMediaTypeVideo,
+          init: RTCRtpTransceiverInit(
+            direction: TransceiverDirection.SendRecv,
+          ),
+        );
+        _screenVideoSenders[actor] = videoTx.sender;
+      } catch (e) {
+        debugPrint('[call] no reserved video transceiver: $e');
+      }
+    }
+    try {
+      final audioTx = await pc.addTransceiver(
+        kind: RTCRtpMediaType.RTCRtpMediaTypeAudio,
+        init: RTCRtpTransceiverInit(
+          direction: TransceiverDirection.SendRecv,
+        ),
+      );
+      _screenAudioSenders[actor] = audioTx.sender;
+    } catch (e) {
+      debugPrint('[call] no reserved audio transceiver: $e');
     }
     return pc;
   }
@@ -770,8 +1104,8 @@ class _CallScreenState extends State<CallScreen> {
       for (final map in [
         _audioSenders,
         _videoSenders,
-        _addedScreenAudio,
-        _addedScreenVideo,
+        _screenAudioSenders,
+        _screenVideoSenders,
       ]) {
         final sender = map.remove(actor);
         if (sender != null) senders.add(sender);
@@ -812,23 +1146,29 @@ class _CallScreenState extends State<CallScreen> {
     final track = _cameraTrack;
     if (track == null) return;
     try {
-      final switched = await Helper.switchCamera(track);
+      // Android returns the new facing direction, not a success flag: false
+      // means the rear camera is active. Native failures raise an exception.
+      final frontFacing = await Helper.switchCamera(track);
       if (!mounted) return;
-      if (switched) {
-        setState(() => _frontCamera = !_frontCamera);
-      } else if (_error == null) {
-        setState(() => _error = context.l10n.callSwitchCameraFailed);
-      }
+      setState(() => _frontCamera = frontFacing);
     } catch (e) {
-      if (mounted) setState(() => _error = e.toString());
+      if (mounted) setState(() => _error = context.l10n.callSwitchCameraFailed);
     }
   }
 
   Future<void> _toggleScreenShare() async {
-    if (_screenSharing) {
-      await _stopScreenShare();
-    } else {
-      await _startScreenShare();
+    // Portal consent is asynchronous. Ignore repeated taps until the current
+    // request completes rather than opening concurrent capture sessions.
+    if (_screenShareBusy || _ended) return;
+    _screenShareBusy = true;
+    try {
+      if (_screenSharing) {
+        await _stopScreenShare();
+      } else {
+        await _startScreenShare();
+      }
+    } finally {
+      _screenShareBusy = false;
     }
   }
 
@@ -855,29 +1195,54 @@ class _CallScreenState extends State<CallScreen> {
       final audio = stream.getAudioTracks().isNotEmpty
           ? stream.getAudioTracks().first
           : null;
-      final added = <String>[];
+      final renegotiate = <String>{};
       for (final entry in _pcs.entries) {
         final actor = entry.key;
         final pc = entry.value;
-        final videoSender = _videoSenders[actor];
         if (video != null) {
-          if (videoSender != null) {
-            await videoSender.replaceTrack(video);
+          // A video call already owns a camera sender; an audio call uses the
+          // video transceiver reserved before the first offer.
+          final sender = _videoSenders[actor] ?? _screenVideoSenders[actor];
+          if (sender != null) {
+            await sender.replaceTrack(video);
+            await CallMediaPolicy.tuneSender(sender,
+                video: true, group: widget.isGroup, screenShare: true);
           } else {
-            _addedScreenVideo[actor] = await pc.addTrack(video, stream);
-            added.add(actor);
+            // Peer created before the reserved transceivers: append the track
+            // and renegotiate once.
+            final addedSender = await pc.addTrack(video, stream);
+            _screenVideoSenders[actor] = addedSender;
+            await CallMediaPolicy.tuneSender(addedSender,
+                video: true, group: widget.isGroup, screenShare: true);
+            renegotiate.add(actor);
           }
         }
         if (audio != null) {
           // Keep the microphone: the far end must hear the operator and the
           // PC sounds together. Replacing the mic sender would silence the
           // microphone for the whole screen share.
-          _addedScreenAudio[actor] = await pc.addTrack(audio, stream);
-          if (!added.contains(actor)) added.add(actor);
+          var sender = _screenAudioSenders[actor];
+          if (sender == null) {
+            sender = await pc.addTrack(audio, stream);
+            _screenAudioSenders[actor] = sender;
+            renegotiate.add(actor);
+          }
+          await sender.replaceTrack(audio);
+          await CallMediaPolicy.tuneSender(sender,
+              video: false, group: widget.isGroup);
         }
       }
-      for (final actor in added) {
+      for (final actor in renegotiate) {
         await _createOffer(actor);
+      }
+      final conferenceSender = _conferenceVideoSender;
+      if (_conferenceMode && conferenceSender != null && video != null) {
+        // The conference upload is a single sender towards the host: swapping
+        // its track streams the screen to every participant without a
+        // renegotiation, and the host's SFU forwards it as usual.
+        await conferenceSender.replaceTrack(video);
+        await CallMediaPolicy.tuneSender(conferenceSender,
+            video: true, group: false, screenShare: true);
       }
       if (audio != null) {
         await _preferSeparateCallOutput();
@@ -887,7 +1252,14 @@ class _CallScreenState extends State<CallScreen> {
       await _signal('screen', data: {'enabled': true});
       if (mounted) setState(() {});
     } catch (e) {
-      if (mounted) setState(() => _error = e.toString());
+      // Screen sharing is optional: a cancelled system dialog or a missing
+      // permission must not turn the call into an error state.
+      await ScreenShareService.stop();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(e.toString())),
+        );
+      }
     }
   }
 
@@ -956,31 +1328,37 @@ class _CallScreenState extends State<CallScreen> {
   Future<void> _stopScreenShare() async {
     final stream = _screenStream;
     _screenStream = null;
-    final renegotiate = <String>[];
+    final conferenceSender = _conferenceVideoSender;
+    if (_conferenceMode && conferenceSender != null && _cameraTrack != null) {
+      // Hand the camera back to the conference sender so the participants keep
+      // seeing the operator instead of a frozen screen frame.
+      await conferenceSender.replaceTrack(_cameraTrack);
+      await CallMediaPolicy.tuneSender(conferenceSender,
+          video: true, group: false);
+    }
     for (final entry in _pcs.entries) {
       final actor = entry.key;
-      final pc = entry.value;
-      final addedVideo = _addedScreenVideo.remove(actor);
-      final addedAudio = _addedScreenAudio.remove(actor);
-      final videoSender = _videoSenders[actor];
-      final audioSender = _audioSenders[actor];
-      if (_cameraTrack != null && videoSender != null) {
-        await videoSender.replaceTrack(_cameraTrack);
+      final cameraSender = _videoSenders[actor];
+      final micSender = _audioSenders[actor];
+      if (cameraSender != null) {
+        // Video call: hand the camera back to the sender that shared the
+        // screen. Back to the camera profile: full 1:1 bitrate, 30 fps.
+        await cameraSender.replaceTrack(_cameraTrack);
+        if (_cameraTrack != null) {
+          await CallMediaPolicy.tuneSender(cameraSender,
+              video: true, group: widget.isGroup);
+        }
+      } else {
+        // Audio call: drop the screen track from the reserved transceiver.
+        // Detaching keeps the m-line, so no renegotiation is needed.
+        final screenVideo = _screenVideoSenders[actor];
+        if (screenVideo != null) await screenVideo.replaceTrack(null);
       }
-      if (_micTrack != null && audioSender != null) {
-        await audioSender.replaceTrack(_micTrack);
+      final screenAudio = _screenAudioSenders[actor];
+      if (screenAudio != null) await screenAudio.replaceTrack(null);
+      if (_micTrack != null && micSender != null) {
+        await micSender.replaceTrack(_micTrack);
       }
-      if (addedVideo != null) {
-        await pc.removeTrack(addedVideo);
-        renegotiate.add(actor);
-      }
-      if (addedAudio != null) {
-        await pc.removeTrack(addedAudio);
-        if (!renegotiate.contains(actor)) renegotiate.add(actor);
-      }
-    }
-    for (final actor in renegotiate) {
-      await _createOffer(actor);
     }
     stream?.getTracks().forEach((t) => t.stop());
     await ScreenShareService.stop();
@@ -1002,10 +1380,35 @@ class _CallScreenState extends State<CallScreen> {
     _mediaStatsTimer?.cancel();
     _connectWatchdog?.cancel();
     // Stop capture immediately, even when signaling is offline or queued.
-    if (notify) unawaited(_signal('leave'));
+    if (notify) {
+      if (_conferenceMode) {
+        final cfg = widget.appState.config;
+        if (cfg != null) {
+          unawaited(CoreApi(config: cfg).leaveConference().catchError((_) {}));
+        }
+      } else {
+        unawaited(_signal('leave'));
+      }
+    }
+    _conferencePollTimer?.cancel();
+    final conferencePc = _conferencePc;
+    _conferencePc = null;
+    _conferenceVideoSender = null;
+    if (conferencePc != null) {
+      // Release the native connection as well as stopping its transports.
+      // The observed FD_SETSIZE abort still needs independent diagnosis.
+      unawaited(_disposeConferencePeer(conferencePc));
+    }
+    for (final renderer in _remoteRenderers.values) {
+      renderer.dispose();
+    }
+    _remoteRenderers.clear();
     final peers = _pcs.keys.toList();
     _localStream?.getTracks().forEach((t) => t.stop());
     _screenStream?.getTracks().forEach((t) => t.stop());
+    // The foreground service must not outlive the share, or Android keeps
+    // showing the "Sharing your screen" notification after the call ends.
+    unawaited(ScreenShareService.stop());
     if (mounted) Navigator.of(context).pop();
     // Closing a peer connection can block when it never connected, so the
     // screen must not wait for it.
@@ -1135,15 +1538,15 @@ class _CallScreenState extends State<CallScreen> {
               active: true,
               onTap: _switchCamera,
             ),
-          // Screen sharing is a desktop affordance for now; Android calls stay
-          // focused on audio/video and avoid the MediaProjection service.
-          if (defaultTargetPlatform != TargetPlatform.android)
-            _controlButton(
-              icon: Icons.screen_share_rounded,
-              label: context.l10n.callScreenShare,
-              active: _screenSharing,
-              onTap: _toggleScreenShare,
-            ),
+          // Screen sharing works on desktop and Android. Android needs the
+          // mediaProjection foreground service, which _startScreenShare arms
+          // before getDisplayMedia; iOS keeps the plugin's ReplayKit path.
+          _controlButton(
+            icon: Icons.screen_share_rounded,
+            label: context.l10n.callScreenShare,
+            active: _screenSharing,
+            onTap: _toggleScreenShare,
+          ),
           _controlButton(
             icon: Icons.call_end_rounded,
             label: context.l10n.callEnd,
@@ -1203,15 +1606,38 @@ class _CallScreenState extends State<CallScreen> {
           children: [
             Text(widget.title, maxLines: 1, overflow: TextOverflow.ellipsis),
             Text(
-              _connected.isNotEmpty
-                  ? '${_connected.length + 1} · ${_durationLabel()}'
-                  : _pcs.isNotEmpty
-                      ? context.l10n.callConnecting
-                      : (_connecting
-                          ? context.l10n.callWaiting
-                          : context.l10n.callNoAnswer),
+              _conferenceMode && _conferenceRole.isNotEmpty
+                  ? '${_participants.length + 1} · ${_durationLabel()}'
+                  : _connected.isNotEmpty
+                      ? '${_connected.length + 1} · ${_durationLabel()}'
+                      : _pcs.isNotEmpty
+                          ? context.l10n.callConnecting
+                          : (_connecting
+                              ? context.l10n.callWaiting
+                              : context.l10n.callNoAnswer),
               style: const TextStyle(fontSize: 11, color: Colors.white54),
             ),
+            if (_conferenceMode && _conferenceRole.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.hub_rounded,
+                        size: 12, color: Colors.amberAccent),
+                    const SizedBox(width: 4),
+                    Flexible(
+                      child: Text(
+                        context.l10n.conferenceBadge,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            fontSize: 10, color: Colors.amberAccent),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
           ],
         ),
         actions: [

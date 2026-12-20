@@ -9,7 +9,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 
 /**
  * Foreground service that must be running before a MediaProjection is created.
@@ -21,6 +23,9 @@ import android.os.IBinder
  * as soon as screen sharing starts.
  */
 class ScreenShareService : Service() {
+    private val handler = Handler(Looper.getMainLooper())
+    private var typeAttempts = 0
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     private fun ensureChannel() {
@@ -57,19 +62,49 @@ class ScreenShareService : Service() {
             .setOngoing(true)
             .setContentIntent(openApp)
             .build()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        typeAttempts = 0
+        startOrRetry(notification)
+        return START_NOT_STICKY
+    }
+
+    /**
+     * Starts the foreground service with the mediaProjection type.
+     *
+     * Android 14+ rejects `startForeground(..., MEDIA_PROJECTION)` until the
+     * app holds either CAPTURE_VIDEO_OUTPUT or the PROJECT_MEDIA app-op, and
+     * the app-op only exists once the user grants the projection consent.
+     * Starting with dataSync keeps the service alive while the consent dialog
+     * is open; the retry switches it to mediaProjection as soon as the app-op
+     * exists, before the projection is created.
+     */
+    private fun startOrRetry(notification: Notification) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            startForeground(NOTIFICATION_ID, notification)
+            return
+        }
+        try {
             startForeground(
                 NOTIFICATION_ID,
                 notification,
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
             )
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
+        } catch (e: SecurityException) {
+            // Type 0 is prohibited on Android 14+, so fall back to a declared
+            // type that needs no projection app-op. The retry upgrades the
+            // service to mediaProjection as soon as the user grants consent.
+            startForeground(
+                NOTIFICATION_ID,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+            )
+            if (typeAttempts++ < 40) {
+                handler.postDelayed({ startOrRetry(notification) }, 250)
+            }
         }
-        return START_NOT_STICKY
     }
 
     override fun onDestroy() {
+        handler.removeCallbacksAndMessages(null)
         super.onDestroy()
     }
 

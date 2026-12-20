@@ -29,6 +29,18 @@ connection to the announced node. LAN, loopback, DNS and reserved addresses are 
 propagated via PEX; configured bootstraps and contacts learned
 directly can instead use DNS and LAN addresses.
 
+Known Fedi3 peers persisted from earlier sessions are also used as
+private-DHT bootstrap seeds, so discovery does not depend on a single
+configured relay bootstrap. The node stores and serves its own discovery
+records locally (Kademlia server mode).
+
+The application discovery records (`/fedi3/peer/<peer_id>` and
+`/fedi3/did/<did>`) are signed with the account RSA key, carry an explicit
+expiry of ten minutes and are rejected on lookup when the signature, the
+identity or the expiry does not match. Records without a signature (v1, older
+clients) are still accepted as legacy. The DHT record also carries a matching
+expiry so stale entries disappear from the network.
+
 The announcements prove the Peer ID check, not ownership of an
 ActivityPub account. They do not contain accounts, chats, credentials or private keys. Public
 addresses and the Peer ID are visible to discovery participants.

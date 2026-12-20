@@ -28,15 +28,32 @@ Fill in the essential fields:
 - Relay mesh (optional): `FEDI3_RELAY_SEED_RELAYS`, `FEDI3_RELAY_PEER_SYNC_SECS` and
   `FEDI3_RELAY_PEER_MAX_HOPS`; peers can also be managed through `/admin/peers`.
 - `TURN_REALM`, `TURN_PASS`, `TURN_EXTERNAL_IP` (public IP) — needed by coturn. TURN starts only when `turn` is added to `COMPOSE_PROFILES`.
-  When the `turn` profile is enabled, the relay also publishes the coturn
-  credentials to authenticated clients (`GET /_fedi3/relay/turn/{username}`),
-  deriving the URLs from `FEDI3_DOMAIN` and `TURN_PORT`. Override them with
-  `FEDI3_RELAY_TURN_URLS`/`FEDI3_RELAY_TURN_PORT`/`FEDI3_RELAY_TURN_USERNAME`/
-  `FEDI3_RELAY_TURN_CREDENTIAL`, or mount a multi-operator pool with
-  `FEDI3_RELAY_TURN_POOL_FILE`. Without TURN, calls fail whenever both peers
-  sit behind symmetric NAT or a VPN.
-  The TURN container receives only its own port parameter in the environment,
-  not the DB or relay credentials; the TURN credentials are passed to the service.
+  When the `turn` profile is enabled, the relay publishes ICE servers to
+  authenticated clients (`GET /_fedi3/relay/turn/{username}`), deriving the URLs
+  from `FEDI3_DOMAIN` and `TURN_PORT`. Two credential modes exist:
+  - time-limited (recommended): set the same value in `TURN_SECRET` (coturn)
+    and `FEDI3_RELAY_TURN_SECRET` (relay). The relay returns
+    `username="<expiry>:<user>"` plus an HMAC-SHA1 credential that expires after
+    `FEDI3_RELAY_TURN_TTL_SECS` (default 3600, clamped to 60..86400). coturn runs
+    with `--use-auth-secret`, so its static `--user` accounts are ignored.
+  - static (legacy): leave both secrets empty; the relay publishes
+    `FEDI3_RELAY_TURN_USERNAME`/`FEDI3_RELAY_TURN_CREDENTIAL` to every user.
+  Override URLs with `FEDI3_RELAY_TURN_URLS`/`FEDI3_RELAY_TURN_PORT`, or mount a
+  multi-operator pool with `FEDI3_RELAY_TURN_POOL_FILE` (a mounted pool bypasses
+  automatic credentials). When the relay hostname sits behind a proxy that does
+  not forward UDP (for example Cloudflare's orange cloud), set
+  `FEDI3_RELAY_TURN_URLS` to the origin IP; otherwise clients resolve the
+  proxy address and every TURN allocation fails while STUN still works.
+  Without TURN, calls fail whenever both peers sit behind symmetric NAT or a
+  VPN.
+  `TURN_EXTERNAL_IP` is passed to coturn as `public/private` with the same
+  address on both sides. Binding the relay sockets to `0.0.0.0` without that
+  mapping makes coturn reject peers that live on the relay's public IP, which
+  breaks TURN whenever two allocations share the same server.
+  The TURN container receives its own settings (realm, external IP, port
+  range, static account) through its environment block, because the shell
+  entrypoint reads them at runtime; the shared secret is the only value both
+  sides need.
   STUN healthcheck and memory limit are also present in the standalone compose.
 
 ## 2) Start

@@ -1,6 +1,6 @@
 [package]
 name = "fedi3_relay"
-version = "0.12.7"
+version = "0.12.8"
 edition = "2021"
 license = "AGPL-3.0-only"
 
@@ -11,10 +11,14 @@ bytes = "1"
 futures-util = "0.3"
 http = "1"
 fedi3_protocol = { path = "../fedi3_protocol", features = ["net", "crypto"] }
+fedi3_media = { path = "../fedi3_media" }
 rusqlite = { version = "0.41", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = { version = "0.10", features = ["oid"] }
+# Time-limited TURN credentials (coturn REST API, HMAC-SHA1).
+hmac = "0.12"
+sha1 = "0.10"
 rand = "0.8"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "fs", "io-util"] }
 tokio-util = { version = "0.7", features = ["io", "rt"] }

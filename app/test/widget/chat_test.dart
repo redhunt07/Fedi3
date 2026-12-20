@@ -154,7 +154,8 @@ void main() {
         lessThanOrEqualTo(712));
     final before =
         client.requestsFor('GET', '/_fedi3/chat/threads/safe-chat').length;
-    await tester.pump(const Duration(seconds: 5));
+    // The thread poll is a 15 s safety net now, so the fake clock must pass it.
+    await tester.pump(const Duration(seconds: 16));
     await tester.pumpAndSettle();
     expect(client.requestsFor('GET', '/_fedi3/chat/threads/safe-chat').length,
         greaterThan(before));

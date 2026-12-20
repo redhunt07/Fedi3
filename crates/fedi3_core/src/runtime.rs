@@ -965,7 +965,43 @@ fn run_core(
             .max_body_bytes
             .unwrap_or(20 * 1024 * 1024)
             .clamp(1 * 1024 * 1024, 100 * 1024 * 1024);
+        let conference_p2p_cfg = cfg.p2p.clone().unwrap_or_default();
+        let conference_ice = if conference_p2p_cfg
+            .webrtc_ice_urls
+            .as_ref()
+            .is_some_and(|urls| !urls.is_empty())
+        {
+            vec![rtc::peer_connection::transport::RTCIceServer {
+                urls: conference_p2p_cfg.webrtc_ice_urls.clone().unwrap_or_default(),
+                username: conference_p2p_cfg
+                    .webrtc_ice_username
+                    .clone()
+                    .unwrap_or_default(),
+                credential: conference_p2p_cfg
+                    .webrtc_ice_credential
+                    .clone()
+                    .unwrap_or_default(),
+                ..Default::default()
+            }]
+        } else {
+            Vec::new()
+        };
+        let conference_actor = format!(
+            "{}/users/{}",
+            ap_cfg.public_base_url.trim_end_matches('/'),
+            ap_cfg.username
+        );
+        let conference = Arc::new(crate::conference::ConferenceManager::new(
+            conference_actor,
+            crate::sfu::SfuConfig {
+                ice_servers: conference_ice,
+                bind_addrs: vec!["0.0.0.0:0".to_string()],
+            },
+            conference_p2p_cfg.conference_enable.unwrap_or(false),
+        ));
+
         let state = ApState {
+            conference,
             max_body_bytes,
             cfg: {
                 let mut c = ap_cfg;

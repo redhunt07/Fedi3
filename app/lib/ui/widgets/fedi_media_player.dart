@@ -5,10 +5,19 @@
 
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
+import 'package:visibility_detector/visibility_detector.dart';
 
+/// Inline video player used by feed, chat and the full-screen viewer.
+///
+/// It owns the playback controls instead of relying on the platform defaults:
+/// play/pause, seek, volume/mute, video-track (resolution) selection, fit mode
+/// and a full-screen/minimise toggle. A tap on the video surface toggles
+/// playback and is absorbed so the surrounding post card does not open its
+/// thread. When the widget scrolls mostly out of view the player pauses.
 class FediMediaPlayer extends StatefulWidget {
   const FediMediaPlayer({
     super.key,
@@ -18,6 +27,10 @@ class FediMediaPlayer extends StatefulWidget {
     this.fit = BoxFit.contain,
     this.showControls = true,
     this.muted = false,
+    this.posterUrl,
+    this.fullscreen = false,
+    this.startAt,
+    this.initialVolume,
   });
 
   final String url;
@@ -26,6 +39,18 @@ class FediMediaPlayer extends StatefulWidget {
   final BoxFit fit;
   final bool showControls;
   final bool muted;
+
+  /// Optional still image shown until the decoder presents the first frame.
+  final String? posterUrl;
+
+  /// True when this instance is already inside the full-screen route.
+  final bool fullscreen;
+
+  /// Resume position, used when entering full-screen from an inline player.
+  final Duration? startAt;
+
+  /// Initial volume (0..100), shared with the full-screen instance.
+  final double? initialVolume;
 
   @override
   State<FediMediaPlayer> createState() => _FediMediaPlayerState();
@@ -36,14 +61,74 @@ class _FediMediaPlayerState extends State<FediMediaPlayer> {
   late final VideoController _controller = VideoController(_player);
 
   StreamSubscription<bool>? _playingSub;
+  StreamSubscription<int?>? _widthSub;
+  StreamSubscription<Duration>? _positionSub;
+  StreamSubscription<Duration>? _durationSub;
+  StreamSubscription<double>? _volumeSub;
+  StreamSubscription<bool>? _bufferingSub;
+  StreamSubscription<Tracks>? _tracksSub;
+
   bool _playing = false;
+  bool _hasFrame = false;
+  bool _buffering = false;
+  bool _controlsVisible = true;
+  bool _volumePanelVisible = false;
+  bool _muted = false;
+  double _volume = 100;
+  Duration _position = Duration.zero;
+  Duration _duration = Duration.zero;
+  BoxFit _fit = BoxFit.contain;
+  List<VideoTrack> _videoTracks = const [];
+  int? _videoWidth;
+  int? _videoHeight;
+  Timer? _hideTimer;
+  final Key _visibilityKey = UniqueKey();
 
   @override
   void initState() {
     super.initState();
+    _fit = widget.fit;
+    _muted = widget.muted;
+    _volume = widget.initialVolume ?? (widget.muted ? 0 : 100);
     _playingSub = _player.stream.playing.listen((v) {
       if (!mounted) return;
       setState(() => _playing = v);
+      _scheduleHide();
+    });
+    _widthSub = _player.stream.width.listen((v) {
+      if (!mounted || _hasFrame) return;
+      if (v != null && v > 0) {
+        setState(() {
+          _hasFrame = true;
+          _videoWidth = v;
+        });
+      }
+    });
+    _positionSub = _player.stream.position.listen((v) {
+      if (!mounted) return;
+      setState(() => _position = v);
+    });
+    _durationSub = _player.stream.duration.listen((v) {
+      if (!mounted) return;
+      setState(() => _duration = v);
+    });
+    _volumeSub = _player.stream.volume.listen((v) {
+      if (!mounted) return;
+      setState(() {
+        _volume = v;
+        _muted = v <= 0.5;
+      });
+    });
+    _bufferingSub = _player.stream.buffering.listen((v) {
+      if (!mounted) return;
+      setState(() => _buffering = v);
+    });
+    _tracksSub = _player.stream.tracks.listen((tracks) {
+      if (!mounted) return;
+      final video = tracks.video
+          .where((t) => t.id != 'auto' && t.id != 'no')
+          .toList(growable: false);
+      setState(() => _videoTracks = video);
     });
     _open();
   }
@@ -52,10 +137,11 @@ class _FediMediaPlayerState extends State<FediMediaPlayer> {
   void didUpdateWidget(covariant FediMediaPlayer oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.url.trim() != widget.url.trim()) {
+      _hasFrame = false;
       _open();
     }
     if (oldWidget.muted != widget.muted) {
-      _applyVolume();
+      _applyMute(widget.muted);
     }
   }
 
@@ -65,66 +151,498 @@ class _FediMediaPlayerState extends State<FediMediaPlayer> {
     try {
       await _player.setPlaylistMode(
           widget.loop ? PlaylistMode.single : PlaylistMode.none);
-      await _player.open(Media(u), play: widget.autoplay);
+      await _player.setVolume(_volume);
+      final media = Media(u, start: widget.startAt);
+      await _player.open(media, play: widget.autoplay);
       if (!widget.autoplay) {
         // Decode the first frame and stop again so the widget can act as a
         // poster instead of showing a black rectangle.
-        await _applyVolume();
         await _player.play();
         await Future<void>.delayed(const Duration(milliseconds: 250));
         await _player.pause();
         await _player.seek(const Duration(milliseconds: 100));
         return;
       }
-      await _applyVolume();
     } catch (_) {
       // Best-effort: errors will reflect as no playback.
     }
   }
 
-  Future<void> _applyVolume() async {
+  void _applyMute(bool muted) {
+    _muted = muted;
+    _player.setVolume(muted ? 0 : (_volume <= 0.5 ? 100 : _volume));
+  }
+
+  void _scheduleHide() {
+    _hideTimer?.cancel();
+    if (!widget.showControls || !_playing) return;
+    _hideTimer = Timer(const Duration(seconds: 4), () {
+      if (!mounted || !_playing) return;
+      setState(() => _controlsVisible = false);
+    });
+  }
+
+  void _showControls() {
+    if (!widget.showControls) return;
+    setState(() {
+      _controlsVisible = true;
+      _volumePanelVisible = false;
+    });
+    _scheduleHide();
+  }
+
+  void _togglePlay() {
+    if (_playing) {
+      _player.pause();
+    } else {
+      _player.play();
+    }
+    _showControls();
+  }
+
+  void _toggleMute() {
+    _applyMute(!_muted);
+    setState(() {});
+    _scheduleHide();
+  }
+
+  void _seekTo(double milliseconds) {
+    _player.seek(Duration(milliseconds: milliseconds.round()));
+    _scheduleHide();
+  }
+
+  void _setVolume(double value) {
+    final v = value.clamp(0.0, 100.0);
+    setState(() {
+      _volume = v;
+      _muted = v <= 0.5;
+    });
+    _player.setVolume(v);
+    _scheduleHide();
+  }
+
+  void _setFit(BoxFit fit) {
+    setState(() => _fit = fit);
+    _scheduleHide();
+  }
+
+  Future<void> _setVideoTrack(VideoTrack track) async {
     try {
-      await _player.setVolume(widget.muted ? 0 : 100);
+      await _player.setVideoTrack(track);
     } catch (_) {
-      // Best-effort.
+      // Some streams expose a single track; keep the current one.
+    }
+    _scheduleHide();
+  }
+
+  Future<void> _enterFullscreen() async {
+    final position = _position;
+    final volume = _muted ? 0.0 : _volume;
+    // Do not await the pause: a slow backend must not delay the route.
+    unawaited(_player.pause());
+    if (!mounted) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        fullscreenDialog: true,
+        builder: (_) => _FullscreenPlayerPage(
+          url: widget.url,
+          posterUrl: widget.posterUrl,
+          startAt: position,
+          volume: volume,
+        ),
+      ),
+    );
+    if (!mounted) return;
+    _player.seek(position);
+    _showControls();
+  }
+
+  void _exitFullscreen() {
+    if (widget.fullscreen) {
+      Navigator.of(context).maybePop();
+    } else {
+      _enterFullscreen();
     }
   }
 
   @override
   void dispose() {
+    VisibilityDetectorController.instance.forget(_visibilityKey);
+    _hideTimer?.cancel();
     _playingSub?.cancel();
+    _widthSub?.cancel();
+    _positionSub?.cancel();
+    _durationSub?.cancel();
+    _volumeSub?.cancel();
+    _bufferingSub?.cancel();
+    _tracksSub?.cancel();
     _player.dispose();
     super.dispose();
   }
 
-  @override
-  Widget build(BuildContext context) {
+  String _time(Duration value) {
+    final total = value.inSeconds;
+    final h = total ~/ 3600;
+    final m = (total % 3600) ~/ 60;
+    final s = total % 60;
+    if (h > 0) {
+      return '${h.toString().padLeft(2, '0')}:'
+          '${m.toString().padLeft(2, '0')}:'
+          '${s.toString().padLeft(2, '0')}';
+    }
+    return '${m.toString().padLeft(2, '0')}:${s.toString().padLeft(2, '0')}';
+  }
+
+  String _resolutionLabel() {
+    if (_videoWidth != null && _videoHeight != null) {
+      return '${_videoHeight}p';
+    }
+    return 'Auto';
+  }
+
+  Widget _iconButton(
+    IconData icon,
+    String tooltip,
+    VoidCallback onPressed, {
+    double size = 22,
+  }) {
+    return IconButton(
+      icon: Icon(icon, size: size, color: Colors.white),
+      tooltip: tooltip,
+      onPressed: onPressed,
+      padding: const EdgeInsets.all(6),
+      constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+      visualDensity: VisualDensity.compact,
+    );
+  }
+
+  Widget _qualityMenu() {
+    final items = <PopupMenuEntry<int>>[
+      const PopupMenuItem<int>(
+        value: 0,
+        child: Text('Auto'),
+      ),
+      for (final track in _videoTracks)
+        PopupMenuItem<int>(
+          value: track.id.hashCode,
+          child: Text(
+            track.h != null
+                ? '${track.h}p'
+                : (track.title ?? 'Track ${track.id}'),
+          ),
+        ),
+    ];
+    return PopupMenuButton<int>(
+      tooltip: 'Quality (${_resolutionLabel()})',
+      icon: const Icon(Icons.high_quality_outlined,
+          size: 22, color: Colors.white),
+      padding: const EdgeInsets.all(4),
+      onSelected: (value) {
+        if (value == 0) {
+          _setVideoTrack(const VideoTrack('auto', null, null));
+          return;
+        }
+        for (final track in _videoTracks) {
+          if (track.id.hashCode == value) {
+            _setVideoTrack(track);
+            return;
+          }
+        }
+      },
+      itemBuilder: (_) => items,
+    );
+  }
+
+  Widget _fitMenu() {
+    return PopupMenuButton<BoxFit>(
+      tooltip: 'Aspect',
+      icon: const Icon(Icons.aspect_ratio, size: 22, color: Colors.white),
+      padding: const EdgeInsets.all(4),
+      onSelected: _setFit,
+      itemBuilder: (_) => const [
+        PopupMenuItem(value: BoxFit.contain, child: Text('Fit')),
+        PopupMenuItem(value: BoxFit.cover, child: Text('Fill')),
+        PopupMenuItem(value: BoxFit.none, child: Text('Original')),
+      ],
+    );
+  }
+
+  Widget _controlsOverlay(bool compact) {
+    final durationMs = _duration.inMilliseconds.toDouble();
+    final positionMs =
+        _position.inMilliseconds.clamp(0, _duration.inMilliseconds).toDouble();
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        Align(
+          alignment: Alignment.center,
+          child: GestureDetector(
+            onTap: _togglePlay,
+            child: Icon(
+              _playing ? Icons.pause_circle_filled : Icons.play_circle_fill,
+              color: Colors.white,
+              size: compact ? 44 : 64,
+            ),
+          ),
+        ),
+        if (_buffering)
+          const Align(
+            alignment: Alignment.center,
+            child: SizedBox(
+              width: 30,
+              height: 30,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: Colors.white,
+              ),
+            ),
+          ),
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: 0,
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(8, 18, 8, 6),
+            decoration: const BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [Colors.transparent, Colors.black87],
+              ),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SliderTheme(
+                  data: SliderTheme.of(context).copyWith(
+                    trackHeight: 2,
+                    thumbShape:
+                        const RoundSliderThumbShape(enabledThumbRadius: 6),
+                    overlayShape:
+                        const RoundSliderOverlayShape(overlayRadius: 12),
+                  ),
+                  child: Slider(
+                    min: 0,
+                    max: durationMs <= 0 ? 1 : durationMs,
+                    value: durationMs <= 0 ? 0 : positionMs,
+                    onChanged: durationMs <= 0 ? null : _seekTo,
+                  ),
+                ),
+                if (_volumePanelVisible)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Row(
+                      children: [
+                        IconButton(
+                          icon: Icon(
+                            _muted ? Icons.volume_off : Icons.volume_up,
+                            size: 18,
+                            color: Colors.white70,
+                          ),
+                          onPressed: _toggleMute,
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(
+                            minWidth: 28,
+                            minHeight: 28,
+                          ),
+                        ),
+                        Expanded(
+                          child: Slider(
+                            min: 0,
+                            max: 100,
+                            value: _volume,
+                            onChanged: _setVolume,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                Row(
+                  children: [
+                    _iconButton(
+                      _playing ? Icons.pause : Icons.play_arrow,
+                      'Play/Pause',
+                      _togglePlay,
+                      size: 24,
+                    ),
+                    _iconButton(
+                      _muted ? Icons.volume_off : Icons.volume_up,
+                      'Mute',
+                      () {
+                        if (compact) {
+                          setState(
+                              () => _volumePanelVisible = !_volumePanelVisible);
+                          _scheduleHide();
+                        } else {
+                          _toggleMute();
+                        }
+                      },
+                      size: 22,
+                    ),
+                    if (!compact) ...[
+                      SizedBox(
+                        width: 84,
+                        child: Slider(
+                          min: 0,
+                          max: 100,
+                          value: _volume,
+                          onChanged: _setVolume,
+                        ),
+                      ),
+                    ],
+                    if (!compact) ...[
+                      const SizedBox(width: 4),
+                      Text(
+                        '${_time(_position)} / ${_time(_duration)}',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 11,
+                          fontFeatures: [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ],
+                    const Spacer(),
+                    _qualityMenu(),
+                    _fitMenu(),
+                    _iconButton(
+                      widget.fullscreen
+                          ? Icons.fullscreen_exit
+                          : Icons.fullscreen,
+                      widget.fullscreen ? 'Minimize' : 'Fullscreen',
+                      _exitFullscreen,
+                      size: 24,
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _body() {
     return Stack(
       fit: StackFit.expand,
       children: [
         Video(
           controller: _controller,
-          fit: widget.fit,
+          fit: _fit,
           fill: Colors.black,
-          controls: widget.showControls ? AdaptiveVideoControls : null,
+          controls: null,
         ),
-        if (!widget.showControls)
-          Align(
-            alignment: Alignment.center,
-            child: IconButton(
-              iconSize: 56,
-              color: Colors.white,
-              icon: Icon(_playing ? Icons.pause_circle : Icons.play_circle),
-              onPressed: () {
-                if (_playing) {
-                  _player.pause();
-                } else {
-                  _player.play();
-                }
-              },
+        if ((widget.posterUrl ?? '').trim().isNotEmpty && !_hasFrame)
+          Positioned.fill(
+            child: Image.network(
+              widget.posterUrl!.trim(),
+              fit: _fit,
+              errorBuilder: (_, __, ___) => const SizedBox.shrink(),
             ),
           ),
+        if (widget.showControls)
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final compact =
+                  constraints.maxWidth < 360 || constraints.maxHeight < 200;
+              return Stack(
+                fit: StackFit.expand,
+                children: [
+                  AnimatedOpacity(
+                    duration: const Duration(milliseconds: 180),
+                    opacity: _controlsVisible ? 1 : 0,
+                    child: IgnorePointer(
+                      ignoring: !_controlsVisible,
+                      child: _controlsOverlay(compact),
+                    ),
+                  ),
+                  if (!_controlsVisible)
+                    Positioned.fill(
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        // The first tap only reveals the controls so the
+                        // buttons are reachable; the next tap can pause.
+                        onTap: _showControls,
+                      ),
+                    ),
+                ],
+              );
+            },
+          ),
       ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!widget.showControls) {
+      // Poster mode: let the surrounding tile receive the tap. Visibility
+      // tracking is unnecessary because nothing is playing.
+      return IgnorePointer(child: _body());
+    }
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: _togglePlay,
+      child: VisibilityDetector(
+        key: _visibilityKey,
+        onVisibilityChanged: (info) {
+          if (info.visibleFraction < 0.1 && _playing) {
+            _player.pause();
+          }
+        },
+        child: _body(),
+      ),
+    );
+  }
+}
+
+class _FullscreenPlayerPage extends StatefulWidget {
+  const _FullscreenPlayerPage({
+    required this.url,
+    required this.posterUrl,
+    required this.startAt,
+    required this.volume,
+  });
+
+  final String url;
+  final String? posterUrl;
+  final Duration startAt;
+  final double volume;
+
+  @override
+  State<_FullscreenPlayerPage> createState() => _FullscreenPlayerPageState();
+}
+
+class _FullscreenPlayerPageState extends State<_FullscreenPlayerPage> {
+  @override
+  void initState() {
+    super.initState();
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+  }
+
+  @override
+  void dispose() {
+    SystemChrome.setEnabledSystemUIMode(
+      SystemUiMode.manual,
+      overlays: SystemUiOverlay.values,
+    );
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.black,
+      body: FediMediaPlayer(
+        url: widget.url,
+        autoplay: true,
+        fit: BoxFit.contain,
+        showControls: true,
+        posterUrl: widget.posterUrl,
+        fullscreen: true,
+        startAt: widget.startAt,
+        initialVolume: widget.volume,
+      ),
     );
   }
 }

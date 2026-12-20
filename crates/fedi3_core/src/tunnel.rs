@@ -33,7 +33,7 @@ impl Default for TunnelOptions {
             pong_timeout: std::time::Duration::from_secs(30),
             ping_interval: std::time::Duration::from_secs(5),
             backoff_base: std::time::Duration::from_secs(1),
-            backoff_max: std::time::Duration::from_secs(300),
+            backoff_max: std::time::Duration::from_secs(30),
             stable_after: std::time::Duration::from_secs(60),
         }
     }
@@ -173,11 +173,18 @@ where
         // such legacy connections once an account key has been pinned.
         use base64::Engine as _;
         use tower::ServiceExt;
-        let nonce = request
-            .headers()
-            .get("Sec-WebSocket-Key")
-            .and_then(|v| v.to_str().ok())
-            .unwrap_or("");
+        // A fresh nonce per connection: relays reject a repeated tunnel nonce.
+        static NONCE_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let seq = NONCE_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let nonce = format!("{nanos}-{seq}");
+        request
+            .headers_mut()
+            .insert("Sec-WebSocket-Key", nonce.parse()?);
+        let nonce = nonce.as_str();
         let proof_request = Request::builder()
             .method("POST")
             .uri("/_fedi3/account/proof")

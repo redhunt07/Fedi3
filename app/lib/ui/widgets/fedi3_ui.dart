@@ -34,11 +34,18 @@ class _BrandMarkState extends State<BrandMark>
     vsync: this,
     duration: const Duration(seconds: 14),
   );
+  bool _played = false;
 
   @override
   void initState() {
     super.initState();
-    if (widget.animated) _c.repeat();
+    if (widget.animated) {
+      _played = true;
+      // Two cycles give the mark life when it appears. A perpetual ticker keeps
+      // the whole app repainting at the display rate on a static screen, which
+      // is exactly the idle CPU/GPU drain reported on desktop.
+      _c.repeat(count: 2);
+    }
   }
 
   @override
@@ -47,8 +54,9 @@ class _BrandMarkState extends State<BrandMark>
     final reduce = MediaQuery.of(context).disableAnimations;
     if (!widget.animated || reduce) {
       if (_c.isAnimating) _c.stop();
-    } else if (!_c.isAnimating) {
-      _c.repeat();
+    } else if (!_played && !_c.isAnimating) {
+      _played = true;
+      _c.repeat(count: 2);
     }
   }
 

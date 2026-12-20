@@ -443,22 +443,63 @@ fn build_turn_pool(
     validate_pool(&pool).then_some(pool)
 }
 
+const TURN_TTL_DEFAULT_SECS: u64 = 3_600;
+const TURN_TTL_MIN_SECS: u64 = 60;
+const TURN_TTL_MAX_SECS: u64 = 86_400;
+
+fn now_unix_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
+}
+
+/// Time-limited TURN credentials for the coturn REST API.
+///
+/// coturn expects `username = "<expiry>:<user>"` and
+/// `credential = base64(HMAC-SHA1(secret, username))`, where the shared secret
+/// stays on the relay and on coturn. Each account gets its own expiry, so a
+/// leaked credential stops working after the TTL and one user cannot spend
+/// another user's relay quota.
+fn turn_rest_credentials(secret: &str, user: &str, ttl_secs: u64) -> Option<(String, String)> {
+    use base64::Engine as _;
+    use hmac::{Hmac, Mac};
+    use sha1::Sha1;
+
+    if secret.is_empty() || user.is_empty() {
+        return None;
+    }
+    let ttl = ttl_secs.clamp(TURN_TTL_MIN_SECS, TURN_TTL_MAX_SECS);
+    let username = format!("{}:{user}", now_unix_secs().saturating_add(ttl));
+    let mut mac = <Hmac<Sha1> as Mac>::new_from_slice(secret.as_bytes()).ok()?;
+    mac.update(username.as_bytes());
+    let credential = base64::engine::general_purpose::STANDARD.encode(mac.finalize().into_bytes());
+    Some((username, credential))
+}
+
+fn turn_ttl_secs() -> u64 {
+    std::env::var("FEDI3_RELAY_TURN_TTL_SECS")
+        .ok()
+        .and_then(|value| value.trim().parse::<u64>().ok())
+        .unwrap_or(TURN_TTL_DEFAULT_SECS)
+}
+
 /// Builds the ICE pool from relay environment variables when no pool file is
 /// mounted. Operators already configure coturn credentials for the `turn`
 /// compose profile, so publishing them here lets clients provision TURN without
 /// hand-typed URLs — which is what makes calls work across NAT/VPN.
-fn turn_pool_from_env(cfg: &RelayConfig) -> Option<Vec<IceServer>> {
-    let username = std::env::var("FEDI3_RELAY_TURN_USERNAME")
-        .ok()?
-        .trim()
-        .to_string();
-    let credential = std::env::var("FEDI3_RELAY_TURN_CREDENTIAL")
-        .ok()?
-        .trim()
-        .to_string();
-    if username.is_empty() || credential.is_empty() {
-        return None;
-    }
+///
+/// When `FEDI3_RELAY_TURN_SECRET` is set, credentials are generated per account
+/// and expire; otherwise the legacy static username/credential pair is served
+/// unchanged, so existing deployments keep working.
+fn turn_pool_from_env(cfg: &RelayConfig, user: &str) -> Option<Vec<IceServer>> {
+    let public_url = cfg.public_url.as_deref()?;
+    let uri = http::Uri::try_from(public_url).ok()?;
+    let host = uri.host()?.to_string();
+    let port = std::env::var("FEDI3_RELAY_TURN_PORT")
+        .ok()
+        .and_then(|value| value.trim().parse::<u16>().ok())
+        .unwrap_or(3478);
     let explicit = std::env::var("FEDI3_RELAY_TURN_URLS")
         .ok()
         .map(|value| {
@@ -469,26 +510,51 @@ fn turn_pool_from_env(cfg: &RelayConfig) -> Option<Vec<IceServer>> {
                 .collect::<Vec<_>>()
         })
         .unwrap_or_default();
-    let public_url = cfg.public_url.as_deref()?;
-    let uri = http::Uri::try_from(public_url).ok()?;
-    let host = uri.host()?.to_string();
-    let port = std::env::var("FEDI3_RELAY_TURN_PORT")
+    let dynamic_secret = std::env::var("FEDI3_RELAY_TURN_SECRET")
         .ok()
-        .and_then(|value| value.trim().parse::<u16>().ok())
-        .unwrap_or(3478);
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty());
+    let (username, credential) = match dynamic_secret {
+        Some(secret) => turn_rest_credentials(&secret, user, turn_ttl_secs())?,
+        None => {
+            let username = std::env::var("FEDI3_RELAY_TURN_USERNAME")
+                .ok()?
+                .trim()
+                .to_string();
+            let credential = std::env::var("FEDI3_RELAY_TURN_CREDENTIAL")
+                .ok()?
+                .trim()
+                .to_string();
+            if username.is_empty() || credential.is_empty() {
+                return None;
+            }
+            (username, credential)
+        }
+    };
     build_turn_pool(&host, port, username, credential, explicit)
 }
 
 pub(super) async fn turn_pool(
     State(state): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     Path(user): Path<String>,
     headers: HeaderMap,
 ) -> Response {
     if !authorized(&state, &user, &headers).await {
         return StatusCode::UNAUTHORIZED.into_response();
     }
+    // Clients fetch the pool once per call; 300/min leaves room for many
+    // users behind the same carrier-grade NAT without letting a loop hammer
+    // the token lookup.
+    if !state
+        .limiter
+        .check(client_ip(&state.cfg, &peer, &headers), "turn", 300)
+        .await
+    {
+        return StatusCode::TOO_MANY_REQUESTS.into_response();
+    }
     let Some(path) = std::env::var_os("FEDI3_RELAY_TURN_POOL_FILE") else {
-        return match turn_pool_from_env(&state.cfg) {
+        return match turn_pool_from_env(&state.cfg, &user) {
             Some(pool) => ([(header::CACHE_CONTROL, "no-store")], Json(pool)).into_response(),
             None => StatusCode::NO_CONTENT.into_response(),
         };
@@ -624,5 +690,86 @@ mod tests {
         let mut bad = pool;
         bad[1].urls = vec!["https://private.example".into()];
         assert!(!validate_pool(&bad));
+    }
+
+    #[test]
+    fn turn_rest_credentials_are_scoped_and_expire() {
+        use base64::Engine as _;
+        use hmac::{Hmac, Mac};
+        use sha1::Sha1;
+
+        let before = now_unix_secs();
+        let (username, credential) =
+            turn_rest_credentials("s3cret", "alice", 600).expect("credentials");
+        let after = now_unix_secs();
+
+        let (expiry, user) = username.split_once(':').expect("expiry:user");
+        assert_eq!(user, "alice");
+        let expiry: u64 = expiry.parse().expect("numeric expiry");
+        assert!(expiry >= before + 600 && expiry <= after + 600);
+
+        // Independently recompute the coturn credential from the same secret.
+        let mut mac = <Hmac<Sha1> as Mac>::new_from_slice(b"s3cret").unwrap();
+        mac.update(username.as_bytes());
+        let expected =
+            base64::engine::general_purpose::STANDARD.encode(mac.finalize().into_bytes());
+        assert_eq!(credential, expected);
+        assert_eq!(
+            base64::engine::general_purpose::STANDARD
+                .decode(credential)
+                .unwrap()
+                .len(),
+            20
+        );
+    }
+
+    #[test]
+    fn turn_rest_credentials_clamp_ttl_and_reject_empty_input() {
+        let before = now_unix_secs();
+        let (short, _) = turn_rest_credentials("s", "alice", 1).unwrap();
+        let short_expiry: u64 = short.split_once(':').unwrap().0.parse().unwrap();
+        assert!(short_expiry >= before + TURN_TTL_MIN_SECS);
+
+        let (long, _) = turn_rest_credentials("s", "alice", u64::MAX).unwrap();
+        let long_expiry: u64 = long.split_once(':').unwrap().0.parse().unwrap();
+        assert!(long_expiry <= before + TURN_TTL_MAX_SECS + 1);
+
+        assert!(turn_rest_credentials("", "alice", 600).is_none());
+        assert!(turn_rest_credentials("s", "", 600).is_none());
+    }
+
+    #[test]
+    fn dynamic_pool_is_built_from_the_secret_and_user() {
+        // These env vars are process-global; only this test reads them.
+        static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _guard = ENV_LOCK.lock().unwrap();
+        std::env::set_var("FEDI3_RELAY_TURN_SECRET", "s3cret");
+        std::env::set_var("FEDI3_RELAY_TURN_TTL_SECS", "120");
+        std::env::set_var("FEDI3_RELAY_TURN_PORT", "3478");
+        std::env::remove_var("FEDI3_RELAY_TURN_URLS");
+        std::env::remove_var("FEDI3_RELAY_TURN_USERNAME");
+        std::env::remove_var("FEDI3_RELAY_TURN_CREDENTIAL");
+
+        let pool = turn_pool_from_env(&test_cfg(), "alice").expect("dynamic pool");
+        assert_eq!(pool.len(), 1);
+        assert!(pool[0].username.ends_with(":alice"));
+        assert!(validate_pool(&pool));
+        assert!(pool[0]
+            .urls
+            .iter()
+            .all(|url| url.contains("127.0.0.1:3478")));
+
+        std::env::remove_var("FEDI3_RELAY_TURN_SECRET");
+        std::env::remove_var("FEDI3_RELAY_TURN_TTL_SECS");
+        std::env::remove_var("FEDI3_RELAY_TURN_PORT");
+    }
+
+    #[test]
+    fn turn_rest_pool_passes_validation() {
+        let (username, credential) = turn_rest_credentials("s3cret", "alice", 600).unwrap();
+        let pool = build_turn_pool("relay.example", 3478, username, credential, Vec::new())
+            .expect("dynamic pool");
+        assert!(validate_pool(&pool));
+        assert_eq!(pool[0].urls.len(), 2);
     }
 }

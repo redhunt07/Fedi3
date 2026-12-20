@@ -369,14 +369,17 @@ impl Delivery {
 
     pub async fn p2p_resolve_peer(&self, peer_id: &str) -> Result<Option<PeerDiscoveryRecord>> {
         let Some(handle) = self.p2p.read().await.clone() else {
+            tracing::debug!(%peer_id, "p2p resolve peer: no handle");
             return Ok(None);
         };
-        tokio::time::timeout(
+        let res = tokio::time::timeout(
             std::time::Duration::from_secs(5),
             handle.kad_get_peer(peer_id),
         )
         .await
-        .map_err(|_| anyhow!("p2p peer discovery timeout"))?
+        .map_err(|_| anyhow!("p2p peer discovery timeout"))??;
+        tracing::debug!(%peer_id, found = res.is_some(), "p2p resolve peer result");
+        Ok(res)
     }
 
     pub async fn p2p_resolve_did(&self, did: &str) -> Result<Option<DidDiscoveryRecord>> {

@@ -36,6 +36,7 @@ class _EditConfigScreenState extends State<EditConfigScreen> {
   late final TextEditingController _webrtcIceCredential;
   bool _p2pEnable = false;
   bool _webrtcEnable = false;
+  bool _conferenceEnable = false;
   String _postDeliveryMode = CoreConfig.postDeliveryP2pRelay;
   bool _customRelay = false;
   bool _discovering = false;
@@ -63,6 +64,7 @@ class _EditConfigScreenState extends State<EditConfigScreen> {
     _webrtcIceCredential =
         TextEditingController(text: cfg.webrtcIceCredential ?? '');
     _webrtcEnable = cfg.webrtcEnable;
+    _conferenceEnable = cfg.conferenceEnable;
     _postDeliveryMode = cfg.postDeliveryMode;
     _seedRelayOptions(cfg.publicBaseUrl);
     _autofillNetworkingDefaults(force: false);
@@ -159,6 +161,12 @@ class _EditConfigScreenState extends State<EditConfigScreen> {
             subtitle: Text(context.l10n.webrtcSectionHint),
             value: _webrtcEnable,
             onChanged: (v) => setState(() => _webrtcEnable = v),
+          ),
+          SwitchListTile(
+            title: Text(context.l10n.conferenceSectionTitle),
+            subtitle: Text(context.l10n.conferenceSectionHint),
+            value: _conferenceEnable,
+            onChanged: (v) => setState(() => _conferenceEnable = v),
           ),
           Align(
             alignment: Alignment.centerLeft,
@@ -416,6 +424,7 @@ class _EditConfigScreenState extends State<EditConfigScreen> {
           .where((s) => s.isNotEmpty)
           .toList(),
       webrtcEnable: _webrtcEnable,
+      conferenceEnable: _conferenceEnable,
       webrtcIceUrls: _webrtcIceUrls.text
           .split('\n')
           .map((s) => s.trim())

@@ -1,0 +1,122 @@
+/*
+ * SPDX-FileCopyrightText: 2026 RedHunt07 - FEDI3 Project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+import 'package:fedi3/ui/widgets/fedi_media_player.dart';
+import 'package:media_kit/media_kit.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  setUpAll(() {
+    MediaKit.ensureInitialized();
+  });
+
+  testWidgets('the fullscreen control opens the full-screen player',
+      (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Material(
+          child: Center(
+            child: SizedBox(
+              width: 640,
+              height: 360,
+              child: FediMediaPlayer(
+                url: 'file:///tmp/fedi3-player-test.mp4',
+                autoplay: false,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.byIcon(Icons.fullscreen), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.fullscreen));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump(const Duration(milliseconds: 600));
+
+    debugPrint('scaffolds=${find.byType(Scaffold).evaluate().length} '
+        'players=${find.byType(FediMediaPlayer).evaluate().length} '
+        'allPlayers=${find.byType(FediMediaPlayer, skipOffstage: false).evaluate().length} '
+        'exit=${find.byIcon(Icons.fullscreen_exit, skipOffstage: false).evaluate().length}');
+    expect(find.byType(FediMediaPlayer, skipOffstage: false), findsNWidgets(2));
+    expect(find.byIcon(Icons.fullscreen_exit, skipOffstage: false),
+        findsOneWidget);
+  });
+
+  testWidgets('mute control toggles the volume icon', (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Material(
+          child: Center(
+            child: SizedBox(
+              width: 640,
+              height: 360,
+              child: FediMediaPlayer(
+                url: 'file:///tmp/fedi3-player-test.mp4',
+                autoplay: false,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.tap(find.byIcon(Icons.volume_up));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byIcon(Icons.volume_off), findsOneWidget);
+  });
+
+  testWidgets('compact tiles expose the volume slider on demand',
+      (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Material(
+          child: Center(
+            child: SizedBox(
+              width: 320,
+              height: 180,
+              child: FediMediaPlayer(
+                url: 'file:///tmp/fedi3-player-test.mp4',
+                autoplay: false,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.byType(Slider), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.volume_up));
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.byType(Slider), findsNWidgets(2));
+  });
+
+  testWidgets('volume and quality controls are present', (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Material(
+          child: Center(
+            child: SizedBox(
+              width: 640,
+              height: 360,
+              child: FediMediaPlayer(
+                url: 'file:///tmp/fedi3-player-test.mp4',
+                autoplay: false,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.byIcon(Icons.volume_up), findsOneWidget);
+    expect(find.byIcon(Icons.high_quality_outlined), findsOneWidget);
+    expect(find.byIcon(Icons.aspect_ratio), findsOneWidget);
+  });
+}

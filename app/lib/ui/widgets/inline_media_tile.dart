@@ -6,6 +6,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/l10n_ext.dart';
+import '../utils/media_url.dart';
 import '../utils/open_url.dart';
 import 'fedi_media_player.dart';
 
@@ -54,12 +55,19 @@ class _InlineMediaTileState extends State<InlineMediaTile> {
     if (_precached) return;
     final url = widget.url.trim();
     if (url.isNotEmpty && !_isVideoOrAudio) {
-      precacheImage(NetworkImage(url), context);
+      precacheImage(NetworkImage(thumbUrl(url)), context);
       _precached = true;
     }
   }
 
   bool get _isVideoOrAudio => _isAudio || _isVideo;
+
+  /// Only Fedi3 media URLs honour `?thumb=1`; remote servers often ignore the
+  /// query and would stream the whole video just to fail image decoding.
+  bool get _hasFedi3MediaPath {
+    final path = Uri.tryParse(widget.url.trim())?.path ?? '';
+    return RegExp(r'/users/[^/]+/media/[^/]+$').hasMatch(path);
+  }
 
   bool get _isGenericMediaType {
     final mt = widget.mediaType.toLowerCase().trim();
@@ -127,7 +135,7 @@ class _InlineMediaTileState extends State<InlineMediaTile> {
         child: InkWell(
           onTap: widget.onOpen,
           child: Image.network(
-            url,
+            thumbUrl(url),
             semanticLabel: context.l10n.semanticsMedia,
             fit: BoxFit.cover,
             cacheWidth: widget.cacheWidth,
@@ -143,10 +151,29 @@ class _InlineMediaTileState extends State<InlineMediaTile> {
                     child: CircularProgressIndicator(strokeWidth: 2)),
               );
             },
-            errorBuilder: (_, __, ___) => Container(
-              color: Theme.of(context).colorScheme.surfaceContainerHighest,
-              child: const Icon(Icons.broken_image_outlined),
-            ),
+            errorBuilder: (_, __, ___) {
+              final preview = thumbUrl(url);
+              if (preview != url) {
+                // Servers that do not understand `?thumb=1` still serve the
+                // original; retry there instead of showing a broken image.
+                return Image.network(
+                  url,
+                  semanticLabel: context.l10n.semanticsMedia,
+                  fit: BoxFit.cover,
+                  cacheWidth: widget.cacheWidth,
+                  filterQuality: FilterQuality.low,
+                  errorBuilder: (_, __, ___) => Container(
+                    color:
+                        Theme.of(context).colorScheme.surfaceContainerHighest,
+                    child: const Icon(Icons.broken_image_outlined),
+                  ),
+                );
+              }
+              return Container(
+                color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                child: const Icon(Icons.broken_image_outlined),
+              );
+            },
           ),
         ),
       );
@@ -168,19 +195,34 @@ class _InlineMediaTileState extends State<InlineMediaTile> {
                 fit: BoxFit.cover,
                 showControls: true,
                 muted: widget.muted,
+                posterUrl: thumbUrl(url),
               )
             else
               Stack(
                 fit: StackFit.expand,
                 children: [
                   if (widget.poster && !isAudio)
-                    FediMediaPlayer(
-                      url: url,
-                      autoplay: false,
-                      fit: BoxFit.cover,
-                      showControls: false,
-                      muted: true,
-                    ),
+                    if (_hasFedi3MediaPath)
+                      Image.network(
+                        thumbUrl(url),
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, __, ___) => FediMediaPlayer(
+                          url: url,
+                          autoplay: false,
+                          fit: BoxFit.cover,
+                          showControls: false,
+                          muted: true,
+                          posterUrl: thumbUrl(url),
+                        ),
+                      )
+                    else
+                      FediMediaPlayer(
+                        url: url,
+                        autoplay: false,
+                        fit: BoxFit.cover,
+                        showControls: false,
+                        muted: true,
+                      ),
                   InkWell(
                     onTap: () => setState(() => _showPlayer = true),
                     child: Container(

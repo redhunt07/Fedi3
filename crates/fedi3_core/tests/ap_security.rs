@@ -776,7 +776,9 @@ async fn m01_media_upload_with_token_creates_file() {
     assert_eq!(resp.status(), StatusCode::CREATED);
     let v: serde_json::Value = serde_json::from_str(&text(resp).await).unwrap();
     let id = v["id"].as_str().unwrap();
-    assert!(id.ends_with(".png"));
+    // The media codec re-encodes PNG to lossless WebP when that is smaller;
+    // both extensions are valid for an accepted image upload.
+    assert!(id.ends_with(".png") || id.ends_with(".webp"));
     assert!(core.data_dir.path().join("media").join(id).exists());
 }
 

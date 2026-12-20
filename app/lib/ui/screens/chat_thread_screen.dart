@@ -1,4 +1,5 @@
 import '../../services/app_activity.dart';
+import '../../services/media_upload_service.dart';
 /*
  * SPDX-FileCopyrightText: 2026 RedHunt07 - FEDI3 Project
  * SPDX-License-Identifier: AGPL-3.0-only
@@ -84,6 +85,10 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
   Timer? _messagePoll;
   StreamSubscription<bool>? _activity;
   bool _pendingMessageRefresh = false;
+  // Last loaded message ids: the safety-net poll skips rebuilding the list and
+  // refetching reactions when nothing changed.
+  String _lastSnapshot = '';
+  final Set<String> _reactedIds = {};
   int _lastCallSignalMs = 0;
   int _lastCallSignalId = 0;
   String? _incomingCallId;
@@ -138,8 +143,10 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
     _callPollTimer = AppActivity.periodic(const Duration(seconds: 2), (_) {
       _pollCallSignals();
     });
+    // The chat SSE stream already pushes new messages; this poll is only a
+    // safety net, so it does not need to refetch everything every 5 seconds.
     _messagePoll = AppActivity.periodic(
-        const Duration(seconds: 5), (_) => _loadMessages(reset: true));
+        const Duration(seconds: 15), (_) => _loadMessages(reset: true));
     _activity = AppActivity.changes.listen((foreground) {
       if (foreground && mounted) {
         _loadMessages(reset: true);
@@ -199,6 +206,12 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
 
   Future<void> _markSeen() async {
     final now = DateTime.now().millisecondsSinceEpoch;
+    // Persisting prefs rewrites the whole settings document: a poll every few
+    // seconds must not do it when nothing is unread and the mark is fresh.
+    if (widget.appState.unreadChats == 0 &&
+        now - widget.appState.prefs.lastChatSeenMs < 60000) {
+      return;
+    }
     await widget.appState
         .updatePrefs((current) => current.copyWith(lastChatSeenMs: now));
     widget.appState.clearUnreadChats();
@@ -208,6 +221,8 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
     final prefs = widget.appState.prefs;
     final now = DateTime.now().millisecondsSinceEpoch;
     final target = latestMs != null && latestMs >= now ? latestMs + 1 : now;
+    final current = prefs.chatThreadSeenMs[widget.threadId] ?? 0;
+    if (target <= current && now - current < 60000) return;
     final next = Map<String, int>.from(prefs.chatThreadSeenMs);
     next[widget.threadId] = target;
     await widget.appState
@@ -503,6 +518,16 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
       }
       if (_callPromptOpen) return;
       for (final s in items) {
+        // Joining is open: the SFU flag gates hosting, not accepting an invite.
+        if (s.action == 'conference_start') {
+          if (_incomingCallId == s.callId) continue;
+          if (s.fromActor == _selfActor()) continue;
+          final roomId = s.data['room_id']?.toString() ?? '';
+          if (roomId.isEmpty) continue;
+          _incomingCallId = s.callId;
+          await _showIncomingConference(s, roomId);
+          break;
+        }
         if (s.action != 'invite') continue;
         // Skip invites whose call was already answered in this same batch.
         if (accepted.contains(s.callId)) continue;
@@ -514,6 +539,93 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
         break;
       }
     } catch (_) {}
+  }
+
+  Future<void> _showIncomingConference(
+    ChatCallSignal signal,
+    String roomId,
+  ) async {
+    if (_callPromptOpen || !mounted || !IncomingCallGate.claim(signal.callId)) {
+      return;
+    }
+    _callPromptOpen = true;
+    unawaited(SoundService.playCallLoop());
+    _incomingCallTimer?.cancel();
+    _incomingCallTimer = Timer(const Duration(seconds: 60), () {
+      if (!mounted || !_callPromptOpen) return;
+      Navigator.of(context, rootNavigator: true).pop(false);
+    });
+    final from = signal.fromActor;
+    final accepted = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => AlertDialog(
+        title: Text(context.l10n.callIncoming),
+        content: Row(
+          children: [
+            CircleAvatar(
+              radius: 24,
+              backgroundColor:
+                  Theme.of(context).colorScheme.primary.withAlpha(35),
+              child: Icon(Icons.hub_rounded,
+                  color: Theme.of(context).colorScheme.primary),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(_usernameFromActor(from)),
+                  Text(
+                    context.l10n.conferenceSectionTitle,
+                    style: Theme.of(context).textTheme.labelSmall,
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: Text(context.l10n.callDecline),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: Text(context.l10n.callAccept),
+          ),
+        ],
+      ),
+    );
+    _incomingCallTimer?.cancel();
+    _incomingCallTimer = null;
+    await SoundService.stopCall();
+    _callPromptOpen = false;
+    if (accepted != true) {
+      _incomingCallId = null;
+      return;
+    }
+    debugPrint('[conf] invite accepted room=$roomId host=$from');
+    if (!mounted) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (context) => CallScreen(
+          appState: widget.appState,
+          threadId: widget.threadId,
+          title: _title,
+          mediaType: 'video',
+          isGroup: true,
+          incoming: true,
+          conference: true,
+          callId: signal.callId,
+          remoteActor: from,
+          conferenceRoomId: roomId,
+          conferenceHostActor: from,
+        ),
+      ),
+    );
+    _incomingCallId = null;
   }
 
   Future<void> _showIncomingCall(ChatCallSignal signal, String media) async {
@@ -740,7 +852,11 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
         }
       }
       final next = resp['next'];
-      if (mounted) {
+      final snapshot = items.map((item) => item.messageId).join('|');
+      final unchanged =
+          reset && snapshot == _lastSnapshot && titleFromSystem == null;
+      _lastSnapshot = snapshot;
+      if (mounted && !unchanged) {
         setState(() {
           if (reset && items.length == 60 && _messages.isNotEmpty) {
             final oldest = items.last.createdAtMs;
@@ -788,7 +904,13 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
           items.map((m) => m.messageId).where((id) => id.isNotEmpty).toList();
       if (ids.isNotEmpty) {
         await _loadStatuses(ids);
-        await _loadReactions(ids);
+        // Reactions rarely change and cost one request per poll: fetch them
+        // only for messages this screen has never loaded.
+        final freshIds = ids.where((id) => !_reactedIds.contains(id)).toList();
+        if (freshIds.isNotEmpty) {
+          _reactedIds.addAll(freshIds);
+          await _loadReactions(freshIds);
+        }
       }
     } catch (e) {
       final msg = e.toString();
@@ -948,7 +1070,8 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
       final attachments = <Map<String, dynamic>>[];
       for (final m in media) {
         if (m.coreMediaId == null || m.url == null || m.mediaType == null) {
-          final resp = await api.uploadMedia(bytes: m.bytes, filename: m.name);
+          final resp = await MediaUploadService.upload(api,
+              bytes: m.bytes, filename: m.name);
           final id = (resp['id'] as String?)?.trim();
           final url = (resp['url'] as String?)?.trim();
           final mediaType = (resp['mediaType'] as String?)?.trim() ??

@@ -38,6 +38,12 @@ pub struct NetMetrics {
     pub mailbox_tx_bytes: AtomicU64,
     pub mailbox_rtt_ema_ms: AtomicU64,
 
+    /// Chat and call envelopes by delivery route, so the relay-free share is
+    /// measurable (F2 acceptance criterion).
+    pub chat_direct_total: AtomicU64,
+    pub chat_relay_total: AtomicU64,
+    pub chat_queued_total: AtomicU64,
+
     pub webrtc_sessions: AtomicU64,
     pub webrtc_active_peers: AtomicU64,
     pub webrtc_rx_bytes: AtomicU64,
@@ -278,6 +284,11 @@ impl NetMetrics {
                 "active_peers": self.webrtc_active_peers.load(Ordering::Relaxed),
                 "rx_bytes": self.webrtc_rx_bytes.load(Ordering::Relaxed),
                 "tx_bytes": self.webrtc_tx_bytes.load(Ordering::Relaxed),
+            },
+            "chat": {
+                "direct_total": self.chat_direct_total.load(Ordering::Relaxed),
+                "relay_total": self.chat_relay_total.load(Ordering::Relaxed),
+                "queued_total": self.chat_queued_total.load(Ordering::Relaxed),
             },
             "errors": {
                 "auth_failures": self.auth_failures.load(Ordering::Relaxed),
