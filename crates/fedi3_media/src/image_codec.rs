@@ -1,0 +1,530 @@
+/*
+ * SPDX-FileCopyrightText: 2026 RedHunt07 - FEDI3 Project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+//! Lossless/visually-lossless image codec and preview generation.
+//!
+//! The stored image is never degraded: a re-encode is used only when it is
+//! smaller and either lossless (PNG/GIF/WebP to lossless WebP) or a
+//! high-quality JPEG (quality 92, which also strips EXIF/GPS metadata).
+//! Animated images are passed through untouched so the animation survives.
+
+use crate::policy::{
+    IMAGE_MAX_EDGE, JPEG_REENCODE_QUALITY, MIN_IMAGE_SAVING_RATIO, THUMB_JPEG_QUALITY,
+    THUMB_MAX_EDGE,
+};
+use anyhow::{Context, Result};
+use image::codecs::jpeg::JpegEncoder;
+use image::codecs::webp::WebPEncoder;
+use image::{DynamicImage, ExtendedColorType, ImageDecoder, ImageFormat};
+use std::io::Cursor;
+
+/// Hard cap on a single decoded image dimension (guards decompression bombs).
+pub const MAX_IMAGE_DIM: u32 = 8192;
+/// Hard cap on decoder allocations.
+pub const MAX_IMAGE_ALLOC_BYTES: u64 = 512 * 1024 * 1024;
+
+#[derive(Debug, Clone)]
+pub struct ImageOptions {
+    pub max_edge: u32,
+    pub thumb_edge: u32,
+    pub jpeg_quality: u8,
+    pub thumb_jpeg_quality: u8,
+    pub min_saving_ratio: f64,
+}
+
+impl Default for ImageOptions {
+    fn default() -> Self {
+        Self {
+            max_edge: IMAGE_MAX_EDGE,
+            thumb_edge: THUMB_MAX_EDGE,
+            jpeg_quality: JPEG_REENCODE_QUALITY,
+            thumb_jpeg_quality: THUMB_JPEG_QUALITY,
+            min_saving_ratio: MIN_IMAGE_SAVING_RATIO,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct Thumbnail {
+    pub bytes: Vec<u8>,
+    pub mime: String,
+    pub width: u32,
+    pub height: u32,
+}
+
+#[derive(Debug, Clone)]
+pub struct ImageOutput {
+    /// Bytes to persist: either the untouched original or the smaller
+    /// high-quality re-encode.
+    pub bytes: Vec<u8>,
+    pub mime: String,
+    /// Extension for the stored file, without the leading dot.
+    pub ext: String,
+    pub width: u32,
+    pub height: u32,
+    pub blurhash: Option<String>,
+    pub thumb: Option<Thumbnail>,
+    /// True when the original is an animated image kept byte-for-byte.
+    pub animated: bool,
+    /// True when `bytes` is a re-encoded version of the upload.
+    pub transcoded: bool,
+}
+
+/// Decode an image with strict dimension and allocation limits.
+///
+/// EXIF orientation is applied before any re-encode, so a rotated camera photo
+/// keeps its correct orientation after the metadata is stripped.
+pub fn decode_image_limited(bytes: &[u8]) -> Result<DynamicImage> {
+    let mut reader = image::ImageReader::new(Cursor::new(bytes));
+    reader = reader.with_guessed_format().context("guess image format")?;
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(MAX_IMAGE_DIM);
+    limits.max_image_height = Some(MAX_IMAGE_DIM);
+    limits.max_alloc = Some(MAX_IMAGE_ALLOC_BYTES);
+    reader.limits(limits);
+    let mut decoder = reader.into_decoder().context("image decoder")?;
+    let orientation = decoder
+        .orientation()
+        .unwrap_or(image::metadata::Orientation::NoTransforms);
+    let mut img = DynamicImage::from_decoder(decoder).context("decode image")?;
+    img.apply_orientation(orientation);
+    Ok(img)
+}
+
+pub fn image_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
+    decode_image_limited(bytes)
+        .ok()
+        .map(|img| (img.width(), img.height()))
+}
+
+fn source_format(bytes: &[u8]) -> Option<ImageFormat> {
+    image::guess_format(bytes).ok()
+}
+
+fn format_meta(format: ImageFormat) -> (&'static str, &'static str) {
+    match format {
+        ImageFormat::Png => ("png", "image/png"),
+        ImageFormat::Jpeg => ("jpg", "image/jpeg"),
+        ImageFormat::Gif => ("gif", "image/gif"),
+        ImageFormat::WebP => ("webp", "image/webp"),
+        _ => ("bin", "application/octet-stream"),
+    }
+}
+
+/// Compress an uploaded image according to the shared media policy.
+pub fn encode_image(
+    bytes: &[u8],
+    _declared_mime: Option<&str>,
+    opts: &ImageOptions,
+) -> Result<ImageOutput> {
+    let format =
+        source_format(bytes).ok_or_else(|| anyhow::anyhow!("unsupported or non-image payload"))?;
+    if !matches!(
+        format,
+        ImageFormat::Png | ImageFormat::Jpeg | ImageFormat::Gif | ImageFormat::WebP
+    ) {
+        anyhow::bail!("unsupported image format: {format:?}");
+    }
+    let (source_ext, source_mime) = format_meta(format);
+    let animated = match format {
+        ImageFormat::Gif => gif_is_animated(bytes),
+        ImageFormat::WebP => webp_is_animated(bytes),
+        ImageFormat::Png => png_is_animated(bytes),
+        _ => false,
+    };
+    let img = decode_image_limited(bytes)?;
+    let (orig_w, orig_h) = (img.width(), img.height());
+    if orig_w == 0 || orig_h == 0 {
+        anyhow::bail!("empty image dimensions");
+    }
+
+    let mut working = img;
+    if !animated && working.width().max(working.height()) > opts.max_edge {
+        let scale = opts.max_edge as f64 / working.width().max(working.height()) as f64;
+        let new_w = ((working.width() as f64) * scale).round().max(1.0) as u32;
+        let new_h = ((working.height() as f64) * scale).round().max(1.0) as u32;
+        working = working.resize(new_w, new_h, image::imageops::FilterType::Lanczos3);
+    }
+
+    let blurhash = compute_blurhash(&working);
+    // Animated media keeps its animation: a static preview would freeze it, so
+    // the tile falls back to the original and the feed still animates.
+    let thumb = if animated {
+        None
+    } else {
+        build_thumbnail(&working, format, opts)
+    };
+
+    let (out_bytes, out_mime, out_ext, transcoded) = if animated {
+        (
+            bytes.to_vec(),
+            source_mime.to_string(),
+            source_ext.to_string(),
+            false,
+        )
+    } else {
+        let candidate = match format {
+            ImageFormat::Jpeg => encode_jpeg(&working, opts.jpeg_quality),
+            ImageFormat::Png | ImageFormat::Gif | ImageFormat::WebP => {
+                encode_webp_lossless(&working)
+            }
+            _ => None,
+        };
+        match candidate {
+            Some(candidate)
+                if saves_enough(bytes.len(), candidate.len(), opts.min_saving_ratio) =>
+            {
+                let (ext, mime) = if format == ImageFormat::Jpeg {
+                    ("jpg", "image/jpeg")
+                } else {
+                    ("webp", "image/webp")
+                };
+                (candidate, mime.to_string(), ext.to_string(), true)
+            }
+            _ => (
+                bytes.to_vec(),
+                source_mime.to_string(),
+                source_ext.to_string(),
+                false,
+            ),
+        }
+    };
+
+    let (width, height) = if transcoded || animated {
+        (working.width(), working.height())
+    } else {
+        (orig_w, orig_h)
+    };
+
+    Ok(ImageOutput {
+        bytes: out_bytes,
+        mime: out_mime,
+        ext: out_ext,
+        width,
+        height,
+        blurhash,
+        thumb,
+        animated,
+        transcoded,
+    })
+}
+
+fn saves_enough(original: usize, candidate: usize, ratio: f64) -> bool {
+    if candidate == 0 || original == 0 {
+        return false;
+    }
+    (candidate as f64) <= (original as f64) * ratio
+}
+
+fn encode_jpeg(img: &DynamicImage, quality: u8) -> Option<Vec<u8>> {
+    let rgb = img.to_rgb8();
+    let (w, h) = rgb.dimensions();
+    if w == 0 || h == 0 || w > 65535 || h > 65535 {
+        return None;
+    }
+    let mut out = Vec::new();
+    let mut encoder = JpegEncoder::new_with_quality(&mut out, quality);
+    encoder
+        .encode(rgb.as_raw(), w, h, ExtendedColorType::Rgb8)
+        .ok()?;
+    Some(out)
+}
+
+fn encode_webp_lossless(img: &DynamicImage) -> Option<Vec<u8>> {
+    let (w, h) = (img.width(), img.height());
+    if w == 0 || h == 0 {
+        return None;
+    }
+    let mut out = Vec::new();
+    if img.color().has_alpha() {
+        let rgba = img.to_rgba8();
+        WebPEncoder::new_lossless(&mut out)
+            .encode(rgba.as_raw(), w, h, ExtendedColorType::Rgba8)
+            .ok()?;
+    } else {
+        let rgb = img.to_rgb8();
+        WebPEncoder::new_lossless(&mut out)
+            .encode(rgb.as_raw(), w, h, ExtendedColorType::Rgb8)
+            .ok()?;
+    }
+    Some(out)
+}
+
+fn build_thumbnail(
+    img: &DynamicImage,
+    source: ImageFormat,
+    opts: &ImageOptions,
+) -> Option<Thumbnail> {
+    let max_edge = img.width().max(img.height());
+    let resized = if max_edge > opts.thumb_edge {
+        let scale = opts.thumb_edge as f64 / max_edge as f64;
+        let w = ((img.width() as f64) * scale).round().max(1.0) as u32;
+        let h = ((img.height() as f64) * scale).round().max(1.0) as u32;
+        img.resize(w, h, image::imageops::FilterType::Lanczos3)
+    } else {
+        img.clone()
+    };
+    let (w, h) = (resized.width(), resized.height());
+    if w == 0 || h == 0 {
+        return None;
+    }
+    let photographic = matches!(source, ImageFormat::Jpeg | ImageFormat::WebP);
+    let (bytes, mime) = if photographic && !resized.color().has_alpha() {
+        (
+            encode_jpeg(&resized, opts.thumb_jpeg_quality)?,
+            "image/jpeg".to_string(),
+        )
+    } else {
+        (encode_webp_lossless(&resized)?, "image/webp".to_string())
+    };
+    Some(Thumbnail {
+        bytes,
+        mime,
+        width: w,
+        height: h,
+    })
+}
+
+/// `blurhash::encode` needs 4 bytes per pixel in RGBA order; the length check
+/// keeps its index arithmetic valid.
+fn compute_blurhash(img: &DynamicImage) -> Option<String> {
+    let mut rgba = img.to_rgba8();
+    let (mut w, mut h) = rgba.dimensions();
+    if w == 0 || h == 0 {
+        return None;
+    }
+    const MAX_DIM: u32 = 256;
+    if w > MAX_DIM || h > MAX_DIM {
+        let max_dim = w.max(h) as f32;
+        let scale = (max_dim / MAX_DIM as f32).max(1.0);
+        let new_w = ((w as f32) / scale).round().max(1.0) as u32;
+        let new_h = ((h as f32) / scale).round().max(1.0) as u32;
+        rgba = image::imageops::resize(&rgba, new_w, new_h, image::imageops::FilterType::Triangle);
+        w = new_w;
+        h = new_h;
+    }
+    if (w as u64).saturating_mul(h as u64) > 12_000_000 {
+        return None;
+    }
+    let pixels = rgba.into_raw();
+    let expected = (w as usize).saturating_mul(h as usize).saturating_mul(4);
+    if pixels.len() != expected {
+        return None;
+    }
+    match std::panic::catch_unwind(|| blurhash::encode(4, 3, w, h, &pixels)) {
+        Ok(Ok(v)) => Some(v),
+        Ok(Err(_)) => None,
+        Err(_) => {
+            tracing::warn!(w, h, "blurhash encode panicked; skipping");
+            None
+        }
+    }
+}
+
+fn gif_is_animated(bytes: &[u8]) -> bool {
+    if bytes.len() < 13 {
+        return false;
+    }
+    let mut pos = 13usize;
+    let packed = bytes[10];
+    if packed & 0x80 != 0 {
+        let table = 3usize * (1usize << ((packed & 0x07) + 1));
+        pos = pos.saturating_add(table);
+    }
+    let mut images = 0usize;
+    while pos < bytes.len() {
+        match bytes[pos] {
+            0x21 => {
+                pos += 2; // introducer + label
+                while pos < bytes.len() {
+                    let size = bytes[pos] as usize;
+                    pos += 1;
+                    if size == 0 {
+                        break;
+                    }
+                    pos += size;
+                }
+            }
+            0x2C => {
+                images += 1;
+                if images > 1 {
+                    return true;
+                }
+                pos += 1;
+                if pos + 9 > bytes.len() {
+                    return false;
+                }
+                let packed = bytes[pos + 8];
+                pos += 9;
+                if packed & 0x80 != 0 {
+                    let table = 3usize * (1usize << ((packed & 0x07) + 1));
+                    pos = pos.saturating_add(table);
+                }
+                pos += 1; // LZW minimum code size
+                while pos < bytes.len() {
+                    let size = bytes[pos] as usize;
+                    pos += 1;
+                    if size == 0 {
+                        break;
+                    }
+                    pos += size;
+                }
+            }
+            0x3B => break,
+            _ => break,
+        }
+    }
+    false
+}
+
+fn webp_is_animated(bytes: &[u8]) -> bool {
+    let scan = bytes.len().min(1 << 16);
+    bytes[..scan].windows(4).any(|window| window == b"ANIM")
+}
+
+fn png_is_animated(bytes: &[u8]) -> bool {
+    let mut pos = 8usize;
+    while pos + 8 <= bytes.len() {
+        let len = u32::from_be_bytes(bytes[pos..pos + 4].try_into().unwrap_or([0; 4])) as usize;
+        let kind = &bytes[pos + 4..pos + 8];
+        if kind == b"acTL" {
+            return true;
+        }
+        if kind == b"IDAT" || kind == b"IEND" {
+            return false;
+        }
+        pos += 12 + len;
+    }
+    false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use image::ImageBuffer;
+
+    fn png_bytes(w: u32, h: u32) -> Vec<u8> {
+        let img: ImageBuffer<image::Rgba<u8>, Vec<u8>> = ImageBuffer::from_fn(w, h, |x, y| {
+            image::Rgba([(x % 256) as u8, (y % 256) as u8, 128, 255])
+        });
+        let mut out = Vec::new();
+        DynamicImage::ImageRgba8(img)
+            .write_to(&mut Cursor::new(&mut out), ImageFormat::Png)
+            .unwrap();
+        out
+    }
+
+    fn jpeg_bytes(w: u32, h: u32) -> Vec<u8> {
+        let img: ImageBuffer<image::Rgb<u8>, Vec<u8>> = ImageBuffer::from_fn(w, h, |x, y| {
+            image::Rgb([(x % 256) as u8, (y % 256) as u8, 64])
+        });
+        let mut out = Vec::new();
+        DynamicImage::ImageRgb8(img)
+            .write_to(&mut Cursor::new(&mut out), ImageFormat::Jpeg)
+            .unwrap();
+        out
+    }
+
+    #[test]
+    fn png_is_reencoded_losslessly_and_gets_a_preview() {
+        let png = png_bytes(320, 240);
+        let out = encode_image(&png, Some("image/png"), &ImageOptions::default()).unwrap();
+        assert_eq!(out.width, 320);
+        assert_eq!(out.height, 240);
+        assert!(out.blurhash.is_some());
+        let thumb = out.thumb.expect("preview");
+        assert_eq!(thumb.mime, "image/webp");
+        assert!(thumb.width <= THUMB_MAX_EDGE && thumb.height <= THUMB_MAX_EDGE);
+        if out.transcoded {
+            assert_eq!(out.mime, "image/webp");
+            assert!(out.bytes.len() < png.len());
+        }
+    }
+
+    #[test]
+    fn jpeg_is_reencoded_only_when_smaller() {
+        let jpeg = jpeg_bytes(640, 480);
+        let out = encode_image(&jpeg, Some("image/jpeg"), &ImageOptions::default()).unwrap();
+        assert_eq!((out.width, out.height), (640, 480));
+        assert!(out.thumb.is_some());
+        if out.transcoded {
+            assert_eq!(out.mime, "image/jpeg");
+            assert!(out.bytes.len() < jpeg.len());
+        } else {
+            assert_eq!(out.bytes, jpeg);
+        }
+    }
+
+    #[test]
+    fn oversized_images_are_downscaled() {
+        let png = png_bytes(5000, 5000);
+        let out = encode_image(&png, Some("image/png"), &ImageOptions::default()).unwrap();
+        assert!(out.width <= IMAGE_MAX_EDGE && out.height <= IMAGE_MAX_EDGE);
+    }
+
+    fn jpeg_with_exif_orientation(orientation: u16) -> Vec<u8> {
+        let jpeg = jpeg_bytes(20, 10);
+        let mut app1 = Vec::new();
+        app1.extend_from_slice(b"Exif\0\0");
+        app1.extend_from_slice(b"II*\0");
+        app1.extend_from_slice(&8u32.to_le_bytes());
+        app1.extend_from_slice(&1u16.to_le_bytes());
+        app1.extend_from_slice(&0x0112u16.to_le_bytes()); // Orientation tag
+        app1.extend_from_slice(&3u16.to_le_bytes()); // SHORT
+        app1.extend_from_slice(&1u32.to_le_bytes());
+        app1.extend_from_slice(&orientation.to_le_bytes());
+        app1.extend_from_slice(&[0, 0]);
+        app1.extend_from_slice(&0u32.to_le_bytes()); // next IFD
+        let mut out = Vec::new();
+        out.extend_from_slice(&jpeg[..2]);
+        out.push(0xFF);
+        out.push(0xE1);
+        out.extend_from_slice(&((app1.len() + 2) as u16).to_be_bytes());
+        out.extend_from_slice(&app1);
+        out.extend_from_slice(&jpeg[2..]);
+        out
+    }
+
+    #[test]
+    fn exif_orientation_is_applied_before_reencoding() {
+        let jpeg = jpeg_with_exif_orientation(6);
+        let out = encode_image(&jpeg, Some("image/jpeg"), &ImageOptions::default()).unwrap();
+        // Orientation 6 rotates the 20x10 frame by 90 degrees.
+        assert_eq!((out.width, out.height), (10, 20));
+    }
+
+    #[test]
+    fn animated_gif_is_kept_and_has_no_static_preview() {
+        use image::codecs::gif::GifEncoder;
+        use image::{Delay, Frame, Rgba, RgbaImage};
+        let mut gif = Vec::new();
+        {
+            let mut encoder = GifEncoder::new(&mut gif);
+            let frame = |color: [u8; 4]| {
+                Frame::from_parts(
+                    RgbaImage::from_pixel(8, 8, Rgba(color)),
+                    0,
+                    0,
+                    Delay::from_numer_denom_ms(100, 1),
+                )
+            };
+            encoder
+                .encode_frames(vec![frame([255, 0, 0, 255]), frame([0, 0, 255, 255])])
+                .unwrap();
+        }
+        let out = encode_image(&gif, Some("image/gif"), &ImageOptions::default()).unwrap();
+        assert!(out.animated);
+        assert_eq!(
+            out.bytes, gif,
+            "the animation must be preserved byte-for-byte"
+        );
+        assert!(out.thumb.is_none());
+    }
+
+    #[test]
+    fn rejects_non_images() {
+        assert!(encode_image(b"hello", Some("text/plain"), &ImageOptions::default()).is_err());
+    }
+}

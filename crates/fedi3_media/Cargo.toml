@@ -1,0 +1,11 @@
+[package]
+name = "fedi3_media"
+version = "0.12.8"
+edition = "2021"
+license = "AGPL-3.0-only"
+
+[dependencies]
+anyhow = "1"
+blurhash = "0.2"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
+tracing = "0.1"
