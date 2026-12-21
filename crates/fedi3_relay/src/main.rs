@@ -3280,15 +3280,11 @@ async fn media_poster(
     if body.is_empty() {
         return (StatusCode::BAD_REQUEST, "empty poster").into_response();
     }
-    let payload = body.clone();
-    let valid = tokio::task::spawn_blocking(move || {
-        fedi3_media::image_codec::decode_image_limited(&payload).is_ok()
-    })
-    .await
-    .unwrap_or(false);
-    if !valid {
-        return (StatusCode::UNSUPPORTED_MEDIA_TYPE, "poster is not an image").into_response();
-    }
+    let body = match tokio::task::spawn_blocking(move || fedi3_media::normalize_poster(&body)).await
+    {
+        Ok(Ok(poster)) => poster,
+        _ => return (StatusCode::UNSUPPORTED_MEDIA_TYPE, "poster is not an image").into_response(),
+    };
     let thumb_key = fedi3_media::thumbnail_key(&item.storage_key);
     let mime = poster_mime(&body);
     if let Err(e) = state

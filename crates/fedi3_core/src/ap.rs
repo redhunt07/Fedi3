@@ -1510,15 +1510,11 @@ async fn media_poster(state: &ApState, req: Request<Body>) -> Response<Body> {
     if bytes.is_empty() {
         return simple(StatusCode::BAD_REQUEST, "empty poster");
     }
-    let payload = bytes.clone();
-    let valid = tokio::task::spawn_blocking(move || {
-        fedi3_media::image_codec::decode_image_limited(&payload).is_ok()
-    })
-    .await
-    .unwrap_or(false);
-    if !valid {
-        return simple(StatusCode::UNSUPPORTED_MEDIA_TYPE, "poster is not an image");
-    }
+    let bytes =
+        match tokio::task::spawn_blocking(move || fedi3_media::normalize_poster(&bytes)).await {
+            Ok(Ok(poster)) => poster,
+            _ => return simple(StatusCode::UNSUPPORTED_MEDIA_TYPE, "poster is not an image"),
+        };
     let thumb_name = fedi3_media::thumbnail_key(id);
     if !media_store::is_valid_media_id(&thumb_name) {
         return simple(StatusCode::BAD_REQUEST, "invalid preview id");

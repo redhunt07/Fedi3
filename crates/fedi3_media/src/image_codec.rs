@@ -287,6 +287,34 @@ fn build_thumbnail(
     })
 }
 
+/// Bounds a client-supplied video poster: decoded with the usual limits,
+/// scaled down to the thumbnail edge and re-encoded as JPEG. Desktop and phone
+/// decoders screenshot at the native video size, so a 4K clip otherwise
+/// produced a multi-megabyte "thumbnail" that every feed tile downloaded.
+pub fn normalize_poster(bytes: &[u8]) -> Result<Vec<u8>> {
+    let img = decode_image_limited(bytes)?;
+    let (w, h) = (img.width(), img.height());
+    if w == 0 || h == 0 {
+        anyhow::bail!("empty poster dimensions");
+    }
+    let edge = crate::policy::THUMB_MAX_EDGE;
+    let resized = if w.max(h) > edge {
+        let scale = edge as f64 / w.max(h) as f64;
+        let nw = ((w as f64) * scale).round().max(1.0) as u32;
+        let nh = ((h as f64) * scale).round().max(1.0) as u32;
+        img.resize(nw, nh, image::imageops::FilterType::Triangle)
+    } else {
+        img
+    };
+    let encoded = encode_jpeg(&resized, crate::policy::THUMB_JPEG_QUALITY)
+        .ok_or_else(|| anyhow::anyhow!("poster encode failed"))?;
+    // Keep the original when it is already a smaller JPEG of the same size.
+    if bytes.starts_with(b"\xff\xd8\xff") && w.max(h) <= edge && bytes.len() <= encoded.len() {
+        return Ok(bytes.to_vec());
+    }
+    Ok(encoded)
+}
+
 /// `blurhash::encode` needs 4 bytes per pixel in RGBA order; the length check
 /// keeps its index arithmetic valid.
 fn compute_blurhash(img: &DynamicImage) -> Option<String> {
@@ -414,6 +442,17 @@ mod tests {
             .write_to(&mut Cursor::new(&mut out), ImageFormat::Png)
             .unwrap();
         out
+    }
+
+    #[test]
+    fn poster_is_scaled_to_thumbnail_jpeg() {
+        let big = png_bytes(3840, 2160);
+        let out = normalize_poster(&big).expect("poster");
+        assert!(out.starts_with(b"\xff\xd8\xff"));
+        let (w, h) = image_dimensions(&out).expect("dims");
+        assert_eq!(w.max(h), crate::policy::THUMB_MAX_EDGE);
+        assert!(out.len() < big.len());
+        assert!(normalize_poster(b"not an image").is_err());
     }
 
     fn jpeg_bytes(w: u32, h: u32) -> Vec<u8> {

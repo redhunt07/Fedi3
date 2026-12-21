@@ -21,7 +21,9 @@ pub mod keys;
 pub mod policy;
 
 pub use codec::{is_bmff_image, is_decodable_image, sniff, CodecInfo, MediaKind};
-pub use image_codec::{encode_image, image_dimensions, ImageOptions, ImageOutput, Thumbnail};
+pub use image_codec::{
+    encode_image, image_dimensions, normalize_poster, ImageOptions, ImageOutput, Thumbnail,
+};
 pub use keys::{is_thumbnail_key, thumbnail_key, thumbnail_mime};
 pub use policy::{
     is_efficient_audio_codec, is_efficient_video_codec, IMAGE_MAX_EDGE, JPEG_REENCODE_QUALITY,

@@ -51,7 +51,12 @@ class VideoPosterService {
         player.open(media, play: false).timeout(timeout),
         width.then<void>((_) {}),
       ], eagerError: true);
-      await player.seek(Duration.zero);
+      // Frame zero is often black (fade-in, encoder priming). Take a frame a
+      // little into the clip: a tenth of its length, at most one second.
+      final duration = player.state.duration;
+      var at = duration ~/ 10;
+      if (at > const Duration(seconds: 1)) at = const Duration(seconds: 1);
+      await player.seek(at);
       await player.play();
       await Future<void>.delayed(const Duration(milliseconds: 250));
       await player.pause();
