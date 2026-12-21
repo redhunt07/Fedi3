@@ -147,6 +147,8 @@ struct Hosting {
     pending: Vec<LiveEvent>,
     app_candidates: Vec<serde_json::Value>,
     last_heartbeat: Option<Instant>,
+    /// Last poll from the broadcasting app; the app polls every second.
+    last_poll: Instant,
     started: Instant,
     peak_viewers: usize,
 }
@@ -251,8 +253,17 @@ impl LiveManager {
     /// answers with its camera and microphone.
     pub async fn start(&self, title: &str, public: bool) -> Result<(String, String)> {
         let mut guard = self.hosting.lock().await;
-        if guard.is_some() {
-            return Err(anyhow!("a live is already running"));
+        if let Some(stale) = guard.as_ref() {
+            // An app that crashed or was killed mid-live stops polling; its
+            // viewers already saw the host vanish. Do not let it block the
+            // next live forever.
+            if stale.last_poll.elapsed() < self.host_timeout {
+                return Err(anyhow!("a live is already running"));
+            }
+            if let Some(stale) = guard.take() {
+                stale.sfu.leave(&self.local_actor).await;
+                debug!(live = %stale.live_id, "abandoned live replaced");
+            }
         }
         let live_id = format!("urn:fedi3:live:{}", crate::chat::random_id());
         let sfu = SfuHost::new(self.sfu_cfg.clone());
@@ -267,6 +278,7 @@ impl LiveManager {
             pending: Vec::new(),
             app_candidates: Vec::new(),
             last_heartbeat: None,
+            last_poll: Instant::now(),
             started: Instant::now(),
             peak_viewers: 0,
         });
@@ -689,6 +701,7 @@ impl LiveManager {
     /// candidates the local client must add.
     pub async fn poll_json(&self, cursor: u64) -> serde_json::Value {
         if let Some(hosting) = self.hosting.lock().await.as_mut() {
+            hosting.last_poll = Instant::now();
             let viewers: Vec<&String> = hosting.viewers.keys().collect();
             let (packets, bytes) = hosting.sfu.stats().snapshot();
             return serde_json::json!({
@@ -792,6 +805,21 @@ mod tests {
         assert_eq!(clean_reaction(" ❤️ "), Some("❤️".into()));
         assert_eq!(clean_reaction("two words"), None);
         assert_eq!(clean_reaction(&"🔥".repeat(20)), None);
+    }
+
+    #[tokio::test]
+    async fn an_abandoned_live_does_not_block_the_next_one() -> Result<()> {
+        let host = manager(HOST).with_host_timeout(Duration::from_millis(50));
+        let (first, _) = host.start("one", false).await?;
+        // Still polled: a second live is refused.
+        host.poll_json(0).await;
+        assert!(host.start("two", false).await.is_err());
+        // The app stopped polling (crashed or killed): the next start wins.
+        tokio::time::sleep(Duration::from_millis(80)).await;
+        let (second, _) = host.start("two", false).await?;
+        assert_ne!(first, second);
+        assert_eq!(host.poll_json(0).await["live_id"], second);
+        Ok(())
     }
 
     #[tokio::test]

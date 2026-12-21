@@ -1688,6 +1688,13 @@ async fn media_get(state: &ApState, req: Request<Body>) -> Response<Body> {
     if !media_store::is_valid_media_id(stored_name) {
         return simple(StatusCode::BAD_REQUEST, "invalid media id");
     }
+    // Audio/video players seek with byte ranges; without them some players
+    // refuse to play at all ("the server does not support seeking").
+    let range = req
+        .headers()
+        .get(header::RANGE)
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_string);
 
     // Feed and chat tiles request the derived preview instead of the full
     // original. A missing preview (remote media, WebDAV backend) falls through
@@ -1716,10 +1723,10 @@ async fn media_get(state: &ApState, req: Request<Body>) -> Response<Body> {
         if let Ok((bytes, mime)) =
             media_store::load_cached_media(&state.data_dir, stored_name, item.local_name.as_deref())
         {
-            return (StatusCode::OK, [("Content-Type", mime)], bytes).into_response();
+            return media_bytes_response(range.as_deref(), bytes, mime);
         }
         if let Ok(Some((bytes, mime))) = fetch_and_cache_media(state, &item).await {
-            return (StatusCode::OK, [("Content-Type", mime)], bytes).into_response();
+            return media_bytes_response(range.as_deref(), bytes, mime);
         }
         if state.post_delivery_mode == PostDeliveryMode::P2pOnly {
             return simple(StatusCode::NOT_FOUND, "not found");
@@ -1739,7 +1746,7 @@ async fn media_get(state: &ApState, req: Request<Body>) -> Response<Body> {
     }
 
     match media_store::load_media(&state.data_dir, stored_name) {
-        Ok((bytes, mime)) => (StatusCode::OK, [("Content-Type", mime)], bytes).into_response(),
+        Ok((bytes, mime)) => media_bytes_response(range.as_deref(), bytes, mime),
         Err(_) => {
             // Another device may have uploaded this account's attachment before this
             // core had a media row. Only a local client may restore it from the relay:
@@ -1780,11 +1787,99 @@ async fn media_get(state: &ApState, req: Request<Body>) -> Response<Body> {
                     blurhash: None,
                 };
                 if let Ok(Some((bytes, mime))) = fetch_and_cache_media(state, &item).await {
-                    return (StatusCode::OK, [("Content-Type", mime)], bytes).into_response();
+                    return media_bytes_response(range.as_deref(), bytes, mime);
                 }
             }
             simple(StatusCode::NOT_FOUND, "not found")
         }
+    }
+}
+
+/// Parses a single `bytes=` range against a body of `len` bytes. Returns
+/// `None` when the header is absent, malformed or asks for several ranges
+/// (the whole body is served then), and `Some(Err(()))` when unsatisfiable.
+fn parse_byte_range(range: Option<&str>, len: usize) -> Option<Result<(usize, usize), ()>> {
+    let spec = range?.trim().strip_prefix("bytes=")?.trim();
+    if spec.contains(',') {
+        return None;
+    }
+    let (first, last) = spec.split_once('-')?;
+    let (first, last) = (first.trim(), last.trim());
+    if len == 0 {
+        return Some(Err(()));
+    }
+    if first.is_empty() {
+        let suffix: usize = last.parse().ok()?;
+        if suffix == 0 {
+            return Some(Err(()));
+        }
+        return Some(Ok((len.saturating_sub(suffix), len - 1)));
+    }
+    let start: usize = first.parse().ok()?;
+    let end: usize = if last.is_empty() {
+        len - 1
+    } else {
+        last.parse::<usize>().ok()?.min(len - 1)
+    };
+    if start >= len || start > end {
+        return Some(Err(()));
+    }
+    Some(Ok((start, end)))
+}
+
+/// Serves media bytes, honouring a single byte range.
+fn media_bytes_response(range: Option<&str>, bytes: Vec<u8>, mime: String) -> Response<Body> {
+    let len = bytes.len();
+    match parse_byte_range(range, len) {
+        Some(Ok((start, end))) => (
+            StatusCode::PARTIAL_CONTENT,
+            [
+                (header::CONTENT_TYPE, mime),
+                (header::ACCEPT_RANGES, "bytes".to_string()),
+                (header::CONTENT_RANGE, format!("bytes {start}-{end}/{len}")),
+            ],
+            bytes[start..=end].to_vec(),
+        )
+            .into_response(),
+        Some(Err(())) => (
+            StatusCode::RANGE_NOT_SATISFIABLE,
+            [(header::CONTENT_RANGE, format!("bytes */{len}"))],
+            Vec::<u8>::new(),
+        )
+            .into_response(),
+        None => (
+            StatusCode::OK,
+            [
+                (header::CONTENT_TYPE, mime),
+                (header::ACCEPT_RANGES, "bytes".to_string()),
+            ],
+            bytes,
+        )
+            .into_response(),
+    }
+}
+
+#[cfg(test)]
+mod media_range_tests {
+    use super::parse_byte_range;
+
+    #[test]
+    fn parses_single_ranges() {
+        assert_eq!(parse_byte_range(None, 10), None);
+        assert_eq!(parse_byte_range(Some("bytes=0-3"), 10), Some(Ok((0, 3))));
+        assert_eq!(parse_byte_range(Some("bytes=4-"), 10), Some(Ok((4, 9))));
+        assert_eq!(parse_byte_range(Some("bytes=-3"), 10), Some(Ok((7, 9))));
+        assert_eq!(parse_byte_range(Some("bytes=5-100"), 10), Some(Ok((5, 9))));
+        assert_eq!(parse_byte_range(Some("bytes=-30"), 10), Some(Ok((0, 9))));
+    }
+
+    #[test]
+    fn rejects_unsatisfiable_and_ignores_unsupported() {
+        assert_eq!(parse_byte_range(Some("bytes=10-"), 10), Some(Err(())));
+        assert_eq!(parse_byte_range(Some("bytes=6-2"), 10), Some(Err(())));
+        assert_eq!(parse_byte_range(Some("bytes=0-1,4-5"), 10), None);
+        assert_eq!(parse_byte_range(Some("items=0-1"), 10), None);
+        assert_eq!(parse_byte_range(Some("bytes=a-b"), 10), None);
     }
 }
 
@@ -5509,31 +5604,43 @@ async fn chat_seen_post(state: &ApState, req: Request<Body>) -> Response<Body> {
         title: None,
         reaction: None,
     };
-    // One self-sync copy for the account's linked clients, before the recipient loop.
-    chat::self_sync_chat_payload(state, &input.thread_id, &payload, &input.message_id).await;
-    for (actor, _role) in members {
-        if actor == self_actor {
-            continue;
-        }
-        if let Ok(peers) = resolve_actor_peers(state, &actor).await {
-            for peer_id in peers {
-                if let Ok(Some(bundle)) = fetch_chat_bundle(state, &peer_id, &actor).await {
-                    if chat::verify_bundle(state, &bundle).await.is_err() {
-                        continue;
-                    }
-                    if let Ok(env) = chat::encrypt_payload_for_bundle(
-                        state,
-                        &bundle,
-                        &input.thread_id,
-                        &input.message_id,
-                        &payload,
-                    ) {
-                        let _ = chat::send_envelope_to_peer(state, &peer_id, &actor, &env).await;
+    // Remember locally that this account has read the thread up to here, so
+    // the state survives a reopen without waiting for the network.
+    let _ = state
+        .social
+        .mark_chat_seen_through(&input.thread_id, &input.message_id, &self_actor);
+    // Delivery resolves peers and bundles for every member and can take
+    // seconds: the open chat must not wait for it.
+    let state = state.clone();
+    tokio::spawn(async move {
+        let state = &state;
+        // One self-sync copy for the account's linked clients, before the recipient loop.
+        chat::self_sync_chat_payload(state, &input.thread_id, &payload, &input.message_id).await;
+        for (actor, _role) in members {
+            if actor == self_actor {
+                continue;
+            }
+            if let Ok(peers) = resolve_actor_peers(state, &actor).await {
+                for peer_id in peers {
+                    if let Ok(Some(bundle)) = fetch_chat_bundle(state, &peer_id, &actor).await {
+                        if chat::verify_bundle(state, &bundle).await.is_err() {
+                            continue;
+                        }
+                        if let Ok(env) = chat::encrypt_payload_for_bundle(
+                            state,
+                            &bundle,
+                            &input.thread_id,
+                            &input.message_id,
+                            &payload,
+                        ) {
+                            let _ =
+                                chat::send_envelope_to_peer(state, &peer_id, &actor, &env).await;
+                        }
                     }
                 }
             }
         }
-    }
+    });
     simple(StatusCode::OK, "ok")
 }
 

@@ -17,6 +17,60 @@ pub struct SocialDb {
 }
 
 #[cfg(test)]
+mod chat_seen_tests {
+    use super::*;
+
+    fn msg(id: &str, sender: &str, at: i64) -> ChatMessage {
+        ChatMessage {
+            message_id: id.into(),
+            thread_id: "t1".into(),
+            sender_actor: sender.into(),
+            sender_device: "d".into(),
+            created_at_ms: at,
+            edited_at_ms: None,
+            deleted: false,
+            body_json: "{}".into(),
+        }
+    }
+
+    #[test]
+    fn a_seen_receipt_covers_earlier_messages() {
+        let dir = crate::test_support::TempDir::new("chat-seen-through");
+        let db = SocialDb::open(dir.path().join("social.db")).unwrap();
+        const ME: &str = "https://a.example/users/me";
+        const BOB: &str = "https://b.example/users/bob";
+        db.insert_chat_message(&msg("m1", ME, 1)).unwrap();
+        db.insert_chat_message(&msg("m2", ME, 2)).unwrap();
+        db.insert_chat_message(&msg("b1", BOB, 3)).unwrap();
+        db.insert_chat_message(&msg("m3", ME, 4)).unwrap();
+        db.insert_chat_message(&msg("m4", ME, 5)).unwrap();
+        for id in ["m1", "m2", "m3", "m4"] {
+            db.upsert_chat_message_status(id, BOB, "delivered").unwrap();
+        }
+
+        db.mark_chat_seen_through("t1", "m3", BOB).unwrap();
+
+        let ids: Vec<String> = ["m1", "m2", "b1", "m3", "m4"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        let status = |id: &str| {
+            db.list_chat_message_statuses(&ids)
+                .unwrap()
+                .into_iter()
+                .find(|(m, a, _, _)| m == id && a == BOB)
+                .map(|(_, _, s, _)| s)
+        };
+        assert_eq!(status("m1").as_deref(), Some("seen"));
+        assert_eq!(status("m2").as_deref(), Some("seen"));
+        assert_eq!(status("m3").as_deref(), Some("seen"));
+        // Later messages and Bob's own are untouched.
+        assert_eq!(status("m4").as_deref(), Some("delivered"));
+        assert_eq!(status("b1"), None);
+    }
+}
+
+#[cfg(test)]
 mod pool_tests {
     use super::*;
 
@@ -4601,6 +4655,37 @@ impl SocialDb {
             params![message_id, actor_id, status, now_ms()],
         )?;
         Ok(())
+    }
+
+    /// Receipts are cumulative: `actor_id` having seen `message_id` means it
+    /// has seen every earlier message of the thread that it did not write.
+    /// Raises those to `seen` too, so every linked device and every later
+    /// screen open shows the read state without one receipt per message.
+    pub fn mark_chat_seen_through(
+        &self,
+        thread_id: &str,
+        message_id: &str,
+        actor_id: &str,
+    ) -> Result<usize> {
+        let conn = self.connect()?;
+        let changed = conn.execute(
+            r#"
+            INSERT INTO chat_message_status (message_id, actor_id, status, updated_at_ms)
+            SELECT m.message_id, ?3, 'seen', ?4
+              FROM chat_messages m
+              JOIN chat_messages target ON target.message_id = ?2
+             WHERE m.thread_id = ?1
+               AND target.thread_id = ?1
+               AND m.created_at_ms <= target.created_at_ms
+               AND m.sender_actor <> ?3
+               AND m.deleted = 0
+            ON CONFLICT(message_id, actor_id)
+            DO UPDATE SET status='seen', updated_at_ms=excluded.updated_at_ms
+            WHERE chat_message_status.status NOT IN ('seen', 'read')
+            "#,
+            params![thread_id, message_id, actor_id, now_ms()],
+        )?;
+        Ok(changed)
     }
 
     pub fn list_chat_message_statuses(

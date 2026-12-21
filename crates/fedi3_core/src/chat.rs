@@ -593,6 +593,9 @@ pub fn store_incoming_payload_db(
                 return Ok(());
             }
             social.upsert_chat_message_status(message_id, &env.sender_actor, status)?;
+            if matches!(status, "seen" | "read") {
+                social.mark_chat_seen_through(thread_id, message_id, &env.sender_actor)?;
+            }
         }
     } else if payload.op == "react" {
         if let (Some(message_id), Some(reaction)) =
