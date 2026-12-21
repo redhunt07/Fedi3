@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import '../utils/app_sheet.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../state/emoji_palette_store.dart';
@@ -30,7 +31,7 @@ class EmojiPicker extends StatefulWidget {
 
   static Future<String?> show(BuildContext context,
       {required UiPrefs prefs}) async {
-    final res = await showModalBottomSheet<EmojiPickerResult>(
+    final res = await showAppSheet<EmojiPickerResult>(
       context: context,
       isScrollControlled: true,
       builder: (context) => SafeArea(

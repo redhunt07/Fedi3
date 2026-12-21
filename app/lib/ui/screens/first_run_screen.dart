@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import '../utils/app_sheet.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'dart:convert';
@@ -252,7 +253,7 @@ class _FirstRunScreenState extends State<FirstRunScreen> {
   }
 
   Future<void> _pickLocale(BuildContext context, UiPrefs prefs) async {
-    final value = await showModalBottomSheet<String>(
+    final value = await showAppSheet<String>(
       context: context,
       builder: (context) => SafeArea(
         child: ListView(

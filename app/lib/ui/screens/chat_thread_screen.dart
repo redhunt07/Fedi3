@@ -1,3 +1,4 @@
+import '../utils/app_sheet.dart';
 import '../../services/app_activity.dart';
 import '../../services/media_upload_service.dart';
 /*
@@ -1636,7 +1637,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
   }
 
   Future<void> _openGifPicker() async {
-    await showModalBottomSheet<void>(
+    await showAppSheet<void>(
       context: context,
       isScrollControlled: true,
       builder: (context) {
@@ -2310,7 +2311,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
                       ),
                     GestureDetector(
                       onLongPress: () async {
-                        await showModalBottomSheet<void>(
+                        await showAppSheet<void>(
                           context: context,
                           builder: (context) => SafeArea(
                             child: Wrap(
@@ -2663,7 +2664,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
   }
 
   Future<void> _openAttachMenu() async {
-    final action = await showModalBottomSheet<String>(
+    final action = await showAppSheet<String>(
       context: context,
       showDragHandle: true,
       builder: (context) => SafeArea(

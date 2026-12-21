@@ -170,6 +170,30 @@ abstract class AppLocalizations {
   /// **'Public video. Reels stay available until deleted.'**
   String get visualReelPublicHint;
 
+  /// No description provided for @visualPickGallery.
+  ///
+  /// In en, this message translates to:
+  /// **'Gallery'**
+  String get visualPickGallery;
+
+  /// No description provided for @visualRecordVideo.
+  ///
+  /// In en, this message translates to:
+  /// **'Record video'**
+  String get visualRecordVideo;
+
+  /// No description provided for @visualPickStoryHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a photo or video'**
+  String get visualPickStoryHint;
+
+  /// No description provided for @visualPickReelHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a video'**
+  String get visualPickReelHint;
+
   /// No description provided for @visualCaption.
   ///
   /// In en, this message translates to:

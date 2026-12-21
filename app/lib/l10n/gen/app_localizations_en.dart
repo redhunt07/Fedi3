@@ -48,6 +48,18 @@ class AppLocalizationsEn extends AppLocalizations {
       'Public video. Reels stay available until deleted.';
 
   @override
+  String get visualPickGallery => 'Gallery';
+
+  @override
+  String get visualRecordVideo => 'Record video';
+
+  @override
+  String get visualPickStoryHint => 'Choose a photo or video';
+
+  @override
+  String get visualPickReelHint => 'Choose a video';
+
+  @override
   String get visualCaption => 'Caption (optional)';
 
   @override

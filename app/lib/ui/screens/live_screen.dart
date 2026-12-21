@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 RedHunt07 - FEDI3 Project
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import '../utils/app_sheet.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -25,7 +26,7 @@ Future<void> showGoLiveSheet(BuildContext context, AppState appState) async {
   final title = TextEditingController();
   var followersOnly = true;
   var screen = false;
-  final go = await showModalBottomSheet<bool>(
+  final go = await showAppSheet<bool>(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
@@ -224,7 +225,9 @@ class _LiveScreenState extends State<LiveScreen> with BusyScreen {
       try {
         // Android needs the mediaProjection foreground service first,
         // otherwise creating the projection kills the process.
-        await ScreenShareService.start();
+        if (!await ScreenShareService.prepare()) {
+          throw StateError(screenError);
+        }
         screen = await navigator.mediaDevices
             .getDisplayMedia({'video': true, 'audio': false});
       } catch (_) {
