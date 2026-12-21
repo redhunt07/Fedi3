@@ -1,0 +1,1 @@
+Nuova interfaccia, storie e reel immersivi, dirette (beta), meno consumo di CPU a riposo sui telefoni, correzione di "Could not decrypt key" e chat più veloce.

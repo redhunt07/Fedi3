@@ -5,6 +5,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.12.10] - 2026-12-21
+
 - Fix "Could not decrypt key" on Android: keep secrets in a dedicated flutter_secure_storage namespace, migrate them from the old store, reseal from the app-private cache when the keystore fails, and delete vault entries no longer referenced (each save used to leak one).
 - QR pairing packages expire one minute after their first read instead of staying on the relay for ten minutes.
 - Readable nested threads: thin thread rails, indentation capped at 3 levels on phones and 6 on desktop, replies loaded level by level in parallel.
