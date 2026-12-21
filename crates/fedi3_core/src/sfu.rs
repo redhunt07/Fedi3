@@ -116,6 +116,9 @@ struct Participant {
     senders: Mutex<HashMap<(String, RtpCodecKind), ForwardSender>>,
     forwarders: Mutex<Vec<JoinHandle<()>>>,
     connected: std::sync::atomic::AtomicBool,
+    /// Receive-only participant of a live broadcast: it gets the broadcasters'
+    /// media and sends none, so joining it never renegotiates anybody else.
+    viewer: bool,
 }
 
 impl SfuHost {
@@ -142,19 +145,12 @@ impl SfuHost {
         if self.inner.participants.lock().unwrap().contains_key(&id) {
             return Err(anyhow!("participant {id} is already in the conference"));
         }
-        if self.inner.participants.lock().unwrap().len() >= MAX_PARTICIPANTS {
+        if self.count(false) >= MAX_PARTICIPANTS {
             return Err(anyhow!("conference is full"));
         }
 
         let pc = self.new_peer_connection(&id).await?;
-        let participant = Arc::new(Participant {
-            id: id.clone(),
-            pc: pc.clone(),
-            candidates: Mutex::new(Vec::new()),
-            senders: Mutex::new(HashMap::new()),
-            forwarders: Mutex::new(Vec::new()),
-            connected: std::sync::atomic::AtomicBool::new(false),
-        });
+        let participant = Arc::new(Participant::new(&id, pc.clone(), false));
 
         // Slots for the participant's own media: the host receives them and
         // forwards them to the other participants.
@@ -163,14 +159,8 @@ impl SfuHost {
         }
 
         // Tracks for the media of the participants already in the room.
-        let existing: Vec<(String, Arc<Participant>)> = self
-            .inner
-            .participants
-            .lock()
-            .unwrap()
-            .iter()
-            .map(|(k, v)| (k.clone(), v.clone()))
-            .collect();
+        // Viewers send nothing and are never renegotiated by a new sender.
+        let existing = self.senders_in_room();
         for (other_id, _) in &existing {
             for kind in [RtpCodecKind::Audio, RtpCodecKind::Video] {
                 let sender = forward_sender(other_id, &id, kind);
@@ -215,6 +205,77 @@ impl SfuHost {
             offer: offer.sdp,
             renegotiate,
         })
+    }
+
+    /// Adds a receive-only viewer to a live broadcast and returns its offer.
+    ///
+    /// The viewer gets one forwarded track per broadcaster media and no slot
+    /// for its own media. Nobody else is renegotiated, so a join costs the
+    /// host one peer connection whatever the audience size.
+    pub async fn join_viewer(&self, viewer_id: &str, max_viewers: usize) -> Result<String> {
+        let id = viewer_id.to_string();
+        if self.inner.participants.lock().unwrap().contains_key(&id) {
+            return Err(anyhow!("viewer {id} is already watching"));
+        }
+        if self.count(true) >= max_viewers {
+            return Err(anyhow!("live is full"));
+        }
+        let broadcasters = self.senders_in_room();
+        if broadcasters.is_empty() {
+            return Err(anyhow!("nobody is broadcasting"));
+        }
+        let pc = self.new_peer_connection(&id).await?;
+        let participant = Arc::new(Participant::new(&id, pc.clone(), true));
+        for (source_id, _) in &broadcasters {
+            for kind in [RtpCodecKind::Audio, RtpCodecKind::Video] {
+                let sender = forward_sender(source_id, &id, kind);
+                pc.add_track(sender.track.clone()).await?;
+                participant
+                    .senders
+                    .lock()
+                    .unwrap()
+                    .insert((source_id.clone(), kind), sender);
+            }
+        }
+        self.inner
+            .participants
+            .lock()
+            .unwrap()
+            .insert(id.clone(), participant);
+        let offer = match pc.create_offer(None).await {
+            Ok(offer) => offer,
+            Err(e) => {
+                self.leave(&id).await;
+                return Err(e.into());
+            }
+        };
+        if let Err(e) = pc.set_local_description(offer.clone()).await {
+            self.leave(&id).await;
+            return Err(e.into());
+        }
+        Ok(offer.sdp)
+    }
+
+    /// Number of viewers (`true`) or senders (`false`) in the room.
+    pub fn count(&self, viewers: bool) -> usize {
+        self.inner
+            .participants
+            .lock()
+            .unwrap()
+            .values()
+            .filter(|p| p.viewer == viewers)
+            .count()
+    }
+
+    fn senders_in_room(&self) -> Vec<(String, Arc<Participant>)> {
+        self.inner
+            .participants
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(_, p)| !p.viewer)
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect()
     }
 
     /// Applies the SDP answer of a participant.
@@ -328,6 +389,20 @@ impl SfuHost {
     }
 }
 
+impl Participant {
+    fn new(id: &str, pc: Arc<dyn PeerConnection>, viewer: bool) -> Self {
+        Self {
+            id: id.to_string(),
+            pc,
+            candidates: Mutex::new(Vec::new()),
+            senders: Mutex::new(HashMap::new()),
+            forwarders: Mutex::new(Vec::new()),
+            connected: std::sync::atomic::AtomicBool::new(false),
+            viewer,
+        }
+    }
+}
+
 /// Event handler of a participant connection: registers inbound tracks and
 /// collects ICE candidates.
 struct SfuHandler {
@@ -389,6 +464,11 @@ impl PeerConnectionEventHandler for SfuHandler {
         let Some(participant) = participant else {
             return;
         };
+        if participant.viewer {
+            // A viewer answering sendrecv still has nothing to forward to.
+            debug!(source = %source, "sfu: ignoring media sent by a viewer");
+            return;
+        }
         // Register tasks under the same lock drained by leave(). A callback
         // racing with removal must not leave a new task running afterwards.
         let mut tasks = participant.forwarders.lock().unwrap();
@@ -813,6 +893,53 @@ mod tests {
         for (id, _) in &clients {
             host.leave(id).await;
         }
+        Ok(())
+    }
+
+    /// Live broadcast: viewers receive the broadcaster's video, a new viewer
+    /// renegotiates nobody, and the viewer cap is separate from the
+    /// conference cap.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn broadcast_viewers_receive_without_renegotiation() -> Result<()> {
+        let host = SfuHost::new(SfuConfig {
+            ice_servers: Vec::new(),
+            bind_addrs: vec!["127.0.0.1:0".to_string()],
+        });
+        let broadcaster = make_client().await?;
+        let joined = host.join("caster").await?;
+        assert!(joined.renegotiate.is_empty());
+        apply_offer(&broadcaster, &host, "caster", &joined.offer).await?;
+        exchange_ice(&host, "caster", &broadcaster).await?;
+
+        let mut viewers = Vec::new();
+        for index in 0..3 {
+            let id = format!("viewer-{index}");
+            let client = make_client().await?;
+            let offer = host.join_viewer(&id, 3).await?;
+            apply_offer(&client, &host, &id, &offer).await?;
+            exchange_ice(&host, &id, &client).await?;
+            viewers.push((id, client));
+        }
+        assert_eq!(host.count(true), 3);
+        assert_eq!(host.count(false), 1);
+        assert!(host.join_viewer("viewer-extra", 3).await.is_err());
+
+        for seq in 0..30u16 {
+            broadcaster
+                .track
+                .write_rtp(video_packet(seq, seq as u32 * 3000))
+                .await?;
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let received = wait_received(&viewers).await;
+        assert!(
+            received.iter().all(|&n| n > 0),
+            "every viewer must receive the broadcast: {received:?}"
+        );
+        for (id, _) in &viewers {
+            host.leave(id).await;
+        }
+        host.leave("caster").await;
         Ok(())
     }
 

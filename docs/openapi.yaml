@@ -464,6 +464,26 @@ paths:
           $ref: '#/components/responses/Timeline'
         '400':
           description: Cursore non valido
+  /_fedi3/timeline/lives:
+    get:
+      security: [{internalToken: []}, {clientToken: []}]
+      x-fedi3-client-scope: read
+      tags: [core]
+      summary: Dirette in corso degli account seguiti
+      description: Annunci con fedi3MediaKind live non scaduti (scadono da soli dopo 4 ore).
+      parameters:
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 100, default: 30}
+        - name: cursor
+          in: query
+          schema: {type: string}
+          description: Cursore opaco restituito da next.
+      responses:
+        '200':
+          $ref: '#/components/responses/Timeline'
+        '400':
+          description: Cursore non valido
   /_fedi3/timeline/home:
     get:
       security: [{internalToken: []}, {clientToken: []}]
@@ -2868,6 +2888,149 @@ paths:
       summary: Esci dalla conferenza corrente
       responses:
         '200': {description: Uscita notificata}
+  /_fedi3/live/start:
+    post:
+      security: [{internalToken: []}]
+      tags: [core]
+      summary: Avvia una diretta (SFU in modalità broadcast)
+      description: Restituisce live_id e l'offerta SDP che il client locale risponde con camera e microfono. public false limita la visione ai follower.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title: {type: string}
+                public: {type: boolean, default: false}
+      responses:
+        '200':
+          description: OK
+        '409':
+          description: Nessuna diretta attiva o stato non valido
+  /_fedi3/live/stop:
+    post:
+      security: [{internalToken: []}]
+      tags: [core]
+      summary: Termina la diretta
+      description: Invia live_end a ogni spettatore.
+      responses:
+        '200':
+          description: OK
+        '409':
+          description: Nessuna diretta attiva o stato non valido
+  /_fedi3/live/watch:
+    post:
+      security: [{internalToken: []}]
+      tags: [core]
+      summary: Guarda una diretta
+      description: Invia live_join al broadcaster nel thread DM deterministico, senza salvarlo nella cronologia.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [host_actor, live_id]
+              properties:
+                host_actor: {type: string}
+                live_id: {type: string}
+      responses:
+        '200':
+          description: OK
+        '409':
+          description: Nessuna diretta attiva o stato non valido
+  /_fedi3/live/leave:
+    post:
+      security: [{internalToken: []}]
+      tags: [core]
+      summary: Smette di guardare la diretta
+      description: Invia live_leave al broadcaster.
+      responses:
+        '200':
+          description: OK
+        '409':
+          description: Nessuna diretta attiva o stato non valido
+  /_fedi3/live/answer:
+    post:
+      security: [{internalToken: []}]
+      tags: [core]
+      summary: Risposta SDP del client locale
+      description: Per il broadcaster applica la risposta all'SFU, per lo spettatore la inoltra al broadcaster.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sdp]
+              properties:
+                sdp: {type: string}
+      responses:
+        '200':
+          description: OK
+        '409':
+          description: Nessuna diretta attiva o stato non valido
+  /_fedi3/live/candidate:
+    post:
+      security: [{internalToken: []}]
+      tags: [core]
+      summary: Candidato ICE del client locale
+      description: Applicato all'SFU o inoltrato al broadcaster.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [candidate]
+              properties:
+                candidate: {type: object, additionalProperties: true}
+      responses:
+        '200':
+          description: OK
+        '409':
+          description: Nessuna diretta attiva o stato non valido
+  /_fedi3/live/send:
+    post:
+      security: [{internalToken: []}]
+      tags: [core]
+      summary: Messaggio di chat o reaction nella diretta
+      description: Chat fino a 280 caratteri; reaction come un solo emoji o shortcode.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [text]
+              properties:
+                text: {type: string}
+                reaction: {type: boolean, default: false}
+      responses:
+        '200':
+          description: OK
+        '409':
+          description: Nessuna diretta attiva o stato non valido
+  /_fedi3/live/poll:
+    post:
+      security: [{internalToken: []}]
+      tags: [core]
+      summary: Avanza la diretta e ne restituisce lo stato
+      description: Invia candidati ICE, eventi in batch e heartbeat; restituisce ruolo, spettatori, eventi dopo cursor, offerta e candidati per il client.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                cursor: {type: integer, minimum: 0}
+      responses:
+        '200':
+          description: OK
+        '409':
+          description: Nessuna diretta attiva o stato non valido
   /_fedi3/account/proof:
     post:
       tags: [core]

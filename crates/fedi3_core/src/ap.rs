@@ -105,6 +105,8 @@ pub struct ApState {
     pub max_body_bytes: usize,
     /// Conference signalling and SFU host (`p2p.conference_enable`).
     pub conference: Arc<crate::conference::ConferenceManager>,
+    /// Live broadcasts: the one this account hosts and the one it watches.
+    pub live: Arc<crate::live::LiveManager>,
 }
 
 #[derive(Clone, Debug)]
@@ -551,6 +553,7 @@ async fn route_request(state: &ApState, req: Request<Body>) -> Response<Body> {
         // UI timelines (internal).
         ("GET", "/_fedi3/timeline/stories") => timeline_visual(state, req, "story").await,
         ("GET", "/_fedi3/timeline/reels") => timeline_visual(state, req, "reel").await,
+        ("GET", "/_fedi3/timeline/lives") => timeline_visual(state, req, "live").await,
         ("GET", "/_fedi3/timeline/home") => timeline_home(state, req).await,
         ("GET", "/_fedi3/timeline/unified") => timeline_unified(state, req).await,
         ("GET", "/_fedi3/timeline/federated") => timeline_federated(state, req).await,
@@ -665,6 +668,14 @@ async fn route_request(state: &ApState, req: Request<Body>) -> Response<Body> {
         ("POST", "/_fedi3/conference/answer") => conference_answer_post(state, req).await,
         ("POST", "/_fedi3/conference/candidate") => conference_candidate_post(state, req).await,
         ("POST", "/_fedi3/conference/leave") => conference_leave_post(state, req).await,
+        ("POST", "/_fedi3/live/start") => live_start_post(state, req).await,
+        ("POST", "/_fedi3/live/stop") => live_stop_post(state, req).await,
+        ("POST", "/_fedi3/live/watch") => live_watch_post(state, req).await,
+        ("POST", "/_fedi3/live/leave") => live_leave_post(state, req).await,
+        ("POST", "/_fedi3/live/answer") => live_answer_post(state, req).await,
+        ("POST", "/_fedi3/live/candidate") => live_candidate_post(state, req).await,
+        ("POST", "/_fedi3/live/send") => live_send_post(state, req).await,
+        ("POST", "/_fedi3/live/poll") => live_poll_post(state, req).await,
         ("GET", "/_fedi3/chat/thread/search") => chat_thread_search_get(state, req).await,
         ("GET", "/_fedi3/chat/thread/pin") => chat_thread_pin_get(state, req).await,
         ("POST", "/_fedi3/chat/thread/pin") => chat_thread_pin_post(state, req).await,
@@ -3520,6 +3531,9 @@ fn prepare_visual_post(
     let Some(kind) = obj.get("fedi3MediaKind") else {
         return Ok(());
     };
+    if kind.as_str() == Some("live") {
+        return prepare_live_post(obj, now);
+    }
     if !mobile {
         return Err((StatusCode::FORBIDDEN, "visual publishing is mobile only"));
     }
@@ -3561,6 +3575,61 @@ fn prepare_visual_post(
     Ok(())
 }
 
+/// Live announcements: a Note without media that names the live id. Desktop
+/// can broadcast too (webcam), and the announcement expires on its own in case
+/// the broadcaster disappears without deleting it.
+fn prepare_live_post(
+    obj: &mut serde_json::Map<String, serde_json::Value>,
+    now: i64,
+) -> Result<(), (StatusCode, &'static str)> {
+    let live_id_ok = obj
+        .get("fedi3LiveId")
+        .and_then(|v| v.as_str())
+        .is_some_and(|id| id.starts_with("urn:fedi3:live:") && id.len() <= 128);
+    if !live_id_ok || obj.get("type").and_then(|v| v.as_str()) != Some("Note") {
+        return Err((StatusCode::BAD_REQUEST, "invalid live announcement"));
+    }
+    if obj
+        .get("attachment")
+        .and_then(|v| v.as_array())
+        .is_some_and(|files| !files.is_empty())
+    {
+        return Err((StatusCode::BAD_REQUEST, "invalid live announcement"));
+    }
+    obj.remove("attachment");
+    if let Some(published) = ms_to_rfc3339(now) {
+        obj.insert("published".into(), serde_json::Value::String(published));
+    }
+    if let Some(expires) = ms_to_rfc3339(now + LIVE_ANNOUNCEMENT_TTL_MS) {
+        obj.insert("expiresAt".into(), serde_json::Value::String(expires));
+    }
+    Ok(())
+}
+
+/// A live announcement disappears from the tray after this long.
+const LIVE_ANNOUNCEMENT_TTL_MS: i64 = 4 * 3_600_000;
+
+#[test]
+fn live_announcement_policy() {
+    let mut live = serde_json::json!({"type":"Note","fedi3MediaKind":"live",
+        "fedi3LiveId":"urn:fedi3:live:abc"});
+    let obj = live.as_object_mut().unwrap();
+    prepare_visual_post(obj, 1_700_000_000_000, false).unwrap();
+    assert_eq!(
+        obj["expiresAt"],
+        ms_to_rfc3339(1_700_000_000_000 + LIVE_ANNOUNCEMENT_TTL_MS).unwrap()
+    );
+    assert!(!visual_story_expired(&serde_json::json!({
+        "fedi3MediaKind":"live","expiresAt":"2999-01-01T00:00:00Z"
+    })));
+    assert!(visual_story_expired(
+        &serde_json::json!({"fedi3MediaKind":"live"})
+    ));
+    let mut bad = serde_json::json!({"type":"Note","fedi3MediaKind":"live",
+        "fedi3LiveId":"https://evil.example/x"});
+    assert!(prepare_visual_post(bad.as_object_mut().unwrap(), 0, true).is_err());
+}
+
 #[test]
 fn visual_creation_policy_is_enforced_in_core() {
     let mut story = serde_json::json!({"type":"Note","fedi3MediaKind":"story",
@@ -3588,7 +3657,10 @@ fn visual_creation_policy_is_enforced_in_core() {
 }
 
 fn visual_story_expired(object: &serde_json::Value) -> bool {
-    if object.get("fedi3MediaKind").and_then(|v| v.as_str()) != Some("story") {
+    if !matches!(
+        object.get("fedi3MediaKind").and_then(|v| v.as_str()),
+        Some("story" | "live")
+    ) {
         return false;
     }
     let expires = object
@@ -11946,6 +12018,249 @@ async fn current_conference_thread(state: &ApState) -> String {
         .and_then(|v| v.as_str())
         .unwrap_or_default()
         .to_string()
+}
+
+// ---- Live broadcasts --------------------------------------------------------
+
+/// Sends live signals straight to each target actor. They ride the signed and
+/// encrypted chat envelope in the deterministic DM thread of the two actors,
+/// but are ephemeral: no thread is required, nothing is queued for retry and
+/// nothing is copied to the account's other clients.
+pub async fn send_live_signals(state: &ApState, outbound: Vec<crate::live::LiveOutbound>) {
+    let self_actor = local_actor(state);
+    for signal in outbound {
+        let mut pair = vec![
+            self_actor.trim_end_matches('/').to_string(),
+            signal.to_actor.trim_end_matches('/').to_string(),
+        ];
+        pair.sort();
+        pair.dedup();
+        let thread_id = chat_dm_thread_id(&pair);
+        let data = serde_json::json!({
+            "call_id": format!("urn:fedi3:chat:live:{}", chat::random_id()),
+            "action": signal.wire.action,
+            "to": signal.to_actor,
+            "data": signal.wire,
+        });
+        let payload = chat::ChatPayload {
+            op: "call".to_string(),
+            text: Some(serde_json::to_string(&data).unwrap_or_default()),
+            reply_to: None,
+            message_id: Some(format!("urn:fedi3:chat:live:{}", chat::random_id())),
+            status: None,
+            thread_id: Some(thread_id.clone()),
+            attachments: None,
+            action: Some(signal.wire.action.clone()),
+            targets: Some(vec![signal.to_actor.clone()]),
+            members: None,
+            title: None,
+            reaction: None,
+        };
+        if let Err(e) =
+            send_ephemeral_chat_payload(state, &thread_id, &signal.to_actor, &payload).await
+        {
+            debug!(to=%signal.to_actor, action=%signal.wire.action, error=%e, "live signal not delivered");
+        }
+    }
+}
+
+/// One delivery attempt of a chat payload to every peer of `actor`.
+async fn send_ephemeral_chat_payload(
+    state: &ApState,
+    thread_id: &str,
+    actor: &str,
+    payload: &chat::ChatPayload,
+) -> anyhow::Result<()> {
+    let envelope_id = format!("urn:fedi3:chat:msg:{}", chat::random_id());
+    let peers = resolve_actor_peers(state, actor).await?;
+    let mut last_error = anyhow::anyhow!("no peer for {actor}");
+    for peer_id in peers {
+        let bundle = match fetch_chat_bundle(state, &peer_id, actor).await {
+            Ok(Some(bundle)) => bundle,
+            Ok(None) => continue,
+            Err(e) => {
+                last_error = e;
+                continue;
+            }
+        };
+        if let Err(e) = chat::verify_bundle(state, &bundle).await {
+            last_error = e;
+            continue;
+        }
+        let env =
+            chat::encrypt_payload_for_bundle(state, &bundle, thread_id, &envelope_id, payload)?;
+        match chat::send_envelope_to_peer(state, &peer_id, actor, &env).await {
+            Ok(_) => return Ok(()),
+            Err(e) => last_error = e,
+        }
+    }
+    Err(last_error)
+}
+
+async fn live_json_body<T: serde::de::DeserializeOwned>(
+    state: &ApState,
+    req: Request<Body>,
+    limit: usize,
+) -> Result<T, Response<Body>> {
+    let (parts, body) = req.into_parts();
+    require_internal(state, &parts.headers)?;
+    let bytes = axum::body::to_bytes(body, limit)
+        .await
+        .map_err(|_| simple(StatusCode::BAD_REQUEST, "invalid body"))?;
+    let bytes = if bytes.is_empty() {
+        axum::body::Bytes::from_static(b"{}")
+    } else {
+        bytes
+    };
+    serde_json::from_slice(&bytes).map_err(|_| simple(StatusCode::BAD_REQUEST, "invalid json"))
+}
+
+#[derive(serde::Deserialize)]
+struct LiveStartReq {
+    #[serde(default)]
+    title: String,
+    /// Anyone who knows the live id may watch; otherwise followers only.
+    #[serde(default)]
+    public: bool,
+}
+
+async fn live_start_post(state: &ApState, req: Request<Body>) -> Response<Body> {
+    let input: LiveStartReq = match live_json_body(state, req, 16 * 1024).await {
+        Ok(v) => v,
+        Err(resp) => return resp,
+    };
+    match state.live.start(&input.title, input.public).await {
+        Ok((live_id, offer)) => axum::Json(serde_json::json!({
+            "ok": true,
+            "live_id": live_id,
+            "host_actor": local_actor(state),
+            "offer": offer,
+        }))
+        .into_response(),
+        Err(e) => simple(StatusCode::CONFLICT, &e.to_string()),
+    }
+}
+
+async fn live_stop_post(state: &ApState, req: Request<Body>) -> Response<Body> {
+    let (parts, _body) = req.into_parts();
+    if let Err(resp) = require_internal(state, &parts.headers) {
+        return resp;
+    }
+    let outbound = state.live.stop().await;
+    send_live_signals(state, outbound).await;
+    axum::Json(serde_json::json!({"ok": true})).into_response()
+}
+
+#[derive(serde::Deserialize)]
+struct LiveWatchReq {
+    host_actor: String,
+    live_id: String,
+}
+
+async fn live_watch_post(state: &ApState, req: Request<Body>) -> Response<Body> {
+    let input: LiveWatchReq = match live_json_body(state, req, 16 * 1024).await {
+        Ok(v) => v,
+        Err(resp) => return resp,
+    };
+    let host = input.host_actor.trim();
+    let live_id = input.live_id.trim();
+    if !(host.starts_with("https://") || host.starts_with("http://")) || live_id.is_empty() {
+        return simple(StatusCode::BAD_REQUEST, "missing fields");
+    }
+    match state.live.watch(host, live_id).await {
+        Ok(outbound) => {
+            send_live_signals(state, outbound).await;
+            axum::Json(serde_json::json!({"ok": true})).into_response()
+        }
+        Err(e) => simple(StatusCode::CONFLICT, &e.to_string()),
+    }
+}
+
+async fn live_leave_post(state: &ApState, req: Request<Body>) -> Response<Body> {
+    let (parts, _body) = req.into_parts();
+    if let Err(resp) = require_internal(state, &parts.headers) {
+        return resp;
+    }
+    let outbound = state.live.leave().await;
+    send_live_signals(state, outbound).await;
+    axum::Json(serde_json::json!({"ok": true})).into_response()
+}
+
+#[derive(serde::Deserialize)]
+struct LiveSdpReq {
+    sdp: String,
+}
+
+async fn live_answer_post(state: &ApState, req: Request<Body>) -> Response<Body> {
+    let input: LiveSdpReq = match live_json_body(state, req, 1024 * 1024).await {
+        Ok(v) => v,
+        Err(resp) => return resp,
+    };
+    match state.live.app_answer(&input.sdp).await {
+        Ok(outbound) => {
+            send_live_signals(state, outbound).await;
+            axum::Json(serde_json::json!({"ok": true})).into_response()
+        }
+        Err(e) => simple(StatusCode::CONFLICT, &e.to_string()),
+    }
+}
+
+#[derive(serde::Deserialize)]
+struct LiveCandidateReq {
+    candidate: serde_json::Value,
+}
+
+async fn live_candidate_post(state: &ApState, req: Request<Body>) -> Response<Body> {
+    let input: LiveCandidateReq = match live_json_body(state, req, 64 * 1024).await {
+        Ok(v) => v,
+        Err(resp) => return resp,
+    };
+    match state.live.app_candidate(input.candidate).await {
+        Ok(outbound) => {
+            send_live_signals(state, outbound).await;
+            axum::Json(serde_json::json!({"ok": true})).into_response()
+        }
+        Err(e) => simple(StatusCode::CONFLICT, &e.to_string()),
+    }
+}
+
+#[derive(serde::Deserialize)]
+struct LiveSendReq {
+    text: String,
+    #[serde(default)]
+    reaction: bool,
+}
+
+async fn live_send_post(state: &ApState, req: Request<Body>) -> Response<Body> {
+    let input: LiveSendReq = match live_json_body(state, req, 16 * 1024).await {
+        Ok(v) => v,
+        Err(resp) => return resp,
+    };
+    match state.live.send(&input.text, input.reaction).await {
+        Ok(outbound) => {
+            send_live_signals(state, outbound).await;
+            axum::Json(serde_json::json!({"ok": true})).into_response()
+        }
+        Err(e) => simple(StatusCode::CONFLICT, &e.to_string()),
+    }
+}
+
+#[derive(serde::Deserialize)]
+struct LivePollReq {
+    #[serde(default)]
+    cursor: u64,
+}
+
+/// Advances the live (candidates, batched chat, heartbeat) and returns its
+/// state with the events after `cursor`.
+async fn live_poll_post(state: &ApState, req: Request<Body>) -> Response<Body> {
+    let input: LivePollReq = match live_json_body(state, req, 4 * 1024).await {
+        Ok(v) => v,
+        Err(resp) => return resp,
+    };
+    let outbound = state.live.tick().await;
+    send_live_signals(state, outbound).await;
+    axum::Json(state.live.poll_json(input.cursor).await).into_response()
 }
 
 #[cfg(test)]
