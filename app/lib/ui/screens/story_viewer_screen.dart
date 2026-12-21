@@ -110,14 +110,21 @@ class StoriesBar extends StatefulWidget {
   State<StoriesBar> createState() => _StoriesBarState();
 }
 
-/// A live a followed account is broadcasting now.
+/// A live a followed account, or this account, is broadcasting now.
 class LiveAnnouncement {
-  const LiveAnnouncement({required this.actor, required this.liveId});
+  const LiveAnnouncement({
+    required this.actor,
+    required this.liveId,
+    this.own = false,
+  });
 
   final String actor;
   final String liveId;
 
-  /// Newest announcement per broadcaster, own lives left out.
+  /// Broadcast by this account, possibly from another of its devices.
+  final bool own;
+
+  /// Newest announcement per broadcaster, this account's own live first.
   static List<LiveAnnouncement> fromActivities(
       Iterable<Map<String, dynamic>> activities, String selfActor) {
     final seen = <String>{};
@@ -130,10 +137,10 @@ class LiveAnnouncement {
               ?.toString()
               .replaceAll(RegExp(r'/+$'), '') ??
           '';
-      if (liveId.isEmpty || actor.isEmpty || actor == selfActor) continue;
-      if (seen.add(actor)) {
-        out.add(LiveAnnouncement(actor: actor, liveId: liveId));
-      }
+      if (liveId.isEmpty || actor.isEmpty || !seen.add(actor)) continue;
+      final own = actor == selfActor;
+      final live = LiveAnnouncement(actor: actor, liveId: liveId, own: own);
+      own ? out.insert(0, live) : out.add(live);
     }
     return out;
   }
@@ -143,11 +150,23 @@ class _StoriesBarState extends State<StoriesBar> {
   List<StoryGroup> _groups = const [];
   List<LiveAnnouncement> _lives = const [];
   bool _loading = false;
+  Timer? _livesTimer;
+
+  /// Lives start and end at any time: refresh the tray while it is shown so
+  /// a new broadcast appears without reopening the home.
+  static const _livesRefresh = Duration(seconds: 20);
 
   @override
   void initState() {
     super.initState();
     unawaited(_load());
+    _livesTimer = Timer.periodic(_livesRefresh, (_) => unawaited(_load()));
+  }
+
+  @override
+  void dispose() {
+    _livesTimer?.cancel();
+    super.dispose();
   }
 
   Future<void> _load() async {
@@ -182,6 +201,14 @@ class _StoriesBarState extends State<StoriesBar> {
   }
 
   Future<void> _watch(LiveAnnouncement live) async {
+    if (live.own) {
+      // A broadcaster can not join its own live as a viewer.
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+            SnackBar(content: Text(context.l10n.liveOwnOtherDevice)));
+      return;
+    }
     await Navigator.of(context).push(MaterialPageRoute<void>(
       fullscreenDialog: true,
       builder: (_) => LiveScreen(
@@ -264,6 +291,7 @@ class _StoriesBarState extends State<StoriesBar> {
             _AuthorBubble(
               key: ValueKey('live:${live.actor}'),
               actor: live.actor,
+              label: live.own ? context.l10n.liveYourLive : null,
               live: true,
               onTap: () => _watch(live),
             ),
@@ -287,9 +315,13 @@ class _AuthorBubble extends StatelessWidget {
     required this.onTap,
     this.seen = false,
     this.live = false,
+    this.label,
   });
 
   final String actor;
+
+  /// Shown instead of the author's name.
+  final String? label;
   final VoidCallback onTap;
   final bool seen;
 
@@ -309,7 +341,7 @@ class _AuthorBubble extends StatelessWidget {
               : storyActorHandle(actor);
           final icon = profile?.iconUrl ?? '';
           return _StoryBubble(
-            label: name,
+            label: label ?? name,
             onTap: onTap,
             badge: live ? context.l10n.liveBadge : null,
             ring: live

@@ -1468,8 +1468,10 @@ class CoreApi {
     String? visualKind,
     Map<String, dynamic>? extra,
   }) async {
+    // Desktop publishes a story only to keep the recording of its live.
+    final liveReplay = extra?.containsKey('fedi3LiveReplay') ?? false;
     if (visualKind != null &&
-        (!(Platform.isAndroid || Platform.isIOS) ||
+        (!(Platform.isAndroid || Platform.isIOS || liveReplay) ||
             !['story', 'reel'].contains(visualKind) ||
             mediaIds.length != 1)) {
       throw CoreApiException(CoreApiErrorKind.badRequest,
@@ -1793,6 +1795,36 @@ class CoreApi {
 
   /// Ends the broadcast; every viewer is told.
   Future<void> stopLive() => _livePost('stop', const {});
+
+  /// The recording of the last live this account hosted, or null.
+  Future<Map<String, dynamic>?> fetchLiveReplay() async {
+    final resp = await _request(
+      method: 'POST',
+      uri: _internal('/_fedi3/live/replay'),
+      headers: _jsonHeaders,
+      body: '{}',
+      anySuccess: false,
+      okStatus: const {200},
+    );
+    final replay = _decodeMap(resp, 'live replay')['replay'];
+    return replay is Map ? replay.cast<String, dynamic>() : null;
+  }
+
+  /// The WebM file of part [index] of the last live.
+  Future<Uint8List> fetchLiveReplayPart(int index) async {
+    final resp = await _request(
+      method: 'POST',
+      uri: _internal('/_fedi3/live/replay/part'),
+      headers: _jsonHeaders,
+      body: jsonEncode({'index': index}),
+      anySuccess: false,
+      okStatus: const {200},
+    );
+    return resp.bodyBytes;
+  }
+
+  /// Deletes the recording of the last live.
+  Future<void> discardLiveReplay() => _livePost('replay/discard', const {});
 
   /// Moves, reshapes or hides the camera bubble of the local live.
   Future<void> setLiveLayout(LiveLayout layout) =>

@@ -23,7 +23,7 @@ void main() {
   const alice = 'https://a.example/users/alice';
   const bob = 'https://b.example/users/bob';
 
-  test('live tray keeps the newest live per broadcaster, never mine', () {
+  test('live tray keeps the newest live per broadcaster, mine first', () {
     final lives = LiveAnnouncement.fromActivities([
       live(alice, 'urn:fedi3:live:new'),
       live(alice, 'urn:fedi3:live:old'),
@@ -31,9 +31,10 @@ void main() {
       live(bob, ''),
       live(bob, 'urn:fedi3:live:bob'),
     ], me);
-    expect(lives.map((l) => '${l.actor} ${l.liveId}'), [
-      '$alice urn:fedi3:live:new',
-      '$bob urn:fedi3:live:bob',
+    expect(lives.map((l) => '${l.actor} ${l.liveId} ${l.own}'), [
+      '$me urn:fedi3:live:mine true',
+      '$alice urn:fedi3:live:new false',
+      '$bob urn:fedi3:live:bob false',
     ]);
   });
 

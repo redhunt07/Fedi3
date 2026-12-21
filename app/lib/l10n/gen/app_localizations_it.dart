@@ -63,6 +63,45 @@ class AppLocalizationsIt extends AppLocalizations {
   String get visualCaption => 'Didascalia (facoltativa)';
 
   @override
+  String get visualCameraDenied =>
+      'Consenti l\'accesso a fotocamera e microfono nelle impostazioni di sistema per scattare da qui.';
+
+  @override
+  String get visualCameraUnavailable =>
+      'Fotocamera non disponibile. Puoi comunque scegliere dalla galleria.';
+
+  @override
+  String get visualCameraRetry => 'Riprova';
+
+  @override
+  String get visualFlash => 'Flash';
+
+  @override
+  String get visualFlipCamera => 'Cambia fotocamera';
+
+  @override
+  String get visualShutterHintStory =>
+      'Tocca per una foto, tieni premuto per un video';
+
+  @override
+  String get visualShutterHintReel => 'Tocca o tieni premuto per registrare';
+
+  @override
+  String get visualRetake => 'Rifai';
+
+  @override
+  String get visualShareStory => 'La tua storia';
+
+  @override
+  String get visualShareReel => 'Condividi';
+
+  @override
+  String get visualStopRecording => 'Ferma registrazione';
+
+  @override
+  String get visualTakePhoto => 'Scatta foto';
+
+  @override
   String get appTitle => 'Fedi3';
 
   @override
@@ -2901,6 +2940,13 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get liveBadge => 'LIVE';
+
+  @override
+  String get liveYourLive => 'La tua diretta';
+
+  @override
+  String get liveOwnOtherDevice =>
+      'Sei in diretta da un altro dispositivo. Per guardarla usa un altro account che ti segue.';
 
   @override
   String get liveTitleHint => 'Aggiungi un titolo (facoltativo)';
