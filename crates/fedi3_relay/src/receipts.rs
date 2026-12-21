@@ -169,6 +169,7 @@ pub(super) async fn forward(
     mut headers: HeaderMap,
     body: Bytes,
     allow_spool: bool,
+    selected_tunnel: Option<TunnelHandle>,
 ) -> Response {
     if matches!(method, Method::GET | Method::HEAD | Method::OPTIONS) {
         return super::forward_to_user_inner(
@@ -180,6 +181,7 @@ pub(super) async fn forward(
             headers,
             body,
             allow_spool,
+            selected_tunnel,
         )
         .await;
     }
@@ -193,6 +195,7 @@ pub(super) async fn forward(
             headers,
             body,
             allow_spool,
+            selected_tunnel,
         )
         .await;
     }
@@ -211,6 +214,7 @@ pub(super) async fn forward(
         headers,
         body,
         allow_spool,
+        selected_tunnel,
     )
     .await;
     let mut status = response.status().as_u16();

@@ -64,6 +64,7 @@ mod receipts;
 mod reports;
 mod spool_db;
 mod spool_delivery;
+mod spool_pull;
 use db_dispatch::DbDispatch;
 
 static REQ_ID: AtomicU64 = AtomicU64::new(1);
@@ -291,6 +292,7 @@ struct AppState {
     push_tasks: Arc<Semaphore>,
     spool_flush_locks: Arc<Mutex<HashMap<String, std::sync::Weak<Semaphore>>>>,
     spool_worker_limit: Arc<Semaphore>,
+    spool_sessions: Arc<Mutex<HashMap<u64, spool_pull::Session>>>,
     http: reqwest::Client,
     search: Option<Arc<MeiliSearch>>,
     meili_indexer: Option<Arc<MeiliIndexer>>,
@@ -1317,6 +1319,7 @@ async fn main() {
         push_tasks: Arc::new(Semaphore::new(8)),
         spool_flush_locks: Arc::new(Mutex::new(HashMap::new())),
         spool_worker_limit: Arc::new(Semaphore::new(4)),
+        spool_sessions: Arc::new(Mutex::new(HashMap::new())),
         http,
         search,
         meili_indexer,
@@ -1374,7 +1377,6 @@ async fn main() {
     }
 
     tokio::spawn(operations::retry_push_worker(state.clone()));
-    tokio::spawn(spool_delivery::retry_worker(state.clone()));
     let cleanup_state = state.clone();
     let spool_ttl_secs = cleanup_state.cfg.spool_ttl_secs;
     let webrtc_ttl_secs = cleanup_state.cfg.webrtc_signal_ttl_secs;
@@ -1599,6 +1601,10 @@ async fn main() {
         )
         .route("/_fedi3/pair/:code/status", get(pair_session_status))
         .route("/_fedi3/chat/spool", get(chat_spool_get))
+        .route(
+            "/_fedi3/spool/pull",
+            post(spool_pull::handle).layer(axum::extract::DefaultBodyLimit::max(4096)),
+        )
         .route(
             "/_fedi3/account/:user/state",
             get(account_sync::get_state).put(account_sync::put_state),
@@ -2789,7 +2795,7 @@ async fn handle_tunnel(
         let _ = index_outbox_for_user(&cache_state, &cache_user).await;
     });
 
-    tokio::spawn(flush_spool_for_user(state.clone(), user.clone()));
+    spool_pull::register(&state, &user, conn_id, &headers).await;
 
     let inflight_writer = inflight.clone();
     let user_writer = user.clone();
@@ -2872,6 +2878,7 @@ async fn handle_tunnel(
     // Dropping senders wakes requests whose core did not answer by the deadline.
     inflight.write().await.clear();
 
+    state.spool_sessions.lock().await.remove(&conn_id);
     remove_tunnel(&state, &user, conn_id).await;
     info!(%user, "tunnel disconnected");
 }
@@ -4566,6 +4573,7 @@ async fn chat_spool_get(
         Ok(false) => return (StatusCode::UNAUTHORIZED, "invalid token").into_response(),
         Err(e) => return (StatusCode::BAD_GATEWAY, format!("db error: {e}")).into_response(),
     }
+    spool_pull::legacy_request(&state, &user).await;
     let after = query_value(raw_query.as_deref(), "after")
         .and_then(|v| v.parse::<i64>().ok())
         .unwrap_or(0)
@@ -4714,7 +4722,7 @@ async fn forward_to_user(
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    receipts::forward(state, user, method, path, query, headers, body, true).await
+    receipts::forward(state, user, method, path, query, headers, body, true, None).await
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -4727,6 +4735,7 @@ async fn forward_to_user_inner(
     headers: HeaderMap,
     body: Bytes,
     allow_spool: bool,
+    selected_tunnel: Option<TunnelHandle>,
 ) -> Response {
     if !is_valid_username(&user) {
         return (StatusCode::BAD_REQUEST, "invalid user").into_response();
@@ -4854,7 +4863,9 @@ async fn forward_to_user_inner(
     // Clone the sender and release the tunnels lock *before* awaiting. Holding
     // the read guard across `tx.send().await` blocked every other forward and
     // tunnel upgrade behind one slow client (H-10 / C4).
-    let (tunnel_tx, tunnel_inflight) = {
+    let (tunnel_tx, tunnel_inflight) = if let Some(tunnel) = selected_tunnel {
+        (tunnel.tx, tunnel.inflight)
+    } else {
         let tunnels = state.tunnels.read().await;
         let Some(tunnel) = tunnels.get(&user) else {
             drop(tunnels);
@@ -5692,6 +5703,7 @@ fn user_base_template(cfg: &RelayConfig) -> String {
     relay_self_base(cfg)
 }
 
+#[cfg(test)]
 async fn flush_spool_for_user(state: AppState, user: String) {
     spool_delivery::flush(state, user).await;
 }
@@ -11169,6 +11181,7 @@ mod tests {
             push_tasks: Arc::new(Semaphore::new(8)),
             spool_flush_locks: Arc::new(Mutex::new(HashMap::new())),
             spool_worker_limit: Arc::new(Semaphore::new(4)),
+            spool_sessions: Arc::new(Mutex::new(HashMap::new())),
             http,
             search: None,
             meili_indexer: None,

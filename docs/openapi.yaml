@@ -1532,6 +1532,45 @@ paths:
               schema:
                 type: object
                 additionalProperties: true
+  /_fedi3/spool/pull:
+    post:
+      tags: [relay]
+      summary: Richiesta del client per recuperare una coda inbox persistente
+      description: |
+        Richiede token relay e nonce di un tunnel autenticato appartenente allo stesso
+        utente, con capacità X-Fedi3-Spool-Envelope 2. Invia al massimo dieci originali
+        sul tunnel richiedente; non restituisce contenuti nella risposta HTTP. Un lotto
+        per connessione ogni 15 secondi, senza scansione periodica delle code sul relay.
+        I messaggi rifiutati restano conservati. I client precedenti attivano un lotto
+        compatibile tramite la loro richiesta autenticata a /_fedi3/chat/spool.
+      security: [{relayToken: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [user, tunnel_nonce]
+              properties:
+                user: {type: string}
+                tunnel_nonce: {type: string, minLength: 1, maxLength: 256}
+      responses:
+        '202':
+          description: Richiesta accettata; gli esiti di consegna restano separati
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [pending, retry_after_secs]
+                properties:
+                  pending: {type: integer, format: int64, minimum: 0}
+                  retry_after_secs: {type: integer, minimum: 15}
+        '400': {description: Nonce non valido}
+        '401': {description: Token mancante, non valido o account non disponibile}
+        '409': {description: Tunnel autenticato del client non ancora pronto}
+        '429': {description: Troppe richieste}
+        '503': {description: Stato della coda temporaneamente non disponibile}
   /_fedi3/spool/envelope:
     post:
       tags: [core]

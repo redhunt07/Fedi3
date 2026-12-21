@@ -11,23 +11,20 @@ pub(super) fn retry_delay_ms(attempts: i64, status: u16) -> i64 {
         .min(3_600_000)
 }
 
-pub(super) async fn retry_worker(state: AppState) {
-    let mut timer = tokio::time::interval(Duration::from_secs(15));
-    timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-    loop {
-        tokio::select! {
-            _ = state.shutdown.cancelled() => return,
-            _ = timer.tick() => {
-                let users: Vec<String> = state.tunnels.read().await.keys().cloned().collect();
-                for user in users {
-                    tokio::spawn(super::flush_spool_for_user(state.clone(), user));
-                }
-            }
-        }
+#[cfg(test)]
+pub(super) async fn flush(state: AppState, user: String) {
+    let target = state.tunnels.read().await.get(&user).cloned();
+    if let Some(target) = target {
+        flush_selected(state, user, target, 2).await;
     }
 }
 
-pub(super) async fn flush(state: AppState, user: String) {
+pub(super) async fn flush_selected(
+    state: AppState,
+    user: String,
+    target: TunnelHandle,
+    envelope_version: u8,
+) {
     if !is_valid_username(&user) || state.shutdown.is_cancelled() {
         return;
     }
@@ -52,7 +49,7 @@ pub(super) async fn flush(state: AppState, user: String) {
     }
     let items = match state
         .db
-        .list_spool(&user, state.cfg.spool_flush_batch.clamp(1, 500))
+        .list_spool(&user, state.cfg.spool_flush_batch.clamp(1, 10))
         .await
     {
         Ok(items) => items,
@@ -61,11 +58,26 @@ pub(super) async fn flush(state: AppState, user: String) {
             return;
         }
     };
+    let batch_deadline = tokio::time::Instant::now() + Duration::from_secs(30);
     for item in items {
-        if state.shutdown.is_cancelled() || !state.tunnels.read().await.contains_key(&user) {
+        if tokio::time::Instant::now() >= batch_deadline {
+            break;
+        }
+        if state.shutdown.is_cancelled() || target.tx.is_closed() {
             return;
         }
-        let response = replay(&state, &user, &item).await;
+        if envelope_version < 2
+            && matches!(
+                item.path.as_str(),
+                "/_fedi3/chat/inbox" | "/_fedi3/spool/envelope"
+            )
+            && item.headers_json.contains(SPOOL_ENC_HEADER)
+        {
+            let id = item.id;
+            let _ = state.db.run(move |db| db.defer_spool_dispatch(id)).await;
+            continue;
+        }
+        let response = replay(&state, &user, &item, &target).await;
         let (status, error, delivered, retry_status) = match response {
             Ok(response) => {
                 let status = response.status();
@@ -84,12 +96,12 @@ pub(super) async fn flush(state: AppState, user: String) {
                             400,
                         )
                     }
-                    Ok(_) => (
+                    Ok(body) => (
                         status.as_u16(),
                         if status.is_success() {
                             None
                         } else {
-                            Some("recipient rejected or unavailable")
+                            Some(rejection_reason(status.as_u16(), &body))
                         },
                         status.is_success(),
                         status.as_u16(),
@@ -127,6 +139,7 @@ async fn replay(
     state: &AppState,
     user: &str,
     item: &SpoolItem,
+    target: &TunnelHandle,
 ) -> std::result::Result<Response, ()> {
     let headers_vec: Vec<(String, String)> =
         serde_json::from_str(&item.headers_json).map_err(|_| ())?;
@@ -195,6 +208,26 @@ async fn replay(
         headers,
         body,
         false,
+        Some(target.clone()),
     )
     .await)
+}
+
+fn rejection_reason(status: u16, body: &[u8]) -> &'static str {
+    if status == 401 {
+        if body.starts_with(b"digest invalid:") {
+            return "recipient_401_digest_invalid";
+        }
+        if body.starts_with(b"date invalid:") {
+            return "recipient_401_date_invalid";
+        }
+        if body.starts_with(b"missing Signature") {
+            return "recipient_401_signature_missing";
+        }
+        if body.starts_with(b"bad Signature") {
+            return "recipient_401_signature_malformed";
+        }
+        return "recipient_401_authentication_rejected";
+    }
+    "recipient rejected or unavailable"
 }

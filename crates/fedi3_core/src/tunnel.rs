@@ -218,6 +218,9 @@ where
                 Err(_) => warn!("tunnel identity proof timed out; connecting without it"),
             }
         }
+        request
+            .headers_mut()
+            .insert("X-Fedi3-Spool-Envelope", "2".parse()?);
         let connect = tokio::time::timeout(
             options.connect_timeout,
             tokio_tungstenite::connect_async(request),
@@ -239,6 +242,8 @@ where
             Ok(Ok((ws, _))) => {
                 metrics.set_relay_connected(true);
                 info!("tunnel connected");
+                let pull =
+                    spawn_spool_pull(relay_ws_url, user, relay_token, nonce, shutdown.clone());
                 let reason = run_connection(
                     ws,
                     &mut shutdown,
@@ -247,6 +252,7 @@ where
                     &options,
                 )
                 .await;
+                pull.abort();
                 metrics.set_relay_connected(false);
 
                 if *shutdown.borrow() {
@@ -530,6 +536,64 @@ fn backoff_delay(attempt: u32, options: &TunnelOptions) -> std::time::Duration {
     use rand::Rng as _;
     let jitter_ms = rand::thread_rng().gen_range(0u64..100);
     std::time::Duration::from_millis(millis.saturating_add(jitter_ms))
+}
+
+fn spawn_spool_pull(
+    base: &str,
+    user: &str,
+    token: &str,
+    nonce: &str,
+    mut shutdown: watch::Receiver<bool>,
+) -> tokio::task::JoinHandle<()> {
+    let base = base
+        .replacen("wss://", "https://", 1)
+        .replacen("ws://", "http://", 1);
+    let url = format!("{}/_fedi3/spool/pull", base.trim_end_matches('/'));
+    let user = user.to_owned();
+    let token = token.to_owned();
+    let nonce = nonce.to_owned();
+    tokio::spawn(async move {
+        let Ok(http) = reqwest::Client::builder()
+            .user_agent(concat!("Fedi3/", env!("CARGO_PKG_VERSION")))
+            .timeout(std::time::Duration::from_secs(8))
+            .build()
+        else {
+            return;
+        };
+        let mut not_ready_attempts = 0u32;
+        loop {
+            if *shutdown.borrow() {
+                return;
+            }
+            let result = http
+                .post(&url)
+                .bearer_auth(&token)
+                .json(&serde_json::json!({"user":user,"tunnel_nonce":nonce}))
+                .send()
+                .await;
+            let pause = match result {
+                Ok(response) if matches!(response.status().as_u16(), 401 | 403 | 404 | 405) => {
+                    return
+                }
+                Ok(response) if response.status().as_u16() == 409 => {
+                    not_ready_attempts = not_ready_attempts.saturating_add(1);
+                    (1u64 << not_ready_attempts.min(6)).min(60)
+                }
+                Ok(response) if response.status().is_success() => response
+                    .json::<serde_json::Value>()
+                    .await
+                    .ok()
+                    .and_then(|v| v["retry_after_secs"].as_u64())
+                    .unwrap_or(60)
+                    .clamp(15, 3600),
+                _ => 60,
+            };
+            tokio::select! {
+                _=tokio::time::sleep(std::time::Duration::from_secs(pause))=>{},
+                _=shutdown.changed()=>return,
+            }
+        }
+    })
 }
 
 #[cfg(test)]

@@ -1,14 +1,20 @@
 // Regression fixtures use only disposable databases and simulated tunnels.
 async fn spool_test_tunnel(state: &AppState) -> mpsc::Receiver<TunnelRequest> {
     let (tx, rx) = mpsc::channel(10);
-    state.tunnels.write().await.insert(
+    install_tunnel(
+        state,
         "alice".into(),
         TunnelHandle {
             tx,
             conn_id: 1,
             inflight: Arc::new(RwLock::new(HashMap::new())),
         },
-    );
+    )
+    .await;
+    let mut headers = HeaderMap::new();
+    headers.insert("sec-websocket-key", "fixture-nonce".parse().unwrap());
+    headers.insert("x-fedi3-spool-envelope", "2".parse().unwrap());
+    spool_pull::register(state, "alice", 1, &headers).await;
     rx
 }
 fn spool_test_reply(request: TunnelRequest, status: u16) {
@@ -225,7 +231,7 @@ fn spool_retry_backoff_is_bounded_and_defers_recipient_rejections() {
 }
 
 #[tokio::test]
-async fn spool_worker_retries_online_without_reconnect_and_skips_corrupt_original() {
+async fn spool_waits_for_client_pull_and_skips_corrupt_original() {
     let (state, dir) = test_state(test_cfg()).await;
     state
         .db
@@ -251,7 +257,25 @@ async fn spool_worker_retries_online_without_reconnect_and_skips_corrupt_origina
         vec!["alice".to_string()]
     );
     let mut rx = spool_test_tunnel(&state).await;
-    let worker = tokio::spawn(spool_delivery::retry_worker(state.clone()));
+    assert!(
+        rx.try_recv().is_err(),
+        "no unsolicited replay before client demand"
+    );
+    let mut headers = HeaderMap::new();
+    headers.insert("authorization", "Bearer spool-test-token".parse().unwrap());
+    let response = spool_pull::handle(
+        State(state.clone()),
+        ConnectInfo("127.0.0.1:1234".parse().unwrap()),
+        headers,
+        axum::Json(
+            serde_json::from_value(
+                serde_json::json!({"user":"alice","tunnel_nonce":"fixture-nonce"}),
+            )
+            .unwrap(),
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::ACCEPTED);
     let request = tokio::time::timeout(Duration::from_secs(5), rx.recv())
         .await
         .unwrap()
@@ -277,7 +301,6 @@ async fn spool_worker_retries_online_without_reconnect_and_skips_corrupt_origina
         (2, 1, 1, 0)
     );
     state.shutdown.cancel();
-    worker.await.unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -295,7 +318,7 @@ async fn postgres_spool_delivery_persists_and_preserves_originals() {
             &test_cfg(),
             "durable-spool-test",
             "POST",
-            "/inbox",
+            "/_fedi3/chat/inbox",
             "signed=query",
             &[("signature".into(), "unaltered".into())],
             "e30=",
@@ -303,6 +326,10 @@ async fn postgres_spool_delivery_persists_and_preserves_originals() {
         )
         .unwrap();
         let id = db.list_spool("durable-spool-test", 10).unwrap()[0].id;
+        db.defer_spool_dispatch(id).unwrap();
+        assert!(db.list_spool("durable-spool-test", 10).unwrap().is_empty());
+        db.rearm_spool_dispatch("durable-spool-test").unwrap();
+        assert_eq!(db.list_spool("durable-spool-test", 10).unwrap().len(), 1);
         db.record_spool_attempt(id, Some(503), Some("offline"), now_ms() + 60_000, false)
             .unwrap();
         assert!(db.list_spool("durable-spool-test", 10).unwrap().is_empty());
@@ -375,5 +402,242 @@ async fn spool_legacy_undecryptable_200_does_not_mark_delivery_completed() {
         (stats.retained, stats.pending, stats.delivered, stats.due),
         (1, 1, 0, 0)
     );
+    state.shutdown.cancel();
+}
+
+#[tokio::test]
+async fn spool_pull_rejects_missing_auth_wrong_nonce_and_other_accounts() {
+    let (state, _dir) = test_state(test_cfg()).await;
+    state
+        .db
+        .create_user("alice", "spool-test-token")
+        .await
+        .unwrap();
+    state
+        .db
+        .create_user("bob", "other-spool-test-token")
+        .await
+        .unwrap();
+    state
+        .db
+        .enqueue_spool(&state.cfg, "alice", "POST", "/inbox", "", &[], "e30=", 2)
+        .await
+        .unwrap();
+    let mut rx = spool_test_tunnel(&state).await;
+    for (user, token, nonce, status) in [
+        ("alice", None, "fixture-nonce", 401),
+        ("alice", Some("spool-test-token"), "wrong", 409),
+        ("bob", Some("other-spool-test-token"), "fixture-nonce", 409),
+    ] {
+        let mut headers = HeaderMap::new();
+        if let Some(token) = token {
+            headers.insert("authorization", format!("Bearer {token}").parse().unwrap());
+        }
+        let response = spool_pull::handle(
+            State(state.clone()),
+            ConnectInfo("127.0.0.1:1234".parse().unwrap()),
+            headers,
+            axum::Json(
+                serde_json::from_value(serde_json::json!({"user":user,"tunnel_nonce":nonce}))
+                    .unwrap(),
+            ),
+        )
+        .await;
+        assert_eq!(response.status().as_u16(), status);
+    }
+    assert!(rx.try_recv().is_err());
+    assert_eq!(state.db.spool_stats("alice").await.unwrap(), (1, 2));
+    state.shutdown.cancel();
+}
+
+#[tokio::test]
+async fn spool_pull_pins_requesting_device_instead_of_latest_paired_tunnel() {
+    let (state, _dir) = test_state(test_cfg()).await;
+    state
+        .db
+        .create_user("alice", "spool-test-token")
+        .await
+        .unwrap();
+    state
+        .db
+        .enqueue_spool(&state.cfg, "alice", "POST", "/inbox", "", &[], "e30=", 2)
+        .await
+        .unwrap();
+    let mut first = spool_test_tunnel(&state).await;
+    let (tx, mut second) = mpsc::channel(10);
+    install_tunnel(
+        &state,
+        "alice".into(),
+        TunnelHandle {
+            tx,
+            conn_id: 2,
+            inflight: Arc::new(RwLock::new(HashMap::new())),
+        },
+    )
+    .await;
+    spool_pull::register(&state, "alice", 2, &HeaderMap::new()).await;
+    let mut headers = HeaderMap::new();
+    headers.insert("authorization", "Bearer spool-test-token".parse().unwrap());
+    let response = spool_pull::handle(
+        State(state.clone()),
+        ConnectInfo("127.0.0.1:1234".parse().unwrap()),
+        headers,
+        axum::Json(
+            serde_json::from_value(
+                serde_json::json!({"user":"alice","tunnel_nonce":"fixture-nonce"}),
+            )
+            .unwrap(),
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::ACCEPTED);
+    let request = tokio::time::timeout(Duration::from_secs(5), first.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    spool_test_reply(request, 202);
+    assert!(second.try_recv().is_err());
+    state.shutdown.cancel();
+}
+
+#[tokio::test]
+async fn legacy_chat_dispatch_401_is_parked_without_attempt_and_rearmed_by_new_core() {
+    let (state, dir) = test_state(test_cfg()).await;
+    state
+        .db
+        .create_user("alice", "spool-test-token")
+        .await
+        .unwrap();
+    let headers = vec![
+        (SPOOL_ENC_HEADER.into(), SPOOL_ENC_ALG.into()),
+        (SPOOL_ENC_KEY.into(), "opaque-key".into()),
+        (SPOOL_ENC_NONCE.into(), "opaque-nonce".into()),
+    ];
+    state
+        .db
+        .enqueue_spool(
+            &state.cfg,
+            "alice",
+            "POST",
+            "/_fedi3/chat/inbox",
+            "",
+            &headers,
+            "b3BhcXVl",
+            6,
+        )
+        .await
+        .unwrap();
+    let mut rx = spool_test_tunnel(&state).await;
+    let target = state.tunnels.read().await["alice"].clone();
+    spool_delivery::flush_selected(state.clone(), "alice".into(), target, 1).await;
+    assert!(rx.try_recv().is_err());
+    let conn = Connection::open(dir.join("state.db")).unwrap();
+    let (attempts, error): (i64, String) = conn
+        .query_row(
+            "SELECT attempts,last_error FROM inbox_spool_delivery",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(attempts, 0);
+    assert_eq!(error, "recipient_requires_spool_dispatch_v2");
+    let mut headers = HeaderMap::new();
+    headers.insert("authorization", "Bearer spool-test-token".parse().unwrap());
+    spool_pull::handle(
+        State(state.clone()),
+        ConnectInfo("127.0.0.1:1234".parse().unwrap()),
+        headers,
+        axum::Json(
+            serde_json::from_value(
+                serde_json::json!({"user":"alice","tunnel_nonce":"fixture-nonce"}),
+            )
+            .unwrap(),
+        ),
+    )
+    .await;
+    let request = tokio::time::timeout(Duration::from_secs(5), rx.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(request.req.path, "/_fedi3/spool/envelope");
+    spool_test_reply(request, 202);
+    state.shutdown.cancel();
+}
+
+#[tokio::test]
+async fn spool_pull_bounds_batch_and_coalesces_repeated_requests_without_losing_rows() {
+    let (state, _dir) = test_state(test_cfg()).await;
+    state
+        .db
+        .create_user("alice", "spool-test-token")
+        .await
+        .unwrap();
+    for _ in 0..20 {
+        state
+            .db
+            .enqueue_spool(&state.cfg, "alice", "POST", "/inbox", "", &[], "e30=", 2)
+            .await
+            .unwrap();
+    }
+    let mut rx = spool_test_tunnel(&state).await;
+    let request = || {
+        axum::Json(
+            serde_json::from_value(
+                serde_json::json!({"user":"alice","tunnel_nonce":"fixture-nonce"}),
+            )
+            .unwrap(),
+        )
+    };
+    let headers = || {
+        let mut h = HeaderMap::new();
+        h.insert("authorization", "Bearer spool-test-token".parse().unwrap());
+        h
+    };
+    let peer = || ConnectInfo("127.0.0.1:1234".parse().unwrap());
+    assert_eq!(
+        spool_pull::handle(State(state.clone()), peer(), headers(), request())
+            .await
+            .status(),
+        StatusCode::ACCEPTED
+    );
+    let first = tokio::time::timeout(Duration::from_secs(5), rx.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        spool_pull::handle(State(state.clone()), peer(), headers(), request())
+            .await
+            .status(),
+        StatusCode::ACCEPTED
+    );
+    spool_test_reply(first, 202);
+    for _ in 1..10 {
+        spool_test_reply(
+            tokio::time::timeout(Duration::from_secs(5), rx.recv())
+                .await
+                .unwrap()
+                .unwrap(),
+            202,
+        );
+    }
+    for _ in 0..100 {
+        if state
+            .db
+            .spool_delivery_stats("alice")
+            .await
+            .unwrap()
+            .delivered
+            == 10
+        {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let stats = state.db.spool_delivery_stats("alice").await.unwrap();
+    assert_eq!(
+        (stats.retained, stats.pending, stats.delivered),
+        (20, 10, 10)
+    );
+    assert!(rx.try_recv().is_err());
     state.shutdown.cancel();
 }
