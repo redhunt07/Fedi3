@@ -5,7 +5,8 @@
 Candidato: `main` dopo le pull request #102 (aumento di versione), #103
 (dirette, modalità occupato, stato di lettura, range dei media, dirette dello
 schermo) e #105 (condivisione dello schermo su Android, barra di navigazione,
-editor di storie/reel/post). Versione Flutter 0.12.10+6045; codici Android
+editor di storie/reel/post) e #108 (sezione Reel, menu Crea, storie più
+ricche, dirette salvate nella storia). Versione Flutter 0.12.10+6045; codici Android
 arm64 8045, x86_64 10045. I dettagli di pubblicazione e i checksum dei
 pacchetti vengono aggiunti sotto al termine della pipeline di release.
 
@@ -43,6 +44,12 @@ commit Flatpak precedente per il ripristino.
   actor in circa 0,2–0,3 s.
 
 ## Limiti noti
+
+- La sezione Reel, il menu Crea, like e risposte alle storie e le dirette
+  salvate nella storia (#108) hanno superato i test ma non sono ancora stati
+  verificati su un telefono. Il replay di una diretta tiene i primi 10 minuti,
+  solo da telefono, e registra la diretta dello schermo senza il riquadro della
+  fotocamera.
 
 - Nelle sessioni Linux Wayland la cattura dello schermo in diretta è nera:
   la build Linux di flutter_webrtc cattura tramite X11. La fotocamera funziona.

@@ -9,11 +9,18 @@ Il core ascolta su `127.0.0.1` ed è protetto da un token interno generato autom
 
 ## Storie e Reel
 
-Apri **Storie e Reel** dall'icona media nella barra della timeline. Sia il
-client mobile sia quello desktop possono sfogliare le storie e aprire il
-visualizzatore verticale dei reel. Android e iOS permettono anche di pubblicare
-una storia (foto/video) o un reel (video), selezionando un file oppure usando
-il registratore video esistente; il core desktop rifiuta la pubblicazione
+Le storie sono nel vassoio in cima alla Home: tocca un autore per aprire il
+player a schermo intero. Le storie video durano quanto il video, tenendo
+premuto si mette in pausa e scorrendo si passa all'autore successivo. Le storie
+degli altri hanno un like e una risposta privata, inviata come messaggio
+diretto. La sezione **Reel** (seconda nella barra laterale desktop, Ctrl+8) è
+un feed verticale a schermo intero: tocca per l'audio, tieni premuto per la
+pausa, doppio tocco per il like e usa la colonna laterale per commentare,
+condividere o seguire; su desktop funzionano anche le frecce e M. Sul telefono
+il pulsante **Crea** nella barra della Home pubblica un post, una storia, un
+reel o una diretta, e il cuore apre le notifiche. Android e iOS pubblicano una
+storia (foto/video) o un reel (video), da un file oppure con il registratore
+video; il core desktop rifiuta la pubblicazione
 visuale. Il composer iniziale pubblica contenuti pubblici, con un limite di 20 MiB.
 Le storie scadono nei feed Fedi3 dopo 24 ore; server esterni e copie in cache
 possono conservare il contenuto. I reel non hanno scadenza automatica.
@@ -37,6 +44,13 @@ riservate ai follower per impostazione predefinita e accolgono fino a 20
 spettatori. Il video passa dall'SFU di chi trasmette e non è cifrato end-to-end;
 chat e reazioni sì. Su Android la cattura dello schermo chiede il permesso di
 sistema e mostra una notifica di condivisione per tutta la durata della diretta.
+Nelle sessioni Linux Wayland la cattura dello schermo è nera; la fotocamera
+funziona.
+
+Sul telefono la diretta viene registrata in parti da 20 secondi. Quando la
+termini, scegli **Condividi nella storia** per pubblicare fino ai primi 10
+minuti come parti di storia, che ripropongono commenti e reazioni nello stesso
+momento, oppure **Elimina**.
 
 Durante una chiamata, una diretta, una storia o un reel Fedi3 è in modalità
 occupato: nuovi messaggi in chat, annunci e aggiornamenti suonano senza banner

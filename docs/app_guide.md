@@ -9,10 +9,16 @@ The core listens on `127.0.0.1` and is protected by an automatically generated i
 
 ## Stories and reels
 
-Open **Stories & Reels** using the media icon on the timeline toolbar. Both mobile
-and desktop clients can browse stories and open the vertical reel viewer.
-Android and iOS can also publish a photo/video story or a video reel, from a
-file or the existing video recorder; the desktop core rejects visual publishing.
+Stories sit in the tray on top of Home; tap an author to open the full-screen
+player. Video stories last as long as the video, holding pauses, and swiping
+turns to the next author. Other people's stories have a like and a private
+reply, sent as a direct message. The **Reels** tab (second in the desktop
+sidebar, Ctrl+8) is a full-screen vertical feed: tap to mute, hold to pause,
+double tap to like, and use the side rail to comment, share or follow; on
+desktop the arrow keys and M work too. On phones the **Create** button on the
+home bar publishes a post, a story, a reel or a live, and the heart opens the
+notifications. Android and iOS can publish a photo/video story or a video reel,
+from a file or the video recorder; the desktop core rejects visual publishing.
 The initial composer uses public visibility and the existing media limit (20 MiB).
 Stories expire in Fedi3 feeds 24 hours after publication; external servers and
 cached copies may retain their media. Reels do not expire automatically.
@@ -33,7 +39,12 @@ it between round and square, or hide it; viewers see it in the same place.
 Lives are followers-only by default and hold up to 20 viewers. Video goes
 through the broadcaster's SFU and is not end-to-end encrypted; chat and
 reactions are. On Android, screen capture asks for the system permission and
-runs a screen-sharing notification while the live lasts.
+runs a screen-sharing notification while the live lasts. On Linux Wayland
+sessions the screen capture is black; the camera works.
+
+On a phone the live is recorded in 20-second parts. When you end it, choose
+**Share to story** to publish up to the first 10 minutes as story parts, which
+replay the comments and reactions at the same moment, or **Discard**.
 
 While you are in a call, a live, a story or a reel, Fedi3 is in busy mode: new
 chat messages, announcements and updates play their sound without a banner,

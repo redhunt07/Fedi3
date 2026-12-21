@@ -3,8 +3,9 @@
 ## Source
 
 Release candidate: `main` after pull requests #102 (version bump), #103 (lives,
-busy mode, read state, media ranges, screen lives) and #105 (Android screen
-sharing, navigation bar, story/reel/post editor). Flutter version
+busy mode, read state, media ranges, screen lives) #105 (Android screen
+sharing, navigation bar, story/reel/post editor) and #108 (Reels tab, Create
+menu, richer stories, lives saved to the story). Flutter version
 0.12.10+6045; Android arm64 code 8045, x86_64 code 10045. Publication details
 and package checksums are added below once the release pipeline finishes.
 
@@ -38,6 +39,11 @@ A pre-upgrade backup and the previous Flatpak commit were kept for rollback.
   actor requests in about 0.2–0.3 s.
 
 ## Known limits
+
+- The Reels tab, the Create menu, story likes and replies and lives saved to
+  the story (#108) passed widget and unit tests but have not yet been
+  checked end to end on a phone. A live replay keeps the first 10 minutes,
+  phones only, and records a screen live without the camera bubble.
 
 - On Linux Wayland sessions the screen capture of a live is black: the
   flutter_webrtc Linux build captures through X11. The camera bubble works.

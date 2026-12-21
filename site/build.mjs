@@ -259,11 +259,11 @@ write('sitemap.xml', sitemap);
 
 const feedEntries = [
   {
-    title: 'Fedi3 0.12.10: dirette, modalità occupato e spunte di lettura',
+    title: 'Fedi3 0.12.10: reel, dirette e storie',
     link: `${REPO}/releases/tag/v0.12.10`,
     date: '2026-12-21',
     updated: '2026-12-21T19:00:00Z',
-    summary: 'Dirette dalla fotocamera o dallo schermo con riquadro della fotocamera trascinabile, modalità occupato, spunte di lettura condivise tra i dispositivi, note vocali su PC ed editor di storie, reel e post più pulito.',
+    summary: 'Nuova sezione Reel, pulsante Crea, storie più ricche, dirette salvabili nella storia e trasmesse dalla fotocamera o dallo schermo con riquadro della fotocamera trascinabile, modalità occupato, spunte di lettura condivise tra i dispositivi, note vocali su PC ed editor di storie, reel e post più pulito.',
   },
   {
     title: 'Fedi3 0.12.8: media, chiamate e avvio desktop',

@@ -6,7 +6,7 @@ repository and the client checks it periodically. The Italian counterpart is
 
 ## 2026-12-21 — Fedi3 0.12.10
 
-Fedi3 0.12.10 is available for Linux, Windows and Android. It brings live broadcasts (beta) from the camera or the screen with a draggable round or square camera bubble, a busy mode that silences banners during calls, lives, stories and reels, read ticks shared across devices, voice notes that play on desktop, and a cleaner story, reel and post editor. Lives can now be ended, and screen sharing on Android 14+ no longer closes the app. On Linux Wayland sessions the screen capture of a live is still black. APKs retain the existing channel’s debug certificate. [Release and downloads](https://github.com/redhunt07/Fedi3/releases/tag/v0.12.10) · [Notes and limitations](docs/releases/v0.12.10.md).
+Fedi3 0.12.10 is available for Linux, Windows and Android. It brings a new Reels tab, a Create button for posts, stories, reels and lives, richer stories, live broadcasts (beta) that can be saved to your story, streamed from the camera or the screen with a draggable round or square camera bubble, a busy mode that silences banners during calls, lives, stories and reels, read ticks shared across devices, voice notes that play on desktop, and a cleaner story, reel and post editor. Lives can now be ended, and screen sharing on Android 14+ no longer closes the app. On Linux Wayland sessions the screen capture of a live is still black. APKs retain the existing channel’s debug certificate. [Release and downloads](https://github.com/redhunt07/Fedi3/releases/tag/v0.12.10) · [Notes and limitations](docs/releases/v0.12.10.md).
 
 ## 2026-12-21 — Fedi3 0.12.8
 
