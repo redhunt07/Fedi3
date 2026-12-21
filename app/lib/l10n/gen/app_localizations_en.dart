@@ -2452,6 +2452,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get noteMute => 'Mute thread';
 
   @override
+  String get noteCopyLink => 'Copy link';
+
+  @override
   String get noteLinkCopied => 'Link copied';
 
   @override

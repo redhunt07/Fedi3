@@ -4610,6 +4610,12 @@ abstract class AppLocalizations {
   /// **'Mute thread'**
   String get noteMute;
 
+  /// No description provided for @noteCopyLink.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy link'**
+  String get noteCopyLink;
+
   /// No description provided for @noteLinkCopied.
   ///
   /// In en, this message translates to:

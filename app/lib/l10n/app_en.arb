@@ -1111,6 +1111,7 @@
   "notePin": "Pin",
   "noteUnpin": "Unpin",
   "noteMute": "Mute thread",
+  "noteCopyLink": "Copy link",
   "noteLinkCopied": "Link copied",
   "noteUsers": "Users",
   "noteReactionsTitle": "Reactions {label}",

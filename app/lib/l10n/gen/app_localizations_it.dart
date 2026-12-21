@@ -2464,6 +2464,9 @@ class AppLocalizationsIt extends AppLocalizations {
   String get noteMute => 'Silenzia thread';
 
   @override
+  String get noteCopyLink => 'Copia link';
+
+  @override
   String get noteLinkCopied => 'Link copiato';
 
   @override

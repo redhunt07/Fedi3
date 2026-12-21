@@ -1103,6 +1103,7 @@
   "notePin": "Fissa",
   "noteUnpin": "Rimuovi fissaggio",
   "noteMute": "Silenzia thread",
+  "noteCopyLink": "Copia link",
   "noteLinkCopied": "Link copiato",
   "noteUsers": "Utenti",
   "noteReactionsTitle": "Reazioni {label}",
