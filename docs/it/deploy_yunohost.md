@@ -101,11 +101,21 @@ location / {
     proxy_send_timeout 3600s;
     client_body_timeout 3600s;
     client_max_body_size 64m;
+    proxy_buffer_size 32k;
+    proxy_buffers 4 32k;
+    proxy_busy_buffers_size 64k;
     proxy_buffering off;
     proxy_request_buffering off;
     proxy_redirect off;
 }
 ```
+
+Il buffer da 32 KiB contiene le ricevute firmate di inoltro. Senza questo
+limite nginx può rispondere 502 con `upstream sent too big header` anche
+quando il core ha accettato la richiesta inbox. Lo streaming resta senza
+buffering. Verifica sul server nginx con
+`python3 scripts/verify_yunohost_headers.py`: la prova usa porte loopback
+isolate e non modifica il servizio nginx attivo.
 
 `access_by_lua_file /dev/null;` disabilita l'SSO di YunoHost per questa
 location: i server ActivityPub classici e il tunnel WebSocket dell'app non

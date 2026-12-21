@@ -294,6 +294,10 @@ EOF
     proxy_send_timeout 3600s;
     client_body_timeout 3600s;
     client_max_body_size 64m;
+    # Signed forwarding receipts can exceed nginx's default response header buffer.
+    proxy_buffer_size 32k;
+    proxy_buffers 4 32k;
+    proxy_busy_buffers_size 64k;
     proxy_buffering off;
     proxy_request_buffering off;
     proxy_redirect off;
