@@ -25,7 +25,11 @@ use crate::ui_events::UiEvent;
 use fedi3_protocol::RelayHttpRequest;
 
 const CHAT_VERSION: u32 = 1;
+/// Envelope version encrypted with the hybrid post-quantum KEM.
+const CHAT_VERSION_HYBRID: u32 = 2;
 const CHAT_PREKEY_TARGET: u32 = 20;
+/// The inbox accepts 256 KiB envelopes; text compresses, so allow for its real size.
+const MAX_CHAT_PAYLOAD_BYTES: usize = 4 * 1024 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ChatSendOutcome {
@@ -55,6 +59,30 @@ pub struct ChatBundle {
     pub prekeys: Vec<ChatPreKey>,
     pub created_at_ms: i64,
     pub signature_b64: Option<String>,
+    /// Hybrid key of accounts whose relay and linked devices can all read it. It has
+    /// its own signature: `signature_b64` must keep verifying on clients that drop
+    /// fields they do not know.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pq: Option<HybridKey>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HybridKey {
+    pub alg: String,
+    pub public_b64: String,
+    pub signature_b64: String,
+}
+
+fn hybrid_key_signing_bytes(actor: &str, alg: &str, public_b64: &str) -> Vec<u8> {
+    format!("fedi3-chat-hybrid-key/v1\n{actor}\n{alg}\n{public_b64}").into_bytes()
+}
+
+/// Keys derived from the chat identity that all linked devices share.
+pub(crate) fn account_keys(social: &SocialDb) -> Result<crate::pq::AccountKeys> {
+    let (_public, secret) = social
+        .get_chat_identity_key()?
+        .context("missing chat identity key")?;
+    crate::pq::AccountKeys::derive(&B64.decode(secret.as_bytes())?)
 }
 
 pub use fedi3_protocol::chat::ChatEnvelope;
@@ -151,9 +179,19 @@ pub fn build_chat_bundle(state: &ApState) -> Result<ChatBundle> {
         prekeys,
         created_at_ms: now_ms(),
         signature_b64: None,
+        pq: None,
     };
     let sig = sign_bundle(state, &bundle)?;
     bundle.signature_b64 = Some(B64.encode(sig));
+    if hybrid_ready(state) {
+        let public_b64 = account_keys(&state.social)?.public_b64();
+        let bytes = hybrid_key_signing_bytes(&bundle.actor, crate::pq::ALG, &public_b64);
+        bundle.pq = Some(HybridKey {
+            alg: crate::pq::ALG.to_string(),
+            public_b64,
+            signature_b64: B64.encode(sign_bytes_rsa_sha256(&state.private_key_pem, &bytes)?),
+        });
+    }
     Ok(bundle)
 }
 
@@ -165,6 +203,7 @@ pub async fn verify_bundle(state: &ApState, bundle: &ChatBundle) -> Result<()> {
     let sig = B64.decode(sig_b64.as_bytes())?;
     let mut clone = bundle.clone();
     clone.signature_b64 = None;
+    clone.pq = None;
     let bytes = serde_json::to_vec(&clone)?;
     // Self-sync bundles and envelopes are signed by this same account: verifying them with
     // the local public key avoids a network actor resolution that a device talking only to
@@ -179,6 +218,14 @@ pub async fn verify_bundle(state: &ApState, bundle: &ChatBundle) -> Result<()> {
             .public_key_pem
     };
     verify_bytes_rsa_sha256(&public_key_pem, &bytes, &sig)?;
+    if let Some(pq) = &bundle.pq {
+        verify_bytes_rsa_sha256(
+            &public_key_pem,
+            &hybrid_key_signing_bytes(&bundle.actor, &pq.alg, &pq.public_b64),
+            &B64.decode(pq.signature_b64.as_bytes())?,
+        )
+        .context("hybrid key signature")?;
+    }
     Ok(())
 }
 
@@ -190,6 +237,9 @@ pub fn encrypt_payload_for_bundle(
     payload: &ChatPayload,
 ) -> Result<ChatEnvelope> {
     let payload_bytes = serde_json::to_vec(payload)?;
+    if let Some(pq) = bundle.pq.as_ref().filter(|pq| pq.alg == crate::pq::ALG) {
+        return encrypt_hybrid(state, pq, thread_id, message_id, &payload_bytes);
+    }
     let (kem_key_id, kem_ct, shared) = select_kem_target(bundle)?;
     let key = derive_key(&shared, thread_id, message_id)?;
     let nonce = random_nonce();
@@ -209,7 +259,7 @@ pub fn encrypt_payload_for_bundle(
         sender_device: get_or_create_device_id(state)?,
         sender_peer_id: state.cfg.p2p_peer_id.clone().unwrap_or_default(),
         created_at_ms: now_ms(),
-        kem_alg: "kyber768".to_string(),
+        kem_alg: fedi3_protocol::chat::KEM_LEGACY.to_string(),
         kem_ciphertext_b64: B64.encode(kem_ct.as_bytes()),
         kem_key_id,
         nonce_b64: B64.encode(nonce),
@@ -221,8 +271,75 @@ pub fn encrypt_payload_for_bundle(
     Ok(env)
 }
 
+fn encrypt_hybrid(
+    state: &ApState,
+    pq: &HybridKey,
+    thread_id: &str,
+    message_id: &str,
+    payload: &[u8],
+) -> Result<ChatEnvelope> {
+    let (kem_ciphertext, shared) = crate::pq::encapsulate(&B64.decode(&pq.public_b64)?)?;
+    let nonce = random_nonce();
+    let mut env = ChatEnvelope {
+        v: CHAT_VERSION_HYBRID,
+        thread_id: thread_id.to_string(),
+        message_id: message_id.to_string(),
+        sender_actor: local_actor(state),
+        sender_device: get_or_create_device_id(state)?,
+        sender_peer_id: state.cfg.p2p_peer_id.clone().unwrap_or_default(),
+        created_at_ms: now_ms(),
+        kem_alg: crate::pq::ALG.to_string(),
+        kem_ciphertext_b64: B64.encode(kem_ciphertext),
+        kem_key_id: "identity".to_string(),
+        nonce_b64: B64.encode(nonce),
+        ciphertext_b64: String::new(),
+        signature_b64: None,
+    };
+    let sealed = crate::pq::aead_seal(
+        &hybrid_message_key(&shared, &env),
+        &nonce,
+        &hybrid_aad(&env)?,
+        &crate::pq::pack(payload)?,
+    )?;
+    env.ciphertext_b64 = B64.encode(sealed);
+    env.signature_b64 = Some(B64.encode(sign_envelope(state, &env)?));
+    Ok(env)
+}
+
+fn decrypt_hybrid(keys: &crate::pq::AccountKeys, env: &ChatEnvelope) -> Result<Vec<u8>> {
+    let shared = keys.decapsulate(&B64.decode(&env.kem_ciphertext_b64)?)?;
+    let packed = crate::pq::aead_open(
+        &hybrid_message_key(&shared, env),
+        &B64.decode(&env.nonce_b64)?,
+        &hybrid_aad(env)?,
+        &B64.decode(&env.ciphertext_b64)?,
+    )?;
+    crate::pq::unpack(&packed, MAX_CHAT_PAYLOAD_BYTES)
+}
+
+fn hybrid_message_key(shared: &[u8; 32], env: &ChatEnvelope) -> [u8; 32] {
+    crate::pq::derive_key(
+        shared,
+        env.thread_id.as_bytes(),
+        &[b"fedi3-chat/v2\0", env.message_id.as_bytes()],
+    )
+}
+
+/// Everything in the envelope except the ciphertext itself and the signature.
+fn hybrid_aad(env: &ChatEnvelope) -> Result<Vec<u8>> {
+    let mut header = env.clone();
+    header.ciphertext_b64 = String::new();
+    header.signature_b64 = None;
+    Ok(serde_json::to_vec(&header)?)
+}
+
 pub async fn decrypt_envelope(state: &ApState, env: &ChatEnvelope) -> Result<ChatPayload> {
     verify_envelope(state, env).await?;
+    if env.kem_alg == crate::pq::ALG {
+        anyhow::ensure!(env.v == CHAT_VERSION_HYBRID, "envelope version mismatch");
+        let plaintext = decrypt_hybrid(&account_keys(&state.social)?, env)?;
+        return Ok(serde_json::from_slice(&plaintext)?);
+    }
     let shared = if env.kem_key_id.starts_with("prekey-") {
         let Some(sec_b64) = state.social.get_chat_prekey_secret(&env.kem_key_id)? else {
             return Err(anyhow::anyhow!("missing prekey"));
@@ -263,11 +380,7 @@ pub async fn store_incoming_payload(
     env: &ChatEnvelope,
     payload: &ChatPayload,
 ) -> Result<()> {
-    let local_actor = format!(
-        "{}/users/{}",
-        state.cfg.public_base_url.trim_end_matches('/'),
-        state.cfg.username
-    );
+    let local_actor = local_actor(state);
     if payload.op == crate::device_activity::OP {
         return crate::device_activity::handle_inbound(state, env, payload);
     }
@@ -844,11 +957,23 @@ pub async fn self_sync_chat_payload(
 }
 
 const CHAT_SPOOL_AFTER_META: &str = "chat_spool_after";
-/// Foreground chat latency. Background and doze clients poll far less often:
-/// this worker is one of the most expensive network wakeups on a phone.
+/// Cadence towards relays that answer at once, and after a failed request.
 const CHAT_SPOOL_POLL_SECS: u64 = 3;
 const CHAT_SPOOL_BACKGROUND_SECS: u64 = 10;
 const CHAT_SPOOL_DOZE_SECS: u64 = 30;
+const CHAT_SPOOL_PAGE: usize = 100;
+/// How long the relay may hold a request until something arrives. An idle open
+/// request costs a phone less than asking again every few seconds.
+const CHAT_SPOOL_WAIT_SECS: u64 = 25;
+const CHAT_SPOOL_BACKGROUND_WAIT_SECS: u64 = 50;
+/// Lower bound between two held requests, so a misbehaving relay cannot spin us.
+const CHAT_SPOOL_MIN_GAP: Duration = Duration::from_millis(200);
+
+/// Set once every device of the account and its relay can read hybrid envelopes.
+const HYBRID_READY_META: &str = "chat_hybrid_ready";
+/// Spool id up to which an older version of this client consumed the spool. It
+/// skipped hybrid envelopes for good, so they are read again once.
+const HYBRID_RESCAN_META: &str = "chat_hybrid_rescan_until";
 
 #[derive(Debug, serde::Deserialize)]
 struct ChatSpoolPage {
@@ -856,12 +981,45 @@ struct ChatSpoolPage {
     items: Vec<ChatSpoolItem>,
     #[serde(default)]
     latest_id: i64,
+    /// Newest account record on the relay.
+    #[serde(default)]
+    account_cursor: i64,
+    /// Only sent by relays that hold requests and carry hybrid envelopes.
+    #[serde(default)]
+    pq: Option<ChatSpoolPq>,
+}
+
+#[derive(Debug, serde::Deserialize)]
+struct ChatSpoolPq {
+    ready: bool,
 }
 
 #[derive(Debug, serde::Deserialize)]
 struct ChatSpoolItem {
     id: i64,
     envelope: serde_json::Value,
+}
+
+/// Whether hybrid envelopes can be used for this account.
+///
+/// Without a relay nothing reports older linked devices, and there is no spool they
+/// could lose messages from, so the hybrid KEM is used right away.
+pub(crate) fn hybrid_ready(state: &ApState) -> bool {
+    match state.cfg.relay_base_url.as_deref().map(str::trim) {
+        None | Some("") => true,
+        Some(_) => {
+            matches!(state.social.get_local_meta(HYBRID_READY_META), Ok(Some(v)) if v == "1")
+        }
+    }
+}
+
+enum PollResult {
+    /// More envelopes are waiting: fetch the next page immediately.
+    More,
+    /// The relay held the request, so the next one can follow immediately.
+    Held,
+    /// The relay is unreachable or answers at once: wait before asking again.
+    Idle,
 }
 
 /// Relay chat spool poller: applies the envelopes the relay stored for this account to the
@@ -873,23 +1031,50 @@ pub fn start_chat_spool_worker(
     mut shutdown: tokio::sync::watch::Receiver<bool>,
 ) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
-        // The first poll runs immediately so a client that just came online
-        // sees pending envelopes without waiting for the foreground cadence.
-        poll_chat_spool_once(&state, &relay_base, &relay_token).await;
+        if let Err(e) = ensure_chat_keys(&state).and_then(|()| schedule_hybrid_rescan(&state)) {
+            warn!(error=%e, "chat spool setup failed");
+        }
+        let mut poller = SpoolPoller {
+            state,
+            relay_base,
+            relay_token,
+            account_seen: None,
+        };
+        // The first poll does not wait: a client that just came online sees
+        // pending envelopes at once.
+        let mut wait = 0;
         loop {
+            // Leaving the background must not wait for a request held for longer.
+            let result = tokio::select! {
+                result = poller.poll(wait) => result,
+                changed = shutdown.changed() => {
+                    if changed.is_err() || *shutdown.borrow() {
+                        break;
+                    }
+                    continue;
+                }
+            };
+            wait = match crate::power::mode() {
+                crate::power::FOREGROUND => CHAT_SPOOL_WAIT_SECS,
+                crate::power::BACKGROUND => CHAT_SPOOL_BACKGROUND_WAIT_SECS,
+                _ => 0,
+            };
             // Setting up a live takes several round trips and its viewers give
             // up on a silent broadcaster, so nothing may slow the poll then.
-            let live = state.live.active().await;
+            let live = poller.state.live.active().await;
             let pause = async {
-                if live {
-                    tokio::time::sleep(Duration::from_secs(1)).await;
-                } else {
-                    crate::power::sleep(
-                        CHAT_SPOOL_POLL_SECS,
-                        CHAT_SPOOL_BACKGROUND_SECS,
-                        CHAT_SPOOL_DOZE_SECS,
-                    )
-                    .await;
+                match result {
+                    PollResult::More => {}
+                    PollResult::Held if wait > 0 => tokio::time::sleep(CHAT_SPOOL_MIN_GAP).await,
+                    _ if live => tokio::time::sleep(Duration::from_secs(1)).await,
+                    _ => {
+                        crate::power::sleep(
+                            CHAT_SPOOL_POLL_SECS,
+                            CHAT_SPOOL_BACKGROUND_SECS,
+                            CHAT_SPOOL_DOZE_SECS,
+                        )
+                        .await
+                    }
                 }
             };
             tokio::select! {
@@ -898,15 +1083,22 @@ pub fn start_chat_spool_worker(
                     if changed.is_err() || *shutdown.borrow() {
                         break;
                     }
-                    continue;
                 }
             }
-            if *shutdown.borrow() {
-                break;
-            }
-            poll_chat_spool_once(&state, &relay_base, &relay_token).await;
         }
     })
+}
+
+fn schedule_hybrid_rescan(state: &ApState) -> Result<()> {
+    if state.social.get_local_meta(HYBRID_RESCAN_META)?.is_some() {
+        return Ok(());
+    }
+    let consumed = state
+        .social
+        .get_local_meta(CHAT_SPOOL_AFTER_META)?
+        .unwrap_or_else(|| "0".to_string());
+    state.social.set_local_meta(HYBRID_RESCAN_META, &consumed)?;
+    state.social.set_local_meta(CHAT_SPOOL_AFTER_META, "0")
 }
 
 /// Live signals and device activity travel as chat envelopes but never become
@@ -920,110 +1112,197 @@ pub(crate) fn is_ephemeral(payload: &ChatPayload) -> bool {
                 .is_some_and(crate::live::LiveWire::is_live))
 }
 
-async fn poll_chat_spool_once(state: &ApState, relay_base: &str, relay_token: &str) {
-    let cursor = state
-        .social
-        .get_local_meta(CHAT_SPOOL_AFTER_META)
-        .ok()
-        .flatten()
-        .and_then(|v| v.parse::<i64>().ok())
-        .unwrap_or(0)
-        .max(0);
-    let url = format!(
-        "{}/_fedi3/chat/spool?user={}&after={}&limit=100",
-        relay_base.trim_end_matches('/'),
-        urlencoding::encode(&state.cfg.username),
-        cursor
-    );
-    let resp = match state
-        .http
-        .get(&url)
-        .timeout(Duration::from_secs(8))
-        .bearer_auth(relay_token)
-        .send()
-        .await
-    {
-        Ok(resp) => resp,
-        Err(e) => {
-            debug!(error=%e, "chat spool fetch failed");
-            return;
-        }
-    };
-    if !resp.status().is_success() {
-        debug!(status=%resp.status(), "chat spool rejected");
-        return;
-    }
-    let page: ChatSpoolPage = match resp.json().await {
-        Ok(page) => page,
-        Err(e) => {
-            debug!(error=%e, "chat spool response invalid");
-            return;
-        }
-    };
-    let mut highest = cursor;
-    for item in page.items {
-        // The cursor always advances past an item that was consumed, even when the
-        // envelope cannot be decrypted: retrying it forever would block the spool.
-        highest = highest.max(item.id);
-        let env = match serde_json::from_value::<ChatEnvelope>(item.envelope) {
-            Ok(env) => env,
-            Err(e) => {
-                warn!(spool_id=item.id, error=%e, "chat spool envelope invalid");
-                continue;
-            }
-        };
-        let payload = match decrypt_envelope(state, &env).await {
-            Ok(payload) => payload,
-            Err(e) => {
-                warn!(spool_id=item.id, error=%e, "chat spool envelope undecryptable");
-                continue;
-            }
-        };
-        // A message that is already stored came from another path (live delivery, or a
-        // previous poll): do not acknowledge it again.
-        let already_stored = state
+struct SpoolPoller {
+    state: ApState,
+    relay_base: String,
+    relay_token: String,
+    /// Newest account record announced so far; the relay answers when it moves on.
+    account_seen: Option<i64>,
+}
+
+impl SpoolPoller {
+    fn meta(&self, key: &str) -> i64 {
+        self.state
             .social
-            .get_chat_message_thread_id(&env.message_id)
+            .get_local_meta(key)
             .ok()
             .flatten()
-            .is_some();
-        if let Err(e) = store_incoming_payload(state, &env, &payload).await {
-            warn!(spool_id=item.id, error=%e, "chat spool store failed");
-            continue;
-        }
-        if is_ephemeral(&payload) {
-            // Nothing was stored in a thread: open chats have nothing to reload.
-            continue;
-        }
-        if payload.op == "message" && !already_stored {
-            // Storage succeeded: acknowledge it. Receipt delivery must not hold the
-            // poller, so it runs in its own task.
-            let state = state.clone();
-            let env = env.clone();
-            tokio::spawn(async move {
-                if let Err(e) = crate::ap::send_chat_receipt(&state, &env, "delivered").await {
-                    debug!(error=%e, "chat spool delivered receipt failed");
-                }
-            });
-        }
-        let _ = state.ui_events.send(UiEvent::new(
-            "chat",
-            Some(payload.op.clone()),
-            Some(env.thread_id.clone()),
-        ));
+            .and_then(|v| v.parse::<i64>().ok())
+            .unwrap_or(0)
+            .max(0)
     }
-    if highest > cursor {
-        let _ = state
-            .social
-            .set_local_meta(CHAT_SPOOL_AFTER_META, &highest.to_string());
-    }
-    if page.latest_id > highest {
-        debug!(
-            cursor=%highest,
-            latest=%page.latest_id,
-            "chat spool has more envelopes to fetch"
+
+    async fn fetch(&self, cursor: i64, wait: u64) -> Result<ChatSpoolPage> {
+        let mut url = format!(
+            "{}/_fedi3/chat/spool?user={}&after={}&limit={}&pq={}&wait={}",
+            self.relay_base.trim_end_matches('/'),
+            urlencoding::encode(&self.state.cfg.username),
+            cursor,
+            CHAT_SPOOL_PAGE,
+            account_keys(&self.state.social)?.id(),
+            wait,
         );
+        if let Some(seen) = self.account_seen {
+            url.push_str(&format!("&account={seen}"));
+        }
+        let resp = self
+            .state
+            .http
+            .get(&url)
+            .timeout(Duration::from_secs(wait + 8))
+            .bearer_auth(&self.relay_token)
+            .send()
+            .await?
+            .error_for_status()?;
+        Ok(resp.json().await?)
     }
+
+    async fn poll(&mut self, wait: u64) -> PollResult {
+        self.retry_deferred().await;
+        let cursor = self.meta(CHAT_SPOOL_AFTER_META);
+        let fetched = tokio::select! {
+            page = self.fetch(cursor, wait) => page,
+            // A different power profile wants a different wait.
+            _ = crate::power::changed() => return PollResult::Held,
+        };
+        let page = match fetched {
+            Ok(page) => page,
+            Err(e) => {
+                debug!(error=%e, "chat spool fetch failed");
+                return PollResult::Idle;
+            }
+        };
+        let held = page.pq.is_some();
+        self.note_relay_state(&page);
+
+        let rescan_until = self.meta(HYBRID_RESCAN_META);
+        let full = page.items.len() >= CHAT_SPOOL_PAGE;
+        let mut highest = cursor.max(page.latest_id);
+        for item in page.items {
+            highest = highest.max(item.id);
+            let env = match serde_json::from_value::<ChatEnvelope>(item.envelope) {
+                Ok(env) => env,
+                Err(e) => {
+                    warn!(spool_id=item.id, error=%e, "chat spool envelope invalid");
+                    continue;
+                }
+            };
+            if item.id <= rescan_until && env.kem_alg != crate::pq::ALG {
+                continue;
+            }
+            if let Err(e) = apply_spooled(&self.state, &env).await {
+                // The cursor moves on, so an envelope that may still become readable is
+                // kept here. Dropping it would lose the message on this device only.
+                warn!(spool_id=item.id, error=%e, "chat spool envelope deferred");
+                if let Err(e) = self.state.social.defer_chat_envelope(&env, now_ms()) {
+                    warn!(spool_id=item.id, error=%e, "chat spool envelope not stored");
+                    // Fetch it again with the next page.
+                    highest = item.id - 1;
+                    break;
+                }
+            }
+        }
+        if highest > cursor {
+            let _ = self
+                .state
+                .social
+                .set_local_meta(CHAT_SPOOL_AFTER_META, &highest.to_string());
+        }
+        if full && highest > cursor {
+            PollResult::More
+        } else if held {
+            PollResult::Held
+        } else {
+            PollResult::Idle
+        }
+    }
+
+    fn note_relay_state(&mut self, page: &ChatSpoolPage) {
+        let Some(pq) = &page.pq else {
+            // The account moved to a relay that would reject hybrid envelopes.
+            let _ = self.state.social.set_local_meta(HYBRID_READY_META, "0");
+            return;
+        };
+        let _ = self
+            .state
+            .social
+            .set_local_meta(HYBRID_READY_META, if pq.ready { "1" } else { "0" });
+        if pq.ready {
+            if let Err(e) = crate::account_sync::enable_hybrid_state(&self.state) {
+                warn!(error=%e, "account state upgrade deferred");
+            }
+        }
+        if self
+            .account_seen
+            .is_some_and(|seen| page.account_cursor > seen)
+        {
+            self.state.social.account_notify.notify_one();
+        }
+        self.account_seen = Some(page.account_cursor);
+    }
+
+    async fn retry_deferred(&self) {
+        let due = match self.state.social.due_chat_envelopes(now_ms(), 20) {
+            Ok(due) => due,
+            Err(e) => {
+                debug!(error=%e, "deferred chat envelopes unavailable");
+                return;
+            }
+        };
+        for (id, env) in due {
+            let result = match apply_spooled(&self.state, &env).await {
+                Ok(()) => self.state.social.remove_deferred_chat_envelope(id),
+                Err(_) => self.state.social.postpone_chat_envelope(id, now_ms()),
+            };
+            if let Err(e) = result {
+                debug!(error=%e, "deferred chat envelope not updated");
+            }
+        }
+    }
+}
+
+/// Applies one envelope from the spool. An error means it should be tried again;
+/// envelopes that can never become valid are logged and count as handled.
+async fn apply_spooled(state: &ApState, env: &ChatEnvelope) -> Result<()> {
+    let payload = match decrypt_envelope(state, env).await {
+        Ok(payload) => payload,
+        Err(e) if e.is::<SenderKeyUnavailable>() => return Err(e),
+        Err(e) => {
+            warn!(message=%env.message_id, error=%e, "chat spool envelope undecryptable");
+            return Ok(());
+        }
+    };
+    if crate::ap::is_blocked_actor(state, &env.sender_actor) {
+        return Ok(());
+    }
+    // A message that is already stored came from another path (live delivery, or a
+    // previous poll): do not acknowledge it again.
+    let already_stored = state
+        .social
+        .get_chat_message_thread_id(&env.message_id)?
+        .is_some();
+    store_incoming_payload(state, env, &payload).await?;
+    if is_ephemeral(&payload) {
+        // Nothing was stored in a thread: open chats have nothing to reload.
+        return Ok(());
+    }
+    if payload.op == "message" && !already_stored {
+        // Storage succeeded: acknowledge it. Receipt delivery must not hold the
+        // poller, so it runs in its own task.
+        let state = state.clone();
+        let env = env.clone();
+        tokio::spawn(async move {
+            if let Err(e) = crate::ap::send_chat_receipt(&state, &env, "delivered").await {
+                debug!(error=%e, "chat spool delivered receipt failed");
+            }
+        });
+    }
+    let _ = state.ui_events.send(UiEvent::new(
+        "chat",
+        Some(payload.op.clone()),
+        Some(env.thread_id.clone()),
+    ));
+    Ok(())
 }
 
 /// Maximum accepted snapshot request body. The snapshot travels inside a sealed pairing
@@ -1340,6 +1619,19 @@ fn sign_envelope(state: &ApState, env: &ChatEnvelope) -> Result<Vec<u8>> {
     Ok(sign_bytes_rsa_sha256(&state.private_key_pem, &bytes)?)
 }
 
+/// The sender's public key could not be fetched. It says nothing about the envelope,
+/// so the caller must keep the message and try again.
+#[derive(Debug)]
+struct SenderKeyUnavailable(String);
+
+impl std::fmt::Display for SenderKeyUnavailable {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "sender key unavailable: {}", self.0)
+    }
+}
+
+impl std::error::Error for SenderKeyUnavailable {}
+
 async fn verify_envelope(state: &ApState, env: &ChatEnvelope) -> Result<()> {
     let sig_b64 = env
         .signature_b64
@@ -1357,7 +1649,8 @@ async fn verify_envelope(state: &ApState, env: &ChatEnvelope) -> Result<()> {
         state
             .key_resolver
             .resolve_actor_summary_for_key_id(&env.sender_actor)
-            .await?
+            .await
+            .map_err(|error| SenderKeyUnavailable(error.to_string()))?
             .public_key_pem
     };
     verify_bytes_rsa_sha256(&public_key_pem, &bytes, &sig)?;

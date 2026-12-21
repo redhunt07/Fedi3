@@ -139,6 +139,9 @@ async fn sync_with_did_record(
 
         if account_pull_due(&p.peer_id) {
             let _ = crate::account_sync::pull_peer(state, &p.peer_id, did).await;
+            if let Err(e) = crate::chat_history::pull_peer(state, &p.peer_id, did).await {
+                tracing::debug!(peer=%p.peer_id, error=%e, "chat history not synced");
+            }
         }
 
         let since_key = format!("device_sync_since:{}", p.peer_id);
@@ -340,6 +343,37 @@ async fn sync_with_did_record(
         }
     }
     Ok(())
+}
+
+/// A GET request that proves this device holds the account key.
+pub(crate) fn signed_get(
+    state: &ApState,
+    did: &str,
+    path: &str,
+    query: String,
+) -> Result<RelayHttpRequest> {
+    let uri: Uri = format!("http://localhost{path}{query}").parse()?;
+    let mut headers = HeaderMap::new();
+    headers.insert("Accept", "application/json".parse()?);
+    headers.insert("Host", "localhost".parse()?);
+    headers.insert("X-Fedi3-Did", did.parse()?);
+    sign_request_rsa_sha256(
+        &state.private_key_pem,
+        &format!("{}#main-key", crate::ap::canonical_actor_url(&state.cfg)),
+        &Method::GET,
+        &uri,
+        &mut headers,
+        &[],
+        &["(request-target)", "host", "date", "digest"],
+    )?;
+    Ok(RelayHttpRequest {
+        id: format!("device-{}", crate::chat::random_id()),
+        method: "GET".to_string(),
+        path: path.to_string(),
+        query,
+        headers: headers_to_vec(&headers),
+        body_b64: String::new(),
+    })
 }
 
 fn headers_to_vec(headers: &HeaderMap) -> Vec<(String, String)> {

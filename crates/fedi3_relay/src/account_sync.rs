@@ -170,7 +170,7 @@ impl Db {
                     .optional()?;
                 anyhow::ensure!(enabled == Some(0), "account unavailable");
                 for e in records {
-                    tx.execute("INSERT INTO account_state(username,kind,row_key,clock,device,terminal,envelope) VALUES(?1,?2,?3,?4,?5,?6,?7) ON CONFLICT(username,kind,row_key) DO UPDATE SET seq=excluded.seq,clock=excluded.clock,device=excluded.device,terminal=excluded.terminal,envelope=excluded.envelope WHERE (account_state.terminal,account_state.clock,account_state.device)<(excluded.terminal,excluded.clock,excluded.device)",params![user,e.kind,e.key,e.clock,e.device,i64::from(e.terminal),serde_json::to_string(e)?])?;
+                    tx.execute("INSERT INTO account_state(username,kind,row_key,clock,device,terminal,envelope) VALUES(?1,?2,?3,?4,?5,?6,?7) ON CONFLICT(username,kind,row_key) DO UPDATE SET seq=excluded.seq,clock=excluded.clock,device=excluded.device,terminal=excluded.terminal,envelope=excluded.envelope WHERE (account_state.terminal,account_state.clock,account_state.device)<(excluded.terminal,excluded.clock,excluded.device) OR ((account_state.terminal,account_state.clock,account_state.device)=(excluded.terminal,excluded.clock,excluded.device) AND substr(excluded.envelope,1,7)='{\"v\":2,' AND substr(account_state.envelope,1,7)<>'{\"v\":2,')",params![user,e.kind,e.key,e.clock,e.device,i64::from(e.terminal),serde_json::to_string(e)?])?;
                 }
                 let (rows,bytes):(i64,i64)=tx.query_row("SELECT COUNT(*),COALESCE(SUM(LENGTH(envelope)),0) FROM account_state WHERE username=?1",[user],|r|Ok((r.get(0)?,r.get(1)?)))?;
                 anyhow::ensure!(
@@ -191,7 +191,7 @@ impl Db {
                     "account unavailable"
                 );
                 for e in records {
-                    tx.execute("INSERT INTO account_state(username,kind,row_key,clock,device,terminal,envelope) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(username,kind,row_key) DO UPDATE SET seq=excluded.seq,clock=excluded.clock,device=excluded.device,terminal=excluded.terminal,envelope=excluded.envelope WHERE (account_state.terminal,account_state.clock,account_state.device)<(excluded.terminal,excluded.clock,excluded.device)",&[&user,&e.kind,&e.key,&e.clock,&e.device,&i32::from(e.terminal),&serde_json::to_string(e)?])?;
+                    tx.execute("INSERT INTO account_state(username,kind,row_key,clock,device,terminal,envelope) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(username,kind,row_key) DO UPDATE SET seq=excluded.seq,clock=excluded.clock,device=excluded.device,terminal=excluded.terminal,envelope=excluded.envelope WHERE (account_state.terminal,account_state.clock,account_state.device)<(excluded.terminal,excluded.clock,excluded.device) OR ((account_state.terminal,account_state.clock,account_state.device)=(excluded.terminal,excluded.clock,excluded.device) AND substr(excluded.envelope,1,7)='{\"v\":2,' AND substr(account_state.envelope,1,7)<>'{\"v\":2,')",&[&user,&e.kind,&e.key,&e.clock,&e.device,&i32::from(e.terminal),&serde_json::to_string(e)?])?;
                 }
                 let r=tx.query_one("SELECT COUNT(*),COALESCE(SUM(LENGTH(envelope)),0)::BIGINT FROM account_state WHERE username=$1",&[&user])?;
                 anyhow::ensure!(
@@ -202,6 +202,23 @@ impl Db {
             }
         }
         Ok(())
+    }
+    /// Newest record of any family; a device compares it to know that it is behind.
+    pub(super) fn account_cursor(&self, user: &str) -> Result<i64> {
+        match self.driver {
+            DbDriver::Sqlite => Ok(self.open_sqlite_conn()?.query_row(
+                "SELECT COALESCE(MAX(seq),0) FROM account_state WHERE username=?1",
+                [user],
+                |r| r.get(0),
+            )?),
+            DbDriver::Postgres => Ok(self
+                .open_pg_conn()?
+                .query_one(
+                    "SELECT COALESCE(MAX(seq),0)::BIGINT FROM account_state WHERE username=$1",
+                    &[&user],
+                )?
+                .get(0)),
+        }
     }
     pub(super) fn notification_cursor(&self, user: &str) -> Result<i64> {
         match self.driver {
@@ -261,6 +278,9 @@ pub(super) async fn get_state(
         Ok(mut v) => {
             if !notifications {
                 v.items.retain(|(_, e)| e.kind != "personal_notifications");
+            }
+            if query_value(query.as_deref(), "pq").is_none() {
+                v.items.retain(|(_, e)| !e.negotiated_kind());
             }
             ([(header::CACHE_CONTROL, "no-store")], axum::Json(v)).into_response()
         }
@@ -322,6 +342,7 @@ pub(super) async fn put_state(
         .await
     {
         Ok(_) => {
+            state.account_events.wake(&wake_user);
             if wake {
                 operations::notify_user(&state, &wake_user);
             }
@@ -343,6 +364,7 @@ mod tests {
     use super::*;
     fn row(clock: i64, terminal: bool) -> AccountEnvelope {
         AccountEnvelope {
+            v: AccountEnvelope::LEGACY,
             actor: "https://self.example/users/alice".into(),
             kind: "objects".into(),
             key: "a".repeat(64),

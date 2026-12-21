@@ -37,6 +37,7 @@ use std::ffi::{c_char, CString};
 pub mod account_sync;
 pub mod ap;
 pub mod chat;
+pub mod chat_history;
 pub mod client_auth;
 pub mod conference;
 pub mod crypto_envelope;
@@ -59,6 +60,8 @@ pub mod object_fetch;
 pub mod p2p;
 pub mod p2p_sync;
 pub mod power;
+pub mod pq;
+pub mod pq_transport;
 pub mod relay_bridge;
 pub mod relay_sync;
 pub mod runtime;
@@ -125,8 +128,9 @@ pub extern "C" fn fedi3_core_string_free(ptr: *mut c_char) {
 }
 
 /// Select one process provider even when the workspace enables both Rustls backends.
+/// AWS-LC offers X25519MLKEM768 first and falls back to X25519 for older servers.
 pub(crate) fn init_tls_provider() {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
 }
 
 #[cfg(test)]
@@ -135,6 +139,15 @@ mod tls_provider_tests {
     fn websocket_tls_builder_has_an_explicit_crypto_provider() {
         super::init_tls_provider();
         let _ = rustls::ClientConfig::builder();
+    }
+
+    #[test]
+    fn tls_offers_the_hybrid_post_quantum_group_first() {
+        super::init_tls_provider();
+        let provider = rustls::crypto::CryptoProvider::get_default().unwrap();
+        let groups: Vec<_> = provider.kx_groups.iter().map(|g| g.name()).collect();
+        assert_eq!(groups[0], rustls::NamedGroup::X25519MLKEM768);
+        assert!(groups.contains(&rustls::NamedGroup::X25519));
     }
 }
 

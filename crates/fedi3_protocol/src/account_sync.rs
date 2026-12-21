@@ -4,6 +4,13 @@ use serde::{Deserialize, Serialize};
 /// The relay can merge metadata but cannot decrypt the account record.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AccountEnvelope {
+    /// Ciphertext format. Omitted for the first one, whose signed bytes had no version.
+    /// Must stay the first field: the relay compares the beginning of stored envelopes.
+    #[serde(
+        default = "AccountEnvelope::legacy_version",
+        skip_serializing_if = "AccountEnvelope::is_legacy_version"
+    )]
+    pub v: u32,
     /// Complete canonical actor URL; usernames alone do not identify accounts.
     pub actor: String,
     /// Allowlisted record family, negotiated for older clients at page retrieval.
@@ -21,6 +28,27 @@ pub struct AccountEnvelope {
     pub signature_b64: Option<String>,
 }
 impl AccountEnvelope {
+    /// AES-256-GCM under a key derived from the RSA private key.
+    pub const LEGACY: u32 = 1;
+    /// Compressed, then AES-256-GCM under a key derived from the shared chat secret.
+    pub const HYBRID: u32 = 2;
+
+    fn legacy_version() -> u32 {
+        Self::LEGACY
+    }
+
+    fn is_legacy_version(v: &u32) -> bool {
+        *v == Self::LEGACY
+    }
+
+    /// Families that clients without the hybrid format reject.
+    pub fn negotiated_kind(&self) -> bool {
+        matches!(
+            self.kind.as_str(),
+            "blocked_actors" | "muted_actors" | "blocked_domains"
+        )
+    }
+
     /// Serialize the exact wire fields with a null signature before RSA signing.
     /// Field order and the null field are part of the existing signing contract.
     pub fn signing_bytes(&self) -> Result<Vec<u8>, serde_json::Error> {
@@ -30,22 +58,23 @@ impl AccountEnvelope {
     }
     /// Reject unsupported record families before attempting to apply a row.
     pub fn valid_kind(&self) -> bool {
-        matches!(
-            self.kind.as_str(),
-            "personal_notifications"
-                | "profile"
-                | "followers"
-                | "following"
-                | "inbox_follows"
-                | "follow_requests"
-                | "reactions"
-                | "note_replies"
-                | "objects"
-                | "outbox_items"
-                | "object_meta"
-                | "object_tags"
-                | "object_attachments"
-        )
+        self.negotiated_kind()
+            || matches!(
+                self.kind.as_str(),
+                "personal_notifications"
+                    | "profile"
+                    | "followers"
+                    | "following"
+                    | "inbox_follows"
+                    | "follow_requests"
+                    | "reactions"
+                    | "note_replies"
+                    | "objects"
+                    | "outbox_items"
+                    | "object_meta"
+                    | "object_tags"
+                    | "object_attachments"
+            )
     }
 }
 /// Relay-local sequence numbers are separate from each record's logical clock.

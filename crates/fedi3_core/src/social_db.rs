@@ -559,6 +559,39 @@ impl SocialDb {
               body_json TEXT NOT NULL
             );
             CREATE INDEX IF NOT EXISTS idx_chat_messages_thread_created ON chat_messages(thread_id, created_at_ms DESC);
+            -- Order in which this device stored or changed messages. Linked devices
+            -- read it from their own position (see chat_history.rs).
+            CREATE TABLE IF NOT EXISTS chat_message_log (
+              seq INTEGER PRIMARY KEY AUTOINCREMENT,
+              message_id TEXT NOT NULL UNIQUE
+            );
+            CREATE TRIGGER IF NOT EXISTS chat_message_log_insert AFTER INSERT ON chat_messages
+            BEGIN
+              DELETE FROM chat_message_log WHERE message_id=NEW.message_id;
+              INSERT INTO chat_message_log(message_id) VALUES (NEW.message_id);
+            END;
+            CREATE TRIGGER IF NOT EXISTS chat_message_log_update
+            AFTER UPDATE OF body_json, edited_at_ms, deleted ON chat_messages
+            BEGIN
+              DELETE FROM chat_message_log WHERE message_id=NEW.message_id;
+              INSERT INTO chat_message_log(message_id) VALUES (NEW.message_id);
+            END;
+            CREATE TRIGGER IF NOT EXISTS chat_message_log_delete AFTER DELETE ON chat_messages
+            BEGIN
+              DELETE FROM chat_message_log WHERE message_id=OLD.message_id;
+            END;
+            CREATE TABLE IF NOT EXISTS chat_deleted_threads (
+              thread_id TEXT PRIMARY KEY,
+              deleted_at_ms INTEGER NOT NULL
+            );
+            -- Envelopes received from the relay whose sender key could not be fetched yet.
+            CREATE TABLE IF NOT EXISTS chat_deferred_envelopes (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              envelope_json TEXT NOT NULL,
+              attempts INTEGER NOT NULL DEFAULT 0,
+              next_at_ms INTEGER NOT NULL,
+              created_at_ms INTEGER NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS chat_pending_deliveries (
               id INTEGER PRIMARY KEY AUTOINCREMENT,
               thread_id TEXT NOT NULL,
@@ -725,6 +758,7 @@ impl SocialDb {
         // interpreted as "public" by the queries below, so old rows stay visible.
         ensure_columns(&conn, "outbox_items", &[("visibility", "TEXT NULL")])?;
         migrate(&mut conn)?;
+        backfill_chat_message_log(&mut conn)?;
         secure_db_permissions(&path);
         let pool = std::sync::Arc::new(ConnPool::default());
         pool.put(conn);
@@ -5300,6 +5334,11 @@ impl SocialDb {
             "DELETE FROM chat_threads WHERE thread_id=?1",
             params![thread_id],
         )?;
+        // Another device may still hold the conversation: do not take it back from there.
+        tx.execute(
+            "INSERT OR REPLACE INTO chat_deleted_threads(thread_id, deleted_at_ms) VALUES (?1, ?2)",
+            params![thread_id, now_ms()],
+        )?;
         tx.commit()?;
         Ok(())
     }
@@ -5627,6 +5666,257 @@ impl SocialDb {
     /// every insert, which made a large history import take minutes and time
     /// out the pairing HTTP call. One transaction keeps the import fast and
     /// atomic: a failed import leaves the local history untouched.
+    /// Messages this device stored or changed after `after`, with everything needed to
+    /// show them. Returns the position to continue from.
+    pub fn chat_history_page(
+        &self,
+        after: i64,
+        limit: u32,
+        max_bytes: usize,
+    ) -> Result<(crate::chat::ChatSnapshot, i64)> {
+        use crate::chat::*;
+        let conn = self.connect()?;
+        let mut snapshot = ChatSnapshot::default();
+        let mut next = after;
+        let mut bytes = 0;
+        {
+            let mut stmt = conn.prepare(
+                "SELECT l.seq, m.message_id, m.thread_id, m.sender_actor, m.sender_device,
+                        m.created_at_ms, m.edited_at_ms, m.deleted, m.body_json
+                 FROM chat_message_log l JOIN chat_messages m ON m.message_id=l.message_id
+                 WHERE l.seq>?1 ORDER BY l.seq LIMIT ?2",
+            )?;
+            let mut rows = stmt.query(params![after, limit])?;
+            while let Some(r) = rows.next()? {
+                let message = SnapshotMessage {
+                    message_id: r.get(1)?,
+                    thread_id: r.get(2)?,
+                    sender_actor: r.get(3)?,
+                    sender_device: r.get(4)?,
+                    created_at_ms: r.get(5)?,
+                    edited_at_ms: r.get(6)?,
+                    deleted: r.get::<_, i64>(7)? != 0,
+                    body_json: r.get(8)?,
+                };
+                bytes += message.body_json.len() + 512;
+                if bytes > max_bytes && !snapshot.messages.is_empty() {
+                    break;
+                }
+                next = r.get(0)?;
+                snapshot.messages.push(message);
+            }
+        }
+        let threads: std::collections::BTreeSet<&str> = snapshot
+            .messages
+            .iter()
+            .map(|m| m.thread_id.as_str())
+            .collect();
+        for thread in threads {
+            snapshot.threads.extend(
+                conn.prepare_cached(
+                    "SELECT thread_id, kind, title, created_at_ms, updated_at_ms
+                     FROM chat_threads WHERE thread_id=?1",
+                )?
+                .query_map([thread], |r| {
+                    Ok(SnapshotThread {
+                        thread_id: r.get(0)?,
+                        kind: r.get(1)?,
+                        title: r.get(2)?,
+                        created_at_ms: r.get(3)?,
+                        updated_at_ms: r.get(4)?,
+                    })
+                })?
+                .collect::<rusqlite::Result<Vec<_>>>()?,
+            );
+            snapshot.members.extend(
+                conn.prepare_cached(
+                    "SELECT thread_id, actor_id, role, added_at_ms
+                     FROM chat_members WHERE thread_id=?1",
+                )?
+                .query_map([thread], |r| {
+                    Ok(SnapshotMember {
+                        thread_id: r.get(0)?,
+                        actor_id: r.get(1)?,
+                        role: r.get(2)?,
+                        added_at_ms: r.get(3)?,
+                    })
+                })?
+                .collect::<rusqlite::Result<Vec<_>>>()?,
+            );
+            snapshot.pins.extend(
+                conn.prepare_cached(
+                    "SELECT thread_id, message_id, pinned_by, pinned_at_ms
+                     FROM chat_pins WHERE thread_id=?1",
+                )?
+                .query_map([thread], |r| {
+                    Ok(SnapshotPin {
+                        thread_id: r.get(0)?,
+                        message_id: r.get(1)?,
+                        pinned_by: r.get(2)?,
+                        pinned_at_ms: r.get(3)?,
+                    })
+                })?
+                .collect::<rusqlite::Result<Vec<_>>>()?,
+            );
+        }
+        for message in &snapshot.messages {
+            snapshot.statuses.extend(
+                conn.prepare_cached(
+                    "SELECT message_id, actor_id, status, updated_at_ms
+                     FROM chat_message_status WHERE message_id=?1",
+                )?
+                .query_map([&message.message_id], |r| {
+                    Ok(SnapshotStatus {
+                        message_id: r.get(0)?,
+                        actor_id: r.get(1)?,
+                        status: r.get(2)?,
+                        updated_at_ms: r.get(3)?,
+                    })
+                })?
+                .collect::<rusqlite::Result<Vec<_>>>()?,
+            );
+            snapshot.reactions.extend(
+                conn.prepare_cached(
+                    "SELECT message_id, actor_id, reaction, created_at_ms
+                     FROM chat_message_reactions WHERE message_id=?1",
+                )?
+                .query_map([&message.message_id], |r| {
+                    Ok(SnapshotReaction {
+                        message_id: r.get(0)?,
+                        actor_id: r.get(1)?,
+                        reaction: r.get(2)?,
+                        created_at_ms: r.get(3)?,
+                    })
+                })?
+                .collect::<rusqlite::Result<Vec<_>>>()?,
+            );
+        }
+        Ok((snapshot, next))
+    }
+
+    /// Fills the gaps of this device from a linked one. What both already have keeps its
+    /// local members, pins and reactions: those changes replicate on their own, and the
+    /// other device may be behind. Returns the threads that changed.
+    pub fn import_chat_history(
+        &self,
+        mut snapshot: crate::chat::ChatSnapshot,
+    ) -> Result<Vec<String>> {
+        use std::collections::{BTreeSet, HashSet};
+        let mut changed = BTreeSet::new();
+        let mut added = HashSet::new();
+        let mut known_threads = HashSet::new();
+        {
+            let conn = self.connect()?;
+            for thread in &snapshot.threads {
+                if conn
+                    .prepare_cached("SELECT 1 FROM chat_threads WHERE thread_id=?1")?
+                    .exists([&thread.thread_id])?
+                {
+                    known_threads.insert(thread.thread_id.clone());
+                }
+            }
+            let mut kept = Vec::with_capacity(snapshot.messages.len());
+            for message in snapshot.messages {
+                let deleted_at: Option<i64> = conn
+                    .prepare_cached(
+                        "SELECT deleted_at_ms FROM chat_deleted_threads WHERE thread_id=?1",
+                    )?
+                    .query_row([&message.thread_id], |r| r.get(0))
+                    .optional()?;
+                if deleted_at.is_some_and(|at| message.created_at_ms <= at) {
+                    continue;
+                }
+                let local: Option<(Option<i64>, bool)> = conn
+                    .prepare_cached(
+                        "SELECT edited_at_ms, deleted<>0 FROM chat_messages WHERE message_id=?1",
+                    )?
+                    .query_row([&message.message_id], |r| Ok((r.get(0)?, r.get(1)?)))
+                    .optional()?;
+                let news = match local {
+                    None => {
+                        added.insert(message.message_id.clone());
+                        true
+                    }
+                    Some((edited, deleted)) => {
+                        !deleted
+                            && (message.deleted
+                                || message.edited_at_ms.unwrap_or(0) > edited.unwrap_or(0))
+                    }
+                };
+                if news {
+                    changed.insert(message.thread_id.clone());
+                    kept.push(message);
+                }
+            }
+            snapshot.messages = kept;
+        }
+        let new_thread = |thread: &str| changed.contains(thread) && !known_threads.contains(thread);
+        snapshot.threads.retain(|t| new_thread(&t.thread_id));
+        snapshot.members.retain(|m| new_thread(&m.thread_id));
+        snapshot.pins.retain(|p| new_thread(&p.thread_id));
+        snapshot.reactions.retain(|r| added.contains(&r.message_id));
+        snapshot.statuses.retain(|s| added.contains(&s.message_id));
+        self.import_chat_snapshot(&snapshot)?;
+        Ok(changed.into_iter().collect())
+    }
+
+    pub fn defer_chat_envelope(
+        &self,
+        envelope: &crate::chat::ChatEnvelope,
+        now: i64,
+    ) -> Result<()> {
+        self.connect()?.execute(
+            "INSERT INTO chat_deferred_envelopes(envelope_json, attempts, next_at_ms, created_at_ms)
+             VALUES (?1, 0, ?2, ?3)",
+            params![
+                serde_json::to_string(envelope)?,
+                now + DEFERRED_ENVELOPE_BASE_MS,
+                now
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// Deferred envelopes to try again, oldest first. Gives up on them after a week.
+    pub fn due_chat_envelopes(
+        &self,
+        now: i64,
+        limit: u32,
+    ) -> Result<Vec<(i64, crate::chat::ChatEnvelope)>> {
+        let conn = self.connect()?;
+        conn.execute(
+            "DELETE FROM chat_deferred_envelopes WHERE created_at_ms<?1",
+            [now - DEFERRED_ENVELOPE_LIFETIME_MS],
+        )?;
+        let mut stmt = conn.prepare(
+            "SELECT id, envelope_json FROM chat_deferred_envelopes
+             WHERE next_at_ms<=?1 ORDER BY id LIMIT ?2",
+        )?;
+        let rows = stmt
+            .query_map(params![now, limit], |r| {
+                Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        rows.into_iter()
+            .map(|(id, raw)| Ok((id, serde_json::from_str(&raw)?)))
+            .collect()
+    }
+
+    pub fn postpone_chat_envelope(&self, id: i64, now: i64) -> Result<()> {
+        self.connect()?.execute(
+            "UPDATE chat_deferred_envelopes SET attempts=attempts+1,
+               next_at_ms=?2 + MIN(?3 << MIN(attempts+1, 10), 3600000) WHERE id=?1",
+            params![id, now, DEFERRED_ENVELOPE_BASE_MS],
+        )?;
+        Ok(())
+    }
+
+    pub fn remove_deferred_chat_envelope(&self, id: i64) -> Result<()> {
+        self.connect()?
+            .execute("DELETE FROM chat_deferred_envelopes WHERE id=?1", [id])?;
+        Ok(())
+    }
+
     pub fn import_chat_snapshot(&self, snapshot: &crate::chat::ChatSnapshot) -> Result<()> {
         let mut conn = self.connect()?;
         let tx = conn.transaction()?;
@@ -5677,9 +5967,16 @@ impl SocialDb {
                 continue;
             }
             tx.execute(
-                "INSERT OR IGNORE INTO chat_messages
+                "INSERT INTO chat_messages
                    (message_id, thread_id, sender_actor, sender_device, created_at_ms, edited_at_ms, deleted, body_json)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+                 ON CONFLICT(message_id) DO UPDATE SET
+                   body_json=excluded.body_json, edited_at_ms=excluded.edited_at_ms, deleted=excluded.deleted
+                 WHERE chat_messages.sender_actor=excluded.sender_actor
+                   AND chat_messages.thread_id=excluded.thread_id
+                   AND chat_messages.deleted=0
+                   AND (excluded.deleted=1
+                     OR COALESCE(excluded.edited_at_ms,0)>COALESCE(chat_messages.edited_at_ms,0))",
                 params![
                     message.message_id,
                     message.thread_id,
@@ -5777,6 +6074,27 @@ impl SocialDb {
         tx.commit()?;
         Ok(())
     }
+}
+
+const DEFERRED_ENVELOPE_BASE_MS: i64 = 10_000;
+const DEFERRED_ENVELOPE_LIFETIME_MS: i64 = 7 * 24 * 3600 * 1000;
+
+/// Messages stored before the log existed enter it once, oldest first.
+fn backfill_chat_message_log(conn: &mut Connection) -> Result<()> {
+    let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let claimed = tx.execute(
+        "INSERT OR IGNORE INTO local_meta(key, value) VALUES ('chat_message_log_v1', '1')",
+        [],
+    )?;
+    if claimed == 1 {
+        tx.execute(
+            "INSERT OR IGNORE INTO chat_message_log(message_id)
+             SELECT message_id FROM chat_messages ORDER BY created_at_ms",
+            [],
+        )?;
+    }
+    tx.commit()?;
+    Ok(())
 }
 
 #[repr(u32)]

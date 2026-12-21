@@ -27,7 +27,9 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 urlencoding = "2"
 anyhow = "1"
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots", "json"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots", "json", "gzip"] }
+# Hybrid post-quantum key exchange (X25519MLKEM768) for outbound HTTPS.
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std", "tls12"] }
 httpdate = "1"
 aes-gcm = { version = "0.10", features = ["std"] }
 ed25519-dalek = { version = "3", features = ["pkcs8", "pem"] }

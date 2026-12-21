@@ -1,6 +1,7 @@
 //! Account state replication: LWW records, durable tombstones and independent encryption.
 use crate::{
     ap::{ApConfig, ApState},
+    pq::AccountKeys,
     social_db::SocialDb,
 };
 use aes_gcm::{aead::Aead, Aes256Gcm, KeyInit, Nonce};
@@ -33,6 +34,37 @@ const TABLES: &[&str] = &[
     "object_attachments",
     "personal_notifications",
 ];
+/// Families added after the hybrid format. Relays and clients that predate it reject a
+/// whole batch containing an unknown family, so these travel only once it is in use.
+const NEGOTIATED_TABLES: &[&str] = &["blocked_actors"];
+
+const HYBRID_STATE_META: &str = "account_state_hybrid";
+
+fn known_table(kind: &str) -> bool {
+    TABLES.contains(&kind) || NEGOTIATED_TABLES.contains(&kind)
+}
+
+fn hybrid_state_enabled(db: &SocialDb) -> Result<bool> {
+    Ok(db.get_local_meta(HYBRID_STATE_META)?.is_some())
+}
+
+/// Encrypts the account state with a key that cannot be derived from the RSA key, and
+/// replaces what the relay stores. There is no way back: a relay must not be able to
+/// ask for the weaker format. A device that was not updated resumes when it is.
+pub(crate) fn enable_hybrid_state(state: &ApState) -> Result<()> {
+    if hybrid_state_enabled(&state.social)? {
+        return Ok(());
+    }
+    schema(&state.social)?;
+    state
+        .social
+        .connect()?
+        .execute("UPDATE account_replica SET dirty=1", [])?;
+    state.social.set_local_meta(HYBRID_STATE_META, "1")?;
+    state.social.account_notify.notify_one();
+    Ok(())
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Record {
     pub kind: String,
@@ -226,7 +258,12 @@ pub fn capture(db: &SocialDb) -> Result<()> {
         .get_local_meta("account_replica_key_salt")?
         .unwrap_or_default();
     let mut found = HashSet::new();
-    for table in TABLES.iter().copied().chain(std::iter::once("profile")) {
+    for table in TABLES
+        .iter()
+        .chain(NEGOTIATED_TABLES)
+        .copied()
+        .chain(std::iter::once("profile"))
+    {
         let (cols, pk, query) = if table == "profile" {
             (
                 vec!["data".into()],
@@ -425,10 +462,7 @@ fn actual_row(
             })
             .transpose();
     }
-    ensure!(
-        TABLES.contains(&record.kind.as_str()),
-        "unknown account table"
-    );
+    ensure!(known_table(&record.kind), "unknown account table");
     let (cols, pk) = columns(c, &record.kind)?;
     let args = pk
         .iter()
@@ -546,10 +580,7 @@ pub fn apply(db: &SocialDb, record: &Record) -> Result<bool> {
         profile.extend(record.data.clone());
         tx.execute("INSERT INTO account_profile VALUES(1,?1) ON CONFLICT(id) DO UPDATE SET data=excluded.data",[serde_json::to_string(&profile)?])?;
     } else {
-        ensure!(
-            TABLES.contains(&record.kind.as_str()),
-            "unknown account table"
-        );
+        ensure!(known_table(&record.kind), "unknown account table");
         let (cols, pk) = columns(&tx, &record.kind)?;
         ensure!(
             record_key(
@@ -648,8 +679,14 @@ fn seal_cache() -> &'static std::sync::Mutex<std::collections::HashMap<String, A
     CACHE.get_or_init(Default::default)
 }
 
-fn seal_cache_key(actor: &str, pem: &str, record: &Record) -> Result<String> {
-    let mut material = Vec::new();
+fn seal_cache_key(
+    actor: &str,
+    pem: &str,
+    keys: Option<&AccountKeys>,
+    record: &Record,
+) -> Result<String> {
+    let mut material = keys.map(|k| k.id().into_bytes()).unwrap_or_default();
+    material.push(0);
     material.extend_from_slice(sha256(pem.as_bytes()).as_bytes());
     material.extend_from_slice(actor.as_bytes());
     material.push(0);
@@ -657,8 +694,15 @@ fn seal_cache_key(actor: &str, pem: &str, record: &Record) -> Result<String> {
     Ok(sha256(&material))
 }
 
-pub fn seal(actor: &str, pem: &str, record: &Record) -> Result<AccountEnvelope> {
-    let key = seal_cache_key(actor, pem, record)?;
+/// Seals with the hybrid-era key when `keys` is given, otherwise in the format older
+/// clients read, whose key derives from the RSA private key.
+pub fn seal(
+    actor: &str,
+    pem: &str,
+    keys: Option<&AccountKeys>,
+    record: &Record,
+) -> Result<AccountEnvelope> {
+    let key = seal_cache_key(actor, pem, keys, record)?;
     if let Some(env) = seal_cache()
         .lock()
         .ok()
@@ -666,7 +710,7 @@ pub fn seal(actor: &str, pem: &str, record: &Record) -> Result<AccountEnvelope> 
     {
         return Ok(env);
     }
-    let env = seal_uncached(actor, pem, record)?;
+    let env = seal_uncached(actor, pem, keys, record)?;
     if let Ok(mut cache) = seal_cache().lock() {
         if cache.len() >= SEAL_CACHE_MAX {
             cache.clear();
@@ -676,17 +720,35 @@ pub fn seal(actor: &str, pem: &str, record: &Record) -> Result<AccountEnvelope> 
     Ok(env)
 }
 
-fn seal_uncached(actor: &str, pem: &str, record: &Record) -> Result<AccountEnvelope> {
+fn seal_uncached(
+    actor: &str,
+    pem: &str,
+    keys: Option<&AccountKeys>,
+    record: &Record,
+) -> Result<AccountEnvelope> {
     use rand::RngCore;
     let mut nonce = [0; 12];
     rand::rngs::OsRng.fill_bytes(&mut nonce);
-    let ciphertext = Aes256Gcm::new_from_slice(&encryption_key(pem))?
-        .encrypt(
-            Nonce::from_slice(&nonce),
-            serde_json::to_vec(record)?.as_slice(),
-        )
-        .map_err(|_| anyhow::anyhow!("encrypt state"))?;
+    let plaintext = serde_json::to_vec(record)?;
+    let (v, ciphertext) = match keys {
+        Some(keys) => (
+            AccountEnvelope::HYBRID,
+            crate::pq::aead_seal(
+                keys.state_key(),
+                &nonce,
+                actor.as_bytes(),
+                &crate::pq::pack(&plaintext)?,
+            )?,
+        ),
+        None => (
+            AccountEnvelope::LEGACY,
+            Aes256Gcm::new_from_slice(&encryption_key(pem))?
+                .encrypt(Nonce::from_slice(&nonce), plaintext.as_slice())
+                .map_err(|_| anyhow::anyhow!("encrypt state"))?,
+        ),
+    };
     let mut env = AccountEnvelope {
+        v,
         actor: actor.into(),
         kind: record.kind.clone(),
         key: record.key.clone(),
@@ -721,7 +783,12 @@ fn public_pem_for(pem: &str) -> Result<String> {
     Ok(public)
 }
 
-pub fn open(actor: &str, pem: &str, env: &AccountEnvelope) -> Result<Record> {
+pub fn open(
+    actor: &str,
+    pem: &str,
+    keys: Option<&AccountKeys>,
+    env: &AccountEnvelope,
+) -> Result<Record> {
     ensure!(
         env.actor == actor && env.valid_kind(),
         "account binding mismatch"
@@ -733,12 +800,23 @@ pub fn open(actor: &str, pem: &str, env: &AccountEnvelope) -> Result<Record> {
     )?;
     let nonce = B64.decode(&env.nonce_b64)?;
     ensure!(nonce.len() == 12, "nonce");
-    let bytes = Aes256Gcm::new_from_slice(&encryption_key(pem))?
-        .decrypt(
-            Nonce::from_slice(&nonce),
-            B64.decode(&env.ciphertext_b64)?.as_slice(),
-        )
-        .map_err(|_| anyhow::anyhow!("account decrypt"))?;
+    let ciphertext = B64.decode(&env.ciphertext_b64)?;
+    let bytes = match env.v {
+        AccountEnvelope::LEGACY => Aes256Gcm::new_from_slice(&encryption_key(pem))?
+            .decrypt(Nonce::from_slice(&nonce), ciphertext.as_slice())
+            .map_err(|_| anyhow::anyhow!("account decrypt"))?,
+        AccountEnvelope::HYBRID => crate::pq::unpack(
+            &crate::pq::aead_open(
+                keys.context("missing chat identity key")?.state_key(),
+                &nonce,
+                actor.as_bytes(),
+                &ciphertext,
+            )
+            .context("account state belongs to other chat keys; pair this device again")?,
+            crate::pq::MAX_UNPACKED,
+        )?,
+        _ => anyhow::bail!("unsupported account record; update this device"),
+    };
     let record: Record = serde_json::from_slice(&bytes)?;
     ensure!(
         record.kind == env.kind
@@ -755,6 +833,7 @@ pub async fn sync_once(state: &ApState, base: &str, token: &str) -> Result<()> {
     let social = state.social.clone();
     tokio::task::spawn_blocking(move || capture(&social)).await??;
     let actor = crate::ap::canonical_actor_url(&state.cfg);
+    let keys = crate::chat::account_keys(&state.social).ok();
     let endpoint = format!(
         "{}/_fedi3/account/{}/state",
         base.trim_end_matches('/'),
@@ -780,7 +859,10 @@ pub async fn sync_once(state: &ApState, base: &str, token: &str) -> Result<()> {
     loop {
         let response = state
             .http
-            .get(format!("{endpoint}?after={after}&notifications=1"))
+            .get(match &keys {
+                Some(keys) => format!("{endpoint}?after={after}&notifications=1&pq={}", keys.id()),
+                None => format!("{endpoint}?after={after}&notifications=1"),
+            })
             .bearer_auth(token)
             .timeout(std::time::Duration::from_secs(15))
             .send()
@@ -806,7 +888,7 @@ pub async fn sync_once(state: &ApState, base: &str, token: &str) -> Result<()> {
                 seq > after && seq <= page.cursor,
                 "invalid account page order"
             );
-            let record = open(&actor, &state.private_key_pem, &env)?;
+            let record = open(&actor, &state.private_key_pem, keys.as_ref(), &env)?;
             let db = state.social.clone();
             let changed = tokio::task::spawn_blocking(move || apply(&db, &record)).await??;
             page_changed |= changed;
@@ -835,11 +917,17 @@ pub async fn sync_once(state: &ApState, base: &str, token: &str) -> Result<()> {
     state.social.set_local_meta("account_initial_pull", "1")?;
     let social = state.social.clone();
     tokio::task::spawn_blocking(move || capture(&social)).await??;
-    let dirty = records(&state.social, true, 0)?;
+    let hybrid = hybrid_state_enabled(&state.social)?;
+    let seal_keys = keys.as_ref().filter(|_| hybrid);
+    let mut dirty = records(&state.social, true, 0)?;
+    if !hybrid {
+        // Relays without the hybrid format do not know these record families either.
+        dirty.retain(|record| !NEGOTIATED_TABLES.contains(&record.kind.as_str()));
+    }
     let mut batch = Vec::new();
     let mut bytes = 0;
     for record in dirty {
-        let env = seal(&actor, &state.private_key_pem, &record)?;
+        let env = seal(&actor, &state.private_key_pem, seal_keys, &record)?;
         let size = serde_json::to_vec(&env)?.len();
         ensure!(
             size <= 48 * 1024 * 1024,
@@ -913,18 +1001,26 @@ pub fn peer_page(
     state: &ApState,
     offset: usize,
     notifications: bool,
+    key_id: Option<&str>,
 ) -> Result<Vec<AccountEnvelope>> {
+    // An older device, or one holding different chat keys, still gets the format that
+    // depends on the account key alone.
+    let keys = crate::chat::account_keys(&state.social)
+        .ok()
+        .filter(|keys| key_id == Some(keys.id().as_str()));
     let mut page = Vec::new();
     let mut size = 0;
     for record in records(&state.social, false, 0)?
         .into_iter()
         .filter(|r| notifications || r.kind != "personal_notifications")
+        .filter(|r| key_id.is_some() || !NEGOTIATED_TABLES.contains(&r.kind.as_str()))
         .skip(offset)
         .take(64)
     {
         let env = seal(
             &crate::ap::canonical_actor_url(&state.cfg),
             &state.private_key_pem,
+            keys.as_ref(),
             &record,
         )?;
         let bytes = serde_json::to_vec(&env)?.len();
@@ -941,43 +1037,15 @@ pub fn peer_page(
     Ok(page)
 }
 pub async fn pull_peer(state: &ApState, peer: &str, did: &str) -> Result<()> {
-    use http::{HeaderMap, Method};
+    let keys = crate::chat::account_keys(&state.social).ok();
     let mut offset = 0;
     loop {
-        let path = "/.fedi3/device/account";
-        let query = format!("?offset={offset}&notifications=1");
-        let uri: http::Uri = format!("http://localhost{path}{query}").parse()?;
-        let mut headers = HeaderMap::new();
-        headers.insert("Host", "localhost".parse()?);
-        headers.insert("X-Fedi3-Did", did.parse()?);
-        crate::http_sig::sign_request_rsa_sha256(
-            &state.private_key_pem,
-            &format!("{}#main-key", crate::ap::canonical_actor_url(&state.cfg)),
-            &Method::GET,
-            &uri,
-            &mut headers,
-            &[],
-            &["(request-target)", "host", "date", "digest"],
-        )?;
-        let response = state
-            .delivery
-            .p2p_request(
-                peer,
-                fedi3_protocol::RelayHttpRequest {
-                    id: format!("account-{}", crate::chat::random_id()),
-                    method: "GET".into(),
-                    path: path.into(),
-                    query,
-                    headers: headers
-                        .iter()
-                        .map(|(k, v)| {
-                            (k.as_str().to_string(), v.to_str().unwrap_or("").to_string())
-                        })
-                        .collect(),
-                    body_b64: String::new(),
-                },
-            )
-            .await?;
+        let query = match &keys {
+            Some(keys) => format!("?offset={offset}&notifications=1&pq={}", keys.id()),
+            None => format!("?offset={offset}&notifications=1"),
+        };
+        let request = crate::device_sync::signed_get(state, did, "/.fedi3/device/account", query)?;
+        let response = state.delivery.p2p_request(peer, request).await?;
         ensure!(response.status == 200, "peer account state unavailable");
         let items: Vec<AccountEnvelope> = serde_json::from_slice(&B64.decode(response.body_b64)?)?;
         if items.is_empty() {
@@ -988,6 +1056,7 @@ pub async fn pull_peer(state: &ApState, peer: &str, did: &str) -> Result<()> {
             let row = open(
                 &crate::ap::canonical_actor_url(&state.cfg),
                 &state.private_key_pem,
+                keys.as_ref(),
                 env,
             )?;
             apply(&state.social, &row)?;
@@ -1228,15 +1297,15 @@ mod tests {
         assert!(!apply(&b, &edited).unwrap());
         assert!(b.is_object_deleted("https://self.example/post").unwrap());
         let pem = include_str!("../../fedi3_protocol/tests/fixtures/legacy_rsa/private.pem");
-        let envelope = seal(actor, pem, &deleted).unwrap();
+        let envelope = seal(actor, pem, None, &deleted).unwrap();
         assert!(!serde_json::to_string(&envelope)
             .unwrap()
             .contains("private post"));
-        assert!(open("https://other.example/users/alice", pem, &envelope).is_err());
+        assert!(open("https://other.example/users/alice", pem, None, &envelope).is_err());
         let mut modified = envelope.clone();
         modified.clock += 1;
-        assert!(open(actor, pem, &modified).is_err());
-        assert_eq!(open(actor, pem, &envelope).unwrap().key, deleted.key);
+        assert!(open(actor, pem, None, &modified).is_err());
+        assert_eq!(open(actor, pem, None, &envelope).unwrap().key, deleted.key);
     }
     #[test]
     fn seal_reuses_the_signed_envelope_for_an_unchanged_record() {
@@ -1250,17 +1319,17 @@ mod tests {
             deleted: false,
             data: BTreeMap::new(),
         };
-        let first = seal(actor, pem, &record).unwrap();
-        let again = seal(actor, pem, &record).unwrap();
+        let first = seal(actor, pem, None, &record).unwrap();
+        let again = seal(actor, pem, None, &record).unwrap();
         assert_eq!(first.nonce_b64, again.nonce_b64);
         assert_eq!(first.signature_b64, again.signature_b64);
-        assert_eq!(open(actor, pem, &again).unwrap().clock, 42);
+        assert_eq!(open(actor, pem, None, &again).unwrap().clock, 42);
         record.clock = 43;
-        let changed = seal(actor, pem, &record).unwrap();
+        let changed = seal(actor, pem, None, &record).unwrap();
         assert_ne!(first.signature_b64, changed.signature_b64);
-        assert_eq!(open(actor, pem, &changed).unwrap().clock, 43);
+        assert_eq!(open(actor, pem, None, &changed).unwrap().clock, 43);
         assert!(
-            seal("https://other.example/users/alice", pem, &record)
+            seal("https://other.example/users/alice", pem, None, &record)
                 .unwrap()
                 .actor
                 == "https://other.example/users/alice"

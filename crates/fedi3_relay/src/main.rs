@@ -56,6 +56,7 @@ use subtle::ConstantTimeEq;
 mod account_sync;
 mod db;
 mod db_dispatch;
+mod device_sync;
 mod landing;
 mod media_store;
 mod operations;
@@ -286,6 +287,7 @@ struct AppState {
     db: Arc<DbDispatch>,
     limiter: Arc<RateLimiter>,
     push_tasks: Arc<Semaphore>,
+    account_events: Arc<device_sync::AccountEvents>,
     spool_flush_locks: Arc<Mutex<HashMap<String, std::sync::Weak<Semaphore>>>>,
     spool_worker_limit: Arc<Semaphore>,
     http: reqwest::Client,
@@ -1196,6 +1198,8 @@ async fn fetch_directory_seeds(http: &reqwest::Client, self_url: Option<&str>) -
 #[tokio::main]
 async fn main() {
     let _ = STARTED_AT.set(Instant::now());
+    // Offers X25519MLKEM768 first on outbound HTTPS.
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::from_default_env()
@@ -1312,6 +1316,7 @@ async fn main() {
         db: Arc::new(DbDispatch::new(db)),
         limiter,
         push_tasks: Arc::new(Semaphore::new(8)),
+        account_events: Default::default(),
         spool_flush_locks: Arc::new(Mutex::new(HashMap::new())),
         spool_worker_limit: Arc::new(Semaphore::new(4)),
         http,
@@ -4114,9 +4119,7 @@ async fn validate_chat_spool_envelope(state: &AppState, body: &Bytes) -> Result<
     );
     let mut env: ChatEnvelope = serde_json::from_slice(body)?;
     anyhow::ensure!(
-        env.v == 1
-            && env.kem_alg == "kyber768"
-            && !env.thread_id.is_empty()
+        !env.thread_id.is_empty()
             && env.thread_id.len() <= 256
             && !env.message_id.is_empty()
             && env.message_id.len() <= 256
@@ -4129,7 +4132,7 @@ async fn validate_chat_spool_envelope(state: &AppState, body: &Bytes) -> Result<
         "expired chat envelope"
     );
     anyhow::ensure!(
-        B64.decode(&env.kem_ciphertext_b64)?.len() == 1088
+        env.kem_ciphertext_len() == Some(B64.decode(&env.kem_ciphertext_b64)?.len())
             && B64.decode(&env.nonce_b64)?.len() == 12
             && B64.decode(&env.ciphertext_b64)?.len() >= 16,
         "invalid ciphertext"
@@ -4205,6 +4208,7 @@ async fn spool_chat_envelope(
         )
             .into_response();
     }
+    state.account_events.wake(&user);
     operations::notify_user(&state, &user);
     // Live delivery is best effort. The spool already owns durability, so a
     // tunnel that is down must not turn into a sender retry.
@@ -4221,6 +4225,13 @@ fn sealed_envelope(body: &Bytes, max_bytes: usize) -> Option<String> {
         return None;
     }
     Some(String::from_utf8_lossy(body).into_owned())
+}
+
+fn envelope_version(envelope: &str) -> Option<u64> {
+    serde_json::from_str::<serde_json::Value>(envelope)
+        .ok()?
+        .get("v")?
+        .as_u64()
 }
 
 fn decode_query_value(value: &str) -> String {
@@ -4303,7 +4314,7 @@ async fn user_identity_get(
     }
     match state.db.get_user_identity(&user).await {
         Ok(Some(envelope)) => match serde_json::from_str::<serde_json::Value>(&envelope) {
-            Ok(value) if value["v"] == 2 => {
+            Ok(value) if matches!(value["v"].as_u64(), Some(2 | 3)) => {
                 ([(header::CACHE_CONTROL, "no-store")], axum::Json(value)).into_response()
             }
             Ok(_) => (
@@ -4352,14 +4363,24 @@ async fn user_identity_put(
         return (StatusCode::BAD_REQUEST, "invalid identity envelope").into_response();
     };
 
-    if serde_json::from_str::<serde_json::Value>(&envelope)
-        .ok()
-        .and_then(|v| v["v"].as_u64())
-        != Some(2)
-    {
+    let version = envelope_version(&envelope);
+    if !matches!(version, Some(2 | 3)) {
         return (
             StatusCode::BAD_REQUEST,
             "upgrade client: independent identity secret required",
+        )
+            .into_response();
+    }
+    // Version 3 no longer depends on the RSA key. An older linked client that cannot
+    // read it must not put the weaker package back.
+    let stored = match state.db.get_user_identity(&user).await {
+        Ok(stored) => stored.as_deref().and_then(envelope_version),
+        Err(e) => return (StatusCode::BAD_GATEWAY, format!("db error: {e}")).into_response(),
+    };
+    if stored > version {
+        return (
+            StatusCode::CONFLICT,
+            "a stronger identity package is stored",
         )
             .into_response();
     }
@@ -4519,10 +4540,14 @@ async fn chat_spool_get(
         .and_then(|v| v.parse::<i64>().ok())
         .unwrap_or(100)
         .clamp(1, 500);
-    let rows = match state.db.chat_spool_after(&user, after, limit).await {
-        Ok(rows) => rows,
-        Err(e) => return (StatusCode::BAD_GATEWAY, format!("db error: {e}")).into_response(),
-    };
+    let device = device_sync::PollingDevice::from_query(raw_query.as_deref());
+    state.account_events.note_client(&user, &device);
+    let (rows, account_cursor) =
+        match device_sync::wait_for_news(&state, &user, after, limit, &device).await {
+            Ok(news) => news,
+            Err(e) => return (StatusCode::BAD_GATEWAY, format!("db error: {e}")).into_response(),
+        };
+    let hybrid_ready = state.account_events.hybrid_ready(&user);
     let mut items = Vec::with_capacity(rows.len());
     let mut latest_id = after;
     for (id, envelope) in rows {
@@ -4536,7 +4561,14 @@ async fn chat_spool_get(
         Ok(cursor) => cursor,
         Err(_) => return StatusCode::SERVICE_UNAVAILABLE.into_response(),
     };
-    axum::Json(serde_json::json!({"items": items, "latest_id": latest_id, "notifications_cursor":notifications_cursor})).into_response()
+    axum::Json(serde_json::json!({
+        "items": items,
+        "latest_id": latest_id,
+        "notifications_cursor": notifications_cursor,
+        "account_cursor": account_cursor,
+        "pq": {"ready": hybrid_ready},
+    }))
+    .into_response()
 }
 
 /// Route a request for a user hosted on a peer relay (relay mesh). Returns `None` when the
@@ -10661,6 +10693,7 @@ mod tests {
             let public = include_str!("../../fedi3_protocol/tests/fixtures/legacy_rsa/public.pem");
             inner.bind_account_key(&user, "https://self.example/users/quota-test", public)?;
             let mut row = fedi3_protocol::account_sync::AccountEnvelope {
+                v: fedi3_protocol::account_sync::AccountEnvelope::LEGACY,
                 actor: "https://self.example/users/quota-test".into(),
                 kind: "objects".into(),
                 key: "a".repeat(64),
@@ -11096,6 +11129,7 @@ mod tests {
             db: Arc::new(DbDispatch::new(db)),
             limiter,
             push_tasks: Arc::new(Semaphore::new(8)),
+            account_events: Default::default(),
             spool_flush_locks: Arc::new(Mutex::new(HashMap::new())),
             spool_worker_limit: Arc::new(Semaphore::new(4)),
             http,
