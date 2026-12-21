@@ -4,6 +4,7 @@
  */
 
 import '../utils/mfm_codec.dart';
+import 'live_replay.dart';
 
 class NoteEmoji {
   NoteEmoji({required this.name, required this.iconUrl});
@@ -131,6 +132,7 @@ class Note {
     required this.hashtags,
     this.visualKind = '',
     this.expiresAt,
+    this.liveReplay,
   });
 
   final String id;
@@ -145,6 +147,9 @@ class Note {
   final List<String> hashtags;
   final String visualKind;
   final DateTime? expiresAt;
+
+  /// Set on a story segment that holds the recording of a live.
+  final LiveReplayInfo? liveReplay;
 
   bool get isStory => visualKind == 'story';
   bool get isReel => visualKind == 'reel';
@@ -251,6 +256,7 @@ class Note {
           ? json['fedi3MediaKind'] as String
           : '',
       expiresAt: DateTime.tryParse(json['expiresAt']?.toString() ?? ''),
+      liveReplay: LiveReplayInfo.tryParse(json['fedi3LiveReplay']),
     );
   }
 }

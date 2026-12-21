@@ -2964,4 +2964,141 @@ class AppLocalizationsEn extends AppLocalizations {
   String liveWatchFailed(String error) {
     return 'Could not open the live: $error';
   }
+
+  @override
+  String get navReels => 'Reels';
+
+  @override
+  String get reelsTitle => 'Reels';
+
+  @override
+  String get reelsEmpty => 'No reels yet';
+
+  @override
+  String get reelsEmptyHint =>
+      'Reels from the people you follow and from the network show up here.';
+
+  @override
+  String get reelsCreate => 'Create a reel';
+
+  @override
+  String get reelsLike => 'Like';
+
+  @override
+  String get reelsComments => 'Comments';
+
+  @override
+  String get reelsShare => 'Share';
+
+  @override
+  String get reelsMore => 'More';
+
+  @override
+  String get reelsMute => 'Mute';
+
+  @override
+  String get reelsUnmute => 'Unmute';
+
+  @override
+  String get reelsFollow => 'Follow';
+
+  @override
+  String get reelsCopyLink => 'Copy link';
+
+  @override
+  String get reelsViewProfile => 'View profile';
+
+  @override
+  String get reelsShowSensitive => 'Show';
+
+  @override
+  String get createTitle => 'Create';
+
+  @override
+  String get createPost => 'Post';
+
+  @override
+  String get createPostHint => 'Text, photos and videos in the feed';
+
+  @override
+  String get createStory => 'Story';
+
+  @override
+  String get createStoryHint => 'Visible for 24 hours';
+
+  @override
+  String get createReel => 'Reel';
+
+  @override
+  String get createReelHint => 'Vertical video for the Reels feed';
+
+  @override
+  String get createLive => 'Live';
+
+  @override
+  String get createLiveHint => 'Broadcast now to your followers';
+
+  @override
+  String get createMobileOnly =>
+      'Stories and reels are published from the phone app.';
+
+  @override
+  String get storyReplyHint => 'Send a message…';
+
+  @override
+  String get storyReplySent => 'Message sent';
+
+  @override
+  String get storyLike => 'Like';
+
+  @override
+  String get liveReplayBadge => 'REPLAY';
+
+  @override
+  String get liveEndedTitle => 'Your live has ended';
+
+  @override
+  String get liveReplayShare => 'Share to story';
+
+  @override
+  String get liveReplayDiscard => 'Discard';
+
+  @override
+  String get liveReplayDone => 'Done';
+
+  @override
+  String get liveReplaySaved => 'The live is in your story';
+
+  @override
+  String get liveReplayNoRecording => 'This device could not record the live.';
+
+  @override
+  String storyReplyTo(String name) {
+    return 'Reply to $name…';
+  }
+
+  @override
+  String liveReplayInfo(int minutes, int megabytes) {
+    return '$minutes min · $megabytes MB, with comments and reactions. It stays in your story for 24 hours.';
+  }
+
+  @override
+  String liveReplayUploading(int done, int total) {
+    return 'Saving to your story… $done/$total';
+  }
+
+  @override
+  String liveReplayFailed(String error) {
+    return 'Could not save the live: $error';
+  }
+
+  @override
+  String liveReplayLimit(int minutes) {
+    return 'Only the first $minutes minutes are kept.';
+  }
+
+  @override
+  String liveReplayPart(int part, int parts) {
+    return 'Live replay · part $part of $parts';
+  }
 }

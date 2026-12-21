@@ -6,6 +6,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:html/parser.dart' as html;
 import 'package:material_ui/material_ui.dart';
 
@@ -15,9 +16,11 @@ import '../../l10n/l10n_ext.dart';
 import '../../model/note_models.dart';
 import '../../services/actor_repository.dart';
 import '../../state/app_state.dart';
+import '../../utils/mfm_codec.dart';
 import '../utils/media_url.dart';
 import '../utils/time_ago.dart';
 import '../widgets/fedi_media_player.dart';
+import '../widgets/live/live_overlay.dart';
 import 'live_screen.dart';
 import 'visual_feed_screen.dart';
 
@@ -42,7 +45,7 @@ class StoryGroup {
       (a) => StorySeenStore.contains(TimelineItem.tryFromActivity(a)!.note.id));
 
   /// Groups visible stories by author: unseen authors first, then by the
-  /// newest story, like Instagram's tray.
+  /// newest story.
   static List<StoryGroup> fromActivities(
     Iterable<Map<String, dynamic>> activities,
   ) {
@@ -463,7 +466,9 @@ class StoryViewerScreen extends StatefulWidget {
 class _StoryViewerScreenState extends State<StoryViewerScreen>
     with SingleTickerProviderStateMixin, BusyScreen {
   static const _imageDuration = Duration(seconds: 6);
-  static const _videoDuration = Duration(seconds: 15);
+
+  /// Until the player knows the real length of a video.
+  static const _videoFallback = Duration(seconds: 15);
 
   late final PageController _pages =
       PageController(initialPage: widget.initialGroup);
@@ -476,11 +481,37 @@ class _StoryViewerScreenState extends State<StoryViewerScreen>
   double _dragY = 0;
   bool _changed = false;
 
+  /// Held down, or typing a reply: the story waits.
+  bool _held = false;
+  bool _typing = false;
+
+  /// The video reports its own position: the bar follows it.
+  bool _videoPaced = false;
+  final _reply = TextEditingController();
+  final _replyFocus = FocusNode();
+  bool _sending = false;
+  final Map<String, String?> _myLike = {};
+
+  // Live replay: comments and reactions shown when the video reaches them.
+  final _chat = LiveChatController();
+  final _reactions = FloatingReactionsController();
+  int _nextEvent = 0;
+  int _lastPositionMs = 0;
+  final Map<String, String> _names = {};
+
   StoryGroup get _current => widget.groups[_group];
+
+  bool get _paused => _held || _typing;
 
   @override
   void initState() {
     super.initState();
+    _replyFocus.addListener(() {
+      final typing = _replyFocus.hasFocus;
+      if (typing == _typing) return;
+      setState(() => _typing = typing);
+      _applyPause();
+    });
     _start();
   }
 
@@ -488,6 +519,10 @@ class _StoryViewerScreenState extends State<StoryViewerScreen>
   void dispose() {
     _progress.dispose();
     _pages.dispose();
+    _reply.dispose();
+    _replyFocus.dispose();
+    _chat.dispose();
+    _reactions.dispose();
     super.dispose();
   }
 
@@ -495,9 +530,85 @@ class _StoryViewerScreenState extends State<StoryViewerScreen>
     final note = _current.noteAt(_item);
     StorySeenStore.add(note.id);
     final video = note.attachments.first.mediaType.startsWith('video/');
+    _videoPaced = false;
+    _nextEvent = 0;
+    _lastPositionMs = 0;
+    _chat.clear();
     _progress
-      ..duration = video ? _videoDuration : _imageDuration
-      ..forward(from: 0);
+      ..duration = video ? _videoFallback : _imageDuration
+      ..value = 0;
+    if (!_paused) _progress.forward();
+    unawaited(_loadMyLike(note));
+  }
+
+  void _applyPause() {
+    if (_paused) {
+      _progress.stop();
+    } else if (!_videoPaced) {
+      _progress.forward();
+    }
+  }
+
+  void _hold(bool held) {
+    if (held == _held) return;
+    setState(() => _held = held);
+    _applyPause();
+  }
+
+  /// Video stories pace their bar on the real playback, so a long video (a
+  /// live replay) is not cut after a fixed time.
+  void _onVideoProgress(Note note, Duration position, Duration duration) {
+    if (!mounted || _current.noteAt(_item).id != note.id) return;
+    if (duration.inMilliseconds > 0) {
+      if (!_videoPaced) {
+        _videoPaced = true;
+        _progress.stop();
+      }
+      _progress.value =
+          (position.inMilliseconds / duration.inMilliseconds).clamp(0.0, 1.0);
+    }
+    final replay = note.liveReplay;
+    if (replay == null) return;
+    final ms = position.inMilliseconds;
+    if (ms + 1500 < _lastPositionMs) {
+      // Jumped back: start the comments again from there.
+      _chat.clear();
+      _nextEvent = replay.events.indexWhere((e) => e.offsetMs >= ms);
+      if (_nextEvent < 0) _nextEvent = replay.events.length;
+    }
+    _lastPositionMs = ms;
+    while (_nextEvent < replay.events.length &&
+        replay.events[_nextEvent].offsetMs <= ms) {
+      final e = replay.events[_nextEvent++];
+      switch (e.kind) {
+        case 'chat':
+          _chat.add(LiveChatLine(author: _name(e.actor), text: e.text));
+        case 'reaction':
+          _reactions.add(e.text.isEmpty ? '❤️' : e.text);
+        case 'join':
+          _chat.add(LiveChatLine(
+              author: _name(e.actor), text: context.l10n.liveJoined));
+      }
+    }
+  }
+
+  String _name(String actor) {
+    final known = _names[actor];
+    if (known != null) return known;
+    final fallback = storyActorHandle(actor);
+    _names[actor] = fallback;
+    if (actor.isNotEmpty) {
+      unawaited(ActorRepository.instance.getActor(actor).then((p) {
+        final name = p?.preferredUsername ?? '';
+        if (name.isNotEmpty) _names[actor] = name;
+      }).catchError((_) {}));
+    }
+    return fallback;
+  }
+
+  void _onVideoCompleted(Note note) {
+    if (!mounted || _current.noteAt(_item).id != note.id || _paused) return;
+    _next();
   }
 
   void _close() => Navigator.of(context).pop(_changed);
@@ -536,9 +647,76 @@ class _StoryViewerScreenState extends State<StoryViewerScreen>
             note.attributedTo == '$anchor/users/${cfg.username}');
   }
 
+  Future<void> _loadMyLike(Note note) async {
+    final cfg = widget.appState.config;
+    if (cfg == null || _myLike.containsKey(note.id) || _owns(note)) return;
+    _myLike[note.id] = null;
+    try {
+      final resp = await CoreApi(config: cfg).fetchMyReactions(note.id);
+      final id = (resp['like'] as String?)?.trim() ?? '';
+      if (mounted && id.isNotEmpty) setState(() => _myLike[note.id] = id);
+    } catch (_) {}
+  }
+
+  Future<void> _toggleLike(Note note) async {
+    final cfg = widget.appState.config;
+    if (cfg == null) return;
+    final api = CoreApi(config: cfg);
+    final current = _myLike[note.id];
+    HapticFeedback.lightImpact();
+    setState(() => _myLike[note.id] = current == null ? '' : null);
+    try {
+      if (current == null) {
+        await api.like(objectId: note.id, objectActor: note.attributedTo);
+      } else {
+        await api.undoReaction(
+            innerType: 'Like',
+            objectId: note.id,
+            objectActor: note.attributedTo,
+            innerId: current.isEmpty ? null : current);
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _myLike[note.id] = current);
+      ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(context.l10n.settingsErr(e.toString()))));
+    }
+  }
+
+  /// A reply to a story is a private message to its author.
+  Future<void> _sendReply(Note note) async {
+    final text = _reply.text.trim();
+    final cfg = widget.appState.config;
+    if (text.isEmpty || cfg == null || _sending) return;
+    final sent = context.l10n.storyReplySent;
+    setState(() => _sending = true);
+    try {
+      await CoreApi(config: cfg).postNote(
+        content: MfmCodec.toHtml(text),
+        public: false,
+        mediaIds: const [],
+        visibility: 'direct',
+        directTo: note.attributedTo,
+        inReplyTo: note.id,
+        replyToActor: note.attributedTo,
+      );
+      if (!mounted) return;
+      _reply.clear();
+      _replyFocus.unfocus();
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(sent)));
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(context.l10n.settingsErr(e.toString()))));
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
+
   Future<void> _delete(Note note) async {
     final l = context.l10n;
     _progress.stop();
+    setState(() => _held = true);
     final confirm = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -556,7 +734,7 @@ class _StoryViewerScreenState extends State<StoryViewerScreen>
     );
     if (!mounted) return;
     if (confirm != true) {
-      _progress.forward();
+      _hold(false);
       return;
     }
     try {
@@ -571,7 +749,7 @@ class _StoryViewerScreenState extends State<StoryViewerScreen>
       if (!mounted) return;
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(e.toString())));
-      _progress.forward();
+      _hold(false);
     }
   }
 
@@ -580,16 +758,21 @@ class _StoryViewerScreenState extends State<StoryViewerScreen>
     final height = MediaQuery.sizeOf(context).height;
     return Scaffold(
       backgroundColor: Colors.black,
+      resizeToAvoidBottomInset: true,
       body: GestureDetector(
-        onVerticalDragUpdate: (d) =>
-            setState(() => _dragY = (_dragY + d.delta.dy).clamp(0, height)),
-        onVerticalDragEnd: (d) {
-          if (_dragY > 120 || (d.primaryVelocity ?? 0) > 700) {
-            _close();
-          } else {
-            setState(() => _dragY = 0);
-          }
-        },
+        onVerticalDragUpdate: _typing
+            ? null
+            : (d) =>
+                setState(() => _dragY = (_dragY + d.delta.dy).clamp(0, height)),
+        onVerticalDragEnd: _typing
+            ? null
+            : (d) {
+                if (_dragY > 120 || (d.primaryVelocity ?? 0) > 700) {
+                  _close();
+                } else {
+                  setState(() => _dragY = 0);
+                }
+              },
         child: Transform.translate(
           offset: Offset(0, _dragY),
           child: Opacity(
@@ -604,9 +787,29 @@ class _StoryViewerScreenState extends State<StoryViewerScreen>
                 });
                 _start();
               },
-              itemBuilder: (context, index) => index == _group
-                  ? _buildStory(context)
-                  : const ColoredBox(color: Colors.black),
+              // The authors turn like the faces of a cube.
+              itemBuilder: (context, index) => AnimatedBuilder(
+                animation: _pages,
+                builder: (context, child) {
+                  var delta = 0.0;
+                  if (_pages.hasClients && _pages.position.haveDimensions) {
+                    delta = (_pages.page ?? _group.toDouble()) - index;
+                  }
+                  final angle = (delta * 1.2).clamp(-1.2, 1.2);
+                  return Transform(
+                    alignment: delta > 0
+                        ? Alignment.centerRight
+                        : Alignment.centerLeft,
+                    transform: Matrix4.identity()
+                      ..setEntry(3, 2, 0.0012)
+                      ..rotateY(-angle * 0.5),
+                    child: child,
+                  );
+                },
+                child: index == _group
+                    ? _buildStory(context)
+                    : _buildCover(context, widget.groups[index]),
+              ),
             ),
           ),
         ),
@@ -614,7 +817,23 @@ class _StoryViewerScreenState extends State<StoryViewerScreen>
     );
   }
 
+  /// Neighbouring author while the cube turns: their first unseen story.
+  Widget _buildCover(BuildContext context, StoryGroup group) {
+    final note = group.noteAt(group.firstUnseen);
+    final url = resolveLocalMediaUrl(
+        widget.appState.config, note.attachments.first.url);
+    return ColoredBox(
+      color: Colors.black,
+      child: Image.network(
+        thumbUrl(url),
+        fit: BoxFit.contain,
+        errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+      ),
+    );
+  }
+
   Widget _buildStory(BuildContext context) {
+    final l = context.l10n;
     final note = _current.noteAt(_item);
     final attachment = note.attachments.first;
     final url = resolveLocalMediaUrl(widget.appState.config, attachment.url);
@@ -623,6 +842,9 @@ class _StoryViewerScreenState extends State<StoryViewerScreen>
     final published = DateTime.tryParse(note.published);
     final width = MediaQuery.sizeOf(context).width;
     final dpr = MediaQuery.devicePixelRatioOf(context);
+    final replay = note.liveReplay;
+    final own = _owns(note);
+    final canReply = !own && widget.appState.isRunning;
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -636,6 +858,9 @@ class _StoryViewerScreenState extends State<StoryViewerScreen>
                   showControls: false,
                   fullscreen: true,
                   posterUrl: thumbUrl(url),
+                  paused: _paused,
+                  onProgress: (p, d) => _onVideoProgress(note, p, d),
+                  onCompleted: () => _onVideoCompleted(note),
                 )
               : Image.network(
                   url,
@@ -655,150 +880,322 @@ class _StoryViewerScreenState extends State<StoryViewerScreen>
                 ),
         ),
         // Tap zones: left third goes back, the rest goes forward; holding
-        // anywhere pauses.
+        // anywhere pauses and hides the overlay.
         Row(
           children: [
             Expanded(
               flex: 1,
               child: GestureDetector(
                 behavior: HitTestBehavior.translucent,
-                onTap: _previous,
-                onLongPressStart: (_) => _progress.stop(),
-                onLongPressEnd: (_) => _progress.forward(),
+                onTap: _typing ? _replyFocus.unfocus : _previous,
+                onLongPressStart: (_) => _hold(true),
+                onLongPressEnd: (_) => _hold(false),
+                onLongPressCancel: () => _hold(false),
               ),
             ),
             Expanded(
               flex: 2,
               child: GestureDetector(
                 behavior: HitTestBehavior.translucent,
-                onTap: _next,
-                onLongPressStart: (_) => _progress.stop(),
-                onLongPressEnd: (_) => _progress.forward(),
+                onTap: _typing ? _replyFocus.unfocus : _next,
+                onLongPressStart: (_) => _hold(true),
+                onLongPressEnd: (_) => _hold(false),
+                onLongPressCancel: () => _hold(false),
               ),
             ),
           ],
         ),
-        // Top scrim with progress bars and author.
-        Align(
-          alignment: Alignment.topCenter,
-          child: DecoratedBox(
-            decoration: const BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [Color(0x99000000), Color(0x00000000)],
+        if (replay != null) ...[
+          Positioned(
+            right: 8,
+            bottom: 120,
+            width: 90,
+            height: 320,
+            child:
+                IgnorePointer(child: FloatingReactions(controller: _reactions)),
+          ),
+          Positioned(
+            left: 12,
+            right: 110,
+            bottom: canReply ? 84 : 40,
+            child: SafeArea(
+              top: false,
+              child: AnimatedOpacity(
+                opacity: _held ? 0 : 1,
+                duration: const Duration(milliseconds: 160),
+                child: LiveChatOverlay(controller: _chat),
               ),
             ),
-            child: SafeArea(
-              bottom: false,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(10, 8, 4, 16),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Row(
-                      children: [
-                        for (var i = 0; i < _current.items.length; i++)
-                          Expanded(
-                            child: Padding(
-                              padding:
-                                  const EdgeInsets.symmetric(horizontal: 2),
-                              child: ClipRRect(
-                                borderRadius: BorderRadius.circular(2),
-                                child: i == _item
-                                    ? AnimatedBuilder(
-                                        animation: _progress,
-                                        builder: (_, __) =>
-                                            LinearProgressIndicator(
-                                          value: _progress.value,
+          ),
+        ],
+        // Top scrim with progress bars and author.
+        AnimatedOpacity(
+          opacity: _held ? 0 : 1,
+          duration: const Duration(milliseconds: 160),
+          child: Align(
+            alignment: Alignment.topCenter,
+            child: DecoratedBox(
+              decoration: const BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [Color(0x99000000), Color(0x00000000)],
+                ),
+              ),
+              child: SafeArea(
+                bottom: false,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(10, 8, 4, 16),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Row(
+                        children: [
+                          for (var i = 0; i < _current.items.length; i++)
+                            Expanded(
+                              child: Padding(
+                                padding:
+                                    const EdgeInsets.symmetric(horizontal: 2),
+                                child: ClipRRect(
+                                  borderRadius: BorderRadius.circular(2),
+                                  child: i == _item
+                                      ? AnimatedBuilder(
+                                          animation: _progress,
+                                          builder: (_, __) =>
+                                              LinearProgressIndicator(
+                                            value: _progress.value,
+                                            minHeight: 2.5,
+                                            color: Colors.white,
+                                            backgroundColor: Colors.white30,
+                                          ),
+                                        )
+                                      : LinearProgressIndicator(
+                                          value: i < _item ? 1 : 0,
                                           minHeight: 2.5,
                                           color: Colors.white,
                                           backgroundColor: Colors.white30,
                                         ),
-                                      )
-                                    : LinearProgressIndicator(
-                                        value: i < _item ? 1 : 0,
-                                        minHeight: 2.5,
-                                        color: Colors.white,
-                                        backgroundColor: Colors.white30,
-                                      ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          const SizedBox(width: 4),
+                          _StoryAvatar(actor: note.attributedTo),
+                          const SizedBox(width: 8),
+                          Flexible(
+                            child: Text(
+                              storyActorHandle(note.attributedTo),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w700,
                               ),
                             ),
                           ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    Row(
-                      children: [
-                        const SizedBox(width: 4),
-                        Flexible(
-                          child: Text(
-                            storyActorHandle(note.attributedTo),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
+                          if (published != null) ...[
+                            const SizedBox(width: 8),
+                            Text(
+                              formatTimeAgo(context, published),
+                              style: const TextStyle(color: Colors.white70),
+                            ),
+                          ],
+                          if (replay != null) ...[
+                            const SizedBox(width: 8),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 6, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: liveRed,
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                              child: Text(
+                                l.liveReplayBadge,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: 0.6,
+                                ),
+                              ),
+                            ),
+                          ],
+                          const Spacer(),
+                          if (_canPublishStories && own)
+                            IconButton(
                               color: Colors.white,
-                              fontWeight: FontWeight.w700,
+                              tooltip: l.noteDelete,
+                              onPressed: () => _delete(note),
+                              icon: const Icon(Icons.delete_outline),
+                            ),
+                          IconButton(
+                            color: Colors.white,
+                            tooltip: MaterialLocalizations.of(context)
+                                .closeButtonTooltip,
+                            onPressed: _close,
+                            icon: const Icon(Icons.close_rounded),
+                          ),
+                        ],
+                      ),
+                      if (replay != null)
+                        Padding(
+                          padding: const EdgeInsets.only(left: 4, top: 2),
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              [
+                                if (replay.title.isNotEmpty) replay.title,
+                                if (replay.parts > 1)
+                                  l.liveReplayPart(replay.part, replay.parts),
+                              ].join(' · '),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                  color: Colors.white70, fontSize: 12.5),
                             ),
                           ),
                         ),
-                        if (published != null) ...[
-                          const SizedBox(width: 8),
-                          Text(
-                            formatTimeAgo(context, published),
-                            style: const TextStyle(color: Colors.white70),
-                          ),
-                        ],
-                        const Spacer(),
-                        if (_canPublishStories && _owns(note))
-                          IconButton(
-                            color: Colors.white,
-                            tooltip: context.l10n.noteDelete,
-                            onPressed: () => _delete(note),
-                            icon: const Icon(Icons.delete_outline),
-                          ),
-                        IconButton(
-                          color: Colors.white,
-                          tooltip: MaterialLocalizations.of(context)
-                              .closeButtonTooltip,
-                          onPressed: _close,
-                          icon: const Icon(Icons.close_rounded),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+        Align(
+          alignment: Alignment.bottomCenter,
+          child: AnimatedOpacity(
+            opacity: _held ? 0 : 1,
+            duration: const Duration(milliseconds: 160),
+            child: Container(
+              width: double.infinity,
+              padding: const EdgeInsets.fromLTRB(14, 28, 10, 10),
+              decoration: const BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [Color(0x00000000), Color(0xCC000000)],
+                ),
+              ),
+              child: SafeArea(
+                top: false,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (caption.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 12, right: 4),
+                        child: Text(
+                          caption,
+                          maxLines: 5,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              color: Colors.white, fontSize: 15),
                         ),
-                      ],
-                    ),
+                      ),
+                    if (canReply) _replyBar(context, note),
                   ],
                 ),
               ),
             ),
           ),
         ),
-        if (caption.isNotEmpty)
-          Align(
-            alignment: Alignment.bottomCenter,
-            child: IgnorePointer(
-              child: Container(
-                width: double.infinity,
-                padding: const EdgeInsets.fromLTRB(18, 28, 18, 36),
-                decoration: const BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [Color(0x00000000), Color(0xCC000000)],
-                  ),
-                ),
-                child: SafeArea(
-                  top: false,
-                  child: Text(
-                    caption,
-                    maxLines: 5,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: Colors.white, fontSize: 15),
-                  ),
-                ),
+      ],
+    );
+  }
+
+  Widget _replyBar(BuildContext context, Note note) {
+    final l = context.l10n;
+    final liked = _myLike[note.id] != null;
+    return Row(
+      children: [
+        Expanded(
+          child: TextField(
+            controller: _reply,
+            focusNode: _replyFocus,
+            maxLength: 500,
+            enabled: !_sending,
+            textInputAction: TextInputAction.send,
+            onSubmitted: (_) => _sendReply(note),
+            style: const TextStyle(color: Colors.white),
+            cursorColor: Colors.white,
+            decoration: InputDecoration(
+              counterText: '',
+              isDense: true,
+              hintText: l.storyReplyTo(storyActorHandle(note.attributedTo)),
+              hintStyle: const TextStyle(color: Colors.white70),
+              contentPadding:
+                  const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(26),
+                borderSide: const BorderSide(color: Colors.white54),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(26),
+                borderSide: const BorderSide(color: Colors.white54),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(26),
+                borderSide: const BorderSide(color: Colors.white),
+              ),
+            ),
+          ),
+        ),
+        if (_typing)
+          IconButton(
+            tooltip: l.liveSend,
+            color: Colors.white,
+            onPressed: _sending ? null : () => _sendReply(note),
+            icon: const Icon(Icons.send_rounded),
+          )
+        else
+          IconButton(
+            tooltip: l.storyLike,
+            onPressed: () => _toggleLike(note),
+            icon: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 200),
+              transitionBuilder: (child, a) => ScaleTransition(
+                scale: CurvedAnimation(parent: a, curve: Curves.elasticOut),
+                child: child,
+              ),
+              child: Icon(
+                liked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+                key: ValueKey(liked),
+                color: liked ? const Color(0xFFFF3040) : Colors.white,
+                size: 28,
               ),
             ),
           ),
       ],
+    );
+  }
+}
+
+class _StoryAvatar extends StatelessWidget {
+  const _StoryAvatar({required this.actor});
+
+  final String actor;
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<ActorProfile?>(
+      future: ActorRepository.instance.getActor(actor),
+      builder: (context, snapshot) {
+        final icon = snapshot.data?.iconUrl ?? '';
+        return CircleAvatar(
+          radius: 15,
+          backgroundColor: Colors.white24,
+          backgroundImage: icon.isEmpty ? null : NetworkImage(icon),
+          child: icon.isEmpty
+              ? const Icon(Icons.person_rounded, size: 18, color: Colors.white)
+              : null,
+        );
+      },
     );
   }
 }

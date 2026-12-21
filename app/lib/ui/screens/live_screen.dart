@@ -4,6 +4,7 @@
 import '../utils/app_sheet.dart';
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:material_ui/material_ui.dart';
@@ -15,6 +16,7 @@ import '../../model/live_layout.dart';
 import '../../services/actor_repository.dart';
 import '../../services/call_ice_config.dart';
 import '../../services/call_media_policy.dart';
+import '../../services/live_replay_recorder.dart';
 import '../../services/relay_capabilities.dart';
 import '../../services/screen_share_service.dart';
 import '../../state/app_state.dart';
@@ -168,6 +170,20 @@ class _LiveScreenState extends State<LiveScreen> with BusyScreen {
   bool _rendererReady = false;
   final List<RTCIceCandidate> _pendingCandidates = [];
 
+  /// Recording kept for the story (phones only).
+  LiveReplayRecorder? _replay;
+
+  /// The broadcaster ended the live and chooses what to do with the replay.
+  bool _endPanel = false;
+  bool _broadcastStopped = false;
+  bool _publishing = false;
+  bool _published = false;
+  int _publishDone = 0;
+  int _publishTotal = 0;
+  int? _replayBytes;
+  Duration _replayLength = Duration.zero;
+  String? _replayError;
+
   @override
   void initState() {
     super.initState();
@@ -249,6 +265,20 @@ class _LiveScreenState extends State<LiveScreen> with BusyScreen {
     final started = await api.startLive(
         title: widget.title, public: widget.public, screen: widget.screen);
     _liveId = started.liveId;
+    if (LiveReplayRecorder.supported) {
+      final tracks = (screen ?? stream).getVideoTracks();
+      if (tracks.isNotEmpty) {
+        final recorder = LiveReplayRecorder(
+            liveId: _liveId, title: widget.title, videoTrack: tracks.first);
+        try {
+          await recorder.start();
+          _replay = recorder;
+        } catch (e) {
+          // The live goes on without a replay.
+          debugPrint('live replay unavailable: $e');
+        }
+      }
+    }
     final pc = await _peer();
     // Order matters: the core offers audio, the main video and then the
     // camera bubble, and libwebrtc pairs tracks with sections in order.
@@ -402,6 +432,11 @@ class _LiveScreenState extends State<LiveScreen> with BusyScreen {
         // The broadcaster's own bubble follows its fingers, not the echo.
         if (!widget.broadcasting && layout != null) _layout = layout;
         _viewers = state.viewers;
+        final replay = _replay;
+        if (replay != null) {
+          replay.peakViewers = math.max(replay.peakViewers,
+              math.max(state.viewers, state.viewerList.length));
+        }
         _viewerList = state.viewerList;
         if (widget.broadcasting) _connected = _connected || state.connected;
         _ended = ended;
@@ -415,6 +450,10 @@ class _LiveScreenState extends State<LiveScreen> with BusyScreen {
   }
 
   void _onEvent(LiveEvent e) {
+    if (const {'chat', 'reaction', 'join'}.contains(e.kind)) {
+      _replay?.add(e.kind, e.actor,
+          e.kind == 'reaction' ? (e.text ?? '❤️') : (e.text ?? ''));
+    }
     final name = _name(e.actor);
     switch (e.kind) {
       case 'chat':
@@ -455,6 +494,7 @@ class _LiveScreenState extends State<LiveScreen> with BusyScreen {
     _input.clear();
     // Shown at once; the core drops the echo of the same line.
     _chat.add(LiveChatLine(author: _name(_selfActor), text: text, self: true));
+    _replay?.add('chat', _selfActor, text);
     try {
       await _api?.sendLive(text);
     } catch (_) {}
@@ -463,6 +503,7 @@ class _LiveScreenState extends State<LiveScreen> with BusyScreen {
   Future<void> _react(String emoji) async {
     if (_ended != null) return;
     _reactions.add(emoji);
+    _replay?.add('reaction', _selfActor, emoji);
     try {
       await _api?.sendLive(emoji, reaction: true);
     } catch (_) {}
@@ -497,11 +538,106 @@ class _LiveScreenState extends State<LiveScreen> with BusyScreen {
         ),
       );
       if (ok != true || !mounted) return;
+      if (_replay != null) {
+        await _endWithReplay();
+        return;
+      }
     }
     if (!mounted) return;
     // PopScope still holds the canPop value of the last build, so maybePop
     // would be refused again and the host could never leave. Pop directly:
     // dispose() stops the broadcast and retracts the announcement.
+    setState(() => _closing = true);
+    Navigator.of(context).pop();
+  }
+
+  /// Stops the broadcast for everyone, once.
+  void _stopBroadcast() {
+    if (_broadcastStopped || !widget.broadcasting) return;
+    _broadcastStopped = true;
+    final api = _api;
+    if (api == null) return;
+    final liveId = _liveId;
+    final public = widget.public;
+    unawaited(() async {
+      try {
+        await api.stopLive();
+      } catch (_) {}
+      if (liveId.isEmpty) return;
+      try {
+        await api.retractLiveAnnouncement(liveId, public: public);
+      } catch (_) {}
+    }());
+  }
+
+  /// Ends the live but stays on screen to offer the replay for the story.
+  Future<void> _endWithReplay() async {
+    final replay = _replay;
+    if (replay == null) return;
+    _pollTimer?.cancel();
+    _stopBroadcast();
+    setState(() {
+      _endPanel = true;
+      _ended = 'ended';
+    });
+    await replay.stop();
+    final pc = _pc;
+    _pc = null;
+    if (pc != null) unawaited(pc.close().catchError((_) {}));
+    // Camera and screen capture end with the live.
+    _renderer.srcObject = null;
+    _pipRenderer.srcObject = null;
+    final stream = _localStream;
+    _localStream = null;
+    if (stream != null) unawaited(_stopStream(stream));
+    final screen = _screenStream;
+    _screenStream = null;
+    if (screen != null) {
+      unawaited(_stopStream(screen));
+      unawaited(ScreenShareService.stop());
+    }
+    final bytes = await replay.totalBytes();
+    if (!mounted) return;
+    setState(() {
+      _replayBytes = bytes;
+      _replayLength = replay.duration;
+    });
+  }
+
+  Future<void> _shareReplay() async {
+    final replay = _replay;
+    final api = _api;
+    if (replay == null || api == null || _publishing) return;
+    setState(() {
+      _publishing = true;
+      _replayError = null;
+    });
+    try {
+      await replay.publish(api, onProgress: (done, total) {
+        if (!mounted) return;
+        setState(() {
+          _publishDone = done;
+          _publishTotal = total;
+        });
+      });
+      if (!mounted) return;
+      setState(() => _published = true);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _replayError = context.l10n
+          .liveReplayFailed(e is StateError ? e.message : e.toString()));
+    } finally {
+      if (mounted) setState(() => _publishing = false);
+    }
+  }
+
+  void _leave() {
+    if (_publishing) {
+      // The upload goes on in the background.
+      _closing = true;
+      Navigator.of(context).pop();
+      return;
+    }
     setState(() => _closing = true);
     Navigator.of(context).pop();
   }
@@ -537,20 +673,15 @@ class _LiveScreenState extends State<LiveScreen> with BusyScreen {
     final api = _api;
     if (api != null) {
       if (widget.broadcasting) {
-        final liveId = _liveId;
-        final public = widget.public;
-        unawaited(() async {
-          try {
-            await api.stopLive();
-          } catch (_) {}
-          if (liveId.isEmpty) return;
-          try {
-            await api.retractLiveAnnouncement(liveId, public: public);
-          } catch (_) {}
-        }());
+        _stopBroadcast();
       } else {
         unawaited(api.leaveLive().catchError((_) {}));
       }
+    }
+    // A replay nobody chose to share does not stay on the phone.
+    final replay = _replay;
+    if (replay != null && !_publishing && !_published) {
+      unawaited(replay.discard());
     }
     final pc = _pc;
     if (pc != null) unawaited(pc.close().catchError((_) {}));
@@ -589,7 +720,7 @@ class _LiveScreenState extends State<LiveScreen> with BusyScreen {
         LiveViewer(actor: actor, name: _name(actor)),
     ];
     return PopScope(
-      canPop: _closing || !widget.broadcasting || _liveId.isEmpty,
+      canPop: _closing || !widget.broadcasting || _liveId.isEmpty || _endPanel,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) unawaited(_close());
       },
@@ -672,12 +803,15 @@ class _LiveScreenState extends State<LiveScreen> with BusyScreen {
                       ),
                     ),
                   const Spacer(),
-                  if (endedMessage != null || _error != null)
+                  if (_endPanel)
+                    _replayPanel(context)
+                  else if (endedMessage != null || _error != null)
                     _notice(endedMessage ?? _error!),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(12, 0, 110, 8),
-                    child: LiveChatOverlay(controller: _chat),
-                  ),
+                  if (!_endPanel)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 0, 110, 8),
+                      child: LiveChatOverlay(controller: _chat),
+                    ),
                   if (endedMessage == null && _error == null)
                     _composer(context),
                 ],
@@ -778,6 +912,148 @@ class _LiveScreenState extends State<LiveScreen> with BusyScreen {
               icon: const Icon(Icons.close_rounded),
             ),
         ],
+      ),
+    );
+  }
+
+  /// After the end: share the recording to the story, or let it go.
+  Widget _replayPanel(BuildContext context) {
+    final l10n = context.l10n;
+    final bytes = _replayBytes;
+    final minutes = math.max(1, (_replayLength.inSeconds / 60).ceil());
+    final megabytes =
+        bytes == null ? 0 : math.max(1, (bytes / (1024 * 1024)).round());
+    final ready = bytes != null;
+    final empty = ready && bytes == 0;
+    Widget body;
+    if (_published) {
+      body = Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.check_circle_rounded, color: Colors.white, size: 44),
+          const SizedBox(height: 10),
+          Text(l10n.liveReplaySaved,
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: Colors.white, fontSize: 16)),
+          const SizedBox(height: 16),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Colors.white,
+              foregroundColor: Colors.black,
+              minimumSize: const Size.fromHeight(48),
+            ),
+            onPressed: _leave,
+            child: Text(l10n.liveReplayDone),
+          ),
+        ],
+      );
+    } else if (_publishing) {
+      final total = math.max(1, _publishTotal);
+      body = Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(l10n.liveReplayUploading(_publishDone, _publishTotal),
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: Colors.white, fontSize: 15)),
+          const SizedBox(height: 14),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(4),
+            child: LinearProgressIndicator(
+              value: _publishTotal == 0 ? null : _publishDone / total,
+              minHeight: 6,
+              color: Colors.white,
+              backgroundColor: Colors.white24,
+            ),
+          ),
+          const SizedBox(height: 14),
+          TextButton(
+            style: TextButton.styleFrom(foregroundColor: Colors.white70),
+            onPressed: _leave,
+            child: Text(MaterialLocalizations.of(context).closeButtonLabel),
+          ),
+        ],
+      );
+    } else {
+      body = Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (!ready)
+            const Center(
+              child: Padding(
+                padding: EdgeInsets.all(8),
+                child: CircularProgressIndicator(color: Colors.white),
+              ),
+            )
+          else if (empty)
+            Text(l10n.liveReplayNoRecording,
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: Colors.white70))
+          else ...[
+            Text(l10n.liveReplayInfo(minutes, megabytes),
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: Colors.white70, height: 1.35)),
+            if (_replay?.truncated ?? false) ...[
+              const SizedBox(height: 6),
+              Text(l10n.liveReplayLimit(LiveReplayRecorder.maxLength.inMinutes),
+                  textAlign: TextAlign.center,
+                  style:
+                      const TextStyle(color: Colors.white54, fontSize: 12.5)),
+            ],
+          ],
+          if (_replayError != null) ...[
+            const SizedBox(height: 10),
+            Text(_replayError!,
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: Color(0xFFFF8A8A))),
+          ],
+          const SizedBox(height: 18),
+          if (ready && !empty)
+            FilledButton.icon(
+              style: FilledButton.styleFrom(
+                backgroundColor: Colors.white,
+                foregroundColor: Colors.black,
+                minimumSize: const Size.fromHeight(48),
+              ),
+              onPressed: _shareReplay,
+              icon: const Icon(Icons.add_circle_outline_rounded),
+              label: Text(l10n.liveReplayShare),
+            ),
+          const SizedBox(height: 6),
+          TextButton(
+            style: TextButton.styleFrom(
+              foregroundColor: Colors.white,
+              minimumSize: const Size.fromHeight(44),
+            ),
+            onPressed: ready ? _leave : null,
+            child: Text(empty ? l10n.liveReplayDone : l10n.liveReplayDiscard),
+          ),
+        ],
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.all(16),
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
+        decoration: BoxDecoration(
+          color: const Color(0xE6121212),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: Colors.white12),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(l10n.liveEndedTitle,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 19,
+                    fontWeight: FontWeight.w700)),
+            const SizedBox(height: 12),
+            body,
+          ],
+        ),
       ),
     );
   }
