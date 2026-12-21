@@ -12,7 +12,7 @@ import 'package:media_kit_video/media_kit_video.dart';
 
 import 'package:visibility_detector/visibility_detector.dart';
 
-import '../../l10n/l10n_ext.dart';
+import '../../l10n/gen/app_localizations.dart';
 import 'live/media_stats.dart';
 
 /// Inline video player used by feed, chat and the full-screen viewer.
@@ -509,7 +509,9 @@ class _FediMediaPlayerState extends State<FediMediaPlayer> {
                     const Spacer(),
                     _iconButton(
                       Icons.query_stats_rounded,
-                      context.l10n.statsTitle,
+                      // The player is also mounted outside the localized app
+                      // (tests, embedded views): fall back to English.
+                      AppLocalizations.of(context)?.statsTitle ?? 'Stats',
                       () => setState(() => _statsVisible = !_statsVisible),
                     ),
                     _qualityMenu(),
