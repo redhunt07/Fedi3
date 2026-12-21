@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import '../utils/app_sheet.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/l10n_ext.dart';
@@ -321,7 +322,7 @@ class UiSettingsScreen extends StatelessWidget {
       '0x${argb.toRadixString(16).padLeft(8, '0').toUpperCase()}';
 
   Future<void> _pickLocale(BuildContext context, UiPrefs prefs) async {
-    final value = await showModalBottomSheet<String>(
+    final value = await showAppSheet<String>(
       context: context,
       builder: (context) => SafeArea(
         child: ListView(
@@ -346,7 +347,7 @@ class UiSettingsScreen extends StatelessWidget {
   }
 
   Future<void> _pickTheme(BuildContext context, UiPrefs prefs) async {
-    final value = await showModalBottomSheet<UiThemeMode>(
+    final value = await showAppSheet<UiThemeMode>(
       context: context,
       builder: (context) => SafeArea(
         child: ListView(
@@ -370,7 +371,7 @@ class UiSettingsScreen extends StatelessWidget {
   }
 
   Future<void> _pickDensity(BuildContext context, UiPrefs prefs) async {
-    final value = await showModalBottomSheet<UiDensity>(
+    final value = await showAppSheet<UiDensity>(
       context: context,
       builder: (context) => SafeArea(
         child: ListView(
@@ -399,7 +400,7 @@ class UiSettingsScreen extends StatelessWidget {
       0xFFFFC542,
       0xFF00A2FF,
     ];
-    final value = await showModalBottomSheet<int>(
+    final value = await showAppSheet<int>(
       context: context,
       builder: (context) => SafeArea(
         child: Padding(

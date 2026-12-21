@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import '../../utils/app_sheet.dart';
 import 'dart:async';
 import 'dart:math';
 
@@ -305,7 +306,7 @@ class LiveViewersPill extends StatelessWidget {
 }
 
 Future<void> showLiveViewers(BuildContext context, List<LiveViewer> viewers) {
-  return showModalBottomSheet<void>(
+  return showAppSheet<void>(
     context: context,
     showDragHandle: true,
     builder: (context) => SafeArea(

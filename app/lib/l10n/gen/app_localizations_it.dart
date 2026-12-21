@@ -48,6 +48,18 @@ class AppLocalizationsIt extends AppLocalizations {
       'Video pubblico. I reel restano disponibili fino alla rimozione.';
 
   @override
+  String get visualPickGallery => 'Galleria';
+
+  @override
+  String get visualRecordVideo => 'Registra video';
+
+  @override
+  String get visualPickStoryHint => 'Scegli una foto o un video';
+
+  @override
+  String get visualPickReelHint => 'Scegli un video';
+
+  @override
   String get visualCaption => 'Didascalia (facoltativa)';
 
   @override

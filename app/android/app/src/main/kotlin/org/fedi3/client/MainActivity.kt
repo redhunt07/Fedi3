@@ -31,6 +31,8 @@ class MainActivity : FlutterActivity() {
                         ScreenShareService.start(this)
                         result.success(true)
                     }
+                    "isScreenShareReady" ->
+                        result.success(ScreenShareService.projectionReady)
                     "stopScreenShare" -> {
                         ScreenShareService.stop(this)
                         result.success(true)

@@ -1,3 +1,4 @@
+import '../utils/app_sheet.dart';
 import '../../services/app_activity.dart';
 /*
  * SPDX-FileCopyrightText: 2026 RedHunt07 - FEDI3 Project
@@ -1275,7 +1276,7 @@ class _TimelineListState extends State<_TimelineList>
   }
 
   void _showFilters(BuildContext context) {
-    showModalBottomSheet(
+    showAppSheet(
       context: context,
       builder: (context) {
         return SafeArea(

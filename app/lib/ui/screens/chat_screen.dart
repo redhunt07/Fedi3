@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import '../utils/app_sheet.dart';
 import 'dart:async';
 import 'dart:math' as math;
 import '../utils/visible_polling.dart';
@@ -676,7 +677,7 @@ class _ChatScreenState extends State<ChatScreen> with VisiblePolling {
 
   Future<void> _showThreadMenu(ChatThreadItem thread, bool pinned) async {
     final isGroup = thread.kind == 'group';
-    final action = await showModalBottomSheet<String>(
+    final action = await showAppSheet<String>(
       context: context,
       backgroundColor: Theme.of(context).colorScheme.surface,
       showDragHandle: true,

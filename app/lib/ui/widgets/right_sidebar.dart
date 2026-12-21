@@ -178,65 +178,22 @@ class _RightSidebarState extends State<RightSidebar> with VisiblePolling {
       builder: (context, _) {
         final cfg = widget.appState.config;
         final lastSeen = widget.appState.prefs.lastNotificationsSeenMs;
-        final api = cfg == null ? null : CoreApi(config: cfg);
         _ensureDraft(cfg);
 
         return ListView(
           padding: const EdgeInsets.fromLTRB(UiTokens.padCard, UiTokens.padCard,
               UiTokens.padScreen, UiTokens.padCard),
           children: [
-            if (cfg != null) ...[
+            if (cfg != null && _draft != null) ...[
               Card(
                 child: Padding(
                   padding: const EdgeInsets.all(UiTokens.padCard),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      // A prompt that looks like a text field: one obvious
-                      // way to start a post, without repeating the sidebar's
-                      // "Write a post" button.
-                      Semantics(
-                        button: true,
-                        label: context.l10n.composeExpand,
-                        child: InkWell(
-                          borderRadius:
-                              BorderRadius.circular(UiTokens.radiusInput),
-                          onTap:
-                              api == null ? null : () => _openComposer(context),
-                          child: Row(
-                            children: [
-                              _ComposeAvatar(iconUrl: cfg.iconUrl, size: 40),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 14, vertical: 11),
-                                  decoration: BoxDecoration(
-                                    color: Theme.of(context)
-                                        .colorScheme
-                                        .surfaceContainerHighest,
-                                    borderRadius: BorderRadius.circular(
-                                        UiTokens.radiusPill),
-                                  ),
-                                  child: Text(
-                                    context.l10n.composeQuickHint,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      color: Theme.of(context)
-                                          .colorScheme
-                                          .onSurfaceVariant,
-                                      fontSize: 13.5,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
+                      // The sidebar's "Write a post" button is the one way
+                      // to start a post; this card only resumes a draft.
                       if (_draft != null) ...[
-                        const SizedBox(height: UiTokens.gapMd),
                         Container(
                           padding: const EdgeInsets.symmetric(
                               horizontal: 10, vertical: 8),
@@ -470,14 +427,6 @@ class _RightSidebarState extends State<RightSidebar> with VisiblePolling {
     if (raw.isEmpty) return '';
     final parsed = Uri.tryParse(raw);
     return parsed?.host.isNotEmpty == true ? parsed!.host : raw;
-  }
-
-  void _openComposer(BuildContext context) {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => ComposeScreen(appState: widget.appState),
-      ),
-    );
   }
 
   void _ensureDraft(config) {

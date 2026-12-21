@@ -178,8 +178,12 @@ class _ComposeScreenState extends State<ComposeScreen> {
                       controller: _text,
                       hintText: context.l10n.composeWhatsHappening,
                       enabled: widget.appState.isRunning,
-                      onEmoji: () => EmojiPicker.show(context,
-                          prefs: widget.appState.prefs),
+                      onEmoji: () async {
+                        final picked = await EmojiPicker.show(context,
+                            prefs: widget.appState.prefs);
+                        if (picked != null) await EmojiRecentStore.add(picked);
+                        return picked;
+                      },
                       onMedia: widget.appState.isRunning ? _pickFiles : null,
                     ),
                     if (_draftStatus != null) ...[
@@ -199,17 +203,8 @@ class _ComposeScreenState extends State<ComposeScreen> {
                       spacing: 10,
                       runSpacing: 10,
                       children: [
-                        OutlinedButton.icon(
-                          onPressed: () async {
-                            final picked = await EmojiPicker.show(context,
-                                prefs: widget.appState.prefs);
-                            if (picked == null) return;
-                            _insertEmoji(_text, picked);
-                            await EmojiRecentStore.add(picked);
-                          },
-                          icon: const Icon(Icons.emoji_emotions_outlined),
-                          label: Text(context.l10n.composeEmojiButton),
-                        ),
+                        // Emoji and media live in the editor toolbar; the
+                        // row below only holds post options.
                         FilterChip(
                           label: Text(context.l10n.composeContentWarningTitle),
                           selected: _cwEnabled,
@@ -218,14 +213,16 @@ class _ComposeScreenState extends State<ComposeScreen> {
                             _scheduleDraftSave();
                           },
                         ),
-                        FilterChip(
-                          label: Text(context.l10n.composeSensitiveMediaTitle),
-                          selected: _sensitive,
-                          onSelected: (v) {
-                            setState(() => _sensitive = v);
-                            _scheduleDraftSave();
-                          },
-                        ),
+                        if (_media.isNotEmpty || _sensitive)
+                          FilterChip(
+                            label:
+                                Text(context.l10n.composeSensitiveMediaTitle),
+                            selected: _sensitive,
+                            onSelected: (v) {
+                              setState(() => _sensitive = v);
+                              _scheduleDraftSave();
+                            },
+                          ),
                         PopupMenuButton<String>(
                           tooltip: context.l10n.composeVisibilityTitle,
                           onSelected: (v) {
@@ -250,14 +247,25 @@ class _ComposeScreenState extends State<ComposeScreen> {
                                 child:
                                     Text(context.l10n.composeVisibilityDirect)),
                           ],
-                          icon: Icon(
-                            _visibility == 'public'
-                                ? Icons.public
-                                : _visibility == 'home'
-                                    ? Icons.home_outlined
-                                    : _visibility == 'direct'
-                                        ? Icons.mail_outline
-                                        : Icons.lock_outline,
+                          // A labelled chip: a bare globe did not say what it
+                          // changes.
+                          child: Chip(
+                            avatar: Icon(
+                              _visibility == 'public'
+                                  ? Icons.public
+                                  : _visibility == 'home'
+                                      ? Icons.home_outlined
+                                      : _visibility == 'direct'
+                                          ? Icons.mail_outline
+                                          : Icons.lock_outline,
+                              size: 18,
+                            ),
+                            label: Text(switch (_visibility) {
+                              'public' => context.l10n.composeVisibilityPublic,
+                              'home' => context.l10n.composeVisibilityHome,
+                              'direct' => context.l10n.composeVisibilityDirect,
+                              _ => context.l10n.composeVisibilityFollowers,
+                            }),
                           ),
                         ),
                         OutlinedButton.icon(
@@ -287,75 +295,79 @@ class _ComposeScreenState extends State<ComposeScreen> {
                         onChanged: _scheduleDraftSave,
                       ),
                     ],
-                    const SizedBox(height: 10),
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: Theme.of(context)
-                            .colorScheme
-                            .surfaceContainerHighest
-                            .withAlpha(120),
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(
-                          color: _dragging
-                              ? Theme.of(context).colorScheme.primary
-                              : Theme.of(context).colorScheme.outlineVariant,
-                          width: _dragging ? 1.6 : 1,
+                    // Phones have no drag and drop and the editor toolbar
+                    // already attaches media: the drop zone is desktop only.
+                    if (!(Platform.isAndroid || Platform.isIOS)) ...[
+                      const SizedBox(height: 10),
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: Theme.of(context)
+                              .colorScheme
+                              .surfaceContainerHighest
+                              .withAlpha(120),
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(
+                            color: _dragging
+                                ? Theme.of(context).colorScheme.primary
+                                : Theme.of(context).colorScheme.outlineVariant,
+                            width: _dragging ? 1.6 : 1,
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            Container(
+                              width: 42,
+                              height: 42,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .primary
+                                    .withAlpha(22),
+                              ),
+                              child: Icon(
+                                _dragging
+                                    ? Icons.file_download_rounded
+                                    : Icons.cloud_upload_outlined,
+                                color: Theme.of(context).colorScheme.primary,
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    _mediaTitle(context),
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.w700,
+                                        fontSize: 13),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    _mediaHint(context),
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .onSurfaceVariant,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            OutlinedButton.icon(
+                              onPressed: _posting ? null : _pickFiles,
+                              icon: const Icon(Icons.attach_file_rounded,
+                                  size: 16),
+                              label: Text(context.l10n.composeChooseFiles),
+                            ),
+                          ],
                         ),
                       ),
-                      child: Row(
-                        children: [
-                          Container(
-                            width: 42,
-                            height: 42,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: Theme.of(context)
-                                  .colorScheme
-                                  .primary
-                                  .withAlpha(22),
-                            ),
-                            child: Icon(
-                              _dragging
-                                  ? Icons.file_download_rounded
-                                  : Icons.cloud_upload_outlined,
-                              color: Theme.of(context).colorScheme.primary,
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  _mediaTitle(context),
-                                  style: const TextStyle(
-                                      fontWeight: FontWeight.w700,
-                                      fontSize: 13),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  _mediaHint(context),
-                                  style: TextStyle(
-                                    fontSize: 11.5,
-                                    color: Theme.of(context)
-                                        .colorScheme
-                                        .onSurfaceVariant,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          OutlinedButton.icon(
-                            onPressed: _posting ? null : _pickFiles,
-                            icon:
-                                const Icon(Icons.attach_file_rounded, size: 16),
-                            label: Text(context.l10n.composeChooseFiles),
-                          ),
-                        ],
-                      ),
-                    ),
+                    ],
                     const SizedBox(height: 12),
                     if (_status != null)
                       Text(
@@ -639,20 +651,6 @@ class _ComposeScreenState extends State<ComposeScreen> {
     final tmp = _media[a];
     _media[a] = _media[b];
     _media[b] = tmp;
-  }
-
-  void _insertEmoji(TextEditingController ctrl, String emoji) {
-    final value = ctrl.value;
-    final selection = value.selection;
-    final text = value.text;
-    final start = selection.start >= 0 ? selection.start : text.length;
-    final end = selection.end >= 0 ? selection.end : text.length;
-    final next = text.replaceRange(start, end, emoji);
-    ctrl.value = TextEditingValue(
-      text: next,
-      selection: TextSelection.collapsed(offset: start + emoji.length),
-    );
-    _scheduleDraftSave();
   }
 }
 

@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import '../utils/app_sheet.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../model/note_models.dart';
@@ -35,7 +36,7 @@ class ReactionPicker extends StatefulWidget {
     required List<NoteEmoji> noteEmojis,
     required UiPrefs prefs,
   }) async {
-    final res = await showModalBottomSheet<ReactionPickerResult>(
+    final res = await showAppSheet<ReactionPickerResult>(
       context: context,
       isScrollControlled: true,
       builder: (context) => SafeArea(

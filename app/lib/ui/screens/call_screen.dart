@@ -1181,7 +1181,7 @@ class _CallScreenState extends State<CallScreen> with BusyScreen {
     try {
       // Android needs the mediaProjection foreground service before the
       // projection is created, otherwise getDisplayMedia kills the process.
-      await ScreenShareService.start();
+      if (!await ScreenShareService.prepare()) return;
       final stream = await navigator.mediaDevices.getDisplayMedia({
         'video': true,
         'audio': true,

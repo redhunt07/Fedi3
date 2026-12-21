@@ -48,7 +48,10 @@ class _VisualFeedScreenState extends State<VisualFeedScreen> {
   @override
   void initState() {
     super.initState();
-    _load(reset: true);
+    // _load reads localizations, which are not available inside initState.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _load(reset: true);
+    });
     _expiryTimer = Timer.periodic(const Duration(seconds: 15), (_) {
       if (mounted) setState(() {});
     });
@@ -482,7 +485,9 @@ class _VisualViewerState extends State<_VisualViewer> with BusyScreen {
                     child: IgnorePointer(
                       child: Container(
                         width: double.infinity,
-                        padding: const EdgeInsets.fromLTRB(16, 10, 16, 72),
+                        // Edge to edge: keep the caption above the navigation bar.
+                        padding: EdgeInsets.fromLTRB(16, 10, 16,
+                            72 + MediaQuery.viewPaddingOf(context).bottom),
                         decoration: const BoxDecoration(
                             gradient: LinearGradient(
                           begin: Alignment.topCenter,
@@ -510,7 +515,7 @@ class _VisualViewerState extends State<_VisualViewer> with BusyScreen {
                   if (!story)
                     Positioned(
                       right: 8,
-                      bottom: 84,
+                      bottom: 84 + MediaQuery.viewPaddingOf(context).bottom,
                       child: _ReelActions(
                         liked: _liked.contains(note.id),
                         onLike: () => _like(note),
@@ -695,49 +700,124 @@ class _VisualComposerState extends State<VisualComposer> with BusyScreen {
   @override
   Widget build(BuildContext context) {
     final l = context.l10n;
+    final scheme = Theme.of(context).colorScheme;
+    final file = _file;
+    final mime =
+        file == null ? '' : (lookupMimeType(file.name) ?? file.mimeType ?? '');
     return PopScope(
       canPop: !_busy,
       child: Scaffold(
-        appBar:
-            AppBar(title: Text(_story ? l.visualNewStory : l.visualNewReel)),
+        appBar: AppBar(
+          title: Text(_story ? l.visualNewStory : l.visualNewReel),
+          actions: [
+            // Same place as the post composer: one publish button, always
+            // visible above the keyboard.
+            Padding(
+              padding: const EdgeInsets.only(right: 12),
+              child: FilledButton.icon(
+                onPressed: _busy || file == null ? null : _publish,
+                style: FilledButton.styleFrom(
+                    minimumSize: const Size(0, 40),
+                    padding: const EdgeInsets.symmetric(horizontal: 18)),
+                icon: const Icon(Icons.send_rounded, size: 18),
+                label: Text(l.composePost),
+              ),
+            ),
+          ],
+        ),
         body: ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            Text(_story ? l.visualStoryPublicHint : l.visualReelPublicHint),
-            const SizedBox(height: 16),
-            OutlinedButton.icon(
-                onPressed: _busy ? null : () => _pick(),
-                icon: const Icon(Icons.photo_library_outlined),
-                label: Text(l.composeAddMedia)),
-            OutlinedButton.icon(
-                onPressed: _busy ? null : () => _pick(camera: true),
-                icon: const Icon(Icons.videocam_outlined),
-                label: Text(l.chatVideoNote)),
-            if (_file != null)
-              ListTile(
-                leading: const Icon(Icons.attachment),
-                title: Text(_file!.name),
-                subtitle: Text(lookupMimeType(_file!.name) ?? ''),
+            Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 420),
+                child: AspectRatio(
+                  aspectRatio: 9 / 16,
+                  child: Material(
+                    color: scheme.surfaceContainerHighest,
+                    clipBehavior: Clip.antiAlias,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(20),
+                      side: BorderSide(color: scheme.outlineVariant),
+                    ),
+                    child: InkWell(
+                      onTap: _busy ? null : () => _pick(),
+                      child: file != null && mime.startsWith('image/')
+                          ? Image.file(File(file.path), fit: BoxFit.cover)
+                          : Padding(
+                              padding: const EdgeInsets.all(20),
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(
+                                    file == null
+                                        ? Icons.add_photo_alternate_outlined
+                                        : Icons.movie_outlined,
+                                    size: 48,
+                                    color: scheme.primary,
+                                  ),
+                                  const SizedBox(height: 12),
+                                  Text(
+                                    file?.name ??
+                                        (_story
+                                            ? l.visualPickStoryHint
+                                            : l.visualPickReelHint),
+                                    textAlign: TextAlign.center,
+                                    maxLines: 3,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ],
+                              ),
+                            ),
+                    ),
+                  ),
+                ),
               ),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                      onPressed: _busy ? null : () => _pick(),
+                      icon: const Icon(Icons.photo_library_outlined),
+                      label: Text(l.visualPickGallery)),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: OutlinedButton.icon(
+                      onPressed: _busy ? null : () => _pick(camera: true),
+                      icon: const Icon(Icons.videocam_outlined),
+                      label: Text(l.visualRecordVideo)),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
             TextField(
                 controller: _caption,
                 enabled: !_busy,
+                minLines: 1,
                 maxLines: 4,
                 decoration: InputDecoration(labelText: l.visualCaption)),
             SwitchListTile(
+                contentPadding: EdgeInsets.zero,
                 value: _sensitive,
                 onChanged: _busy
                     ? null
                     : (value) => setState(() => _sensitive = value),
                 title: Text(l.composeSensitiveMediaTitle)),
-            if (_error != null)
-              Text(_error!,
-                  style: TextStyle(color: Theme.of(context).colorScheme.error)),
-            if (_busy) const LinearProgressIndicator(),
-            const SizedBox(height: 12),
-            FilledButton(
-                onPressed: _busy || _file == null ? null : _publish,
-                child: Text(l.composePost)),
+            Text(
+              _story ? l.visualStoryPublicHint : l.visualReelPublicHint,
+              style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12.5),
+            ),
+            if (_error != null) ...[
+              const SizedBox(height: 8),
+              Text(_error!, style: TextStyle(color: scheme.error)),
+            ],
+            if (_busy) ...[
+              const SizedBox(height: 12),
+              const LinearProgressIndicator(),
+            ],
           ],
         ),
       ),

@@ -63,6 +63,7 @@ class ScreenShareService : Service() {
             .setContentIntent(openApp)
             .build()
         typeAttempts = 0
+        projectionReady = false
         startOrRetry(notification)
         return START_NOT_STICKY
     }
@@ -80,6 +81,7 @@ class ScreenShareService : Service() {
     private fun startOrRetry(notification: Notification) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
             startForeground(NOTIFICATION_ID, notification)
+            projectionReady = true
             return
         }
         try {
@@ -88,6 +90,7 @@ class ScreenShareService : Service() {
                 notification,
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
             )
+            projectionReady = true
         } catch (e: SecurityException) {
             // Type 0 is prohibited on Android 14+, so fall back to a declared
             // type that needs no projection app-op. The retry upgrades the
@@ -104,6 +107,7 @@ class ScreenShareService : Service() {
     }
 
     override fun onDestroy() {
+        projectionReady = false
         handler.removeCallbacksAndMessages(null)
         super.onDestroy()
     }
@@ -111,6 +115,16 @@ class ScreenShareService : Service() {
     companion object {
         private const val CHANNEL_ID = "fedi3_screenshare"
         private const val NOTIFICATION_ID = 1004
+
+        /**
+         * True once the service runs as a mediaProjection foreground service.
+         * The app waits for it after the user's consent and before creating
+         * the projection: creating it earlier throws a SecurityException that
+         * kills the process.
+         */
+        @Volatile
+        var projectionReady = false
+            private set
 
         fun start(context: Context) {
             val intent = Intent(context, ScreenShareService::class.java)
