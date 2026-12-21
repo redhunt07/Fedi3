@@ -211,3 +211,33 @@ impl Db {
         }
     }
 }
+
+impl Db {
+    pub(super) fn defer_spool_dispatch(&self, id: i64) -> Result<()> {
+        let next = now_ms().saturating_add(3_600_000);
+        let sql="UPDATE inbox_spool_delivery SET next_attempt_ms=?2,last_error='recipient_requires_spool_dispatch_v2' WHERE id=?1 AND delivered_at_ms IS NULL";
+        match self.driver {
+            DbDriver::Sqlite => {
+                self.open_sqlite_conn()?.execute(sql, params![id, next])?;
+            }
+            DbDriver::Postgres => {
+                self.open_pg_conn()?
+                    .execute(&sql.replace('?', "$"), &[&id, &next])?;
+            }
+        }
+        Ok(())
+    }
+    pub(super) fn rearm_spool_dispatch(&self, user: &str) -> Result<()> {
+        let sql="UPDATE inbox_spool_delivery SET next_attempt_ms=0 WHERE id IN (SELECT id FROM inbox_spool WHERE username=?1 AND path IN ('/_fedi3/chat/inbox','/_fedi3/spool/envelope')) AND delivered_at_ms IS NULL AND (last_error='recipient_requires_spool_dispatch_v2' OR last_status=401)";
+        match self.driver {
+            DbDriver::Sqlite => {
+                self.open_sqlite_conn()?.execute(sql, [user])?;
+            }
+            DbDriver::Postgres => {
+                self.open_pg_conn()?
+                    .execute(&sql.replace('?', "$"), &[&user])?;
+            }
+        }
+        Ok(())
+    }
+}

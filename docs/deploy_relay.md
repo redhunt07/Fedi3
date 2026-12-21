@@ -184,7 +184,14 @@ with a retryable failure instead of evicting accepted messages. Existing queues
 above the configured limit are retained. `FEDI3_RELAY_SPOOL_TTL_SECS` remains a
 legacy configuration key; it does not expire accepted inbox messages.
 
-Each connected user gets bounded replay batches on reconnect and every 15 seconds.
+Replay starts on authenticated client demand; the relay does not scan all queues.
+New cores advertise `X-Fedi3-Spool-Envelope: 2` during authenticated tunnel setup
+and immediately POST `/_fedi3/spool/pull` with their user and tunnel nonce.
+Replies contain pending counts only; delivery uses that exact tunnel, including
+when another paired device connected later. At most ten originals per batch,
+one batch per connection every 15 seconds; empty queues request a 60-second pause.
+Older clients use their existing authenticated chat-spool GET as a compatibility
+trigger. Merely opening a socket does not start inbox replay.
 A rejection defers that item with exponential backoff (15 seconds for transient
 failures, 5 minutes for other 4xx responses, up to 1 hour) while subsequent items
 can proceed. Replay never enqueues another copy of itself. Stored bytes, original
@@ -209,3 +216,17 @@ backup or the preservation guard existed.
 
 Legacy core responses with HTTP 200 and body `undecryptable` are retained as
 pending failures, never counted as completed deliveries.
+
+The updated core dispatches decrypted transport envelopes to the original public
+AP inbox, chat inbox or bounded nested spool handler. AP signatures, digests and
+date checks and chat signature/AEAD checks remain mandatory. No internal endpoint
+is reachable through spool dispatch. Old cores route encrypted chat to AP and may
+return 401: these incompatible requests are parked, not dropped, until a core
+advertises dispatch v2 and explicitly requests recovery. Genuine authentication
+failures remain failures; the relay never rewrites dates or signatures to clear them.
+Safe error categories distinguish digest, date and signature-related 401 without
+storing raw response bodies. This protocol needs the corrected core for encrypted
+chat recovery; a relay update cannot change software already installed on devices.
+
+Subsequent client pulls use the existing power-aware wait: at least 60 seconds
+in background and 120 seconds in doze, while the initial request stays immediate.
