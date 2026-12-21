@@ -995,10 +995,10 @@ fn run_core(
             ice_servers: conference_ice,
             bind_addrs: vec!["0.0.0.0:0".to_string()],
         };
-        let live = Arc::new(crate::live::LiveManager::new(
-            conference_actor.clone(),
-            sfu_cfg.clone(),
-        ));
+        let live = Arc::new(
+            crate::live::LiveManager::new(conference_actor.clone(), sfu_cfg.clone())
+                .with_replay_dir(data_dir.join("live-replay")),
+        );
         let conference = Arc::new(crate::conference::ConferenceManager::new(
             conference_actor,
             sfu_cfg,

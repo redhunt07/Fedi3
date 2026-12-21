@@ -200,6 +200,78 @@ abstract class AppLocalizations {
   /// **'Caption (optional)'**
   String get visualCaption;
 
+  /// No description provided for @visualCameraDenied.
+  ///
+  /// In en, this message translates to:
+  /// **'Allow camera and microphone access in the system settings to shoot here.'**
+  String get visualCameraDenied;
+
+  /// No description provided for @visualCameraUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Camera not available. You can still pick from the gallery.'**
+  String get visualCameraUnavailable;
+
+  /// No description provided for @visualCameraRetry.
+  ///
+  /// In en, this message translates to:
+  /// **'Try again'**
+  String get visualCameraRetry;
+
+  /// No description provided for @visualFlash.
+  ///
+  /// In en, this message translates to:
+  /// **'Flash'**
+  String get visualFlash;
+
+  /// No description provided for @visualFlipCamera.
+  ///
+  /// In en, this message translates to:
+  /// **'Switch camera'**
+  String get visualFlipCamera;
+
+  /// No description provided for @visualShutterHintStory.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap for a photo, hold for a video'**
+  String get visualShutterHintStory;
+
+  /// No description provided for @visualShutterHintReel.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap or hold to record'**
+  String get visualShutterHintReel;
+
+  /// No description provided for @visualRetake.
+  ///
+  /// In en, this message translates to:
+  /// **'Retake'**
+  String get visualRetake;
+
+  /// No description provided for @visualShareStory.
+  ///
+  /// In en, this message translates to:
+  /// **'Your story'**
+  String get visualShareStory;
+
+  /// No description provided for @visualShareReel.
+  ///
+  /// In en, this message translates to:
+  /// **'Share'**
+  String get visualShareReel;
+
+  /// No description provided for @visualStopRecording.
+  ///
+  /// In en, this message translates to:
+  /// **'Stop recording'**
+  String get visualStopRecording;
+
+  /// No description provided for @visualTakePhoto.
+  ///
+  /// In en, this message translates to:
+  /// **'Take photo'**
+  String get visualTakePhoto;
+
   /// No description provided for @appTitle.
   ///
   /// In en, this message translates to:
@@ -5359,6 +5431,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'LIVE'**
   String get liveBadge;
+
+  /// No description provided for @liveYourLive.
+  ///
+  /// In en, this message translates to:
+  /// **'Your live'**
+  String get liveYourLive;
+
+  /// No description provided for @liveOwnOtherDevice.
+  ///
+  /// In en, this message translates to:
+  /// **'You\'re live from another device. To watch it, use another account that follows you.'**
+  String get liveOwnOtherDevice;
 
   /// No description provided for @liveTitleHint.
   ///

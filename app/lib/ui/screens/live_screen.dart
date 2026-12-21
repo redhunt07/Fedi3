@@ -16,7 +16,7 @@ import '../../model/live_layout.dart';
 import '../../services/actor_repository.dart';
 import '../../services/call_ice_config.dart';
 import '../../services/call_media_policy.dart';
-import '../../services/live_replay_recorder.dart';
+import '../../services/live_replay_service.dart';
 import '../../services/relay_capabilities.dart';
 import '../../services/screen_share_service.dart';
 import '../../state/app_state.dart';
@@ -170,8 +170,8 @@ class _LiveScreenState extends State<LiveScreen> with BusyScreen {
   bool _rendererReady = false;
   final List<RTCIceCandidate> _pendingCandidates = [];
 
-  /// Recording kept for the story (phones only).
-  LiveReplayRecorder? _replay;
+  /// The recording the core kept of this live, offered for the story.
+  LiveReplaySummary? _replay;
 
   /// The broadcaster ended the live and chooses what to do with the replay.
   bool _endPanel = false;
@@ -180,8 +180,6 @@ class _LiveScreenState extends State<LiveScreen> with BusyScreen {
   bool _published = false;
   int _publishDone = 0;
   int _publishTotal = 0;
-  int? _replayBytes;
-  Duration _replayLength = Duration.zero;
   String? _replayError;
 
   @override
@@ -265,20 +263,6 @@ class _LiveScreenState extends State<LiveScreen> with BusyScreen {
     final started = await api.startLive(
         title: widget.title, public: widget.public, screen: widget.screen);
     _liveId = started.liveId;
-    if (LiveReplayRecorder.supported) {
-      final tracks = (screen ?? stream).getVideoTracks();
-      if (tracks.isNotEmpty) {
-        final recorder = LiveReplayRecorder(
-            liveId: _liveId, title: widget.title, videoTrack: tracks.first);
-        try {
-          await recorder.start();
-          _replay = recorder;
-        } catch (e) {
-          // The live goes on without a replay.
-          debugPrint('live replay unavailable: $e');
-        }
-      }
-    }
     final pc = await _peer();
     // Order matters: the core offers audio, the main video and then the
     // camera bubble, and libwebrtc pairs tracks with sections in order.
@@ -432,11 +416,6 @@ class _LiveScreenState extends State<LiveScreen> with BusyScreen {
         // The broadcaster's own bubble follows its fingers, not the echo.
         if (!widget.broadcasting && layout != null) _layout = layout;
         _viewers = state.viewers;
-        final replay = _replay;
-        if (replay != null) {
-          replay.peakViewers = math.max(replay.peakViewers,
-              math.max(state.viewers, state.viewerList.length));
-        }
         _viewerList = state.viewerList;
         if (widget.broadcasting) _connected = _connected || state.connected;
         _ended = ended;
@@ -450,10 +429,6 @@ class _LiveScreenState extends State<LiveScreen> with BusyScreen {
   }
 
   void _onEvent(LiveEvent e) {
-    if (const {'chat', 'reaction', 'join'}.contains(e.kind)) {
-      _replay?.add(e.kind, e.actor,
-          e.kind == 'reaction' ? (e.text ?? '❤️') : (e.text ?? ''));
-    }
     final name = _name(e.actor);
     switch (e.kind) {
       case 'chat':
@@ -494,7 +469,6 @@ class _LiveScreenState extends State<LiveScreen> with BusyScreen {
     _input.clear();
     // Shown at once; the core drops the echo of the same line.
     _chat.add(LiveChatLine(author: _name(_selfActor), text: text, self: true));
-    _replay?.add('chat', _selfActor, text);
     try {
       await _api?.sendLive(text);
     } catch (_) {}
@@ -503,7 +477,7 @@ class _LiveScreenState extends State<LiveScreen> with BusyScreen {
   Future<void> _react(String emoji) async {
     if (_ended != null) return;
     _reactions.add(emoji);
-    _replay?.add('reaction', _selfActor, emoji);
+
     try {
       await _api?.sendLive(emoji, reaction: true);
     } catch (_) {}
@@ -538,10 +512,8 @@ class _LiveScreenState extends State<LiveScreen> with BusyScreen {
         ),
       );
       if (ok != true || !mounted) return;
-      if (_replay != null) {
-        await _endWithReplay();
-        return;
-      }
+      await _endWithReplay();
+      return;
     }
     if (!mounted) return;
     // PopScope still holds the canPop value of the last build, so maybePop
@@ -551,36 +523,32 @@ class _LiveScreenState extends State<LiveScreen> with BusyScreen {
     Navigator.of(context).pop();
   }
 
-  /// Stops the broadcast for everyone, once.
-  void _stopBroadcast() {
+  /// Stops the broadcast for everyone, once. Completes when the core has
+  /// stopped it (and closed its recording).
+  Future<void> _stopBroadcast() async {
     if (_broadcastStopped || !widget.broadcasting) return;
     _broadcastStopped = true;
     final api = _api;
     if (api == null) return;
     final liveId = _liveId;
     final public = widget.public;
-    unawaited(() async {
-      try {
-        await api.stopLive();
-      } catch (_) {}
-      if (liveId.isEmpty) return;
-      try {
-        await api.retractLiveAnnouncement(liveId, public: public);
-      } catch (_) {}
-    }());
+    try {
+      await api.stopLive();
+    } catch (_) {}
+    if (liveId.isEmpty) return;
+    // Followers stop seeing the live in the tray; nobody waits for it.
+    unawaited(api
+        .retractLiveAnnouncement(liveId, public: public)
+        .catchError((Object _) {}));
   }
 
-  /// Ends the live but stays on screen to offer the replay for the story.
+  /// Ends the live but stays on screen to offer its recording for the story.
   Future<void> _endWithReplay() async {
-    final replay = _replay;
-    if (replay == null) return;
     _pollTimer?.cancel();
-    _stopBroadcast();
     setState(() {
       _endPanel = true;
       _ended = 'ended';
     });
-    await replay.stop();
     final pc = _pc;
     _pc = null;
     if (pc != null) unawaited(pc.close().catchError((_) {}));
@@ -596,12 +564,22 @@ class _LiveScreenState extends State<LiveScreen> with BusyScreen {
       unawaited(_stopStream(screen));
       unawaited(ScreenShareService.stop());
     }
-    final bytes = await replay.totalBytes();
+    await _stopBroadcast();
+    LiveReplaySummary? replay;
+    final api = _api;
+    if (api != null) {
+      try {
+        replay = await LiveReplayService.fetch(api);
+      } catch (_) {
+        // An older core keeps no recording: just leave.
+      }
+    }
     if (!mounted) return;
-    setState(() {
-      _replayBytes = bytes;
-      _replayLength = replay.duration;
-    });
+    if (replay == null || replay.liveId != _liveId) {
+      _leave();
+      return;
+    }
+    setState(() => _replay = replay);
   }
 
   Future<void> _shareReplay() async {
@@ -613,7 +591,7 @@ class _LiveScreenState extends State<LiveScreen> with BusyScreen {
       _replayError = null;
     });
     try {
-      await replay.publish(api, onProgress: (done, total) {
+      await LiveReplayService.publish(api, replay, onProgress: (done, total) {
         if (!mounted) return;
         setState(() {
           _publishDone = done;
@@ -673,15 +651,14 @@ class _LiveScreenState extends State<LiveScreen> with BusyScreen {
     final api = _api;
     if (api != null) {
       if (widget.broadcasting) {
-        _stopBroadcast();
+        unawaited(_stopBroadcast());
       } else {
         unawaited(api.leaveLive().catchError((_) {}));
       }
     }
-    // A replay nobody chose to share does not stay on the phone.
-    final replay = _replay;
-    if (replay != null && !_publishing && !_published) {
-      unawaited(replay.discard());
+    // A recording nobody chose to share does not stay on the device.
+    if (api != null && _replay != null && !_publishing && !_published) {
+      unawaited(api.discardLiveReplay().catchError((Object _) {}));
     }
     final pc = _pc;
     if (pc != null) unawaited(pc.close().catchError((_) {}));
@@ -761,20 +738,38 @@ class _LiveScreenState extends State<LiveScreen> with BusyScreen {
                   ],
                 ),
               ),
-            // Gradients keep the white overlay readable on any frame.
-            const IgnorePointer(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    stops: [0, 0.18, 0.6, 1],
-                    colors: [
-                      Color(0x99000000),
-                      Color(0x00000000),
-                      Color(0x00000000),
-                      Color(0xAA000000),
-                    ],
+            // Two short scrims keep the white overlay readable without
+            // dimming the video: one under the top bar, one under the chat.
+            const Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              height: 110,
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [Color(0x73000000), Color(0x00000000)],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            const Positioned(
+              bottom: 0,
+              left: 0,
+              right: 0,
+              height: 220,
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [Color(0x00000000), Color(0x8C000000)],
+                    ),
                   ),
                 ),
               ),
@@ -919,8 +914,10 @@ class _LiveScreenState extends State<LiveScreen> with BusyScreen {
   /// After the end: share the recording to the story, or let it go.
   Widget _replayPanel(BuildContext context) {
     final l10n = context.l10n;
-    final bytes = _replayBytes;
-    final minutes = math.max(1, (_replayLength.inSeconds / 60).ceil());
+    final replay = _replay;
+    final bytes = replay?.bytes;
+    final minutes =
+        math.max(1, ((replay?.duration.inSeconds ?? 0) / 60).ceil());
     final megabytes =
         bytes == null ? 0 : math.max(1, (bytes / (1024 * 1024)).round());
     final ready = bytes != null;
@@ -993,9 +990,9 @@ class _LiveScreenState extends State<LiveScreen> with BusyScreen {
             Text(l10n.liveReplayInfo(minutes, megabytes),
                 textAlign: TextAlign.center,
                 style: const TextStyle(color: Colors.white70, height: 1.35)),
-            if (_replay?.truncated ?? false) ...[
+            if (replay?.truncated ?? false) ...[
               const SizedBox(height: 6),
-              Text(l10n.liveReplayLimit(LiveReplayRecorder.maxLength.inMinutes),
+              Text(l10n.liveReplayLimit(LiveReplayService.maxLength.inMinutes),
                   textAlign: TextAlign.center,
                   style:
                       const TextStyle(color: Colors.white54, fontSize: 12.5)),

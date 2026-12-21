@@ -49,6 +49,7 @@ pub mod http_sig;
 pub mod keys;
 pub mod legacy_sync;
 pub mod live;
+pub mod live_record;
 pub mod media_backend;
 pub mod net_metrics;
 pub mod net_policy;

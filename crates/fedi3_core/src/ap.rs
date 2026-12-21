@@ -677,6 +677,9 @@ async fn route_request(state: &ApState, req: Request<Body>) -> Response<Body> {
         ("POST", "/_fedi3/live/send") => live_send_post(state, req).await,
         ("POST", "/_fedi3/live/poll") => live_poll_post(state, req).await,
         ("POST", "/_fedi3/live/layout") => live_layout_post(state, req).await,
+        ("POST", "/_fedi3/live/replay") => live_replay_post(state, req).await,
+        ("POST", "/_fedi3/live/replay/part") => live_replay_part_post(state, req).await,
+        ("POST", "/_fedi3/live/replay/discard") => live_replay_discard_post(state, req).await,
         ("GET", "/_fedi3/chat/thread/search") => chat_thread_search_get(state, req).await,
         ("GET", "/_fedi3/chat/thread/pin") => chat_thread_pin_get(state, req).await,
         ("POST", "/_fedi3/chat/thread/pin") => chat_thread_pin_post(state, req).await,
@@ -3630,7 +3633,8 @@ fn prepare_visual_post(
     if kind.as_str() == Some("live") {
         return prepare_live_post(obj, now);
     }
-    if !mobile {
+    // Desktop publishes stories only to keep the recording of its own live.
+    if !mobile && !obj.contains_key("fedi3LiveReplay") {
         return Err((StatusCode::FORBIDDEN, "visual publishing is mobile only"));
     }
     let kind = kind.as_str().unwrap_or("").to_owned();
@@ -12375,6 +12379,67 @@ async fn live_send_post(state: &ApState, req: Request<Body>) -> Response<Body> {
         }
         Err(e) => simple(StatusCode::CONFLICT, &e.to_string()),
     }
+}
+
+/// The recording of the last live: parts, their length and size, and the
+/// chat, reactions and joins of each part.
+async fn live_replay_post(state: &ApState, req: Request<Body>) -> Response<Body> {
+    let (parts, _body) = req.into_parts();
+    if let Err(resp) = require_internal(state, &parts.headers) {
+        return resp;
+    }
+    let replay = state.live.replay().await.map(|r| r.to_json());
+    axum::Json(serde_json::json!({"ok": true, "replay": replay})).into_response()
+}
+
+#[derive(serde::Deserialize)]
+struct LiveReplayPartReq {
+    index: usize,
+}
+
+/// The WebM file of one part, for the app to publish it.
+async fn live_replay_part_post(state: &ApState, req: Request<Body>) -> Response<Body> {
+    let input: LiveReplayPartReq = match live_json_body(state, req, 1024).await {
+        Ok(v) => v,
+        Err(resp) => return resp,
+    };
+    let Some(replay) = state.live.replay().await else {
+        return simple(StatusCode::NOT_FOUND, "no replay");
+    };
+    let Some(part) = replay
+        .recording
+        .parts
+        .iter()
+        .find(|p| p.index == input.index)
+    else {
+        return simple(StatusCode::NOT_FOUND, "no such part");
+    };
+    let path = part.path.clone();
+    let read = tokio::task::spawn_blocking(move || std::fs::read(path))
+        .await
+        .ok()
+        .and_then(|r| r.ok());
+    match read.ok_or(()) {
+        Ok(bytes) => (
+            StatusCode::OK,
+            [
+                (header::CONTENT_TYPE, "video/webm"),
+                (header::CACHE_CONTROL, "no-store"),
+            ],
+            bytes,
+        )
+            .into_response(),
+        Err(_) => simple(StatusCode::NOT_FOUND, "part missing"),
+    }
+}
+
+async fn live_replay_discard_post(state: &ApState, req: Request<Body>) -> Response<Body> {
+    let (parts, _body) = req.into_parts();
+    if let Err(resp) = require_internal(state, &parts.headers) {
+        return resp;
+    }
+    state.live.discard_replay().await;
+    axum::Json(serde_json::json!({"ok": true})).into_response()
 }
 
 #[derive(serde::Deserialize)]

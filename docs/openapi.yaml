@@ -2920,6 +2920,74 @@ paths:
           description: OK
         '409':
           description: Nessuna diretta attiva o stato non valido
+  /_fedi3/live/replay:
+    post:
+      security: [{internalToken: []}]
+      tags: [core]
+      summary: Registrazione dell'ultima diretta terminata
+      description: Il core registra la diretta in parti WebM (VP8 + Opus) da circa 30 secondi, fino a 30 minuti. Restituisce replay null se non c'è nulla da condividere. Ogni parte porta i commenti, le reazioni e gli ingressi del suo intervallo.
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: {type: boolean}
+                  replay:
+                    type: [object, 'null']
+                    properties:
+                      live_id: {type: string}
+                      title: {type: string}
+                      peak_viewers: {type: integer}
+                      truncated: {type: boolean}
+                      parts:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            index: {type: integer}
+                            duration_ms: {type: integer}
+                            bytes: {type: integer}
+                            events:
+                              type: array
+                              items:
+                                type: object
+                                properties:
+                                  t: {type: integer, description: Millisecondi dall'inizio della parte}
+                                  k: {type: string}
+                                  a: {type: string}
+                                  x: {type: string}
+  /_fedi3/live/replay/part:
+    post:
+      security: [{internalToken: []}]
+      tags: [core]
+      summary: Scarica una parte della registrazione
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [index]
+              properties:
+                index: {type: integer}
+      responses:
+        '200':
+          description: La parte in formato WebM
+          content:
+            video/webm: {}
+        '404':
+          description: Parte inesistente
+  /_fedi3/live/replay/discard:
+    post:
+      security: [{internalToken: []}]
+      tags: [core]
+      summary: Elimina la registrazione dell'ultima diretta
+      responses:
+        '200':
+          description: OK
   /_fedi3/live/watch:
     post:
       security: [{internalToken: []}]

@@ -40,6 +40,8 @@ use rtc::rtp_transceiver::rtp_sender::{
 };
 use tokio::task::JoinHandle;
 use tracing::debug;
+
+use crate::live_record::MediaTap;
 use webrtc::media_stream::track_local::static_rtp::TrackLocalStaticRTP;
 use webrtc::media_stream::track_local::TrackLocal;
 use webrtc::media_stream::track_remote::{TrackRemote, TrackRemoteEvent};
@@ -123,6 +125,9 @@ struct SfuInner {
     cfg: SfuConfig,
     participants: Mutex<HashMap<String, Arc<Participant>>>,
     stats: SfuStats,
+    /// Also gets the main audio and video of one participant (the recording
+    /// of a live).
+    tap: Mutex<Option<(String, Arc<dyn MediaTap>)>>,
 }
 
 struct Participant {
@@ -149,8 +154,15 @@ impl SfuHost {
                 cfg,
                 participants: Mutex::new(HashMap::new()),
                 stats: SfuStats::default(),
+                tap: Mutex::new(None),
             }),
         }
+    }
+
+    /// Hands the main audio and video `participant_id` sends to `tap` too,
+    /// for tracks that arrive from now on; `None` stops it.
+    pub fn set_tap(&self, tap: Option<(String, Arc<dyn MediaTap>)>) {
+        *self.inner.tap.lock().unwrap() = tap;
     }
 
     pub fn stats(&self) -> &SfuStats {
@@ -539,9 +551,29 @@ impl PeerConnectionEventHandler for SfuHandler {
 
         let forward_inner = inner.clone();
         let forward_source = source.clone();
+        let tapped = slot == 0
+            && inner
+                .tap
+                .lock()
+                .unwrap()
+                .as_ref()
+                .is_some_and(|(id, _)| *id == source);
         let forwarder = tokio::spawn(async move {
             while let Some(event) = track.poll().await {
                 if let TrackRemoteEvent::OnRtpPacket(packet) = event {
+                    if tapped {
+                        // Read on every packet: the tap is removed when the
+                        // live stops while the track may still deliver.
+                        let tap = forward_inner
+                            .tap
+                            .lock()
+                            .unwrap()
+                            .as_ref()
+                            .map(|(_, t)| t.clone());
+                        if let Some(tap) = tap {
+                            tap.on_rtp(kind, &packet);
+                        }
+                    }
                     forward_inner
                         .forward(&forward_source, kind, slot, &packet)
                         .await;
