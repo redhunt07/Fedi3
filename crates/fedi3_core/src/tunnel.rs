@@ -243,7 +243,7 @@ where
                 metrics.set_relay_connected(true);
                 info!("tunnel connected");
                 let pull =
-                    spawn_spool_pull(relay_ws_url, user, relay_token, nonce, shutdown.clone());
+                    spawn_spool_pull(relay_ws_url, user, relay_token, &nonce, shutdown.clone());
                 let reason = run_connection(
                     ws,
                     &mut shutdown,
