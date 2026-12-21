@@ -676,6 +676,7 @@ async fn route_request(state: &ApState, req: Request<Body>) -> Response<Body> {
         ("POST", "/_fedi3/live/candidate") => live_candidate_post(state, req).await,
         ("POST", "/_fedi3/live/send") => live_send_post(state, req).await,
         ("POST", "/_fedi3/live/poll") => live_poll_post(state, req).await,
+        ("POST", "/_fedi3/live/layout") => live_layout_post(state, req).await,
         ("GET", "/_fedi3/chat/thread/search") => chat_thread_search_get(state, req).await,
         ("GET", "/_fedi3/chat/thread/pin") => chat_thread_pin_get(state, req).await,
         ("POST", "/_fedi3/chat/thread/pin") => chat_thread_pin_post(state, req).await,
@@ -12229,6 +12230,9 @@ struct LiveStartReq {
     /// Anyone who knows the live id may watch; otherwise followers only.
     #[serde(default)]
     public: bool,
+    /// Stream a screen with the camera as a picture-in-picture bubble.
+    #[serde(default)]
+    screen: bool,
 }
 
 async fn live_start_post(state: &ApState, req: Request<Body>) -> Response<Body> {
@@ -12236,7 +12240,11 @@ async fn live_start_post(state: &ApState, req: Request<Body>) -> Response<Body> 
         Ok(v) => v,
         Err(resp) => return resp,
     };
-    match state.live.start(&input.title, input.public).await {
+    match state
+        .live
+        .start_with_screen(&input.title, input.public, input.screen)
+        .await
+    {
         Ok((live_id, offer)) => axum::Json(serde_json::json!({
             "ok": true,
             "live_id": live_id,
@@ -12244,6 +12252,23 @@ async fn live_start_post(state: &ApState, req: Request<Body>) -> Response<Body> 
             "offer": offer,
         }))
         .into_response(),
+        Err(e) => simple(StatusCode::CONFLICT, &e.to_string()),
+    }
+}
+
+#[derive(serde::Deserialize)]
+struct LiveLayoutReq {
+    layout: serde_json::Value,
+}
+
+/// Moves, reshapes or hides the camera bubble of the local broadcast.
+async fn live_layout_post(state: &ApState, req: Request<Body>) -> Response<Body> {
+    let input: LiveLayoutReq = match live_json_body(state, req, 4 * 1024).await {
+        Ok(v) => v,
+        Err(resp) => return resp,
+    };
+    match state.live.set_layout(&input.layout).await {
+        Ok(layout) => axum::Json(serde_json::json!({"ok": true, "layout": layout})).into_response(),
         Err(e) => simple(StatusCode::CONFLICT, &e.to_string()),
     }
 }

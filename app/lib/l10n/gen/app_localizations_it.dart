@@ -2933,6 +2933,27 @@ class AppLocalizationsIt extends AppLocalizations {
   String get liveSwitchCamera => 'Cambia fotocamera';
 
   @override
+  String get liveSourceCamera => 'Fotocamera';
+
+  @override
+  String get liveSourceScreen => 'Schermo + fotocamera';
+
+  @override
+  String get liveScreenError => 'Cattura dello schermo non disponibile.';
+
+  @override
+  String get livePipShowHide => 'Mostra o nascondi la fotocamera';
+
+  @override
+  String get livePipRound => 'Fotocamera rotonda';
+
+  @override
+  String get livePipSquare => 'Fotocamera quadrata';
+
+  @override
+  String get livePipHint => 'Trascina la fotocamera dove vuoi';
+
+  @override
   String liveStartFailed(String error) {
     return 'Impossibile avviare la diretta: $error';
   }

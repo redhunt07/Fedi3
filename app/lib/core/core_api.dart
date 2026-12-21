@@ -11,6 +11,7 @@ import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 import 'package:mime/mime.dart';
 
+import '../model/live_layout.dart';
 import '../model/chat_models.dart';
 import '../model/core_config.dart';
 import '../model/follow_request.dart';
@@ -1755,12 +1756,13 @@ class CoreApi {
 
   /// Starts a live broadcast: the core runs the SFU and returns the offer
   /// this client answers with its camera and microphone.
-  Future<LiveStart> startLive({String title = '', bool public = false}) async {
+  Future<LiveStart> startLive(
+      {String title = '', bool public = false, bool screen = false}) async {
     final resp = await _request(
       method: 'POST',
       uri: _internal('/_fedi3/live/start'),
       headers: _jsonHeaders,
-      body: jsonEncode({'title': title, 'public': public}),
+      body: jsonEncode({'title': title, 'public': public, 'screen': screen}),
       anySuccess: false,
       okStatus: const {200},
     );
@@ -1785,6 +1787,10 @@ class CoreApi {
 
   /// Ends the broadcast; every viewer is told.
   Future<void> stopLive() => _livePost('stop', const {});
+
+  /// Moves, reshapes or hides the camera bubble of the local live.
+  Future<void> setLiveLayout(LiveLayout layout) =>
+      _livePost('layout', {'layout': layout.toJson()});
 
   /// Asks [hostActor] to let this account watch [liveId].
   Future<void> watchLive({required String hostActor, required String liveId}) =>
@@ -1929,6 +1935,7 @@ class LivePoll {
     this.cursor = 0,
     this.candidates = const [],
     this.connected = false,
+    this.layout,
   });
 
   factory LivePoll.fromJson(Map<String, dynamic> json) {
@@ -1952,6 +1959,9 @@ class LivePoll {
       candidates: list(json['candidates'],
           (c) => c is Map ? c.cast<String, dynamic>() : null),
       connected: json['connected'] == true,
+      layout: json['layout'] is Map
+          ? LiveLayout.fromJson((json['layout'] as Map).cast<String, dynamic>())
+          : null,
     );
   }
 
@@ -1971,6 +1981,9 @@ class LivePoll {
   final int cursor;
   final List<Map<String, dynamic>> candidates;
   final bool connected;
+
+  /// Screen layout of the live; null from cores before 0.12.10.
+  final LiveLayout? layout;
 }
 
 /// Result of starting a conference as host.

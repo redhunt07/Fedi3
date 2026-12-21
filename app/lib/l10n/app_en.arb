@@ -1315,6 +1315,13 @@
   "liveHostLost": "The connection with the broadcaster was lost.",
   "liveCameraError": "Camera or microphone not available.",
   "liveSwitchCamera": "Switch camera",
+  "liveSourceCamera": "Camera",
+  "liveSourceScreen": "Screen + camera",
+  "liveScreenError": "Screen capture is not available.",
+  "livePipShowHide": "Show or hide the camera",
+  "livePipRound": "Round camera",
+  "livePipSquare": "Square camera",
+  "livePipHint": "Drag the camera anywhere",
   "liveStartFailed": "Could not start the live: {error}",
   "@liveStartFailed": {
     "placeholders": {

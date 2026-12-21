@@ -24,6 +24,21 @@ P2P/relay delivery and media backend, not the InstaPub server. Legacy clients
 can render these objects as ordinary posts; native InstaPub Story/Video object
 interop and a full effects/music editor are not implemented.
 
+## Live broadcasts
+
+Start a live with **Go live** in the stories tray. Choose **Camera**, or
+**Screen + camera** to stream the PC screen or the phone display with the
+camera as a small bubble. The broadcaster can drag the bubble anywhere, switch
+it between round and square, or hide it; viewers see it in the same place.
+Lives are followers-only by default and hold up to 20 viewers. Video goes
+through the broadcaster's SFU and is not end-to-end encrypted; chat and
+reactions are. On Android, screen capture asks for the system permission and
+runs a screen-sharing notification while the live lasts.
+
+While you are in a call, a live, a story or a reel, Fedi3 is in busy mode: new
+chat messages, announcements and updates play their sound without a banner,
+and an "Online" status is shown to others as "Busy" until you leave.
+
 ## Screenshots
 
 Desktop client (Linux AppImage, English UI):

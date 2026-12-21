@@ -48,6 +48,24 @@ use webrtc::peer_connection::{
     RTCPeerConnectionState,
 };
 
+/// Source participant, media kind and video slot of a forwarded track.
+type SenderKey = (String, RtpCodecKind, u8);
+
+/// Video slot of the picture-in-picture camera in a screen live. The sender
+/// marks that track with [`PIP_MARKER`] in its stream or track id.
+pub const PIP_SLOT: u8 = 1;
+/// Marker the app puts in the stream id of the picture-in-picture track.
+pub const PIP_MARKER: &str = "fedi3-pip";
+
+/// Media slots a participant with `video_slots` video tracks sends.
+fn media_slots(video_slots: u8) -> Vec<(RtpCodecKind, u8)> {
+    let mut slots = vec![(RtpCodecKind::Audio, 0)];
+    for slot in 0..video_slots.max(1) {
+        slots.push((RtpCodecKind::Video, slot));
+    }
+    slots
+}
+
 /// Upper bound on participants; above this a real SFU deployment is needed.
 pub const MAX_PARTICIPANTS: usize = 8;
 /// Keyframes are requested periodically so a late joiner can start decoding.
@@ -111,9 +129,12 @@ struct Participant {
     id: String,
     pc: Arc<dyn PeerConnection>,
     candidates: Mutex<Vec<RTCIceCandidateInit>>,
-    /// Tracks the host sends to this participant, keyed by source and kind,
-    /// with the SSRC and payload type negotiated for that leg.
-    senders: Mutex<HashMap<(String, RtpCodecKind), ForwardSender>>,
+    /// Tracks the host sends to this participant, keyed by source, kind and
+    /// video slot, with the SSRC and payload type negotiated for that leg.
+    senders: Mutex<HashMap<SenderKey, ForwardSender>>,
+    /// Video tracks this participant sends: 1, or 2 for a live that streams
+    /// a screen with the camera as picture-in-picture (slot 1).
+    video_slots: u8,
     forwarders: Mutex<Vec<JoinHandle<()>>>,
     connected: std::sync::atomic::AtomicBool,
     /// Receive-only participant of a live broadcast: it gets the broadcasters'
@@ -141,6 +162,17 @@ impl SfuHost {
     /// is already in the room (they need to receive the new participant's
     /// media).
     pub async fn join(&self, participant_id: &str) -> Result<SfuJoin> {
+        self.join_with_video_slots(participant_id, 1).await
+    }
+
+    /// Like [`SfuHost::join`] for a participant that sends `video_slots` video
+    /// tracks (2 for a screen live with the camera as picture-in-picture).
+    pub async fn join_with_video_slots(
+        &self,
+        participant_id: &str,
+        video_slots: u8,
+    ) -> Result<SfuJoin> {
+        let video_slots = video_slots.clamp(1, 2);
         let id = participant_id.to_string();
         if self.inner.participants.lock().unwrap().contains_key(&id) {
             return Err(anyhow!("participant {id} is already in the conference"));
@@ -150,26 +182,26 @@ impl SfuHost {
         }
 
         let pc = self.new_peer_connection(&id).await?;
-        let participant = Arc::new(Participant::new(&id, pc.clone(), false));
+        let participant = Arc::new(Participant::new(&id, pc.clone(), false, video_slots));
 
         // Slots for the participant's own media: the host receives them and
         // forwards them to the other participants.
-        for kind in [RtpCodecKind::Audio, RtpCodecKind::Video] {
+        for (kind, _) in media_slots(video_slots) {
             pc.add_transceiver_from_kind(kind, None).await?;
         }
 
         // Tracks for the media of the participants already in the room.
         // Viewers send nothing and are never renegotiated by a new sender.
         let existing = self.senders_in_room();
-        for (other_id, _) in &existing {
-            for kind in [RtpCodecKind::Audio, RtpCodecKind::Video] {
-                let sender = forward_sender(other_id, &id, kind);
+        for (other_id, other) in &existing {
+            for (kind, slot) in media_slots(other.video_slots) {
+                let sender = forward_sender(other_id, &id, kind, slot);
                 pc.add_track(sender.track.clone()).await?;
                 participant
                     .senders
                     .lock()
                     .unwrap()
-                    .insert((other_id.clone(), kind), sender);
+                    .insert((other_id.clone(), kind, slot), sender);
             }
         }
 
@@ -186,14 +218,14 @@ impl SfuHost {
         // renegotiation offer.
         let mut renegotiate = Vec::new();
         for (other_id, other) in &existing {
-            for kind in [RtpCodecKind::Audio, RtpCodecKind::Video] {
-                let sender = forward_sender(&id, other_id, kind);
+            for (kind, slot) in media_slots(video_slots) {
+                let sender = forward_sender(&id, other_id, kind, slot);
                 other.pc.add_track(sender.track.clone()).await?;
                 other
                     .senders
                     .lock()
                     .unwrap()
-                    .insert((id.clone(), kind), sender);
+                    .insert((id.clone(), kind, slot), sender);
             }
             let re_offer = other.pc.create_offer(None).await?;
             other.pc.set_local_description(re_offer.clone()).await?;
@@ -225,16 +257,16 @@ impl SfuHost {
             return Err(anyhow!("nobody is broadcasting"));
         }
         let pc = self.new_peer_connection(&id).await?;
-        let participant = Arc::new(Participant::new(&id, pc.clone(), true));
-        for (source_id, _) in &broadcasters {
-            for kind in [RtpCodecKind::Audio, RtpCodecKind::Video] {
-                let sender = forward_sender(source_id, &id, kind);
+        let participant = Arc::new(Participant::new(&id, pc.clone(), true, 1));
+        for (source_id, source) in &broadcasters {
+            for (kind, slot) in media_slots(source.video_slots) {
+                let sender = forward_sender(source_id, &id, kind, slot);
                 pc.add_track(sender.track.clone()).await?;
                 participant
                     .senders
                     .lock()
                     .unwrap()
-                    .insert((source_id.clone(), kind), sender);
+                    .insert((source_id.clone(), kind, slot), sender);
             }
         }
         self.inner
@@ -329,7 +361,7 @@ impl SfuHost {
                 .senders
                 .lock()
                 .unwrap()
-                .retain(|(source, _), _| source != participant_id);
+                .retain(|(source, _, _), _| source != participant_id);
         }
     }
 
@@ -390,8 +422,9 @@ impl SfuHost {
 }
 
 impl Participant {
-    fn new(id: &str, pc: Arc<dyn PeerConnection>, viewer: bool) -> Self {
+    fn new(id: &str, pc: Arc<dyn PeerConnection>, viewer: bool, video_slots: u8) -> Self {
         Self {
+            video_slots,
             id: id.to_string(),
             pc,
             candidates: Mutex::new(Vec::new()),
@@ -469,6 +502,18 @@ impl PeerConnectionEventHandler for SfuHandler {
             debug!(source = %source, "sfu: ignoring media sent by a viewer");
             return;
         }
+        let slot = if kind == RtpCodecKind::Video
+            && (track.stream_id().await.contains(PIP_MARKER)
+                || track.track_id().await.contains(PIP_MARKER))
+        {
+            PIP_SLOT
+        } else {
+            0
+        };
+        if kind == RtpCodecKind::Video && slot >= participant.video_slots {
+            debug!(source = %source, slot, "sfu: ignoring an unexpected video track");
+            return;
+        }
         // Register tasks under the same lock drained by leave(). A callback
         // racing with removal must not leave a new task running afterwards.
         let mut tasks = participant.forwarders.lock().unwrap();
@@ -497,7 +542,9 @@ impl PeerConnectionEventHandler for SfuHandler {
         let forwarder = tokio::spawn(async move {
             while let Some(event) = track.poll().await {
                 if let TrackRemoteEvent::OnRtpPacket(packet) = event {
-                    forward_inner.forward(&forward_source, kind, &packet).await;
+                    forward_inner
+                        .forward(&forward_source, kind, slot, &packet)
+                        .await;
                 }
             }
         });
@@ -507,7 +554,7 @@ impl PeerConnectionEventHandler for SfuHandler {
 
 impl SfuInner {
     /// Copies one RTP packet to every participant subscribed to `source`.
-    async fn forward(&self, source: &str, kind: RtpCodecKind, packet: &rtp::Packet) {
+    async fn forward(&self, source: &str, kind: RtpCodecKind, slot: u8, packet: &rtp::Packet) {
         let targets: Vec<Arc<Participant>> = self
             .participants
             .lock()
@@ -521,7 +568,7 @@ impl SfuInner {
                 .senders
                 .lock()
                 .unwrap()
-                .get(&(source.to_string(), kind))
+                .get(&(source.to_string(), kind, slot))
                 .cloned();
             let Some(sender) = sender else {
                 continue;
@@ -596,9 +643,15 @@ pub(crate) fn register_forward_codecs(media_engine: &mut MediaEngine) -> Result<
 
 /// Deterministic SSRC per forwarding leg, so the sender accepts the packet and
 /// the receiver knows what to expect from the SDP.
-fn leg_ssrc(source_id: &str, target_id: &str, kind: RtpCodecKind) -> u32 {
+fn leg_ssrc(source_id: &str, target_id: &str, kind: RtpCodecKind, slot: u8) -> u32 {
     let mut hash: u32 = 0x811c_9dc5;
-    for byte in format!("{source_id}|{target_id}|{kind:?}").bytes() {
+    // Slot 0 keeps the historical key, so existing legs are unchanged.
+    let key = if slot == 0 {
+        format!("{source_id}|{target_id}|{kind:?}")
+    } else {
+        format!("{source_id}|{target_id}|{kind:?}|{slot}")
+    };
+    for byte in key.bytes() {
         hash ^= byte as u32;
         hash = hash.wrapping_mul(0x0100_0193);
     }
@@ -606,11 +659,18 @@ fn leg_ssrc(source_id: &str, target_id: &str, kind: RtpCodecKind) -> u32 {
 }
 
 /// Builds the pass-through leg that carries `source_id`'s media to `target_id`.
-fn forward_sender(source_id: &str, target_id: &str, kind: RtpCodecKind) -> ForwardSender {
-    let ssrc = leg_ssrc(source_id, target_id, kind);
+fn forward_sender(source_id: &str, target_id: &str, kind: RtpCodecKind, slot: u8) -> ForwardSender {
+    let ssrc = leg_ssrc(source_id, target_id, kind, slot);
+    // The viewer tells the picture-in-picture camera from the main video by
+    // the marker in the track id.
+    let track_id = if slot == PIP_SLOT {
+        format!("{source_id}-{kind:?}-{PIP_MARKER}")
+    } else {
+        format!("{source_id}-{kind:?}")
+    };
     let track = MediaStreamTrack::new(
         format!("conference-{source_id}"),
-        format!("{source_id}-{kind:?}"),
+        track_id,
         format!("{source_id} {kind:?}"),
         kind,
         vec![RTCRtpEncodingParameters {
