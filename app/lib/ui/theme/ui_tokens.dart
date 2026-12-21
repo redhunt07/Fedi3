@@ -5,20 +5,27 @@
 
 /// Design tokens for the Fedi3 client.
 ///
-/// The visual language is "Aurora": deep neutral surfaces, a violet/cyan accent
-/// pair, soft borders and generous radii. Keep values here instead of hardcoding
+/// The visual language is "Aurora": calm neutral surfaces, a violet/cyan accent
+/// pair, one bundled typeface (Inter), soft borders and generous radii. Keep values here instead of hardcoding
 /// colors in widgets so the theme can evolve in one place.
 class UiTokens {
   static const double desktopBreakpoint = 1000;
   static const double contentMaxWidth = 720;
   static const double rightSidebarWidth = 312;
   static const double timelineColumnWidth = 420;
-  static const double railWidth = 100;
-  static const double railWidthExpanded = 212;
+  static const double railWidth = 84;
+  static const double railWidthExpanded = 248;
 
-  static const double radiusCard = 18;
+  /// From this width the desktop sidebar shows labels next to the icons.
+  static const double sidebarExpandBreakpoint = 1280;
+
+  /// From this width the right sidebar (compose, notifications) is shown.
+  static const double rightSidebarBreakpoint = 1180;
+
+  static const double radiusCard = 20;
   static const double radiusCardSm = 14;
   static const double radiusInput = 14;
+  static const double radiusSheet = 28;
   static const double radiusPill = 999;
 
   static const double padScreen = 20;
@@ -38,21 +45,36 @@ class UiTokens {
   static const int brandCyan = 0xFF22D3EE;
   static const int brandPink = 0xFFF471B5;
 
-  // Dark surfaces.
-  static const int darkBg = 0xFF07080D;
-  static const int darkSurface = 0xFF10131C;
-  static const int darkSurfaceAlt = 0xFF161A26;
-  static const int darkBorder = 0x14FFFFFF;
-  static const int darkText = 0xFFECEDF3;
-  static const int darkMuted = 0xFF9AA1B2;
+  /// Primary used on light surfaces: the brand violet darkened enough to keep
+  /// 4.5:1 contrast for text and icons on white.
+  static const int brandVioletDeep = 0xFF5B4BE0;
+
+  // Dark surfaces: near-black with a faint cool tint, three elevation steps.
+  static const int darkBg = 0xFF0B0C11;
+  static const int darkSurface = 0xFF14161D;
+  static const int darkSurfaceAlt = 0xFF1C1F28;
+  static const int darkSurfaceHover = 0xFF181B23;
+  static const int darkBorder = 0x17FFFFFF;
+  static const int darkText = 0xFFF1F2F6;
+  static const int darkMuted = 0xFF9BA1B0;
 
   // Light surfaces.
-  static const int lightBg = 0xFFF5F6FB;
+  static const int lightBg = 0xFFF4F5F8;
   static const int lightSurface = 0xFFFFFFFF;
-  static const int lightSurfaceAlt = 0xFFEEF0F7;
-  static const int lightBorder = 0x140B0D12;
-  static const int lightText = 0xFF0D1017;
-  static const int lightMuted = 0xFF5C6474;
+  static const int lightSurfaceAlt = 0xFFECEEF3;
+  static const int lightSurfaceHover = 0xFFF8F9FB;
+  static const int lightBorder = 0x1A0B0D12;
+  static const int lightText = 0xFF0F1117;
+  static const int lightMuted = 0xFF5A6170;
+
+  // Semantic colors shared by both themes.
+  static const int success = 0xFF22C55E;
+  static const int warning = 0xFFF59E0B;
+  static const int like = 0xFFF43F5E;
+  static const int boost = 0xFF10B981;
+
+  /// App typeface, bundled in assets/fonts.
+  static const String fontFamily = 'Inter';
 
   /// Gradient used for primary calls to action and the brand mark.
   static const List<int> auroraGradient = [brandViolet, brandCyan];

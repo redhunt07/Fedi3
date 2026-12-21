@@ -1631,19 +1631,19 @@ abstract class AppLocalizations {
   /// No description provided for @firstRunIntro.
   ///
   /// In en, this message translates to:
-  /// **'Do you want to use an existing account or create a new one?'**
+  /// **'Your social network, on your device. Federated, private, yours.'**
   String get firstRunIntro;
 
   /// No description provided for @firstRunLoginTitle.
   ///
   /// In en, this message translates to:
-  /// **'Log in (existing setup)'**
+  /// **'I already have an account'**
   String get firstRunLoginTitle;
 
   /// No description provided for @firstRunLoginHint.
   ///
   /// In en, this message translates to:
-  /// **'Enter the settings of an existing account/setup.'**
+  /// **'Sign in with a Fedi3 account you already set up.'**
   String get firstRunLoginHint;
 
   /// No description provided for @firstRunCreateTitle.
@@ -1655,7 +1655,7 @@ abstract class AppLocalizations {
   /// No description provided for @firstRunCreateHint.
   ///
   /// In en, this message translates to:
-  /// **'Create a new local identity and configure relay endpoints.'**
+  /// **'Set up your identity in a few seconds, we\'ll guide you step by step.'**
   String get firstRunCreateHint;
 
   /// No description provided for @firstRunRelayPreviewTitle.

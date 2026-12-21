@@ -66,3 +66,15 @@ flutter:
     - assets/branding/
     - assets/sounds/
     - assets/relays.json
+  # Inter (SIL OFL 1.1, see assets/fonts/OFL.txt): one typeface on every
+  # platform instead of the OS default, subsetted to keep the bundle small.
+  fonts:
+    - family: Inter
+      fonts:
+        - asset: assets/fonts/Inter-Regular.otf
+        - asset: assets/fonts/Inter-Medium.otf
+          weight: 500
+        - asset: assets/fonts/Inter-SemiBold.otf
+          weight: 600
+        - asset: assets/fonts/Inter-Bold.otf
+          weight: 700

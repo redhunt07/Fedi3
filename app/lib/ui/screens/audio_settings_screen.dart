@@ -435,9 +435,9 @@ class _AudioSettingsScreenState extends State<AudioSettingsScreen> {
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: const Color(UiTokens.darkSurface),
+        color: Theme.of(context).colorScheme.surface,
         borderRadius: BorderRadius.circular(UiTokens.radiusCard),
-        border: Border.all(color: const Color(UiTokens.darkBorder)),
+        border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

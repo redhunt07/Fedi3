@@ -54,46 +54,50 @@ class _TimelinesScreenState extends State<TimelinesScreen>
   }
 
   Widget _timelineTabs(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final labelStyle = Theme.of(context).textTheme.labelLarge;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
-      child: TabBar(
-        controller: _tabs,
-        isScrollable: MediaQuery.sizeOf(context).width < 720,
-        tabAlignment:
-            MediaQuery.sizeOf(context).width < 720 ? TabAlignment.start : null,
-        dividerColor: Colors.transparent,
-        indicatorSize: TabBarIndicatorSize.tab,
-        indicatorPadding:
-            const EdgeInsets.symmetric(horizontal: 4, vertical: 5),
-        indicator: BoxDecoration(
-          borderRadius: BorderRadius.circular(UiTokens.radiusPill),
-          color: scheme.primary.withAlpha(24),
-          border: Border.all(color: scheme.primary.withAlpha(90)),
+    final narrow = MediaQuery.sizeOf(context).width < 720;
+    final tabs = TabBar(
+      controller: _tabs,
+      isScrollable: narrow,
+      tabAlignment: narrow ? TabAlignment.start : TabAlignment.fill,
+      dividerColor: Colors.transparent,
+      labelPadding: const EdgeInsets.symmetric(horizontal: 14),
+      tabs: [
+        Tooltip(
+          message: context.l10n.timelineHomeTooltip,
+          child: Tab(text: context.l10n.timelineTabHome),
         ),
-        labelColor: scheme.onSurface,
-        unselectedLabelColor: scheme.onSurfaceVariant,
-        labelStyle: labelStyle?.copyWith(fontWeight: FontWeight.w800),
-        unselectedLabelStyle: Theme.of(context).textTheme.labelMedium,
-        tabs: [
-          Tooltip(
-            message: context.l10n.timelineHomeTooltip,
-            child: Tab(text: context.l10n.timelineTabHome),
+        Tooltip(
+          message: context.l10n.timelineLocalTooltip,
+          child: Tab(text: context.l10n.timelineTabFollowing),
+        ),
+        Tooltip(
+          message: context.l10n.timelineSocialTooltip,
+          child: Tab(text: context.l10n.timelineTabDiscover),
+        ),
+        Tooltip(
+          message: context.l10n.timelineFederatedTooltip,
+          child: Tab(text: context.l10n.timelineTabFederated),
+        ),
+      ],
+    );
+    // The tab strip lines up with the post column instead of spanning the
+    // whole window on desktop.
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        border: Border(
+          bottom:
+              BorderSide(color: Theme.of(context).colorScheme.outlineVariant),
+        ),
+      ),
+      child: Align(
+        alignment: narrow ? Alignment.centerLeft : Alignment.center,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: UiTokens.contentMaxWidth),
+          child: Padding(
+            padding: EdgeInsets.symmetric(horizontal: narrow ? 4 : 16),
+            child: tabs,
           ),
-          Tooltip(
-            message: context.l10n.timelineLocalTooltip,
-            child: Tab(text: context.l10n.timelineTabFollowing),
-          ),
-          Tooltip(
-            message: context.l10n.timelineSocialTooltip,
-            child: Tab(text: context.l10n.timelineTabDiscover),
-          ),
-          Tooltip(
-            message: context.l10n.timelineFederatedTooltip,
-            child: Tab(text: context.l10n.timelineTabFederated),
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -1148,11 +1152,14 @@ class _TimelineListState extends State<_TimelineList>
             );
           }
           final item = filtered[index - 2];
-          return TimelineActivityCard(
+          return Padding(
             key: ValueKey(
                 _activityId(item).isNotEmpty ? _activityId(item) : index),
-            appState: widget.appState,
-            activity: item,
+            padding: const EdgeInsets.only(bottom: 12),
+            child: TimelineActivityCard(
+              appState: widget.appState,
+              activity: item,
+            ),
           );
         },
       ),

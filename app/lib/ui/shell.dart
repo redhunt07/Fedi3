@@ -6,7 +6,6 @@ import '../services/app_activity.dart';
 
 import 'dart:async';
 import 'dart:io';
-import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
@@ -822,12 +821,18 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
                 for (final s in sections)
                   NavigationDestination(
                     tooltip: '${items[s].label} (${items[s].shortcut})',
-                    icon: items[s].badge > 0
-                        ? Badge(
-                            label: Text('${items[s].badge}'),
-                            child: Icon(items[s].icon),
-                          )
-                        : Icon(items[s].icon),
+                    icon: Badge(
+                      isLabelVisible: items[s].badge > 0,
+                      label: Text(
+                          items[s].badge > 99 ? '99+' : '${items[s].badge}'),
+                      child: Icon(items[s].icon),
+                    ),
+                    selectedIcon: Badge(
+                      isLabelVisible: items[s].badge > 0,
+                      label: Text(
+                          items[s].badge > 99 ? '99+' : '${items[s].badge}'),
+                      child: Icon(items[s].activeIcon),
+                    ),
                     label: items[s].label,
                   ),
               ],
@@ -837,6 +842,8 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
       );
     }
 
+    final width = MediaQuery.of(context).size.width;
+    final showRightSidebar = width >= UiTokens.rightSidebarBreakpoint;
     return _wrapWithShortcuts(
       Scaffold(
         body: Row(
@@ -847,32 +854,35 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
               index: _index,
               onSelect: _selectSection,
               onBrandTap: _openAnnouncements,
+              onCompose: _openComposer,
               hasBrandNews: _announcementsUnread,
+              expanded: width >= UiTokens.sidebarExpandBreakpoint,
             ),
             Expanded(
-              child: Row(
-                children: [
-                  Expanded(
-                    child: AnimatedBuilder(
-                      animation: _sectionFade,
-                      builder: (context, child) => Opacity(
-                        opacity: 0.55 + 0.45 * _sectionFade.value,
-                        child: child,
-                      ),
-                      child: IndexedStack(
-                        key: const ValueKey('shell-pages'),
-                        index: _index,
-                        children: _shellPages(),
-                      ),
-                    ),
-                  ),
-                  SizedBox(
-                    width: UiTokens.rightSidebarWidth,
-                    child: RightSidebar(appState: widget.appState),
-                  ),
-                ],
+              child: AnimatedBuilder(
+                animation: _sectionFade,
+                builder: (context, child) => Opacity(
+                  opacity: 0.55 + 0.45 * _sectionFade.value,
+                  child: child,
+                ),
+                child: IndexedStack(
+                  key: const ValueKey('shell-pages'),
+                  index: _index,
+                  children: _shellPages(),
+                ),
               ),
             ),
+            if (showRightSidebar)
+              Container(
+                width: UiTokens.rightSidebarWidth,
+                decoration: BoxDecoration(
+                  border: Border(
+                    left: BorderSide(
+                        color: Theme.of(context).colorScheme.outlineVariant),
+                  ),
+                ),
+                child: RightSidebar(appState: widget.appState),
+              ),
           ],
         ),
       ),
@@ -882,35 +892,42 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
   List<_RailItem> _navItems(BuildContext context, int unread, int unreadChats) {
     final items = <_RailItem>[
       _RailItem(
-          icon: Icons.dynamic_feed_rounded,
+          icon: Icons.home_outlined,
+          activeIcon: Icons.home_rounded,
           label: context.l10n.navTimeline,
           shortcut: 'Ctrl+1'),
       _RailItem(
           icon: Icons.search_rounded,
+          activeIcon: Icons.manage_search_rounded,
           label: context.l10n.navSearch,
           shortcut: 'Ctrl+2'),
       _RailItem(
-          icon: Icons.forum_rounded,
+          icon: Icons.chat_bubble_outline_rounded,
+          activeIcon: Icons.chat_bubble_rounded,
           label: context.l10n.navChat,
           shortcut: 'Ctrl+3',
           badge: unreadChats),
       _RailItem(
-          icon: Icons.notifications_rounded,
+          icon: Icons.notifications_none_rounded,
+          activeIcon: Icons.notifications_rounded,
           label: context.l10n.navNotifications,
           shortcut: 'Ctrl+4',
           badge: unread),
       _RailItem(
-          icon: Icons.hub_rounded,
+          icon: Icons.hub_outlined,
+          activeIcon: Icons.hub_rounded,
           label: context.l10n.navRelays,
           shortcut: 'Ctrl+5'),
       _RailItem(
-          icon: Icons.tune_rounded,
+          icon: Icons.settings_outlined,
+          activeIcon: Icons.settings_rounded,
           label: context.l10n.navSettings,
           shortcut: 'Ctrl+6'),
     ];
     if (_pages.length > items.length) {
       items.add(_RailItem(
-          icon: Icons.person_rounded,
+          icon: Icons.person_outline_rounded,
+          activeIcon: Icons.person_rounded,
           label: context.l10n.settingsAccount,
           shortcut: 'Ctrl+7'));
     }
@@ -943,20 +960,25 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
 class _RailItem {
   const _RailItem({
     required this.icon,
+    required this.activeIcon,
     required this.label,
     required this.shortcut,
     this.badge = 0,
   });
 
   final IconData icon;
+  final IconData activeIcon;
   final String label;
   final String shortcut;
   final int badge;
 }
 
-/// Desktop navigation rail with the Aurora visual language: brand mark, animated
-/// selection indicator and a compact connectivity status instead of the old
-/// technical status bar.
+/// Desktop sidebar.
+///
+/// Wide windows get a labelled sidebar (brand, primary "compose" action,
+/// sections with readable labels and unread counters, presence at the bottom);
+/// narrower desktop windows get the same structure as an icon rail with
+/// tooltips. No perpetual animations: an idle shell must not repaint.
 class _FediRail extends StatelessWidget {
   const _FediRail({
     required this.appState,
@@ -964,7 +986,9 @@ class _FediRail extends StatelessWidget {
     required this.index,
     required this.onSelect,
     required this.onBrandTap,
+    required this.onCompose,
     required this.hasBrandNews,
+    required this.expanded,
   });
 
   final AppState appState;
@@ -972,248 +996,252 @@ class _FediRail extends StatelessWidget {
   final int index;
   final ValueChanged<int> onSelect;
   final VoidCallback onBrandTap;
+  final VoidCallback onCompose;
   final bool hasBrandNews;
+  final bool expanded;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final running = appState.isRunning;
-    return Container(
-      width: UiTokens.railWidth,
+    final text = Theme.of(context).textTheme;
+    final hPad = expanded ? 14.0 : 12.0;
+    return AnimatedContainer(
+      duration: UiTokens.motionBase,
+      curve: Curves.easeOutCubic,
+      width: expanded ? UiTokens.railWidthExpanded : UiTokens.railWidth,
       decoration: BoxDecoration(
         color: scheme.surfaceContainerLow,
         border: Border(
           right: BorderSide(color: scheme.outlineVariant, width: 1),
         ),
       ),
-      child: Stack(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Positioned(
-            top: -70,
-            left: -40,
-            right: -40,
-            height: 220,
-            child: IgnorePointer(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: RadialGradient(
-                    center: Alignment.topCenter,
-                    radius: 0.9,
-                    colors: [
-                      const Color(UiTokens.brandViolet).withAlpha(46),
-                      const Color(UiTokens.brandViolet).withAlpha(0),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-          Positioned(
-            bottom: -60,
-            left: -30,
-            right: -30,
-            height: 180,
-            child: IgnorePointer(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: RadialGradient(
-                    center: Alignment.bottomCenter,
-                    radius: 0.9,
-                    colors: [
-                      const Color(UiTokens.brandCyan).withAlpha(24),
-                      const Color(UiTokens.brandCyan).withAlpha(0),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-          Positioned.fill(
-            child: Column(
-              children: [
-                const SizedBox(height: UiTokens.gapLg),
-                Tooltip(
-                  message: 'Fedi3',
-                  child: GestureDetector(
-                    onTap: onBrandTap,
-                    child: Stack(
+          Padding(
+            padding: EdgeInsets.fromLTRB(hPad + 4, 20, hPad, 18),
+            child: Tooltip(
+              message: context.l10n.announcementsTitle,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(14),
+                onTap: onBrandTap,
+                child: Row(
+                  mainAxisAlignment: expanded
+                      ? MainAxisAlignment.start
+                      : MainAxisAlignment.center,
+                  children: [
+                    Stack(
                       clipBehavior: Clip.none,
                       children: [
-                        const BrandMark(size: 46, animated: true),
+                        const BrandMark(size: 40, animated: true),
                         if (hasBrandNews)
                           Positioned(
-                            right: -2,
-                            top: -2,
+                            right: -3,
+                            top: -3,
                             child: Container(
                               width: 12,
                               height: 12,
                               decoration: BoxDecoration(
-                                color: const Color(0xFF22D3EE),
+                                color: scheme.secondary,
                                 shape: BoxShape.circle,
                                 border: Border.all(
-                                  color: Theme.of(context).colorScheme.surface,
+                                  color: scheme.surfaceContainerLow,
                                   width: 2,
                                 ),
-                                boxShadow: const [
-                                  BoxShadow(
-                                    color: Color(0x8822D3EE),
-                                    blurRadius: 8,
-                                  ),
-                                ],
                               ),
                             ),
                           ),
                       ],
                     ),
-                  ),
-                ),
-                const SizedBox(height: UiTokens.gapLg),
-                Expanded(
-                  child: FocusTraversalGroup(
-                    policy: OrderedTraversalPolicy(),
-                    child: ListView(
-                      padding: const EdgeInsets.symmetric(vertical: 4),
-                      children: [
-                        for (var i = 0; i < items.length; i++)
-                          Padding(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 10, vertical: 3),
-                            child: FocusTraversalOrder(
-                              order: NumericFocusOrder(i.toDouble()),
-                              child: _RailButton(
-                                item: items[i],
-                                active: i == index,
-                                onTap: () => onSelect(i),
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 14, top: 8),
-                  child: ValueListenableBuilder<PresenceStatus>(
-                    valueListenable: PeerPresenceStore.instance.selfStatus,
-                    builder: (context, presence, _) {
-                      return PopupMenuButton<PresenceStatus>(
-                        tooltip: context.l10n.presenceChangeTooltip,
-                        position: PopupMenuPosition.over,
-                        offset: const Offset(8, -8),
-                        color: const Color(UiTokens.darkSurface),
-                        surfaceTintColor: Colors.transparent,
-                        elevation: 18,
-                        shape: RoundedRectangleBorder(
-                          borderRadius:
-                              BorderRadius.circular(UiTokens.radiusCardSm),
-                          side: BorderSide(
-                            color: scheme.primary.withAlpha(55),
-                          ),
+                    if (expanded) ...[
+                      const SizedBox(width: 12),
+                      Text(
+                        'Fedi3',
+                        style: text.headlineSmall?.copyWith(
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: -0.6,
                         ),
-                        constraints: const BoxConstraints(
-                          minWidth: 190,
-                          maxWidth: 230,
-                        ),
-                        onSelected: (status) async {
-                          await appState.updatePrefs((current) =>
-                              current.copyWith(
-                                  presenceStatus: presenceStatusName(status)));
-                          await PeerPresenceStore.instance
-                              .setSelfStatus(status);
-                        },
-                        itemBuilder: (context) => [
-                          for (final status in PresenceStatus.values)
-                            PopupMenuItem<PresenceStatus>(
-                              value: status,
-                              height: 40,
-                              padding:
-                                  const EdgeInsets.symmetric(horizontal: 14),
-                              child: Row(
-                                children: [
-                                  Container(
-                                    width: 8,
-                                    height: 8,
-                                    decoration: BoxDecoration(
-                                      shape: BoxShape.circle,
-                                      color: _presenceColor(status),
-                                      boxShadow: status == presence
-                                          ? [
-                                              BoxShadow(
-                                                color: _presenceColor(status)
-                                                    .withAlpha(120),
-                                                blurRadius: 7,
-                                              ),
-                                            ]
-                                          : null,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 10),
-                                  Expanded(
-                                    child: Text(
-                                      _presenceLabel(context, status),
-                                      style: TextStyle(
-                                        fontSize: 12.5,
-                                        fontWeight: status == presence
-                                            ? FontWeight.w700
-                                            : FontWeight.w500,
-                                      ),
-                                    ),
-                                  ),
-                                  if (status == presence)
-                                    Icon(
-                                      Icons.check_rounded,
-                                      size: 15,
-                                      color: scheme.primary,
-                                    ),
-                                ],
-                              ),
-                            ),
-                        ],
-                        child: Column(
-                          children: [
-                            StatusDot(color: _presenceColor(presence), size: 7),
-                            const SizedBox(height: 5),
-                            Text(
-                              _presenceLabel(context, presence),
-                              textAlign: TextAlign.center,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .labelSmall
-                                  ?.copyWith(
-                                    color: scheme.onSurface,
-                                    fontSize: 9.5,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              running
-                                  ? context.l10n.coreOnline
-                                  : context.l10n.coreOffline,
-                              textAlign: TextAlign.center,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .labelSmall
-                                  ?.copyWith(
-                                    color: scheme.onSurfaceVariant,
-                                    fontSize: 8.5,
-                                  ),
-                            ),
-                          ],
-                        ),
-                      );
-                    },
-                  ),
+                      ),
+                    ],
+                  ],
                 ),
-              ],
+              ),
             ),
+          ),
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: hPad),
+            child: expanded
+                ? FilledButton.icon(
+                    onPressed: onCompose,
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size.fromHeight(50),
+                      textStyle: text.labelLarge?.copyWith(fontSize: 15),
+                    ),
+                    icon: const Icon(Icons.edit_rounded, size: 20),
+                    label: Text(context.l10n.composeExpand),
+                  )
+                : Tooltip(
+                    message: '${context.l10n.composeTitle} (Ctrl+N)',
+                    child: FilledButton(
+                      onPressed: onCompose,
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size(56, 52),
+                        padding: EdgeInsets.zero,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(18),
+                        ),
+                      ),
+                      child: const Icon(Icons.edit_rounded, size: 22),
+                    ),
+                  ),
+          ),
+          const SizedBox(height: 14),
+          Expanded(
+            child: FocusTraversalGroup(
+              policy: OrderedTraversalPolicy(),
+              child: ListView(
+                padding: EdgeInsets.symmetric(horizontal: hPad, vertical: 4),
+                children: [
+                  for (var i = 0; i < items.length; i++)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 2),
+                      child: FocusTraversalOrder(
+                        order: NumericFocusOrder(i.toDouble()),
+                        child: _RailButton(
+                          item: items[i],
+                          active: i == index,
+                          expanded: expanded,
+                          onTap: () => onSelect(i),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          Padding(
+            padding: EdgeInsets.fromLTRB(hPad, 8, hPad, 14),
+            child: _PresenceButton(appState: appState, expanded: expanded),
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Presence selector shown at the bottom of the desktop sidebar, with the
+/// state of the local core next to it.
+class _PresenceButton extends StatelessWidget {
+  const _PresenceButton({required this.appState, required this.expanded});
+
+  final AppState appState;
+  final bool expanded;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    final running = appState.isRunning;
+    return ValueListenableBuilder<PresenceStatus>(
+      valueListenable: PeerPresenceStore.instance.selfStatus,
+      builder: (context, presence, _) {
+        final coreLabel =
+            running ? context.l10n.coreOnline : context.l10n.coreOffline;
+        return PopupMenuButton<PresenceStatus>(
+          tooltip: context.l10n.presenceChangeTooltip,
+          position: PopupMenuPosition.over,
+          offset: const Offset(8, -8),
+          constraints: const BoxConstraints(minWidth: 200, maxWidth: 240),
+          onSelected: (status) async {
+            await appState.updatePrefs((current) =>
+                current.copyWith(presenceStatus: presenceStatusName(status)));
+            await PeerPresenceStore.instance.setSelfStatus(status);
+          },
+          itemBuilder: (context) => [
+            for (final status in PresenceStatus.values)
+              PopupMenuItem<PresenceStatus>(
+                value: status,
+                height: 42,
+                child: Row(
+                  children: [
+                    StatusDot(color: _presenceColor(status), size: 9),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        _presenceLabel(context, status),
+                        style: TextStyle(
+                          fontWeight: status == presence
+                              ? FontWeight.w700
+                              : FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                    if (status == presence)
+                      Icon(Icons.check_rounded,
+                          size: 18, color: scheme.primary),
+                  ],
+                ),
+              ),
+          ],
+          child: Container(
+            padding: EdgeInsets.symmetric(
+                horizontal: expanded ? 12 : 0, vertical: 10),
+            decoration: BoxDecoration(
+              color: expanded ? scheme.surfaceContainerHigh : null,
+              borderRadius: BorderRadius.circular(UiTokens.radiusCardSm),
+              border:
+                  expanded ? Border.all(color: scheme.outlineVariant) : null,
+            ),
+            child: expanded
+                ? Row(
+                    children: [
+                      StatusDot(color: _presenceColor(presence), size: 10),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              _presenceLabel(context, presence),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: text.titleSmall,
+                            ),
+                            const SizedBox(height: 1),
+                            Text(
+                              coreLabel,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: text.bodySmall?.copyWith(
+                                color: running
+                                    ? scheme.onSurfaceVariant
+                                    : scheme.error,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Icon(Icons.unfold_more_rounded,
+                          size: 18, color: scheme.onSurfaceVariant),
+                    ],
+                  )
+                : Column(
+                    children: [
+                      StatusDot(color: _presenceColor(presence), size: 10),
+                      const SizedBox(height: 6),
+                      Text(
+                        _presenceLabel(context, presence),
+                        textAlign: TextAlign.center,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: text.labelSmall?.copyWith(fontSize: 10.5),
+                      ),
+                    ],
+                  ),
+          ),
+        );
+      },
     );
   }
 }
@@ -1240,79 +1268,39 @@ class _RailButton extends StatefulWidget {
   const _RailButton({
     required this.item,
     required this.active,
+    required this.expanded,
     required this.onTap,
   });
 
   final _RailItem item;
   final bool active;
+  final bool expanded;
   final VoidCallback onTap;
 
   @override
   State<_RailButton> createState() => _RailButtonState();
 }
 
-class _RailButtonState extends State<_RailButton>
-    with TickerProviderStateMixin {
+class _RailButtonState extends State<_RailButton> {
   bool _hover = false;
   bool _focused = false;
-  bool _pressed = false;
-
-  late final AnimationController _spin = AnimationController(
-    vsync: this,
-    duration: const Duration(seconds: 4),
-  );
-  late final AnimationController _burst = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 650),
-  );
-
-  @override
-  void initState() {
-    super.initState();
-    // Play the particle field when the section becomes selected, then settle.
-    // A perpetual ticker here keeps the whole shell painting every frame on an
-    // idle screen, which is the idle CPU/GPU drain reported on desktop.
-    if (widget.active) _spin.repeat(count: 3);
-  }
-
-  @override
-  void didUpdateWidget(covariant _RailButton oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.active && !oldWidget.active) {
-      _spin.repeat(count: 3);
-    } else if (!widget.active && _spin.isAnimating) {
-      _spin.stop();
-      _spin.value = 0;
-    }
-  }
-
-  @override
-  void dispose() {
-    _spin.dispose();
-    _burst.dispose();
-    super.dispose();
-  }
-
-  void _handleTap() {
-    _burst.forward(from: 0);
-    widget.onTap();
-  }
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
     final active = widget.active;
-    final animate = !MediaQuery.of(context).disableAnimations;
+    final expanded = widget.expanded;
     final bg = active
-        ? scheme.primary.withAlpha(26)
+        ? scheme.primary.withAlpha(30)
         : _hover
-            ? scheme.onSurface.withAlpha(10)
+            ? scheme.onSurface.withAlpha(12)
             : Colors.transparent;
-    final fg = active
-        ? scheme.primary
-        : _hover
-            ? scheme.onSurface
-            : scheme.onSurfaceVariant;
+    final fg = active ? scheme.primary : scheme.onSurfaceVariant;
+    final badge = widget.item.badge;
+    final badgeText = badge > 99 ? '99+' : '$badge';
+    final icon = Icon(active ? widget.item.activeIcon : widget.item.icon,
+        size: 24, color: fg);
     return AccessibleTooltip(
       message: '${widget.item.label} (${widget.item.shortcut})',
       button: true,
@@ -1323,7 +1311,7 @@ class _RailButtonState extends State<_RailButton>
           if (event is KeyDownEvent &&
               (event.logicalKey == LogicalKeyboardKey.enter ||
                   event.logicalKey == LogicalKeyboardKey.space)) {
-            _handleTap();
+            widget.onTap();
             return KeyEventResult.handled;
           }
           return KeyEventResult.ignored;
@@ -1333,211 +1321,72 @@ class _RailButtonState extends State<_RailButton>
           onEnter: (_) => setState(() => _hover = true),
           onExit: (_) => setState(() => _hover = false),
           child: GestureDetector(
-            onTapDown: (_) => setState(() => _pressed = true),
-            onTapCancel: () => setState(() => _pressed = false),
-            onTapUp: (_) => setState(() => _pressed = false),
-            onTap: _handleTap,
-            child: AnimatedScale(
-              scale: _pressed ? 0.94 : 1,
-              duration: const Duration(milliseconds: 120),
-              curve: Curves.easeOut,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-                child: AnimatedBuilder(
-                  animation: Listenable.merge([_spin, _burst]),
-                  builder: (context, child) {
-                    return AnimatedContainer(
-                      duration: UiTokens.motionFast,
-                      curve: Curves.easeOutCubic,
-                      height: 62,
-                      decoration: BoxDecoration(
-                        color: bg,
-                        borderRadius: BorderRadius.circular(18),
-                        boxShadow: active
-                            ? [
-                                BoxShadow(
-                                  color: scheme.primary.withAlpha(45),
-                                  blurRadius: 14,
-                                  spreadRadius: 1,
-                                ),
-                              ]
-                            : null,
-                        border: Border.all(
-                          color: active
-                              ? Colors.transparent
-                              : _focused
-                                  ? scheme.primary.withAlpha(140)
-                                  : Colors.transparent,
+            behavior: HitTestBehavior.opaque,
+            onTap: widget.onTap,
+            child: AnimatedContainer(
+              duration: UiTokens.motionFast,
+              curve: Curves.easeOutCubic,
+              height: expanded ? 48 : 52,
+              padding: EdgeInsets.symmetric(horizontal: expanded ? 14 : 0),
+              decoration: BoxDecoration(
+                color: bg,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: _focused && !active
+                      ? scheme.primary.withAlpha(150)
+                      : Colors.transparent,
+                ),
+              ),
+              child: expanded
+                  ? Row(
+                      children: [
+                        icon,
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Text(
+                            widget.item.label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: text.titleMedium?.copyWith(
+                              color: active
+                                  ? scheme.onSurface
+                                  : scheme.onSurface.withAlpha(215),
+                              fontWeight:
+                                  active ? FontWeight.w700 : FontWeight.w500,
+                            ),
+                          ),
                         ),
-                      ),
-                      child: Stack(
-                        clipBehavior: Clip.none,
-                        children: [
-                          Positioned.fill(
-                            child: IgnorePointer(
-                              child: CustomPaint(
-                                painter: _RailEffectsPainter(
-                                  spin: animate ? _spin.value : 0,
-                                  burst: animate ? _burst.value : 0,
-                                  active: active,
-                                  colorA: const Color(UiTokens.brandViolet),
-                                  colorB: const Color(UiTokens.brandCyan),
-                                ),
+                        if (badge > 0)
+                          Container(
+                            constraints: const BoxConstraints(minWidth: 22),
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 7, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: scheme.primary,
+                              borderRadius: BorderRadius.circular(99),
+                            ),
+                            child: Text(
+                              badgeText,
+                              textAlign: TextAlign.center,
+                              style: text.labelSmall?.copyWith(
+                                color: scheme.onPrimary,
+                                fontWeight: FontWeight.w700,
                               ),
                             ),
                           ),
-                          Center(
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Stack(
-                                  clipBehavior: Clip.none,
-                                  children: [
-                                    Icon(widget.item.icon, size: 22, color: fg),
-                                    if (widget.item.badge > 0)
-                                      Positioned(
-                                        right: -9,
-                                        top: -7,
-                                        child: Container(
-                                          padding: const EdgeInsets.symmetric(
-                                              horizontal: 5, vertical: 1),
-                                          decoration: BoxDecoration(
-                                            color: scheme.error,
-                                            borderRadius:
-                                                BorderRadius.circular(99),
-                                          ),
-                                          child: Text(
-                                            widget.item.badge > 99
-                                                ? '99+'
-                                                : '${widget.item.badge}',
-                                            style: const TextStyle(
-                                              color: Colors.white,
-                                              fontSize: 9,
-                                              fontWeight: FontWeight.w800,
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                  ],
-                                ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  widget.item.label,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: Theme.of(context)
-                                      .textTheme
-                                      .labelSmall
-                                      ?.copyWith(
-                                        color: fg,
-                                        fontSize: 9.5,
-                                        fontWeight: active
-                                            ? FontWeight.w800
-                                            : FontWeight.w600,
-                                      ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
+                      ],
+                    )
+                  : Center(
+                      child: Badge(
+                        isLabelVisible: badge > 0,
+                        label: Text(badgeText),
+                        child: icon,
                       ),
-                    );
-                  },
-                ),
-              ),
+                    ),
             ),
           ),
         ),
       ),
     );
-  }
-}
-
-class _RailEffectsPainter extends CustomPainter {
-  const _RailEffectsPainter({
-    required this.spin,
-    required this.burst,
-    required this.active,
-    required this.colorA,
-    required this.colorB,
-  });
-
-  final double spin;
-  final double burst;
-  final bool active;
-  final Color colorA;
-  final Color colorB;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final rect = Offset.zero & size;
-    final center = rect.center;
-    final rrect = RRect.fromRectAndRadius(
-      rect.deflate(1.4),
-      const Radius.circular(18),
-    );
-
-    if (active) {
-      final shader = SweepGradient(
-        colors: [colorA, colorB, colorA, colorB, colorA],
-        transform: GradientRotation(spin * 2 * math.pi),
-      ).createShader(rect);
-      canvas.drawRRect(
-        rrect,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 3
-          ..shader = shader
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4),
-      );
-      canvas.drawRRect(
-        rrect,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.2
-          ..shader = shader,
-      );
-
-      const particles = 8;
-      for (var i = 0; i < particles; i++) {
-        final phase = spin * 2 * math.pi + i * 2 * math.pi / particles;
-        final radius =
-            size.shortestSide * 0.62 + math.sin(spin * 4 * math.pi + i) * 2.2;
-        final pos =
-            center + Offset(math.cos(phase) * radius, math.sin(phase) * radius);
-        final alpha =
-            (0.30 + 0.25 * math.sin(spin * 6 * math.pi + i)).clamp(0.0, 1.0);
-        final color = i.isEven ? colorB : colorA;
-        canvas.drawCircle(
-          pos,
-          1.2 + 0.7 * math.sin(spin * 3 * math.pi + i).abs(),
-          Paint()..color = color.withAlpha((alpha * 255).round()),
-        );
-      }
-    }
-
-    if (burst > 0 && burst < 1) {
-      const sparks = 14;
-      final fade = 1 - burst;
-      for (var i = 0; i < sparks; i++) {
-        final angle = i * 2 * math.pi / sparks;
-        final distance = size.shortestSide * (0.35 + 0.75 * burst);
-        final pos = center +
-            Offset(math.cos(angle) * distance, math.sin(angle) * distance);
-        final color = i.isEven ? colorB : colorA;
-        canvas.drawCircle(
-          pos,
-          0.8 + 2.2 * fade,
-          Paint()..color = color.withAlpha((fade * 220).round()),
-        );
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _RailEffectsPainter oldDelegate) {
-    return oldDelegate.spin != spin ||
-        oldDelegate.burst != burst ||
-        oldDelegate.active != active;
   }
 }
