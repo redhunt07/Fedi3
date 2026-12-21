@@ -153,8 +153,9 @@ void main() {
       final result = await ConfigStore.loadSecure();
       expect(result.isOk, isTrue);
       expect(result.data!['relayToken'], config['relayToken']);
-      final newRef = jsonDecode(ConfigStore.configFile().readAsStringSync())[
-          '_secretRef'] as String;
+      final newRef =
+          jsonDecode(ConfigStore.configFile().readAsStringSync())['_secretRef']
+              as String;
       expect(newRef, isNot(ref));
       expect(ConfigStore.vaultForTesting, contains(newRef));
     });
