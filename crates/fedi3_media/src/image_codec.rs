@@ -298,6 +298,10 @@ pub fn normalize_poster(bytes: &[u8]) -> Result<Vec<u8>> {
         anyhow::bail!("empty poster dimensions");
     }
     let edge = crate::policy::THUMB_MAX_EDGE;
+    // A JPEG already within the thumbnail edge is kept byte-for-byte.
+    if bytes.starts_with(b"\xff\xd8\xff") && w.max(h) <= edge {
+        return Ok(bytes.to_vec());
+    }
     let resized = if w.max(h) > edge {
         let scale = edge as f64 / w.max(h) as f64;
         let nw = ((w as f64) * scale).round().max(1.0) as u32;
@@ -306,13 +310,8 @@ pub fn normalize_poster(bytes: &[u8]) -> Result<Vec<u8>> {
     } else {
         img
     };
-    let encoded = encode_jpeg(&resized, crate::policy::THUMB_JPEG_QUALITY)
-        .ok_or_else(|| anyhow::anyhow!("poster encode failed"))?;
-    // Keep the original when it is already a smaller JPEG of the same size.
-    if bytes.starts_with(b"\xff\xd8\xff") && w.max(h) <= edge && bytes.len() <= encoded.len() {
-        return Ok(bytes.to_vec());
-    }
-    Ok(encoded)
+    encode_jpeg(&resized, crate::policy::THUMB_JPEG_QUALITY)
+        .ok_or_else(|| anyhow::anyhow!("poster encode failed"))
 }
 
 /// `blurhash::encode` needs 4 bytes per pixel in RGBA order; the length check

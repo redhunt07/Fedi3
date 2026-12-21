@@ -284,6 +284,11 @@ impl DbDispatch {
         let code = code.to_owned();
         self.run(move |db| db.get_pair_session(&code, now)).await
     }
+    pub(super) async fn shorten_pair_session(&self, code: &str, until: i64) -> Result<()> {
+        let code = code.to_owned();
+        self.run(move |db| db.shorten_pair_session(&code, until))
+            .await
+    }
     pub(super) async fn prune_pair_sessions(&self, now: i64) -> Result<()> {
         self.run(move |db| db.prune_pair_sessions(now)).await
     }

@@ -1406,6 +1406,27 @@ CREATE INDEX IF NOT EXISTS forward_receipts_created ON forward_receipts(created_
         }
     }
 
+    /// Brings a pairing session's expiry forward to at most `until`.
+    pub(super) fn shorten_pair_session(&self, code: &str, until: i64) -> Result<()> {
+        match self.driver {
+            DbDriver::Sqlite => {
+                let conn = self.open_sqlite_conn()?;
+                conn.execute(
+                    "UPDATE pair_sessions SET expires_at_ms = ?2 WHERE code = ?1 AND expires_at_ms > ?2",
+                    params![code, until],
+                )?;
+            }
+            DbDriver::Postgres => {
+                let mut conn = self.open_pg_conn()?;
+                conn.execute(
+                    "UPDATE pair_sessions SET expires_at_ms = $2 WHERE code = $1 AND expires_at_ms > $2",
+                    &[&code, &until],
+                )?;
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn prune_pair_sessions(&self, now: i64) -> Result<()> {
         match self.driver {
             DbDriver::Sqlite => {

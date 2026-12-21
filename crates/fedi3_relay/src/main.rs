@@ -87,6 +87,8 @@ const SCHEMA_VERSION: i64 = 2;
 const CHAT_SPOOL_RETENTION_MS: i64 = 90 * 24 * 60 * 60 * 1000;
 /// Hard cap per account: the oldest envelopes are trimmed first.
 const CHAT_SPOOL_MAX_PER_USER: i64 = 20_000;
+/// After the first successful read a pairing package stays for one minute.
+const PAIR_SESSION_AFTER_READ_MS: i64 = 60_000;
 /// A QR pairing package is valid for ten minutes.
 const PAIR_SESSION_TTL_MS: i64 = 10 * 60 * 1000;
 /// Identity and single chat envelopes stay small; they only carry keys or one
@@ -3282,7 +3284,7 @@ async fn media_poster(
     }
     let body = match tokio::task::spawn_blocking(move || fedi3_media::normalize_poster(&body)).await
     {
-        Ok(Ok(poster)) => poster,
+        Ok(Ok(poster)) => Bytes::from(poster),
         _ => return (StatusCode::UNSUPPORTED_MEDIA_TYPE, "poster is not an image").into_response(),
     };
     let thumb_key = fedi3_media::thumbnail_key(&item.storage_key);
@@ -4437,24 +4439,40 @@ async fn pair_session_get(
         return (StatusCode::TOO_MANY_REQUESTS, "rate limited").into_response();
     }
     match state.db.get_pair_session(&code, now_ms()).await {
-        Ok(Some(envelope)) => match serde_json::from_str::<serde_json::Value>(&envelope) {
-            Ok(value) if value["v"] == 2 => {
-                ([(header::CACHE_CONTROL, "no-store")], axum::Json(value)).into_response()
+        Ok(Some(envelope)) => {
+            // The sealed package carries the account's private identity. Once a
+            // device has fetched it, keep it only for a short retry window
+            // instead of the full ten minutes.
+            if let Err(e) = state
+                .db
+                .shorten_pair_session(&code, now_ms() + PAIR_SESSION_AFTER_READ_MS)
+                .await
+            {
+                warn!("pair session shorten failed: {e}");
             }
-            Ok(_) => (
-                StatusCode::GONE,
-                "legacy identity transfer disabled; use an updated existing client",
-            )
-                .into_response(),
-            Err(_) => (
-                StatusCode::OK,
-                [("Content-Type", "application/json; charset=utf-8")],
-                envelope,
-            )
-                .into_response(),
-        },
+            pair_envelope_response(envelope)
+        }
         Ok(None) => (StatusCode::NOT_FOUND, "no pairing session").into_response(),
         Err(e) => (StatusCode::BAD_GATEWAY, format!("db error: {e}")).into_response(),
+    }
+}
+
+fn pair_envelope_response(envelope: String) -> Response {
+    match serde_json::from_str::<serde_json::Value>(&envelope) {
+        Ok(value) if value["v"] == 2 => {
+            ([(header::CACHE_CONTROL, "no-store")], axum::Json(value)).into_response()
+        }
+        Ok(_) => (
+            StatusCode::GONE,
+            "legacy identity transfer disabled; use an updated existing client",
+        )
+            .into_response(),
+        Err(_) => (
+            StatusCode::OK,
+            [("Content-Type", "application/json; charset=utf-8")],
+            envelope,
+        )
+            .into_response(),
     }
 }
 
@@ -11038,6 +11056,32 @@ mod tests {
             .load("alice/finished.bin", None)
             .await
             .is_ok());
+    }
+
+    #[test]
+    fn pair_session_read_window_only_shrinks() {
+        let (db, _dir) = test_db();
+        db.create_user("alice", "test-user-token-123456").unwrap();
+        let now = now_ms();
+        db.put_pair_session("pair-window-123456", "alice", "{}", now + 600_000)
+            .unwrap();
+        db.shorten_pair_session("pair-window-123456", now + 60_000)
+            .unwrap();
+        assert!(db
+            .get_pair_session("pair-window-123456", now + 59_000)
+            .unwrap()
+            .is_some());
+        assert!(db
+            .get_pair_session("pair-window-123456", now + 61_000)
+            .unwrap()
+            .is_none());
+        // A later read never extends the window again.
+        db.shorten_pair_session("pair-window-123456", now + 600_000)
+            .unwrap();
+        assert!(db
+            .get_pair_session("pair-window-123456", now + 61_000)
+            .unwrap()
+            .is_none());
     }
 
     #[test]
