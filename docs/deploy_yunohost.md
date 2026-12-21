@@ -98,6 +98,9 @@ location / {
     proxy_send_timeout 3600s;
     client_body_timeout 3600s;
     client_max_body_size 64m;
+    proxy_buffer_size 32k;
+    proxy_buffers 4 32k;
+    proxy_busy_buffers_size 64k;
     proxy_buffering off;
     proxy_request_buffering off;
     proxy_redirect off;
@@ -109,6 +112,13 @@ ActivityPub servers and the app's WebSocket tunnel cannot log in through the
 YunoHost portal. Fedi3 has its own admin/user tokens, so this is intentional.
 Do not add `include conf.d/yunohost_panel.conf.inc;` here unless you want the
 YunoHost user panel on Fedi3 pages.
+
+The 32 KiB response-header buffer accommodates signed forwarding receipts.
+Without it, nginx can return 502 with `upstream sent too big header` even
+when the core accepted the inbox request. Streaming remains unbuffered.
+Validate this on an nginx host with
+`python3 scripts/verify_yunohost_headers.py`; the probe uses isolated loopback
+ports and leaves the active nginx service unchanged.
 
 The relay port 8787 is published only on `127.0.0.1`; do not expose it directly.
 
