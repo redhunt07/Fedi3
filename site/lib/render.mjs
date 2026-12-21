@@ -10,8 +10,8 @@
 // (site/assets/brand.css): fixed nav, one screen per section, 12-column splits,
 // cards, screenshots, FAQ grid and the closing screen.
 
-export const VERSION = '0.12.6';
-export const BUILD = '6024';
+export const VERSION = '0.12.8';
+export const BUILD = '6043';
 export const REPO = 'https://github.com/redhunt07/Fedi3';
 export const RELAY = 'https://fedi3.redhunt07.ovh';
 export const RELAY_DIRECTORY = `${REPO}/blob/main/relays/relays.json`;
@@ -310,7 +310,7 @@ function articleNode(page) {
     description: page.description,
     inLanguage: page.lang,
     datePublished: '2026-11-15',
-    dateModified: page.modified || '2026-11-16',
+    dateModified: page.modified || '2026-12-21',
     author: { '@id': `${SITE}/#org` },
     publisher: { '@id': `${SITE}/#org` },
     mainEntityOfPage: abs(page.slug),

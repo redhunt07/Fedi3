@@ -49,7 +49,7 @@ modules:
     sources:
       - type: git
         url: https://github.com/redhunt07/Fedi3.git
-        commit: fecc85167c5522b54bc48cb6a0b8973eefc205c5
+        commit: bb55b4964ca0e73d0b4c85df9fb5ca38d18a8e67
       # Release metadata can advance without making the pinned source refer to
       # its own commit; overlay this file from the packaging checkout.
       - type: file
@@ -64,6 +64,7 @@ modules:
       - flutter --disable-analytics
       - cd app && flutter pub get --enforce-lockfile
       - cd app && flutter build linux --release --no-pub --suppress-analytics
+      - test -s "$BUNDLE_PATH/lib/libcnativeapi.so"
       - install -d /app/fedi3
       - cp -a "$BUNDLE_PATH"/. /app/fedi3/
       - cp target/release/libfedi3_core.so /app/fedi3/lib/libfedi3_core.so

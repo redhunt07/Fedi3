@@ -247,7 +247,7 @@ const sitemap = `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
 ${urls.map((u) => `  <url>
     <loc>${SITE}/${u}</loc>
-    <lastmod>2026-12-20</lastmod>
+    <lastmod>2026-12-21</lastmod>
     <changefreq>monthly</changefreq>
     <priority>${u === '' || u === 'it/' ? '1.0' : u.includes('vs/') || u === 'download/' || u === 'it/download/' ? '0.9' : '0.8'}</priority>
   </url>`).join('\n')}
@@ -258,6 +258,13 @@ write('sitemap.xml', sitemap);
 // ---------------------------------------------------------------- feed
 
 const feedEntries = [
+  {
+    title: 'Fedi3 0.12.8: media, chiamate e avvio desktop',
+    link: `${REPO}/releases/tag/v0.12.8`,
+    date: '2026-12-21',
+    updated: '2026-12-21T00:05:10Z',
+    summary: 'Pipeline media condivisa, miglioramenti alle chiamate e al trasporto P2P, aggiornamenti di sicurezza e librerie native incluse nei pacchetti desktop.',
+  },
   {
     title: 'Fedi3 0.12.6: profili, cache media e P2P mobile su HTTPS',
     link: `${REPO}/releases/tag/v0.12.6`,

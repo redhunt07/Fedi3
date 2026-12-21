@@ -4,6 +4,10 @@ Aggiornamenti ufficiali dai maintainer. Questa pagina è letta direttamente dal
 repository Git e il client la controlla periodicamente. La controparte inglese è
 [ANNOUNCEMENTS.md](ANNOUNCEMENTS.md).
 
+## 2026-12-21 — Fedi3 0.12.8
+
+Fedi3 0.12.8 è disponibile per Linux, Windows e Android. Include recupero della cronologia dei profili, ricerca combinata, cache media, aggiornamenti P2P e miglioramenti a media e chiamate. I pacchetti desktop includono le librerie native necessarie all’avvio. Il client segnala la nuova versione; su Android l’installazione richiede la conferma dell’utente. Gli APK mantengono il certificato debug del canale esistente. [Release e download](https://github.com/redhunt07/Fedi3/releases/tag/v0.12.8) · [Note e limiti](docs/releases/v0.12.8.md).
+
 ## 2026-11-16 — Fedi3 0.12.4
 
 Fedi3 0.12.4 (build 4020) corregge la riproduzione delle note vocali e video e aggiunge allegati alle risposte ai post. Un invio fallito conserva la bozza e riutilizza i file caricati. Corretti metadati, istruzioni e informazioni sulla privacy dei siti pubblici. I file allegati nel backend media non sono cifrati end-to-end. Aggiornare prima il relay e conservare profili e dati. [Release](https://github.com/redhunt07/Fedi3/releases/tag/v0.12.4) · [Note / Notes](docs/releases/v0.12.4.md).

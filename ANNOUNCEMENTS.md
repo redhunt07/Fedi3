@@ -4,6 +4,10 @@ Official updates from the maintainers. This page is read directly from the Git
 repository and the client checks it periodically. The Italian counterpart is
 [ANNOUNCEMENTS.it.md](ANNOUNCEMENTS.it.md).
 
+## 2026-12-21 — Fedi3 0.12.8
+
+Fedi3 0.12.8 is available for Linux, Windows and Android. It includes profile history recovery, combined search, media caching, P2P updates, and media and call improvements. Desktop packages include the native libraries required at startup. The client reports the new version; Android installation requires user confirmation. APKs retain the existing channel’s debug certificate. [Release and downloads](https://github.com/redhunt07/Fedi3/releases/tag/v0.12.8) · [Notes and limitations](docs/releases/v0.12.8.md).
+
 ## 2026-11-16 — Fedi3 0.12.4
 
 Fedi3 0.12.4 (build 4020) fixes voice/video note playback and adds media attachments to post replies. Failed sends preserve the reply draft and reuse uploaded files. Public-site metadata, setup instructions and privacy information have been corrected. Attachment files in the media backend are not end-to-end encrypted. Upgrade the relay first and keep existing profiles and data. [Release](https://github.com/redhunt07/Fedi3/releases/tag/v0.12.4) · [Note / Notes](docs/releases/v0.12.4.md).
