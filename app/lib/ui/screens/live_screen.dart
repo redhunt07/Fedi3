@@ -109,7 +109,7 @@ const liveRed = Color(0xFFE5245C);
 
 /// A live broadcast: the broadcaster's camera (when [hostActor] is null) or
 /// the stream of [hostActor], with the floating chat, reactions that drift
-/// up, the audience and the network stats, as in Instapub.
+/// up, the audience and the network stats.
 class LiveScreen extends StatefulWidget {
   const LiveScreen({
     super.key,
