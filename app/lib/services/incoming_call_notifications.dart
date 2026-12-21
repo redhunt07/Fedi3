@@ -5,6 +5,27 @@ import 'package:flutter/foundation.dart';
 import '../core/core_api.dart';
 import '../model/chat_models.dart';
 
+/// True for the signals that finish a call for whoever sent them.
+bool endsCall(ChatCallSignal signal) =>
+    const ['leave', 'reject', 'decline'].contains(signal.action);
+
+/// True when [signal] settles the ringing call [callId]: the caller gave up,
+/// or this account answered or declined on another of its devices. Another
+/// member of a group leaving the call does not stop it ringing here.
+bool stopsRinging(
+  ChatCallSignal signal, {
+  required String? callId,
+  required String? caller,
+  required String self,
+}) {
+  String clean(String? actor) =>
+      (actor ?? '').trim().replaceFirst(RegExp(r'/$'), '');
+  if (callId == null || signal.callId != callId) return false;
+  final from = clean(signal.fromActor);
+  if (from == clean(self)) return signal.action == 'accept' || endsCall(signal);
+  return from == clean(caller) && endsCall(signal);
+}
+
 /// One foreground dialog per invite, even when both shell and thread see it.
 class IncomingCallGate {
   static final Map<String, DateTime> _shown = {};
@@ -56,6 +77,10 @@ class IncomingCallNotifications {
     unawaited(poll());
   }
 
+  bool _isSelf(String actor) =>
+      actor.trim().replaceFirst(RegExp(r'/$'), '') ==
+      selfActor.trim().replaceFirst(RegExp(r'/$'), '');
+
   void stop() {
     _stopped = true;
     _timer?.cancel();
@@ -70,7 +95,8 @@ class IncomingCallNotifications {
       _failures = 0;
       if (_stopped) return;
       final ended = signals
-          .where((s) => const ['leave', 'reject', 'decline'].contains(s.action))
+          .where((s) =>
+              endsCall(s) || (s.action == 'accept' && _isSelf(s.fromActor)))
           .map((s) => s.callId)
           .toSet();
       if (_ringing != null && ended.contains(_ringing)) {
@@ -82,8 +108,7 @@ class IncomingCallNotifications {
         if (signal.id > _afterId) _afterId = signal.id;
         if (signal.action != 'invite' ||
             ended.contains(signal.callId) ||
-            signal.fromActor.trim().replaceFirst(RegExp(r'/$'), '') ==
-                selfActor.trim().replaceFirst(RegExp(r'/$'), '') ||
+            _isSelf(signal.fromActor) ||
             signal.callId == _ringing ||
             DateTime.now().millisecondsSinceEpoch - signal.createdAtMs >
                 60000) {

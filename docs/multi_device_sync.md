@@ -176,6 +176,37 @@ client as the call peer and ignores later accepts.
 A call is therefore owned by exactly one client, while every client has a
 chance to answer it.
 
+Every signal that settles a call (`accept`, `decline`, `reject`, `leave`) is
+kept on the other clients, also when it names the other party; SDP and ICE are
+not. A ringing dialog closes when the caller leaves or when this account
+answers or declines on another client.
+
+## Activity of the other clients
+
+A client that broadcasts a live or is in a call sends a `device_activity`
+payload to the account's own spool when it starts, every 60 seconds and when it
+ends. It is ephemeral: nothing is stored in a conversation. The others accept it
+only from their own account and from another device, ignore it when older than
+150 seconds and forget it after 150 seconds without news, so a client that
+crashes does not look busy for long. `GET /_fedi3/devices/activity` lists the
+activities; the app reports its calls with `POST`, the core follows its lives.
+
+The core owns the announcement of a live. It deletes it when the live ends, when
+the app stops polling for 60 seconds and, after a crash, at the next start. The
+announcement of a live that is not running on that client is refused with `409`.
+`GET /_fedi3/timeline/lives` shows the account's own live only while a client
+reports it, with `fedi3LiveHere` true on the client that broadcasts.
+
+The account can watch its own live from another client. Join requests reach all
+clients: only the broadcaster answers, and `to_device` in its signals names the
+client they are for.
+
+## Media of the other clients
+
+The app asks its local core for the account's media. When the file or its
+preview is missing, the core asks the relay first and then the other clients
+over P2P. In P2P-only mode the relay is not used.
+
 ## Limitations
 
 - History older than the relay spool retention is available on a new client

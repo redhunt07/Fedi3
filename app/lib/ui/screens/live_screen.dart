@@ -109,7 +109,7 @@ const liveRed = Color(0xFFE5245C);
 
 /// A live broadcast: the broadcaster's camera (when [hostActor] is null) or
 /// the stream of [hostActor], with the floating chat, reactions that drift
-/// up, the audience and the network stats, as in Instapub.
+/// up, the audience and the network stats.
 class LiveScreen extends StatefulWidget {
   const LiveScreen({
     super.key,
@@ -518,7 +518,7 @@ class _LiveScreenState extends State<LiveScreen> with BusyScreen {
     if (!mounted) return;
     // PopScope still holds the canPop value of the last build, so maybePop
     // would be refused again and the host could never leave. Pop directly:
-    // dispose() stops the broadcast and retracts the announcement.
+    // dispose() stops the broadcast.
     setState(() => _closing = true);
     Navigator.of(context).pop();
   }
@@ -530,16 +530,10 @@ class _LiveScreenState extends State<LiveScreen> with BusyScreen {
     _broadcastStopped = true;
     final api = _api;
     if (api == null) return;
-    final liveId = _liveId;
-    final public = widget.public;
     try {
+      // The core also removes the announcement and tells the other devices.
       await api.stopLive();
     } catch (_) {}
-    if (liveId.isEmpty) return;
-    // Followers stop seeing the live in the tray; nobody waits for it.
-    unawaited(api
-        .retractLiveAnnouncement(liveId, public: public)
-        .catchError((Object _) {}));
   }
 
   /// Ends the live but stays on screen to offer its recording for the story.

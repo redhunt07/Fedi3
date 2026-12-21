@@ -15,7 +15,7 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, Result};
@@ -85,6 +85,10 @@ pub struct LiveWire {
     /// heartbeat so late joiners place the picture-in-picture camera too.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub layout: Option<serde_json::Value>,
+    /// Device this signal is for, when the recipient is another device of the
+    /// broadcaster's own account: every linked device receives it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to_device: Option<String>,
 }
 
 impl LiveWire {
@@ -106,7 +110,18 @@ impl LiveWire {
 #[derive(Debug, Clone)]
 pub struct LiveOutbound {
     pub to_actor: String,
+    /// P2P peer of the device taking part, once it is known: an account can
+    /// have several devices and only one of them hosts or watches.
+    pub to_peer: Option<String>,
     pub wire: LiveWire,
+}
+
+/// Who sent a live signal, as proved by the signed envelope.
+#[derive(Debug, Clone, Default)]
+pub struct LiveSender {
+    pub actor: String,
+    pub device: String,
+    pub peer: Option<String>,
 }
 
 /// Ordered event log with a cursor, deduplicated by event id.
@@ -147,8 +162,23 @@ impl EventLog {
 }
 
 struct Viewer {
+    actor: String,
+    /// Set for the account's own devices, which share one actor.
+    device: Option<String>,
+    peer: Option<String>,
     last_chat: Option<Instant>,
     last_reaction: Option<Instant>,
+}
+
+impl Viewer {
+    fn outbound(&self, mut wire: LiveWire) -> LiveOutbound {
+        wire.to_device = self.device.clone();
+        LiveOutbound {
+            to_actor: self.actor.clone(),
+            to_peer: self.peer.clone(),
+            wire,
+        }
+    }
 }
 
 struct Hosting {
@@ -156,10 +186,12 @@ struct Hosting {
     title: String,
     public: bool,
     sfu: SfuHost,
+    /// By actor, or by actor and device for the account's own devices.
     viewers: HashMap<String, Viewer>,
     log: EventLog,
-    /// Events not yet relayed to the audience.
-    pending: Vec<LiveEvent>,
+    /// Events not yet relayed to the audience, each with the key of the
+    /// viewer it came from (empty for the broadcaster).
+    pending: Vec<(String, LiveEvent)>,
     app_candidates: Vec<serde_json::Value>,
     last_heartbeat: Option<Instant>,
     /// Last poll from the broadcasting app; the app polls every second.
@@ -239,6 +271,8 @@ impl LiveReplay {
 struct Watching {
     live_id: String,
     host_actor: String,
+    /// The broadcasting device, learned from its first signal.
+    host_peer: Option<String>,
     app_offer: Option<String>,
     app_candidates: Vec<serde_json::Value>,
     log: EventLog,
@@ -248,10 +282,26 @@ struct Watching {
     layout: Option<serde_json::Value>,
 }
 
+impl Watching {
+    fn to_host(&self, wire: LiveWire) -> LiveOutbound {
+        LiveOutbound {
+            to_actor: self.host_actor.clone(),
+            to_peer: self.host_peer.clone(),
+            wire,
+        }
+    }
+}
+
+/// Lives and envelopes remembered to recognize late joins and duplicates.
+const ENDED_HISTORY: usize = 16;
+const DELIVERY_HISTORY: usize = 512;
+
 /// Live broadcasts of the local account: the one it hosts and the one it
 /// watches (a broadcaster can not watch somebody else at the same time).
 pub struct LiveManager {
     local_actor: String,
+    /// This installation among the account's linked devices.
+    local_device: String,
     sfu_cfg: SfuConfig,
     max_viewers: usize,
     host_timeout: Duration,
@@ -260,10 +310,25 @@ pub struct LiveManager {
     /// Where replays are recorded; none disables recording.
     replay_dir: Option<PathBuf>,
     replay: AsyncMutex<Option<LiveReplay>>,
+    /// Lives this device hosted: only it can tell a late viewer they ended.
+    ended: Mutex<VecDeque<String>>,
+    delivered: Mutex<VecDeque<String>>,
 }
 
 fn same_actor(a: &str, b: &str) -> bool {
     a.trim_end_matches('/') == b.trim_end_matches('/')
+}
+
+/// Adds `id` to a bounded history; false when it was already there.
+fn remember(history: &mut VecDeque<String>, id: &str, max: usize) -> bool {
+    if history.iter().any(|known| known == id) {
+        return false;
+    }
+    history.push_back(id.to_string());
+    while history.len() > max {
+        history.pop_front();
+    }
+    true
 }
 
 fn now_ms() -> i64 {
@@ -319,7 +384,26 @@ impl LiveManager {
             watching: AsyncMutex::new(None),
             replay_dir: None,
             replay: AsyncMutex::new(None),
+            local_device: String::new(),
+            ended: Mutex::default(),
+            delivered: Mutex::default(),
         }
+    }
+
+    /// Identifies this installation, so the account can watch its own live
+    /// from another linked device.
+    pub fn with_device(mut self, device: String) -> Self {
+        self.local_device = device;
+        self
+    }
+
+    /// False when an envelope with this id was already handled.
+    pub fn first_delivery(&self, message_id: &str) -> bool {
+        remember(
+            &mut self.delivered.lock().unwrap(),
+            message_id,
+            DELIVERY_HISTORY,
+        )
     }
 
     /// Records every live under `dir` so it can be shared to the story.
@@ -402,6 +486,7 @@ impl LiveManager {
             if let Some(stale) = guard.take() {
                 self.keep_replay(&stale).await;
                 stale.sfu.leave(&self.local_actor).await;
+                self.remember_ended(&stale.live_id);
                 debug!(live = %stale.live_id, "abandoned live replaced");
             }
         }
@@ -480,24 +565,24 @@ impl LiveManager {
         let mut end = LiveWire::new(ACTION_END, &hosting.live_id);
         end.reason = Some("ended".to_string());
         let mut out = Vec::new();
-        for viewer in hosting.viewers.keys() {
-            hosting.sfu.leave(viewer).await;
-            out.push(LiveOutbound {
-                to_actor: viewer.clone(),
-                wire: end.clone(),
-            });
+        for (key, viewer) in &hosting.viewers {
+            hosting.sfu.leave(key).await;
+            out.push(viewer.outbound(end.clone()));
         }
+        self.remember_ended(&hosting.live_id);
         self.keep_replay(&hosting).await;
         hosting.sfu.leave(&self.local_actor).await;
         debug!(live = %hosting.live_id, peak = hosting.peak_viewers, "live ended");
         out
     }
 
-    /// Starts watching `live_id` hosted by `host_actor`.
+    fn remember_ended(&self, live_id: &str) {
+        remember(&mut self.ended.lock().unwrap(), live_id, ENDED_HISTORY);
+    }
+
+    /// Starts watching `live_id` hosted by `host_actor`, which can be another
+    /// device of this account.
     pub async fn watch(&self, host_actor: &str, live_id: &str) -> Result<Vec<LiveOutbound>> {
-        if same_actor(host_actor, &self.local_actor) {
-            return Err(anyhow!("can not watch your own live"));
-        }
         if self.hosting.lock().await.is_some() {
             return Err(anyhow!("stop your live before watching another one"));
         }
@@ -505,15 +590,13 @@ impl LiveManager {
         let mut guard = self.watching.lock().await;
         if let Some(old) = guard.take() {
             if old.live_id != live_id && old.ended.is_none() {
-                out.push(LiveOutbound {
-                    to_actor: old.host_actor,
-                    wire: LiveWire::new(ACTION_LEAVE, &old.live_id),
-                });
+                out.push(old.to_host(LiveWire::new(ACTION_LEAVE, &old.live_id)));
             }
         }
         *guard = Some(Watching {
             live_id: live_id.to_string(),
             host_actor: host_actor.trim_end_matches('/').to_string(),
+            host_peer: None,
             app_offer: None,
             app_candidates: Vec::new(),
             log: EventLog::default(),
@@ -524,6 +607,7 @@ impl LiveManager {
         });
         out.push(LiveOutbound {
             to_actor: host_actor.trim_end_matches('/').to_string(),
+            to_peer: None,
             wire: LiveWire::new(ACTION_JOIN, live_id),
         });
         Ok(out)
@@ -537,30 +621,56 @@ impl LiveManager {
         if watching.ended.is_some() {
             return Vec::new();
         }
-        vec![LiveOutbound {
-            to_actor: watching.host_actor,
-            wire: LiveWire::new(ACTION_LEAVE, &watching.live_id),
-        }]
+        vec![watching.to_host(LiveWire::new(ACTION_LEAVE, &watching.live_id))]
     }
 
-    /// Handles a live signal from `from_actor`, whose identity the signed
-    /// envelope proved. `allowed` says whether the sender may watch a
-    /// followers-only live (it follows the local account).
+    /// [`Self::on_inbound_from`] for a sender known only by its actor.
     pub async fn on_inbound(
         &self,
         from_actor: &str,
         wire: &LiveWire,
         allowed: bool,
     ) -> Result<Vec<LiveOutbound>> {
-        let from = from_actor.trim_end_matches('/').to_string();
-        if same_actor(&from, &self.local_actor) {
+        let sender = LiveSender {
+            actor: from_actor.to_string(),
+            ..Default::default()
+        };
+        self.on_inbound_from(&sender, wire, allowed).await
+    }
+
+    /// Handles a live signal from `sender`, whose identity the signed
+    /// envelope proved. `allowed` says whether the sender may watch a
+    /// followers-only live (it follows the local account).
+    pub async fn on_inbound_from(
+        &self,
+        sender: &LiveSender,
+        wire: &LiveWire,
+        allowed: bool,
+    ) -> Result<Vec<LiveOutbound>> {
+        let own = same_actor(&sender.actor, &self.local_actor);
+        // Our own signals come back through the account's spool.
+        if own && (sender.device.is_empty() || sender.device == self.local_device) {
             return Ok(Vec::new());
         }
+        if wire
+            .to_device
+            .as_ref()
+            .is_some_and(|device| *device != self.local_device)
+        {
+            return Ok(Vec::new());
+        }
+        let viewer = Viewer {
+            actor: sender.actor.trim_end_matches('/').to_string(),
+            device: own.then(|| sender.device.clone()),
+            peer: sender.peer.clone().filter(|p| !p.is_empty()),
+            last_chat: None,
+            last_reaction: None,
+        };
         match wire.action.as_str() {
             ACTION_JOIN | ACTION_ANSWER | ACTION_CANDIDATE | ACTION_CHAT | ACTION_REACTION
-            | ACTION_LEAVE => self.on_viewer_signal(&from, wire, allowed).await,
+            | ACTION_LEAVE => self.on_viewer_signal(viewer, wire, allowed || own).await,
             ACTION_OFFER | ACTION_EVENTS | ACTION_END | ACTION_DENY => {
-                self.on_host_signal(&from, wire).await;
+                self.on_host_signal(&viewer.actor, viewer.peer, wire).await;
                 Ok(Vec::new())
             }
             other => {
@@ -572,19 +682,23 @@ impl LiveManager {
 
     async fn on_viewer_signal(
         &self,
-        from: &str,
+        sender: Viewer,
         wire: &LiveWire,
         allowed: bool,
     ) -> Result<Vec<LiveOutbound>> {
+        let key = match &sender.device {
+            Some(device) => format!("{}#{device}", sender.actor),
+            None => sender.actor.clone(),
+        };
+        let from = key.as_str();
         let mut guard = self.hosting.lock().await;
         let Some(hosting) = guard.as_mut() else {
-            if wire.action == ACTION_JOIN {
+            // Another device of this account may be the one broadcasting: only
+            // answer for a live this one hosted.
+            if wire.action == ACTION_JOIN && self.ended.lock().unwrap().contains(&wire.live_id) {
                 let mut deny = LiveWire::new(ACTION_DENY, &wire.live_id);
                 deny.reason = Some("ended".to_string());
-                return Ok(vec![LiveOutbound {
-                    to_actor: from.to_string(),
-                    wire: deny,
-                }]);
+                return Ok(vec![sender.outbound(deny)]);
             }
             return Ok(Vec::new());
         };
@@ -594,10 +708,7 @@ impl LiveManager {
         let deny = |reason: &str| {
             let mut deny = LiveWire::new(ACTION_DENY, &wire.live_id);
             deny.reason = Some(reason.to_string());
-            Ok(vec![LiveOutbound {
-                to_actor: from.to_string(),
-                wire: deny,
-            }])
+            Ok(vec![sender.outbound(deny)])
         };
         if wire.action == ACTION_JOIN {
             if !allowed && !hosting.public {
@@ -614,20 +725,12 @@ impl LiveManager {
                     return deny("full");
                 }
             };
-            hosting.viewers.insert(
-                from.to_string(),
-                Viewer {
-                    last_chat: None,
-                    last_reaction: None,
-                },
-            );
-            hosting.peak_viewers = hosting.peak_viewers.max(hosting.viewers.len());
-            let joined = event("join", from, None);
+            let joined = event("join", &sender.actor, None);
             hosting.log.push(joined.clone());
-            hosting.pending.push(joined);
+            hosting.pending.push((key.clone(), joined));
             let mut offer_wire = LiveWire::new(ACTION_OFFER, &hosting.live_id);
             offer_wire.sdp = Some(offer);
-            offer_wire.viewers = Some(hosting.viewers.len() as u32);
+            offer_wire.viewers = Some(hosting.viewers.len() as u32 + 1);
             // Recent chat, so the newcomer does not land in an empty room.
             let recent: Vec<LiveEvent> = hosting
                 .log
@@ -637,10 +740,10 @@ impl LiveManager {
                 .cloned()
                 .collect();
             offer_wire.events = recent[recent.len().saturating_sub(20)..].to_vec();
-            return Ok(vec![LiveOutbound {
-                to_actor: from.to_string(),
-                wire: offer_wire,
-            }]);
+            let reply = sender.outbound(offer_wire);
+            hosting.viewers.insert(key, sender);
+            hosting.peak_viewers = hosting.peak_viewers.max(hosting.viewers.len());
+            return Ok(vec![reply]);
         }
         let Some(viewer) = hosting.viewers.get_mut(from) else {
             return Ok(Vec::new());
@@ -668,14 +771,14 @@ impl LiveManager {
                 viewer.last_chat = Some(Instant::now());
                 let text = wire.events.first().and_then(|e| e.text.as_deref());
                 if let Some(text) = text.and_then(clean_chat) {
-                    let mut line = event("chat", from, Some(text));
+                    let mut line = event("chat", &sender.actor, Some(text));
                     if let Some(id) = wire.events.first().map(|e| e.id.clone()) {
                         if !id.is_empty() && id.len() <= 80 {
                             line.id = id;
                         }
                     }
                     if hosting.log.push(line.clone()) {
-                        hosting.pending.push(line);
+                        hosting.pending.push((key.clone(), line));
                     }
                 }
             }
@@ -689,24 +792,24 @@ impl LiveManager {
                 viewer.last_reaction = Some(Instant::now());
                 let text = wire.events.first().and_then(|e| e.text.as_deref());
                 if let Some(emoji) = text.and_then(clean_reaction) {
-                    let reaction = event("reaction", from, Some(emoji));
+                    let reaction = event("reaction", &sender.actor, Some(emoji));
                     hosting.log.push(reaction.clone());
-                    hosting.pending.push(reaction);
+                    hosting.pending.push((key.clone(), reaction));
                 }
             }
             ACTION_LEAVE => {
                 hosting.viewers.remove(from);
                 hosting.sfu.leave(from).await;
-                let left = event("leave", from, None);
+                let left = event("leave", &sender.actor, None);
                 hosting.log.push(left.clone());
-                hosting.pending.push(left);
+                hosting.pending.push((key.clone(), left));
             }
             _ => {}
         }
         Ok(Vec::new())
     }
 
-    async fn on_host_signal(&self, from: &str, wire: &LiveWire) {
+    async fn on_host_signal(&self, from: &str, peer: Option<String>, wire: &LiveWire) {
         let mut guard = self.watching.lock().await;
         let Some(watching) = guard.as_mut() else {
             return;
@@ -716,6 +819,9 @@ impl LiveManager {
             return;
         }
         watching.last_host_seen = Instant::now();
+        if peer.is_some() {
+            watching.host_peer = peer;
+        }
         if let Some(viewers) = wire.viewers {
             watching.viewers = viewers;
         }
@@ -750,10 +856,7 @@ impl LiveManager {
         watching.app_offer = None;
         let mut answer = LiveWire::new(ACTION_ANSWER, &watching.live_id);
         answer.sdp = Some(sdp.to_string());
-        Ok(vec![LiveOutbound {
-            to_actor: watching.host_actor.clone(),
-            wire: answer,
-        }])
+        Ok(vec![watching.to_host(answer)])
     }
 
     /// Forwards an ICE candidate of the local client.
@@ -773,10 +876,7 @@ impl LiveManager {
         };
         let mut wire = LiveWire::new(ACTION_CANDIDATE, &watching.live_id);
         wire.candidate = Some(candidate);
-        Ok(vec![LiveOutbound {
-            to_actor: watching.host_actor.clone(),
-            wire,
-        }])
+        Ok(vec![watching.to_host(wire)])
     }
 
     /// Sends a chat line (`reaction == false`) or a reaction from the local
@@ -792,7 +892,7 @@ impl LiveManager {
         let line = event(kind, &self.local_actor, Some(text));
         if let Some(hosting) = self.hosting.lock().await.as_mut() {
             hosting.log.push(line.clone());
-            hosting.pending.push(line);
+            hosting.pending.push((String::new(), line));
             return Ok(Vec::new());
         }
         let mut guard = self.watching.lock().await;
@@ -812,10 +912,7 @@ impl LiveManager {
         };
         let mut wire = LiveWire::new(action, &watching.live_id);
         wire.events = vec![line];
-        Ok(vec![LiveOutbound {
-            to_actor: watching.host_actor.clone(),
-            wire,
-        }])
+        Ok(vec![watching.to_host(wire)])
     }
 
     /// Periodic work, driven by the app's poll: relays ICE candidates, sends
@@ -833,17 +930,14 @@ impl LiveManager {
             // the SFU no longer lists them.
             let listed = hosting.sfu.participants();
             hosting.viewers.retain(|v, _| listed.contains(v));
-            for viewer in hosting.viewers.keys() {
-                for candidate in hosting.sfu.take_candidates(viewer) {
+            for (key, viewer) in &hosting.viewers {
+                for candidate in hosting.sfu.take_candidates(key) {
                     let Ok(value) = serde_json::to_value(&candidate) else {
                         continue;
                     };
                     let mut wire = LiveWire::new(ACTION_CANDIDATE, &hosting.live_id);
                     wire.candidate = Some(value);
-                    out.push(LiveOutbound {
-                        to_actor: viewer.clone(),
-                        wire,
-                    });
+                    out.push(viewer.outbound(wire));
                 }
             }
             let heartbeat_due = hosting
@@ -852,7 +946,7 @@ impl LiveManager {
             if !hosting.pending.is_empty() || heartbeat_due {
                 let mut batch = std::mem::take(&mut hosting.pending);
                 let mut reactions = 0;
-                batch.retain(|e| {
+                batch.retain(|(_, e)| {
                     if e.kind != "reaction" {
                         return true;
                     }
@@ -861,20 +955,17 @@ impl LiveManager {
                 });
                 hosting.last_heartbeat = Some(Instant::now());
                 let viewers = hosting.viewers.len() as u32;
-                for viewer in hosting.viewers.keys() {
+                for (key, viewer) in &hosting.viewers {
                     let mut wire = LiveWire::new(ACTION_EVENTS, &hosting.live_id);
                     wire.viewers = Some(viewers);
                     wire.layout = Some(hosting.layout.clone());
                     // A viewer already shows its own lines.
                     wire.events = batch
                         .iter()
-                        .filter(|e| !same_actor(&e.actor, viewer))
-                        .cloned()
+                        .filter(|(origin, _)| origin != key)
+                        .map(|(_, e)| e.clone())
                         .collect();
-                    out.push(LiveOutbound {
-                        to_actor: viewer.clone(),
-                        wire,
-                    });
+                    out.push(viewer.outbound(wire));
                 }
             }
         }
@@ -891,7 +982,7 @@ impl LiveManager {
     pub async fn poll_json(&self, cursor: u64) -> serde_json::Value {
         if let Some(hosting) = self.hosting.lock().await.as_mut() {
             hosting.last_poll = Instant::now();
-            let viewers: Vec<&String> = hosting.viewers.keys().collect();
+            let viewers: Vec<&String> = hosting.viewers.values().map(|v| &v.actor).collect();
             let (packets, bytes) = hosting.sfu.stats().snapshot();
             return serde_json::json!({
                 "active": true,
@@ -931,7 +1022,27 @@ impl LiveManager {
         serde_json::json!({ "active": false })
     }
 
-    /// True while the local account broadcasts `live_id`.
+    /// The live this device broadcasts.
+    pub async fn hosting_id(&self) -> Option<String> {
+        self.hosting
+            .lock()
+            .await
+            .as_ref()
+            .map(|h| h.live_id.clone())
+    }
+
+    /// True while signals of a live are being exchanged.
+    pub async fn active(&self) -> bool {
+        self.hosting.lock().await.is_some()
+            || self
+                .watching
+                .lock()
+                .await
+                .as_ref()
+                .is_some_and(|w| w.ended.is_none())
+    }
+
+    /// True while this device broadcasts `live_id`.
     pub async fn is_hosting(&self, live_id: &str) -> bool {
         self.hosting
             .lock()
@@ -1218,5 +1329,96 @@ mod tests {
         fan.tick().await;
         assert_eq!(fan.poll_json(0).await["ended"], "host_lost");
         Ok(())
+    }
+
+    fn sender(actor: &str, device: &str) -> LiveSender {
+        LiveSender {
+            actor: actor.into(),
+            device: device.into(),
+            peer: Some(format!("peer-{device}")),
+        }
+    }
+
+    #[tokio::test]
+    async fn an_account_watches_its_own_live_from_another_device() -> Result<()> {
+        let phone = manager(HOST).with_device("phone".into());
+        let pc = manager(HOST).with_device("pc".into());
+        let tablet = manager(HOST).with_device("tablet".into());
+        let (live_id, _) = phone.start("prova", false).await?;
+        assert!(phone.watch(HOST, &live_id).await.is_err());
+
+        // Every device of the account receives the join: only the
+        // broadcaster answers, and it does not answer its own reflections.
+        let join = pc.watch(HOST, &live_id).await?.remove(0).wire;
+        let from_pc = sender(HOST, "pc");
+        assert!(tablet
+            .on_inbound_from(&from_pc, &join, true)
+            .await?
+            .is_empty());
+        assert!(pc.on_inbound_from(&from_pc, &join, true).await?.is_empty());
+        let offer = phone.on_inbound_from(&from_pc, &join, false).await?;
+        assert_eq!(offer.len(), 1);
+        assert_eq!(offer[0].to_peer.as_deref(), Some("peer-pc"));
+        assert_eq!(offer[0].wire.to_device.as_deref(), Some("pc"));
+
+        // A second own device is a viewer of its own.
+        let join = tablet.watch(HOST, &live_id).await?.remove(0).wire;
+        let from_tablet = sender(HOST, "tablet");
+        phone.on_inbound_from(&from_tablet, &join, true).await?;
+        assert_eq!(phone.poll_json(0).await["viewers"], 2);
+
+        let from_phone = sender(HOST, "phone");
+        pc.on_inbound_from(&from_phone, &offer[0].wire, true)
+            .await?;
+        tablet
+            .on_inbound_from(&from_phone, &offer[0].wire, true)
+            .await?;
+        assert!(pc.poll_json(0).await["offer"].is_string());
+        assert!(tablet.poll_json(0).await["offer"].is_null());
+
+        // The broadcaster's own lines reach its devices, although the actor
+        // is the same; a device does not get its own lines back.
+        let line = pc.send("dal pc", false).await?.remove(0);
+        assert_eq!(line.to_peer.as_deref(), Some("peer-phone"));
+        phone.on_inbound_from(&from_pc, &line.wire, true).await?;
+        phone.send("dal telefono", false).await?;
+        let texts = |device: &str, out: &[LiveOutbound]| -> Vec<String> {
+            out.iter()
+                .filter(|o| o.wire.to_device.as_deref() == Some(device))
+                .flat_map(|o| &o.wire.events)
+                .filter_map(|e| e.text.clone())
+                .collect()
+        };
+        let batch = phone.tick().await;
+        assert_eq!(texts("pc", &batch), ["dal telefono"]);
+        assert_eq!(texts("tablet", &batch), ["dal pc", "dal telefono"]);
+
+        for out in phone.stop().await {
+            pc.on_inbound_from(&from_phone, &out.wire, true).await?;
+        }
+        assert_eq!(pc.poll_json(0).await["ended"], "ended");
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn only_the_former_host_says_that_a_live_ended() -> Result<()> {
+        let phone = manager(HOST).with_device("phone".into());
+        let pc = manager(HOST).with_device("pc".into());
+        let (live_id, _) = phone.start("", true).await?;
+        let join = LiveWire::new(ACTION_JOIN, &live_id);
+        assert!(pc.on_inbound(FAN, &join, true).await?.is_empty());
+        phone.stop().await;
+        assert!(pc.on_inbound(FAN, &join, true).await?.is_empty());
+        let denied = phone.on_inbound(FAN, &join, true).await?;
+        assert_eq!(denied[0].wire.reason.as_deref(), Some("ended"));
+        Ok(())
+    }
+
+    #[test]
+    fn a_repeated_envelope_is_recognized() {
+        let live = manager(HOST);
+        assert!(live.first_delivery("a"));
+        assert!(live.first_delivery("b"));
+        assert!(!live.first_delivery("a"));
     }
 }

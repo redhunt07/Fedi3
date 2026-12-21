@@ -79,6 +79,7 @@ async fn main() -> anyhow::Result<()> {
         build_media_backend(MediaConfig::default(), data_dir.clone(), http.clone())?;
 
     let state = ApState {
+        devices: Arc::default(),
         live: Arc::new(fedi3_core::live::LiveManager::new(
             format!(
                 "{}/users/{}",

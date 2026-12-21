@@ -15,6 +15,7 @@ import '../../core/core_api.dart';
 import '../../l10n/l10n_ext.dart';
 import '../../model/note_models.dart';
 import '../../services/actor_repository.dart';
+import '../../services/core_event_stream.dart';
 import '../../state/app_state.dart';
 import '../../utils/mfm_codec.dart';
 import '../utils/media_url.dart';
@@ -116,6 +117,7 @@ class LiveAnnouncement {
     required this.actor,
     required this.liveId,
     this.own = false,
+    this.here = false,
   });
 
   final String actor;
@@ -123,6 +125,9 @@ class LiveAnnouncement {
 
   /// Broadcast by this account, possibly from another of its devices.
   final bool own;
+
+  /// Broadcast by this very device, which can not watch itself.
+  final bool here;
 
   /// Newest announcement per broadcaster, this account's own live first.
   static List<LiveAnnouncement> fromActivities(
@@ -138,9 +143,14 @@ class LiveAnnouncement {
               .replaceAll(RegExp(r'/+$'), '') ??
           '';
       if (liveId.isEmpty || actor.isEmpty || !seen.add(actor)) continue;
-      final own = actor == selfActor;
-      final live = LiveAnnouncement(actor: actor, liveId: liveId, own: own);
-      own ? out.insert(0, live) : out.add(live);
+      // The core marks this account's lives with where they come from.
+      final here = object['fedi3LiveHere'];
+      final live = LiveAnnouncement(
+          actor: actor,
+          liveId: liveId,
+          own: actor == selfActor || here != null,
+          here: here == true);
+      live.own ? out.insert(0, live) : out.add(live);
     }
     return out;
   }
@@ -149,8 +159,11 @@ class LiveAnnouncement {
 class _StoriesBarState extends State<StoriesBar> {
   List<StoryGroup> _groups = const [];
   List<LiveAnnouncement> _lives = const [];
+  List<String> _otherCalls = const [];
   bool _loading = false;
+  bool _reload = false;
   Timer? _livesTimer;
+  StreamSubscription<CoreEvent>? _events;
 
   /// Lives start and end at any time: refresh the tray while it is shown so
   /// a new broadcast appears without reopening the home.
@@ -161,18 +174,31 @@ class _StoriesBarState extends State<StoriesBar> {
     super.initState();
     unawaited(_load());
     _livesTimer = Timer.periodic(_livesRefresh, (_) => unawaited(_load()));
+    final cfg = widget.appState.config;
+    if (cfg != null) {
+      // A live or a call that starts or ends on another device shows at once.
+      _events = CoreEventStream(config: cfg)
+          .stream(kind: 'device_activity', reconnect: true)
+          .listen((_) => unawaited(_load()), onError: (Object _) {});
+    }
   }
 
   @override
   void dispose() {
     _livesTimer?.cancel();
+    unawaited(_events?.cancel());
     super.dispose();
   }
 
   Future<void> _load() async {
     final cfg = widget.appState.config;
-    if (_loading || cfg == null || !widget.appState.isRunning) return;
+    if (cfg == null || !widget.appState.isRunning) return;
+    if (_loading) {
+      _reload = true;
+      return;
+    }
     _loading = true;
+    _reload = false;
     try {
       final resp =
           await CoreApi(config: cfg).fetchTimeline('stories', limit: 60);
@@ -193,20 +219,22 @@ class _StoriesBarState extends State<StoriesBar> {
               ? rawLives.whereType<Map>().map((m) => m.cast<String, dynamic>())
               : const <Map<String, dynamic>>[],
           self));
+      final calls = await CoreApi(config: cfg).fetchCallsOnOtherDevices();
+      if (!mounted) return;
+      setState(() => _otherCalls = calls);
     } catch (_) {
       // The tray is optional: a failed load simply hides it.
     } finally {
       _loading = false;
     }
+    if (_reload && mounted) await _load();
   }
 
   Future<void> _watch(LiveAnnouncement live) async {
-    if (live.own) {
-      // A broadcaster can not join its own live as a viewer.
+    if (live.here) {
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
-        ..showSnackBar(
-            SnackBar(content: Text(context.l10n.liveOwnOtherDevice)));
+        ..showSnackBar(SnackBar(content: Text(context.l10n.liveOwnThisDevice)));
       return;
     }
     await Navigator.of(context).push(MaterialPageRoute<void>(
@@ -265,7 +293,7 @@ class _StoriesBarState extends State<StoriesBar> {
     if (_groups.isEmpty && _lives.isEmpty && !canCreate && !canGoLive) {
       return const SizedBox.shrink();
     }
-    return SizedBox(
+    final tray = SizedBox(
       height: 104,
       child: ListView(
         scrollDirection: Axis.horizontal,
@@ -304,6 +332,39 @@ class _StoriesBarState extends State<StoriesBar> {
             ),
         ],
       ),
+    );
+    if (_otherCalls.isEmpty) return tray;
+    final scheme = Theme.of(context).colorScheme;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final title in _otherCalls)
+          Container(
+            margin: const EdgeInsets.fromLTRB(12, 6, 12, 0),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: scheme.primaryContainer,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Row(
+              children: [
+                Icon(Icons.call_rounded,
+                    size: 18, color: scheme.onPrimaryContainer),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    context.l10n.callOnOtherDevice(title),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: scheme.onPrimaryContainer),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        tray,
+      ],
     );
   }
 }

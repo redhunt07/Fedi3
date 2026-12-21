@@ -100,6 +100,7 @@ class _CallScreenState extends State<CallScreen> with BusyScreen {
   int _lastSignalMs = 0;
   int _lastSignalId = 0;
   Timer? _signalTimer;
+  Timer? _activityTimer;
   Timer? _retrySignal;
   Map<String, dynamic>? _retryData;
   int _retryCount = 0;
@@ -149,7 +150,19 @@ class _CallScreenState extends State<CallScreen> with BusyScreen {
         ? widget.callId!.trim()
         : 'call-${DateTime.now().microsecondsSinceEpoch}-${Random().nextInt(9999)}';
     _lastSignalMs = DateTime.now().millisecondsSinceEpoch;
+    // The account's other devices show that it is in a call here.
+    _reportActivity(true);
+    _activityTimer = Timer.periodic(
+        const Duration(seconds: 20), (_) => _reportActivity(true));
     _start();
+  }
+
+  void _reportActivity(bool active) {
+    final cfg = widget.appState.config;
+    if (cfg == null) return;
+    unawaited(CoreApi(config: cfg)
+        .reportCall(id: _callId, title: widget.title, active: active)
+        .catchError((Object _) {}));
   }
 
   @override
@@ -158,6 +171,8 @@ class _CallScreenState extends State<CallScreen> with BusyScreen {
     CallScreen.active = (CallScreen.active - 1).clamp(0, 1 << 30);
     widget.appState.releaseCore();
     unawaited(CallActivityMarker.stop());
+    _activityTimer?.cancel();
+    _reportActivity(false);
     _signalTimer?.cancel();
     _retrySignal?.cancel();
     _streamSub?.cancel();

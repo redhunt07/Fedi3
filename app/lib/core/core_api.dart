@@ -1859,7 +1859,7 @@ class CoreApi {
   }
 
   /// Announces a live to followers (or to everyone when [public]). The
-  /// announcement expires on its own after four hours.
+  /// core removes the announcement when the live ends.
   Future<void> announceLive({
     required String liveId,
     required String title,
@@ -1883,26 +1883,37 @@ class CoreApi {
     });
   }
 
-  /// Removes the announcement of [liveId] once the live is over.
-  Future<void> retractLiveAnnouncement(String liveId,
-      {bool public = false}) async {
-    final resp = await fetchTimeline('lives', limit: 50);
-    final items = resp['items'];
-    if (items is! List) return;
-    for (final item in items.whereType<Map>()) {
-      final object = item['object'];
-      if (object is! Map || object['fedi3LiveId'] != liveId) continue;
-      final id = object['id']?.toString() ?? '';
-      if (id.isEmpty) continue;
-      final followers = '$_me/followers';
-      await deleteNote(
-        objectId: id,
-        to: public
-            ? const ['https://www.w3.org/ns/activitystreams#Public']
-            : [followers],
-        cc: public ? [followers] : null,
-      );
-    }
+  /// Tells the account's other devices about a call on this one. Repeated
+  /// while the call lasts: the core drops a call that stops reporting.
+  Future<void> reportCall(
+      {required String id, required String title, required bool active}) async {
+    await _request(
+      method: 'POST',
+      uri: _internal('/_fedi3/devices/activity'),
+      headers: _jsonHeaders,
+      body: jsonEncode(
+          {'kind': 'call', 'id': id, 'title': title, 'active': active}),
+      anySuccess: false,
+      okStatus: const {200},
+    );
+  }
+
+  /// Calls running on the account's other devices, by title.
+  Future<List<String>> fetchCallsOnOtherDevices() async {
+    final resp = await _request(
+      method: 'GET',
+      uri: _internal('/_fedi3/devices/activity'),
+      headers: _jsonHeaders,
+      okStatus: const {200},
+    );
+    final remote = _decodeMap(resp, 'device activity')['remote'];
+    if (remote is! List) return const [];
+    return [
+      for (final entry in remote.whereType<Map>())
+        if (entry['activity']
+            case {'kind': 'call', 'title': final Object title})
+          title.toString(),
+    ];
   }
 
   Future<void> like({

@@ -2945,8 +2945,13 @@ class AppLocalizationsIt extends AppLocalizations {
   String get liveYourLive => 'La tua diretta';
 
   @override
-  String get liveOwnOtherDevice =>
-      'Sei in diretta da un altro dispositivo. Per guardarla usa un altro account che ti segue.';
+  String get liveOwnThisDevice =>
+      'Sei in diretta da questo dispositivo. Apri Fedi3 su un altro dispositivo per guardarla.';
+
+  @override
+  String callOnOtherDevice(String title) {
+    return 'In chiamata su un altro dispositivo: $title';
+  }
 
   @override
   String get liveTitleHint => 'Aggiungi un titolo (facoltativo)';

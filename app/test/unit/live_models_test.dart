@@ -38,6 +38,22 @@ void main() {
     ]);
   });
 
+  test('a live of this account can be watched unless it runs here', () {
+    LiveAnnouncement tray(bool here) {
+      final activity = live('https://me.anchor.example', 'urn:fedi3:live:mine');
+      activity['object'] = {
+        ...activity['object'] as Map,
+        'fedi3LiveHere': here,
+      };
+      return LiveAnnouncement.fromActivities([activity], me).single;
+    }
+
+    // The announcement names the identity anchor, not the relay actor.
+    expect(tray(false).own, isTrue);
+    expect(tray(false).here, isFalse);
+    expect(tray(true).here, isTrue);
+  });
+
   test('live poll parses the viewer state', () {
     final poll = LivePoll.fromJson({
       'active': false,

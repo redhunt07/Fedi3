@@ -183,6 +183,37 @@ successive.
 Una chiamata è quindi posseduta da esattamente un client, mentre ogni client ha
 la possibilità di rispondere.
 
+Ogni segnale che conclude una chiamata (`accept`, `decline`, `reject`, `leave`)
+viene conservato sugli altri client, anche quando indica l'altra persona; SDP e
+ICE no. La finestra di squillo si chiude quando il chiamante rinuncia o quando
+questo account risponde o rifiuta su un altro client.
+
+## Attività degli altri client
+
+Un client in diretta o in chiamata invia un payload `device_activity` allo spool
+del proprio account all'inizio, ogni 60 secondi e alla fine. È effimero: nulla
+viene salvato in una conversazione. Gli altri lo accettano solo dal proprio
+account e da un altro dispositivo, lo ignorano se ha più di 150 secondi e lo
+dimenticano dopo 150 secondi senza notizie, così un client andato in crash non
+risulta occupato a lungo. `GET /_fedi3/devices/activity` elenca le attività;
+l'app segnala le chiamate con `POST`, il core segue le proprie dirette.
+
+L'annuncio di una diretta appartiene al core, che lo elimina quando la diretta
+finisce, quando l'app smette di interrogarlo per 60 secondi e, dopo un crash, al
+riavvio. L'annuncio di una diretta non in corso su quel client è rifiutato con
+`409`. `GET /_fedi3/timeline/lives` mostra la diretta del proprio account solo
+finché un client la segnala, con `fedi3LiveHere` vero sul client che trasmette.
+
+L'account può guardare la propria diretta da un altro client. Le richieste di
+ingresso arrivano a tutti i client: risponde solo chi trasmette, e `to_device`
+nei suoi segnali indica il client destinatario.
+
+## Media degli altri client
+
+L'app chiede i media dell'account al core locale. Se il file o la sua anteprima
+mancano, il core li chiede prima al relay e poi agli altri client via P2P. In
+modalità solo P2P il relay non viene usato.
+
 ## Limitazioni
 
 - La cronologia più vecchia della ritenzione dello spool del relay è disponibile

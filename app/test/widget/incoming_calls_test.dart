@@ -111,4 +111,66 @@ void main() {
     expect(find.text('Incoming'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
+
+  for (final action in ['accept', 'decline']) {
+    testWidgets('ringing stops when another device sends $action',
+        (tester) async {
+      await setUpPumpEnv(tester);
+      final now = DateTime.now().millisecondsSinceEpoch;
+      final config = buildTestConfig();
+      final self = '${config.publicBaseUrl}/users/${config.username}';
+      Map<String, Object> signal(int id, String from, String kind) => {
+            'id': id,
+            'thread_id': 'chat',
+            'thread_title': 'Bob',
+            'from_actor': from,
+            'call_id': 'answered-$action',
+            'action': kind,
+            'data': {'media': 'audio'},
+            'created_at_ms': now + id,
+          };
+      final signals = [signal(1, 'https://remote.test/users/bob', 'invite')];
+      final sent = <String>[];
+      final client = FakeHttpClient();
+      client.handler = (request) {
+        if (request.url.path == '/_fedi3/chat/call/signal') {
+          sent.add(request.url.path);
+        }
+        if (request.url.path != '/_fedi3/chat/call/signals') {
+          return FakeHttpResponse(body: '{"items":[],"next":null}');
+        }
+        final after = int.parse(request.url.queryParameters['after_id'] ?? '0');
+        return FakeHttpResponse(
+            body: jsonEncode({
+          'items': signals.where((s) => (s['id'] as int) > after).toList(),
+        }));
+      };
+      CoreHttp.useTestClient(client);
+      addTearDown(CoreHttp.reset);
+      final app = buildTestAppState(config: config, core: FakeCoreRuntime());
+      await app.startCore();
+      await pumpScreen(tester, Shell(appState: app));
+      Future<void> pumpUntil(bool Function() done) async {
+        for (var i = 0; i < 40 && !done(); i++) {
+          await tester.pump(const Duration(milliseconds: 250));
+        }
+      }
+
+      bool ringing() => find.byType(AlertDialog).evaluate().isNotEmpty;
+      await pumpUntil(ringing);
+      expect(ringing(), isTrue);
+      // Another member leaving the same call does not stop it.
+      signals.add(signal(2, 'https://remote.test/users/carol', 'leave'));
+      for (var i = 0; i < 20; i++) {
+        await tester.pump(const Duration(milliseconds: 250));
+      }
+      expect(ringing(), isTrue);
+      signals.add(signal(3, self, action));
+      await pumpUntil(() => !ringing());
+      await tester.pump(const Duration(seconds: 1));
+      expect(ringing(), isFalse);
+      expect(sent, isEmpty, reason: 'the call is not declined again');
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
 }
