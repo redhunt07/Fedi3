@@ -2007,6 +2007,9 @@ class _AttachmentsGrid extends StatelessWidget {
       return InlineMediaTile(
         url: resolveUrl(a.url),
         mediaType: a.mediaType,
+        aspectRatio: a.aspectRatio,
+        blurhash: a.blurhash,
+        description: a.description,
         cacheWidth: (700 * dpr).round(),
         borderRadius: 12,
         onOpen: () => onOpen(attachments.indexOf(a)),
@@ -2030,6 +2033,8 @@ class _AttachmentsGrid extends StatelessWidget {
               InlineMediaTile(
                 url: resolveUrl(display[i].url),
                 mediaType: display[i].mediaType,
+                blurhash: display[i].blurhash,
+                description: display[i].description,
                 cacheWidth: (350 * dpr).round(),
                 borderRadius: 12,
                 onOpen: () => onOpen(attachments.indexOf(display[i])),
