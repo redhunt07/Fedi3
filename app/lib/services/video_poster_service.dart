@@ -17,6 +17,11 @@ import 'package:media_kit_video/media_kit_video.dart';
 /// instead of showing a black rectangle). Generation is best-effort: when the
 /// platform decoder cannot take a screenshot the upload still succeeds and the
 /// tile falls back to the paused player poster.
+/// Output settings of the hidden poster player: software decoding, because
+/// the hidden output has no surface for a hardware decoder.
+const VideoControllerConfiguration posterVideoConfiguration =
+    VideoControllerConfiguration(enableHardwareAcceleration: false);
+
 class VideoPosterService {
   VideoPosterService._();
 
@@ -30,7 +35,13 @@ class VideoPosterService {
     try {
       player = Player();
       // A video output is required for mpv screenshots on every platform.
-      VideoController(player);
+      // Decode in software: this output has no surface, and Android's
+      // MediaCodec decoder crashed natively (SIGSEGV in libmpv while
+      // opening the WebM/VP8 parts of a live replay) without one.
+      VideoController(
+        player,
+        configuration: posterVideoConfiguration,
+      );
       // VideoController initializes on the next frame.
       WidgetsBinding.instance.scheduleFrame();
       try {

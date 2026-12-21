@@ -12,6 +12,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - Stories: video stories last as long as the video, holding pauses the video too, the authors turn like a cube, and other people's stories have a like and a private reply field.
 - Lives saved to the story: the core records the broadcast itself (VP8 + Opus into WebM parts of about 30 seconds, up to 30 minutes), on phones and on PC. When the live ends the broadcaster can share it to the story or discard it. Each part carries the comments, reactions and joins of its time, which the story player shows again at the same moment (`POST /_fedi3/live/replay`, `/_fedi3/live/replay/part`, `/_fedi3/live/replay/discard`).
 - A reel or a photo posted without a caption shows its media in the timeline instead of "Unsupported item" and the raw address.
+- Fix a crash on phones when sharing a live to the story: the hidden player that takes the video poster decoded the WebM parts with the hardware decoder without a surface (SIGSEGV in libmpv); it now decodes in software.
 - Fix a crash on phones when going live: the app no longer runs a second video encoder next to the broadcast.
 - Fix the dark band that covered most of the live screen; the camera now shows with only a light shade behind the top bar and the chat.
 - Your own live shows first in the stories tray, also on your other devices, and tapping it explains that watching needs another account that follows you. The tray refreshes every 20 seconds, so a new live appears without reopening the home.
