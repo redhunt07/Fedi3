@@ -589,7 +589,7 @@ fn spawn_spool_pull(
                 _ => 60,
             };
             tokio::select! {
-                _=tokio::time::sleep(std::time::Duration::from_secs(pause))=>{},
+                _=crate::power::sleep(pause,pause.max(60),pause.max(120))=>{},
                 _=shutdown.changed()=>return,
             }
         }
