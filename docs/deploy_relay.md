@@ -206,3 +206,6 @@ binary did not record: delivery is **at least once**, with stable activity/messa
 IDs for recipient deduplication. Never restore an old database over the live queue
 to roll back a binary. This mechanism cannot recover messages deleted before a
 backup or the preservation guard existed.
+
+Legacy core responses with HTTP 200 and body `undecryptable` are retained as
+pending failures, never counted as completed deliveries.

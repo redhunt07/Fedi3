@@ -342,3 +342,38 @@ async fn postgres_spool_delivery_persists_and_preserves_originals() {
     .await
     .unwrap();
 }
+
+#[tokio::test]
+async fn spool_legacy_undecryptable_200_does_not_mark_delivery_completed() {
+    let (state, _dir) = test_state(test_cfg()).await;
+    state
+        .db
+        .create_user("alice", "spool-test-token")
+        .await
+        .unwrap();
+    state
+        .db
+        .enqueue_spool(&state.cfg, "alice", "POST", "/inbox", "", &[], "e30=", 2)
+        .await
+        .unwrap();
+    let mut rx = spool_test_tunnel(&state).await;
+    let replay = tokio::spawn(flush_spool_for_user(state.clone(), "alice".into()));
+    let request = rx.recv().await.unwrap();
+    request
+        .resp_tx
+        .send(RelayHttpResponse {
+            id: request.id,
+            status: 200,
+            headers: vec![],
+            body_b64: B64.encode(b"undecryptable"),
+        })
+        .ok()
+        .unwrap();
+    replay.await.unwrap();
+    let stats = state.db.spool_delivery_stats("alice").await.unwrap();
+    assert_eq!(
+        (stats.retained, stats.pending, stats.delivered, stats.due),
+        (1, 1, 0, 0)
+    );
+    state.shutdown.cancel();
+}

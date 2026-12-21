@@ -207,3 +207,6 @@ esiti che il vecchio binario non registrava: la consegna avviene **almeno una vo
 con ID stabili per la deduplicazione del destinatario. Per tornare al vecchio binario
 non sovrascrivere la coda corrente con un vecchio database. Non vengono recuperati
 messaggi eliminati prima dell'esistenza di un backup o della protezione.
+
+Le risposte dei vecchi core con HTTP 200 e corpo `undecryptable` restano errori
+in attesa e non vengono conteggiate come consegne completate.

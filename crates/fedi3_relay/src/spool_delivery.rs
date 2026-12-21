@@ -66,26 +66,50 @@ pub(super) async fn flush(state: AppState, user: String) {
             return;
         }
         let response = replay(&state, &user, &item).await;
-        let (status, error, delivered) = match response {
+        let (status, error, delivered, retry_status) = match response {
             Ok(response) => {
                 let status = response.status();
-                (
-                    status.as_u16(),
-                    if status.is_success() {
-                        None
-                    } else {
-                        Some("recipient rejected or unavailable")
-                    },
-                    status.is_success(),
-                )
+                // Older cores use 200 for a decryption failure. This is not delivery.
+                let body =
+                    axum::body::to_bytes(response.into_body(), state.cfg.max_body_bytes).await;
+                match body {
+                    Ok(body)
+                        if status.is_success()
+                            && body.as_ref().trim_ascii() == b"undecryptable" =>
+                    {
+                        (
+                            status.as_u16(),
+                            Some("recipient could not decrypt; original retained"),
+                            false,
+                            400,
+                        )
+                    }
+                    Ok(_) => (
+                        status.as_u16(),
+                        if status.is_success() {
+                            None
+                        } else {
+                            Some("recipient rejected or unavailable")
+                        },
+                        status.is_success(),
+                        status.as_u16(),
+                    ),
+                    Err(_) => (
+                        502,
+                        Some("invalid recipient response; original retained"),
+                        false,
+                        502,
+                    ),
+                }
             }
             Err(()) => (
                 400,
                 Some("invalid stored request; original retained"),
                 false,
+                400,
             ),
         };
-        let next = now_ms().saturating_add(retry_delay_ms(item.attempts, status));
+        let next = now_ms().saturating_add(retry_delay_ms(item.attempts, retry_status));
         if state
             .db
             .record_spool_attempt(item.id, Some(i64::from(status)), error, next, delivered)
