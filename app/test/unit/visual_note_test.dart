@@ -17,4 +17,11 @@ void main() {
     expect(parse('reel', null).isExpired, isFalse);
     expect(parse('', null).isExpired, isFalse);
   });
+
+  test('a live announcement is recognised so the feed can leave it out', () {
+    expect(parse('live', '2999-01-01T00:00:00Z').isLive, isTrue);
+    expect(parse('live', null).isStory, isFalse);
+    expect(parse('story', null).isLive, isFalse);
+    expect(parse('', null).isLive, isFalse);
+  });
 }

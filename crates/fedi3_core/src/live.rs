@@ -78,6 +78,10 @@ pub struct LiveWire {
     pub viewers: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
+    /// Screen layout of the broadcast (see [`clean_layout`]), sent with every
+    /// heartbeat so late joiners place the picture-in-picture camera too.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layout: Option<serde_json::Value>,
 }
 
 impl LiveWire {
@@ -147,8 +151,12 @@ struct Hosting {
     pending: Vec<LiveEvent>,
     app_candidates: Vec<serde_json::Value>,
     last_heartbeat: Option<Instant>,
+    /// Last poll from the broadcasting app; the app polls every second.
+    last_poll: Instant,
     started: Instant,
     peak_viewers: usize,
+    /// What the broadcast shows and where the camera bubble sits.
+    layout: serde_json::Value,
 }
 
 struct Watching {
@@ -160,6 +168,7 @@ struct Watching {
     viewers: u32,
     ended: Option<String>,
     last_host_seen: Instant,
+    layout: Option<serde_json::Value>,
 }
 
 /// Live broadcasts of the local account: the one it hosts and the one it
@@ -250,13 +259,36 @@ impl LiveManager {
     /// Starts broadcasting. Returns the live id and the offer the local client
     /// answers with its camera and microphone.
     pub async fn start(&self, title: &str, public: bool) -> Result<(String, String)> {
+        self.start_with_screen(title, public, false).await
+    }
+
+    /// Starts broadcasting. With `screen` the app sends two video tracks: the
+    /// screen as the main video and the camera as a picture-in-picture bubble
+    /// (stream id carrying [`crate::sfu::PIP_MARKER`]).
+    pub async fn start_with_screen(
+        &self,
+        title: &str,
+        public: bool,
+        screen: bool,
+    ) -> Result<(String, String)> {
         let mut guard = self.hosting.lock().await;
-        if guard.is_some() {
-            return Err(anyhow!("a live is already running"));
+        if let Some(stale) = guard.as_ref() {
+            // An app that crashed or was killed mid-live stops polling; its
+            // viewers already saw the host vanish. Do not let it block the
+            // next live forever.
+            if stale.last_poll.elapsed() < self.host_timeout {
+                return Err(anyhow!("a live is already running"));
+            }
+            if let Some(stale) = guard.take() {
+                stale.sfu.leave(&self.local_actor).await;
+                debug!(live = %stale.live_id, "abandoned live replaced");
+            }
         }
         let live_id = format!("urn:fedi3:live:{}", crate::chat::random_id());
         let sfu = SfuHost::new(self.sfu_cfg.clone());
-        let joined = sfu.join(&self.local_actor).await?;
+        let joined = sfu
+            .join_with_video_slots(&self.local_actor, if screen { 2 } else { 1 })
+            .await?;
         *guard = Some(Hosting {
             live_id: live_id.clone(),
             title: clean_chat(title).unwrap_or_default(),
@@ -267,14 +299,31 @@ impl LiveManager {
             pending: Vec::new(),
             app_candidates: Vec::new(),
             last_heartbeat: None,
+            last_poll: Instant::now(),
             started: Instant::now(),
             peak_viewers: 0,
+            layout: default_layout(screen),
         });
         drop(guard);
         // Watching and broadcasting share the camera and the overlay.
         let _ = self.watching.lock().await.take();
         debug!(live = %live_id, "live started");
         Ok((live_id, joined.offer))
+    }
+
+    /// Moves or reshapes the camera bubble (or hides it). Viewers get the new
+    /// layout with the next heartbeat, which is sent right away.
+    pub async fn set_layout(&self, layout: &serde_json::Value) -> Result<serde_json::Value> {
+        let mut guard = self.hosting.lock().await;
+        let Some(hosting) = guard.as_mut() else {
+            return Err(anyhow!("no live"));
+        };
+        let mut layout = clean_layout(layout).ok_or_else(|| anyhow!("invalid layout"))?;
+        // The mode is fixed when the live starts: it decides the video slots.
+        layout["mode"] = hosting.layout["mode"].clone();
+        hosting.layout = layout.clone();
+        hosting.last_heartbeat = None;
+        Ok(layout)
     }
 
     /// Ends the broadcast and tells every viewer.
@@ -324,6 +373,7 @@ impl LiveManager {
             viewers: 0,
             ended: None,
             last_host_seen: Instant::now(),
+            layout: None,
         });
         out.push(LiveOutbound {
             to_actor: host_actor.trim_end_matches('/').to_string(),
@@ -522,6 +572,9 @@ impl LiveManager {
         if let Some(viewers) = wire.viewers {
             watching.viewers = viewers;
         }
+        if let Some(layout) = wire.layout.as_ref().and_then(clean_layout) {
+            watching.layout = Some(layout);
+        }
         for e in &wire.events {
             watching.log.push(e.clone());
         }
@@ -664,6 +717,7 @@ impl LiveManager {
                 for viewer in hosting.viewers.keys() {
                     let mut wire = LiveWire::new(ACTION_EVENTS, &hosting.live_id);
                     wire.viewers = Some(viewers);
+                    wire.layout = Some(hosting.layout.clone());
                     // A viewer already shows its own lines.
                     wire.events = batch
                         .iter()
@@ -689,6 +743,7 @@ impl LiveManager {
     /// candidates the local client must add.
     pub async fn poll_json(&self, cursor: u64) -> serde_json::Value {
         if let Some(hosting) = self.hosting.lock().await.as_mut() {
+            hosting.last_poll = Instant::now();
             let viewers: Vec<&String> = hosting.viewers.keys().collect();
             let (packets, bytes) = hosting.sfu.stats().snapshot();
             return serde_json::json!({
@@ -708,6 +763,7 @@ impl LiveManager {
                 "cursor": hosting.log.next,
                 "candidates": std::mem::take(&mut hosting.app_candidates),
                 "forwarded": {"packets": packets, "bytes": bytes},
+                "layout": hosting.layout,
             });
         }
         if let Some(watching) = self.watching.lock().await.as_mut() {
@@ -722,6 +778,7 @@ impl LiveManager {
                 "events": watching.log.since(cursor),
                 "cursor": watching.log.next,
                 "candidates": std::mem::take(&mut watching.app_candidates),
+                "layout": watching.layout,
             });
         }
         serde_json::json!({ "active": false })
@@ -748,6 +805,53 @@ fn normalize_candidate(mut value: serde_json::Value) -> serde_json::Value {
         }
     }
     value
+}
+
+/// Layout of a new live: camera only, or screen with the camera bubble in
+/// the top right corner.
+fn default_layout(screen: bool) -> serde_json::Value {
+    serde_json::json!({
+        "mode": if screen { "screen" } else { "camera" },
+        "pip": {"x": 0.96, "y": 0.04, "size": 0.28, "shape": "circle", "visible": screen},
+    })
+}
+
+/// Validates a layout from the broadcaster: `mode` is `camera` or `screen`;
+/// `pip.x`/`pip.y` are the bubble's anchor as fractions of the video (0..1),
+/// `pip.size` its width as a fraction (0.12..0.5), `pip.shape` `circle` or
+/// `square`. Anything else is dropped, so a peer can not inject markup.
+pub fn clean_layout(raw: &serde_json::Value) -> Option<serde_json::Value> {
+    let obj = raw.as_object()?;
+    let mode = match obj.get("mode").and_then(|v| v.as_str()) {
+        Some("screen") => "screen",
+        _ => "camera",
+    };
+    let pip = obj.get("pip").and_then(|v| v.as_object());
+    let num = |key: &str, default: f64, lo: f64, hi: f64| {
+        pip.and_then(|p| p.get(key))
+            .and_then(|v| v.as_f64())
+            .filter(|v| v.is_finite())
+            .unwrap_or(default)
+            .clamp(lo, hi)
+    };
+    let shape = match pip.and_then(|p| p.get("shape")).and_then(|v| v.as_str()) {
+        Some("square") => "square",
+        _ => "circle",
+    };
+    let visible = pip
+        .and_then(|p| p.get("visible"))
+        .and_then(|v| v.as_bool())
+        .unwrap_or(mode == "screen");
+    Some(serde_json::json!({
+        "mode": mode,
+        "pip": {
+            "x": num("x", 0.96, 0.0, 1.0),
+            "y": num("y", 0.04, 0.0, 1.0),
+            "size": num("size", 0.28, 0.12, 0.5),
+            "shape": shape,
+            "visible": visible,
+        },
+    }))
 }
 
 #[cfg(test)]
@@ -792,6 +896,71 @@ mod tests {
         assert_eq!(clean_reaction(" ❤️ "), Some("❤️".into()));
         assert_eq!(clean_reaction("two words"), None);
         assert_eq!(clean_reaction(&"🔥".repeat(20)), None);
+    }
+
+    #[test]
+    fn layouts_are_clamped_and_cleaned() {
+        let clean = clean_layout(&serde_json::json!({
+            "mode": "screen",
+            "pip": {"x": 3.0, "y": -1, "size": 0.01, "shape": "<b>", "visible": true, "html": "x"},
+            "extra": 1,
+        }))
+        .unwrap();
+        assert_eq!(clean["mode"], "screen");
+        assert_eq!(clean["pip"]["x"], 1.0);
+        assert_eq!(clean["pip"]["y"], 0.0);
+        assert_eq!(clean["pip"]["size"], 0.12);
+        assert_eq!(clean["pip"]["shape"], "circle");
+        assert!(clean.get("extra").is_none());
+        assert!(clean["pip"].get("html").is_none());
+        assert!(clean_layout(&serde_json::json!("screen")).is_none());
+    }
+
+    #[tokio::test]
+    async fn screen_live_shares_its_layout_with_viewers() -> Result<()> {
+        let host = manager(HOST);
+        let fan = manager(FAN);
+        let (live_id, offer) = host.start_with_screen("schermo", false, true).await?;
+        // Audio plus two video slots: the screen and the camera bubble.
+        assert_eq!(offer.matches("m=video").count(), 2);
+        let layout = host
+            .set_layout(&serde_json::json!({
+                "mode": "camera",
+                "pip": {"x": 0.1, "y": 0.8, "shape": "square", "visible": true},
+            }))
+            .await?;
+        // The mode can not change mid-live.
+        assert_eq!(layout["mode"], "screen");
+        assert_eq!(host.poll_json(0).await["layout"]["pip"]["shape"], "square");
+
+        let join = fan.watch(HOST, &live_id).await?;
+        let replies = deliver(&host, FAN, join).await;
+        assert_eq!(replies[0].wire.action, ACTION_OFFER);
+        let viewer_offer = replies[0].wire.sdp.clone().unwrap_or_default();
+        assert_eq!(viewer_offer.matches("m=video").count(), 2);
+        deliver(&fan, HOST, replies).await;
+        // The heartbeat carries the layout to the viewer.
+        let batch = host.tick().await;
+        deliver(&fan, HOST, batch).await;
+        let state = fan.poll_json(0).await;
+        assert_eq!(state["layout"]["pip"]["shape"], "square");
+        assert_eq!(state["layout"]["pip"]["x"], 0.1);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn an_abandoned_live_does_not_block_the_next_one() -> Result<()> {
+        let host = manager(HOST).with_host_timeout(Duration::from_millis(50));
+        let (first, _) = host.start("one", false).await?;
+        // Still polled: a second live is refused.
+        host.poll_json(0).await;
+        assert!(host.start("two", false).await.is_err());
+        // The app stopped polling (crashed or killed): the next start wins.
+        tokio::time::sleep(Duration::from_millis(80)).await;
+        let (second, _) = host.start("two", false).await?;
+        assert_ne!(first, second);
+        assert_eq!(host.poll_json(0).await["live_id"], second);
+        Ok(())
     }
 
     #[tokio::test]

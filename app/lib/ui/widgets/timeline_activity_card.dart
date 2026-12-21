@@ -78,7 +78,12 @@ class _TimelineActivityCardState extends State<TimelineActivityCard> {
     final a = _activity ?? widget.activity;
     final item = TimelineItem.tryFromActivity(a);
 
-    if (item?.note.isStory == true) return const SizedBox.shrink();
+    // Stories and live announcements belong to the tray, not the feed; an
+    // empty live announcement otherwise rendered as an unsupported item.
+    final note = item?.note;
+    if (note != null && (note.isStory || note.isLive)) {
+      return const SizedBox.shrink();
+    }
 
     if (item == null) {
       final type = (a['type'] as String?)?.trim() ?? '';

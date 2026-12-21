@@ -12,6 +12,7 @@ import 'package:flutter/foundation.dart'
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 
+import '../../services/busy_activity.dart';
 import '../../core/core_api.dart';
 import '../../l10n/l10n_ext.dart';
 import '../../model/chat_models.dart';
@@ -66,7 +67,7 @@ class CallScreen extends StatefulWidget {
   State<CallScreen> createState() => _CallScreenState();
 }
 
-class _CallScreenState extends State<CallScreen> {
+class _CallScreenState extends State<CallScreen> with BusyScreen {
   late final String _callId;
   final Map<String, RTCPeerConnection> _pcs = {};
   final Map<String, RTCVideoRenderer> _remoteRenderers = {};

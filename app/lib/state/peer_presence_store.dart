@@ -45,9 +45,22 @@ class PeerPresenceStore {
   final ValueNotifier<Map<String, PresenceStatus>> statusByActor =
       ValueNotifier(const {});
 
-  /// Status the local user selected. Kept in sync with [start]/[setSelfStatus].
+  /// Status the local user shows and publishes: the one selected with
+  /// [start]/[setSelfStatus], or busy while [setAutoBusy] is on.
   final ValueNotifier<PresenceStatus> selfStatus =
       ValueNotifier(PresenceStatus.offline);
+
+  PresenceStatus _chosen = PresenceStatus.offline;
+  bool _autoBusy = false;
+
+  /// Status the user selected, ignoring the automatic busy state.
+  PresenceStatus get chosenStatus => _chosen;
+
+  /// An online user is shown busy during calls, lives, stories and reels.
+  /// Away and offline are explicit choices and stay as they are.
+  PresenceStatus get _effective => _autoBusy && _chosen == PresenceStatus.online
+      ? PresenceStatus.busy
+      : _chosen;
 
   static const Duration ttl = Duration(seconds: 150);
   static const Duration pollInterval = Duration(seconds: 15);
@@ -58,6 +71,7 @@ class PeerPresenceStore {
   Timer? _heartbeat;
   bool _loading = false;
   bool _setting = false;
+  bool _dirty = false;
 
   void start(CoreConfig config, {String selfStatus = 'online'}) {
     final sameConfig = _config?.publicBaseUrl == config.publicBaseUrl &&
@@ -66,7 +80,8 @@ class PeerPresenceStore {
         _config?.bind == config.bind &&
         _config?.internalToken == config.internalToken;
     _config = config;
-    this.selfStatus.value = presenceFromString(selfStatus);
+    _chosen = presenceFromString(selfStatus);
+    this.selfStatus.value = _effective;
     if (sameConfig && _poll != null) return;
     _poll?.cancel();
     _heartbeat?.cancel();
@@ -87,18 +102,40 @@ class PeerPresenceStore {
   }
 
   Future<void> setSelfStatus(PresenceStatus status) async {
+    _chosen = status;
+    await _apply();
+  }
+
+  /// Turns the automatic busy state on or off (calls, lives, stories, reels).
+  Future<void> setAutoBusy(bool busy) async {
+    if (_autoBusy == busy) return;
+    _autoBusy = busy;
+    await _apply();
+  }
+
+  Future<void> _apply() async {
+    final status = _effective;
     selfStatus.value = status;
     final config = _config;
     if (config == null) return;
-    if (_setting) return;
+    if (_setting) {
+      // A publish is in flight; it re-publishes the latest status when done.
+      _dirty = true;
+      return;
+    }
     _setting = true;
     try {
-      await _createApi(config).setPresence(presenceStatusName(status));
+      do {
+        _dirty = false;
+        await _createApi(config).setPresence(presenceStatusName(_effective));
+      } while (_dirty);
       await refresh();
     } catch (_) {
-      // Best-effort: the local state still reflects the chosen status.
+      // Best-effort: the local state still reflects the chosen status and the
+      // heartbeat publishes it again.
     } finally {
       _setting = false;
+      _dirty = false;
     }
   }
 

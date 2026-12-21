@@ -2903,6 +2903,7 @@ paths:
               properties:
                 title: {type: string}
                 public: {type: boolean, default: false}
+                screen: {type: boolean, default: false, description: "Trasmette uno schermo come video principale e la camera come riquadro (seconda traccia video con stream id contenente fedi3-pip)."}
       responses:
         '200':
           description: OK
@@ -3031,6 +3032,37 @@ paths:
           description: OK
         '409':
           description: Nessuna diretta attiva o stato non valido
+  /_fedi3/live/layout:
+    post:
+      security: [{internalToken: []}]
+      tags: [core]
+      summary: Sposta, ridimensiona o nasconde il riquadro della camera nella diretta
+      description: pip.x e pip.y sono frazioni del video (0..1), pip.size la larghezza (0.12..0.5), pip.shape circle o square. La modalità resta quella scelta all'avvio. Gli spettatori ricevono il layout con l'heartbeat.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [layout]
+              properties:
+                layout:
+                  type: object
+                  properties:
+                    mode: {type: string, enum: [camera, screen]}
+                    pip:
+                      type: object
+                      properties:
+                        x: {type: number, minimum: 0, maximum: 1}
+                        y: {type: number, minimum: 0, maximum: 1}
+                        size: {type: number, minimum: 0.12, maximum: 0.5}
+                        shape: {type: string, enum: [circle, square]}
+                        visible: {type: boolean}
+      responses:
+        '200':
+          description: OK
+        '409':
+          description: Nessuna diretta attiva o layout non valido
   /_fedi3/account/proof:
     post:
       tags: [core]

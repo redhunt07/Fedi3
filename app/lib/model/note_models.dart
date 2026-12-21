@@ -148,6 +148,9 @@ class Note {
 
   bool get isStory => visualKind == 'story';
   bool get isReel => visualKind == 'reel';
+
+  /// Announcement of a live broadcast: shown in the stories tray, not as a post.
+  bool get isLive => visualKind == 'live';
   bool get isExpired =>
       isStory && (expiresAt == null || !expiresAt!.isAfter(DateTime.now()));
 

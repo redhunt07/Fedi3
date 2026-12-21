@@ -26,6 +26,22 @@ I client tradizionali possono mostrare questi oggetti come post normali;
 l'interoperabilità nativa con gli oggetti Story/Video di InstaPub e l'editor
 completo con effetti e musica non sono ancora implementati.
 
+## Dirette
+
+Avvia una diretta con **Vai in diretta** nel vassoio delle storie. Scegli
+**Fotocamera**, oppure **Schermo + fotocamera** per trasmettere lo schermo del
+PC o del telefono con la fotocamera in un piccolo riquadro. Chi trasmette può
+trascinare il riquadro ovunque, renderlo rotondo o quadrato, oppure
+nasconderlo; gli spettatori lo vedono nella stessa posizione. Le dirette sono
+riservate ai follower per impostazione predefinita e accolgono fino a 20
+spettatori. Il video passa dall'SFU di chi trasmette e non è cifrato end-to-end;
+chat e reazioni sì. Su Android la cattura dello schermo chiede il permesso di
+sistema e mostra una notifica di condivisione per tutta la durata della diretta.
+
+Durante una chiamata, una diretta, una storia o un reel Fedi3 è in modalità
+occupato: nuovi messaggi in chat, annunci e aggiornamenti suonano senza banner
+e lo stato "Online" appare agli altri come "Occupato" finché non esci.
+
 ## Screenshot
 
 Client desktop (AppImage Linux, interfaccia in inglese):

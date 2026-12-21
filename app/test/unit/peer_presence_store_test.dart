@@ -98,4 +98,38 @@ void main() {
     expect(store.statusFor('https://relay.example/users/Bob'),
         PresenceStatus.online);
   });
+
+  test('calls, lives, stories and reels publish busy and restore the choice',
+      () async {
+    final client = FakeHttpClient();
+    client.json('GET', '/_fedi3/relay/peers', {});
+    client.json('POST', '/_fedi3/presence', {});
+    client.json('GET', '/_fedi3/presence', {});
+    final store = PeerPresenceStore.forTesting(
+        (config) => CoreApi(config: config, client: client));
+    addTearDown(store.stop);
+    store.start(buildTestConfig());
+
+    List<String> published() => [
+          for (var i = 0; i < client.requests.length; i++)
+            if (client.requests[i].method == 'POST' &&
+                client.requests[i].url.path == '/_fedi3/presence')
+              client.requestBodies[i],
+        ];
+
+    await store.setAutoBusy(true);
+    expect(store.selfStatus.value, PresenceStatus.busy);
+    expect(store.chosenStatus, PresenceStatus.online);
+    expect(published().last, contains('busy'));
+
+    await store.setAutoBusy(false);
+    expect(store.selfStatus.value, PresenceStatus.online);
+    expect(published().last, contains('online'));
+
+    // An explicit away or offline choice is never overridden.
+    await store.setSelfStatus(PresenceStatus.offline);
+    await store.setAutoBusy(true);
+    expect(store.selfStatus.value, PresenceStatus.offline);
+    expect(published().last, contains('offline'));
+  });
 }

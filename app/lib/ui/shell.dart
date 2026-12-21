@@ -22,6 +22,7 @@ import '../services/incoming_call_notifications.dart';
 import '../services/client_update_service.dart';
 import 'screens/client_updates_screen.dart';
 import '../services/announcements_service.dart';
+import '../services/busy_activity.dart';
 import '../services/notification_service.dart';
 import '../services/sound_service.dart';
 import 'screens/announcements_screen.dart';
@@ -89,6 +90,7 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
   @override
   void initState() {
     super.initState();
+    BusyActivity.depth.addListener(_onBusyChanged);
     _notificationTaps = NotificationService.taps.listen(_openNotifiedThread);
     _activitySub = AppActivity.changes.listen((foreground) {
       // Re-evaluate the poller cadence as soon as the lifecycle changes, so a
@@ -188,9 +190,15 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
         return;
       }
       _notifiedUpdate = update.version.toString();
-      // A call screen owns the bottom area; the banner would cover its controls.
-      if (CallScreen.active > 0) return;
+      // Calls, lives, stories and reels own the screen: no banner over them.
+      if (BusyActivity.busy) {
+        _notifiedUpdate = null;
+        return;
+      }
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        // With an action a SnackBar persists by default; it must go away.
+        persist: false,
+        duration: const Duration(seconds: 6),
         content: Text(
             context.l10n.clientUpdatesAvailable(update.version.toString())),
         action: SnackBarAction(
@@ -216,11 +224,14 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
       if (!mounted) return;
       if (update.hasNew) {
         setState(() => _announcementsUnread = true);
-        // While a call is on screen the banner would sit over the controls;
-        // the unread flag keeps it available for the next visit.
-        if (CallScreen.active > 0) return;
+        // While a call, live, story or reel is on screen the banner would sit
+        // over it; the unread flag keeps it available for the next visit.
+        if (BusyActivity.busy) return;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
+            // With an action a SnackBar persists by default; it must go away.
+            persist: false,
+            duration: const Duration(seconds: 6),
             // Floating keeps the banner clear of the compose FAB; a fixed
             // banner overlapped it and stole the "open" tap.
             behavior: SnackBarBehavior.floating,
@@ -247,8 +258,17 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
     );
   }
 
+  /// Entering a call, live, story or reel hides any banner already on screen
+  /// and publishes the busy presence; leaving restores the chosen status.
+  void _onBusyChanged() {
+    final busy = BusyActivity.busy;
+    if (busy && mounted) ScaffoldMessenger.maybeOf(context)?.clearSnackBars();
+    unawaited(PeerPresenceStore.instance.setAutoBusy(busy));
+  }
+
   @override
   void dispose() {
+    BusyActivity.depth.removeListener(_onBusyChanged);
     _incomingCallTimer?.cancel();
     _notificationTaps?.cancel();
     _activitySub?.cancel();
@@ -355,7 +375,8 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
         if (!onChatTab || !AppActivity.foreground) {
           widget.appState.incrementUnreadChats();
           if (AppActivity.foreground) {
-            _showChatSnack();
+            // Busy (call, live, story, reel): sound only, no banner.
+            if (!BusyActivity.busy) _showChatSnack();
             unawaited(SoundService.playChat());
           }
           // A visible app already shows the banner and the sound: a system
@@ -953,6 +974,8 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
         // Float above the composer so it never hides the input field.
         margin: const EdgeInsets.fromLTRB(16, 0, 16, 88),
         duration: const Duration(seconds: 5),
+        // With an action a SnackBar persists by default; it must go away.
+        persist: false,
         action: SnackBarAction(
           label: context.l10n.chatOpen,
           onPressed: () {

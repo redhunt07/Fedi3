@@ -5414,6 +5414,48 @@ abstract class AppLocalizations {
   /// **'Switch camera'**
   String get liveSwitchCamera;
 
+  /// No description provided for @liveSourceCamera.
+  ///
+  /// In en, this message translates to:
+  /// **'Camera'**
+  String get liveSourceCamera;
+
+  /// No description provided for @liveSourceScreen.
+  ///
+  /// In en, this message translates to:
+  /// **'Screen + camera'**
+  String get liveSourceScreen;
+
+  /// No description provided for @liveScreenError.
+  ///
+  /// In en, this message translates to:
+  /// **'Screen capture is not available.'**
+  String get liveScreenError;
+
+  /// No description provided for @livePipShowHide.
+  ///
+  /// In en, this message translates to:
+  /// **'Show or hide the camera'**
+  String get livePipShowHide;
+
+  /// No description provided for @livePipRound.
+  ///
+  /// In en, this message translates to:
+  /// **'Round camera'**
+  String get livePipRound;
+
+  /// No description provided for @livePipSquare.
+  ///
+  /// In en, this message translates to:
+  /// **'Square camera'**
+  String get livePipSquare;
+
+  /// No description provided for @livePipHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Drag the camera anywhere'**
+  String get livePipHint;
+
   /// No description provided for @liveStartFailed.
   ///
   /// In en, this message translates to:

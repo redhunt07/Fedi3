@@ -2915,6 +2915,27 @@ class AppLocalizationsEn extends AppLocalizations {
   String get liveSwitchCamera => 'Switch camera';
 
   @override
+  String get liveSourceCamera => 'Camera';
+
+  @override
+  String get liveSourceScreen => 'Screen + camera';
+
+  @override
+  String get liveScreenError => 'Screen capture is not available.';
+
+  @override
+  String get livePipShowHide => 'Show or hide the camera';
+
+  @override
+  String get livePipRound => 'Round camera';
+
+  @override
+  String get livePipSquare => 'Square camera';
+
+  @override
+  String get livePipHint => 'Drag the camera anywhere';
+
+  @override
   String liveStartFailed(String error) {
     return 'Could not start the live: $error';
   }

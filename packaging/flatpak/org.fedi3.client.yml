@@ -13,7 +13,8 @@ finish-args:
   - --socket=wayland
   - --socket=x11
   - --socket=pulseaudio
-  - --device=dri
+  # Camera capture for lives and video calls (V4L2 has no portal here).
+  - --device=all
   - --talk-name=org.freedesktop.secrets
   - --talk-name=org.kde.StatusNotifierWatcher
   # The exec launcher runs as sandbox PID 2; Fedi3 creates a single tray item.

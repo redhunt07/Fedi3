@@ -131,6 +131,9 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
       _searchQuery = initialSearch;
       _searchCtrl.text = initialSearch;
     }
+    // Ticks from the local cache first, so a reopened chat shows the last
+    // known read state at once; the core's answer refines it.
+    unawaited(_seedStatusesFromCache());
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _loadMessages(reset: true);
       _loadThreadMeta();
@@ -904,7 +907,9 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
           for (final m in pendingSeen) {
             if (!receipts.contains(m)) _seenMessageIds.add(m.messageId);
           }
-          await Future.wait(receipts.map((m) async {
+          // Receipts go out in the background: the core answers at once and
+          // the open chat never waits for delivery to the other devices.
+          unawaited(Future.wait(receipts.map((m) async {
             _seenMessageIds.add(m.messageId);
             try {
               await api.markChatSeen(
@@ -913,7 +918,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
               // Retry on the next load if the receipt could not be sent.
               _seenMessageIds.remove(m.messageId);
             }
-          }));
+          })));
         }
         await _markSeen();
         await _markThreadSeen(latestMs: items.first.createdAtMs);
@@ -965,16 +970,35 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
   /// Newest own message that every recipient has seen. Receipts are
   /// cumulative: reading a message means having read everything before it.
   int _seenCutoffMs(String selfActor) {
-    if (_recipients.isEmpty) return 0;
     var cutoff = 0;
     for (final m in _messages) {
       if (m.senderActor != selfActor || m.createdAtMs <= cutoff) continue;
       final summary = _statusMap[m.messageId];
-      if (summary != null && summary.seen >= _recipients.length) {
+      if (summary != null && summary.seen >= _seenTarget) {
         cutoff = m.createdAtMs;
       }
     }
     return cutoff;
+  }
+
+  /// Readers needed for "seen by everyone". Until the member list loads (or
+  /// when it cannot be loaded) a direct chat needs one reader: the ticks
+  /// used to stay grey forever when the member request failed.
+  int get _seenTarget => _recipients.isEmpty ? 1 : _recipients.length;
+
+  Future<void> _seedStatusesFromCache() async {
+    final cached = await ChatStatusStore.readAll();
+    if (!mounted || cached.isEmpty) return;
+    final merged = Map<String, _StatusSummary>.from(_statusMap);
+    for (final entry in cached.entries) {
+      final current = merged[entry.key];
+      final currentRank =
+          current == null ? -1 : ChatStatusStore.rank(current.bestStatus);
+      if (ChatStatusStore.rank(entry.value) > currentRank) {
+        merged[entry.key] = _StatusSummary()..add(entry.value);
+      }
+    }
+    setState(() => _statusMap = merged);
   }
 
   Future<void> _loadStatuses(List<String> messageIds) async {
@@ -2220,9 +2244,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
             : null;
         final when = DateTime.fromMillisecondsSinceEpoch(message.createdAtMs);
         final summary = isSelf ? _statusMap[message.messageId] : null;
-        final allSeen = (summary != null &&
-                _recipients.isNotEmpty &&
-                summary.seen >= _recipients.length) ||
+        final allSeen = (summary != null && summary.seen >= _seenTarget) ||
             (isSelf && message.createdAtMs <= seenCutoffMs);
         final align =
             isSelf ? CrossAxisAlignment.end : CrossAxisAlignment.start;

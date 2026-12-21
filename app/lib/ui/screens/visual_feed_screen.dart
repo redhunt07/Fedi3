@@ -12,6 +12,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mime/mime.dart';
 
+import '../../services/busy_activity.dart';
 import '../../core/core_api.dart';
 import '../../l10n/l10n_ext.dart';
 import '../../model/note_models.dart';
@@ -312,7 +313,7 @@ class _VisualViewer extends StatefulWidget {
   State<_VisualViewer> createState() => _VisualViewerState();
 }
 
-class _VisualViewerState extends State<_VisualViewer> {
+class _VisualViewerState extends State<_VisualViewer> with BusyScreen {
   late int _index = widget.initialIndex;
   late final PageController _controller = PageController(initialPage: _index);
   Timer? _timer;
@@ -575,7 +576,7 @@ class VisualComposer extends StatefulWidget {
   State<VisualComposer> createState() => _VisualComposerState();
 }
 
-class _VisualComposerState extends State<VisualComposer> {
+class _VisualComposerState extends State<VisualComposer> with BusyScreen {
   final _caption = TextEditingController();
   XFile? _file;
   bool _busy = false;

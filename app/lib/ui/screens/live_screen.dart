@@ -7,12 +7,15 @@ import 'dart:io';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../services/busy_activity.dart';
 import '../../core/core_api.dart';
 import '../../l10n/l10n_ext.dart';
+import '../../model/live_layout.dart';
 import '../../services/actor_repository.dart';
 import '../../services/call_ice_config.dart';
 import '../../services/call_media_policy.dart';
 import '../../services/relay_capabilities.dart';
+import '../../services/screen_share_service.dart';
 import '../../state/app_state.dart';
 import '../widgets/live/live_overlay.dart';
 import '../widgets/live/media_stats.dart';
@@ -21,6 +24,7 @@ import '../widgets/live/media_stats.dart';
 Future<void> showGoLiveSheet(BuildContext context, AppState appState) async {
   final title = TextEditingController();
   var followersOnly = true;
+  var screen = false;
   final go = await showModalBottomSheet<bool>(
     context: context,
     isScrollControlled: true,
@@ -44,6 +48,22 @@ Future<void> showGoLiveSheet(BuildContext context, AppState appState) async {
                 hintText: context.l10n.liveTitleHint,
                 border: const OutlineInputBorder(),
               ),
+            ),
+            SegmentedButton<bool>(
+              segments: [
+                ButtonSegment(
+                  value: false,
+                  icon: const Icon(Icons.videocam_rounded),
+                  label: Text(context.l10n.liveSourceCamera),
+                ),
+                ButtonSegment(
+                  value: true,
+                  icon: const Icon(Icons.screen_share_rounded),
+                  label: Text(context.l10n.liveSourceScreen),
+                ),
+              ],
+              selected: {screen},
+              onSelectionChanged: (v) => setSheetState(() => screen = v.first),
             ),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
@@ -76,6 +96,7 @@ Future<void> showGoLiveSheet(BuildContext context, AppState appState) async {
       appState: appState,
       title: text,
       public: !followersOnly,
+      screen: screen,
     ),
   ));
 }
@@ -94,6 +115,7 @@ class LiveScreen extends StatefulWidget {
     this.liveId,
     this.title = '',
     this.public = false,
+    this.screen = false,
   });
 
   final AppState appState;
@@ -104,17 +126,25 @@ class LiveScreen extends StatefulWidget {
   final String title;
   final bool public;
 
+  /// Broadcast a screen with the camera as a draggable bubble.
+  final bool screen;
+
   bool get broadcasting => hostActor == null;
 
   @override
   State<LiveScreen> createState() => _LiveScreenState();
 }
 
-class _LiveScreenState extends State<LiveScreen> {
+class _LiveScreenState extends State<LiveScreen> with BusyScreen {
   final _chat = LiveChatController();
   final _reactions = FloatingReactionsController();
   final _input = TextEditingController();
   final _renderer = RTCVideoRenderer();
+  final _pipRenderer = RTCVideoRenderer();
+  MediaStream? _screenStream;
+  late LiveLayout _layout =
+      LiveLayout.start(screen: widget.broadcasting && widget.screen);
+  Timer? _layoutSave;
   late final _statsCollector =
       WebRtcStatsCollector(sending: widget.broadcasting);
   final Map<String, String> _names = {};
@@ -147,6 +177,7 @@ class _LiveScreenState extends State<LiveScreen> {
 
   Future<void> _begin() async {
     await _renderer.initialize();
+    await _pipRenderer.initialize();
     _rendererReady = true;
     final api = _api;
     if (api == null) return;
@@ -173,6 +204,7 @@ class _LiveScreenState extends State<LiveScreen> {
   Future<void> _startBroadcast(CoreApi api) async {
     final mobile = Platform.isAndroid || Platform.isIOS;
     final cameraError = context.l10n.liveCameraError;
+    final screenError = context.l10n.liveScreenError;
     final MediaStream stream;
     try {
       stream = await navigator.mediaDevices.getUserMedia({
@@ -187,17 +219,52 @@ class _LiveScreenState extends State<LiveScreen> {
       return;
     }
     _localStream = stream;
-    _renderer.srcObject = stream;
+    MediaStream? screen;
+    if (widget.screen) {
+      try {
+        // Android needs the mediaProjection foreground service first,
+        // otherwise creating the projection kills the process.
+        await ScreenShareService.start();
+        screen = await navigator.mediaDevices
+            .getDisplayMedia({'video': true, 'audio': false});
+      } catch (_) {
+        await ScreenShareService.stop();
+        throw StateError(screenError);
+      }
+      if (!mounted) {
+        await _stopStream(screen);
+        return;
+      }
+      _screenStream = screen;
+      _renderer.srcObject = screen;
+      _pipRenderer.srcObject = stream;
+    } else {
+      _renderer.srcObject = stream;
+    }
     setState(() {});
 
-    final started =
-        await api.startLive(title: widget.title, public: widget.public);
+    final started = await api.startLive(
+        title: widget.title, public: widget.public, screen: widget.screen);
     _liveId = started.liveId;
     final pc = await _peer();
-    for (final track in stream.getTracks()) {
+    // Order matters: the core offers audio, the main video and then the
+    // camera bubble, and libwebrtc pairs tracks with sections in order.
+    for (final track in stream.getAudioTracks()) {
       final sender = await pc.addTrack(track, stream);
+      await CallMediaPolicy.tuneSender(sender, video: false, group: false);
+    }
+    if (screen != null) {
+      for (final track in screen.getVideoTracks().take(1)) {
+        final sender = await pc.addTrack(track, screen);
+        await CallMediaPolicy.tuneSender(sender,
+            video: true, group: false, screenShare: true);
+      }
+    }
+    for (final track in stream.getVideoTracks().take(1)) {
+      final sender = await pc.addTrack(track, stream);
+      // The bubble is small: the group profile keeps its bitrate low.
       await CallMediaPolicy.tuneSender(sender,
-          video: track.kind == 'video', group: false);
+          video: true, group: screen != null);
     }
     await _applyOffer(started.offer);
     // Followers learn about the live from the announcement; a failure here
@@ -256,15 +323,19 @@ class _LiveScreenState extends State<LiveScreen> {
     if (!widget.broadcasting) {
       pc.onTrack = (event) async {
         if (event.track.kind != 'video') return;
-        MediaStream remote;
-        if (event.streams.isNotEmpty) {
-          remote = event.streams.first;
-        } else {
-          remote = await createLocalMediaStream('live-remote');
-          await remote.addTrack(event.track);
-        }
+        // The main video and the camera bubble share one remote stream: give
+        // each its own stream so each renderer shows the right track.
+        final remote = await createLocalMediaStream('live-remote');
+        await remote.addTrack(event.track);
+        final pip = (event.track.id ?? '').contains(livePipMarker);
         if (!mounted || !_rendererReady) return;
-        setState(() => _renderer.srcObject = remote);
+        setState(() {
+          if (pip) {
+            _pipRenderer.srcObject = remote;
+          } else {
+            _renderer.srcObject = remote;
+          }
+        });
       };
     }
     for (final candidate in _pendingCandidates) {
@@ -280,7 +351,10 @@ class _LiveScreenState extends State<LiveScreen> {
     await pc.setRemoteDescription(RTCSessionDescription(offer, 'offer'));
     final answer = await pc.createAnswer();
     await pc.setLocalDescription(answer);
-    await _api?.answerLive(answer.sdp ?? '');
+    final sdp = answer.sdp ?? '';
+    // Tell the core which video is the camera bubble.
+    await _api?.answerLive(
+        widget.broadcasting && widget.screen ? markPipSection(sdp) : sdp);
   }
 
   Future<void> _poll() async {
@@ -320,7 +394,10 @@ class _LiveScreenState extends State<LiveScreen> {
       }
       final ended =
           !widget.broadcasting && state.role == 'viewer' ? state.ended : null;
+      final layout = state.layout;
       setState(() {
+        // The broadcaster's own bubble follows its fingers, not the echo.
+        if (!widget.broadcasting && layout != null) _layout = layout;
         _viewers = state.viewers;
         _viewerList = state.viewerList;
         if (widget.broadcasting) _connected = _connected || state.connected;
@@ -418,8 +495,29 @@ class _LiveScreenState extends State<LiveScreen> {
       );
       if (ok != true || !mounted) return;
     }
-    _closing = true;
-    if (mounted) Navigator.of(context).maybePop();
+    if (!mounted) return;
+    // PopScope still holds the canPop value of the last build, so maybePop
+    // would be refused again and the host could never leave. Pop directly:
+    // dispose() stops the broadcast and retracts the announcement.
+    setState(() => _closing = true);
+    Navigator.of(context).pop();
+  }
+
+  void _updateLayout(LiveLayout next, {bool save = true}) {
+    if (next == _layout) return;
+    setState(() => _layout = next);
+    if (save) _saveLayout();
+  }
+
+  /// Sends the layout to the core; viewers get it with the next heartbeat.
+  void _saveLayout() {
+    // Dragging changes the layout every frame: viewers get the final spot.
+    _layoutSave?.cancel();
+    _layoutSave = Timer(const Duration(milliseconds: 250), () {
+      final api = _api;
+      if (api == null || _closing) return;
+      unawaited(api.setLiveLayout(_layout).catchError((_) {}));
+    });
   }
 
   Future<void> _stopStream(MediaStream stream) async {
@@ -455,8 +553,16 @@ class _LiveScreenState extends State<LiveScreen> {
     if (pc != null) unawaited(pc.close().catchError((_) {}));
     final stream = _localStream;
     if (stream != null) unawaited(_stopStream(stream));
+    final screen = _screenStream;
+    if (screen != null) {
+      unawaited(_stopStream(screen));
+      unawaited(ScreenShareService.stop());
+    }
+    _layoutSave?.cancel();
     _renderer.srcObject = null;
     unawaited(_renderer.dispose());
+    _pipRenderer.srcObject = null;
+    unawaited(_pipRenderer.dispose());
     _chat.dispose();
     _reactions.dispose();
     _input.dispose();
@@ -493,8 +599,21 @@ class _LiveScreenState extends State<LiveScreen> {
             if (_rendererReady)
               RTCVideoView(
                 _renderer,
+                // A screen is shown whole and never mirrored.
+                mirror: widget.broadcasting && !_layout.screen,
+                objectFit: _layout.screen
+                    ? RTCVideoViewObjectFit.RTCVideoViewObjectFitContain
+                    : RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
+              ),
+            if (_rendererReady && _layout.showsPip)
+              LivePipBubble(
+                renderer: _pipRenderer,
+                layout: _layout,
                 mirror: widget.broadcasting,
-                objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
+                onMoved: widget.broadcasting
+                    ? (next) => _updateLayout(next, save: false)
+                    : null,
+                onMoveEnd: widget.broadcasting ? _saveLayout : null,
               ),
             if (!_connected && _error == null && endedMessage == null)
               Center(
@@ -610,6 +729,30 @@ class _LiveScreenState extends State<LiveScreen> {
                 ? Icons.insights_rounded
                 : Icons.insights_outlined),
           ),
+          if (widget.broadcasting && _layout.screen) ...[
+            IconButton(
+              tooltip: _layout.shape == LivePipShape.circle
+                  ? l10n.livePipSquare
+                  : l10n.livePipRound,
+              color: Colors.white,
+              onPressed: () => _updateLayout(_layout.copyWith(
+                  shape: _layout.shape == LivePipShape.circle
+                      ? LivePipShape.square
+                      : LivePipShape.circle)),
+              icon: Icon(_layout.shape == LivePipShape.circle
+                  ? Icons.crop_square_rounded
+                  : Icons.circle_outlined),
+            ),
+            IconButton(
+              tooltip: l10n.livePipShowHide,
+              color: Colors.white,
+              onPressed: () =>
+                  _updateLayout(_layout.copyWith(visible: !_layout.visible)),
+              icon: Icon(_layout.visible
+                  ? Icons.videocam_rounded
+                  : Icons.videocam_off_rounded),
+            ),
+          ],
           if (widget.broadcasting)
             IconButton(
               tooltip: l10n.liveSwitchCamera,
@@ -702,5 +845,82 @@ class _LiveScreenState extends State<LiveScreen> {
         ],
       ),
     );
+  }
+}
+
+/// The camera bubble of a screen live. The broadcaster drags it anywhere;
+/// viewers see it where the broadcaster left it, round or square.
+class LivePipBubble extends StatefulWidget {
+  const LivePipBubble({
+    super.key,
+    required this.renderer,
+    required this.layout,
+    this.mirror = false,
+    this.onMoved,
+    this.onMoveEnd,
+  });
+
+  final RTCVideoRenderer renderer;
+  final LiveLayout layout;
+  final bool mirror;
+
+  /// Null for viewers: only the broadcaster moves the bubble.
+  final ValueChanged<LiveLayout>? onMoved;
+  final VoidCallback? onMoveEnd;
+
+  @override
+  State<LivePipBubble> createState() => _LivePipBubbleState();
+}
+
+class _LivePipBubbleState extends State<LivePipBubble> {
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(builder: (context, box) {
+      final layout = widget.layout;
+      final side = (box.maxWidth * layout.size).clamp(72.0, 320.0).toDouble();
+      final freeX = (box.maxWidth - side).clamp(1.0, double.infinity);
+      final freeY = (box.maxHeight - side).clamp(1.0, double.infinity);
+      final round = layout.shape == LivePipShape.circle;
+      final video = RTCVideoView(
+        widget.renderer,
+        mirror: widget.mirror,
+        objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
+      );
+      final bubble = Container(
+        width: side,
+        height: side,
+        decoration: BoxDecoration(
+          shape: round ? BoxShape.circle : BoxShape.rectangle,
+          borderRadius: round ? null : BorderRadius.circular(16),
+          border: Border.all(color: Colors.white, width: 2),
+          boxShadow: const [
+            BoxShadow(color: Color(0x66000000), blurRadius: 12),
+          ],
+        ),
+        child: round
+            ? ClipOval(child: video)
+            : ClipRRect(borderRadius: BorderRadius.circular(14), child: video),
+      );
+      final onMoved = widget.onMoved;
+      return Stack(children: [
+        Positioned(
+          left: layout.x * freeX,
+          top: layout.y * freeY,
+          child: onMoved == null
+              ? IgnorePointer(child: bubble)
+              : Tooltip(
+                  message: context.l10n.livePipHint,
+                  child: GestureDetector(
+                    onPanUpdate: (d) => onMoved(widget.layout.copyWith(
+                      x: (widget.layout.x * freeX + d.delta.dx) / freeX,
+                      y: (widget.layout.y * freeY + d.delta.dy) / freeY,
+                    )),
+                    onPanEnd: (_) => widget.onMoveEnd?.call(),
+                    child: bubble,
+                  ),
+                ),
+        ),
+      ]);
+    });
   }
 }

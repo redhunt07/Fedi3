@@ -9,6 +9,7 @@ import 'dart:io';
 import 'package:html/parser.dart' as html;
 import 'package:material_ui/material_ui.dart';
 
+import '../../services/busy_activity.dart';
 import '../../core/core_api.dart';
 import '../../l10n/l10n_ext.dart';
 import '../../model/note_models.dart';
@@ -460,7 +461,7 @@ class StoryViewerScreen extends StatefulWidget {
 }
 
 class _StoryViewerScreenState extends State<StoryViewerScreen>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, BusyScreen {
   static const _imageDuration = Duration(seconds: 6);
   static const _videoDuration = Duration(seconds: 15);
 
