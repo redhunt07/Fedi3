@@ -7,6 +7,7 @@ import 'dart:io';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../services/busy_activity.dart';
 import '../../core/core_api.dart';
 import '../../l10n/l10n_ext.dart';
 import '../../services/actor_repository.dart';
@@ -110,7 +111,7 @@ class LiveScreen extends StatefulWidget {
   State<LiveScreen> createState() => _LiveScreenState();
 }
 
-class _LiveScreenState extends State<LiveScreen> {
+class _LiveScreenState extends State<LiveScreen> with BusyScreen {
   final _chat = LiveChatController();
   final _reactions = FloatingReactionsController();
   final _input = TextEditingController();
@@ -418,8 +419,12 @@ class _LiveScreenState extends State<LiveScreen> {
       );
       if (ok != true || !mounted) return;
     }
-    _closing = true;
-    if (mounted) Navigator.of(context).maybePop();
+    if (!mounted) return;
+    // PopScope still holds the canPop value of the last build, so maybePop
+    // would be refused again and the host could never leave. Pop directly:
+    // dispose() stops the broadcast and retracts the announcement.
+    setState(() => _closing = true);
+    Navigator.of(context).pop();
   }
 
   Future<void> _stopStream(MediaStream stream) async {
