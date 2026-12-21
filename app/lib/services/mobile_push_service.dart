@@ -12,6 +12,7 @@ import 'package:unifiedpush_platform_interface/data/push_message.dart';
 
 import '../model/core_config.dart';
 import '../state/app_state.dart';
+import '../state/config_store.dart';
 import 'notification_service.dart';
 import 'relay_capabilities.dart';
 
@@ -24,8 +25,18 @@ class MobilePushService {
       MethodChannel? channel})
       : _androidOverride = android,
         _iosOverride = ios,
+        _legacyStorage = storage == null
+            ? const FlutterSecureStorage(
+                iOptions: IOSOptions(
+                    accessibility:
+                        KeychainAccessibility.first_unlock_this_device))
+            : null,
         _storage = storage ??
             const FlutterSecureStorage(
+                // Same isolated namespace as the config vault: the default
+                // one can hold half-migrated 9.x data (`Could not decrypt key`).
+                aOptions: AndroidOptions(
+                    storageNamespace: ConfigStore.androidVaultNamespace),
                 iOptions: IOSOptions(
                     accessibility:
                         KeychainAccessibility.first_unlock_this_device)),
@@ -46,6 +57,7 @@ class MobilePushService {
   static bool get supported => Platform.isAndroid || Platform.isIOS;
   final MethodChannel _channel;
   final FlutterSecureStorage _storage;
+  final FlutterSecureStorage? _legacyStorage;
   static const _settingsKey = 'fedi3.mobilePush.v1';
   final status = ValueNotifier<String>('');
   AppState? _app;
@@ -70,7 +82,19 @@ class MobilePushService {
     _headless = background;
     _boundConfig = app.config;
     if (app.config != null) _scope = await scopeFor(app.config!);
-    final raw = await _storage.read(key: _settingsKey);
+    String? raw;
+    try {
+      raw = await _storage.read(key: _settingsKey);
+    } catch (_) {
+      // A broken keystore entry must not stop push registration; the settings
+      // are rewritten below by _persist().
+    }
+    if (raw == null && _android && _legacyStorage != null) {
+      try {
+        // Settings written before the namespace switch (0.12.9 and older).
+        raw = await _legacyStorage.read(key: _settingsKey);
+      } catch (_) {}
+    }
     try {
       final settings =
           raw == null ? null : jsonDecode(raw) as Map<String, dynamic>;

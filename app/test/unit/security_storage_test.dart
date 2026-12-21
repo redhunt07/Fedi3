@@ -119,4 +119,71 @@ void main() {
       }
     },
   );
+
+  group('Android vault namespace', () {
+    late Directory dir;
+    setUp(() async {
+      dir = await Directory.systemTemp.createTemp('fedi3-android-vault');
+      ConfigStore.useDirectoryForTesting(dir);
+      ConfigStore.androidOverrideForTesting = true;
+      ConfigStore.vaultForTesting.clear();
+      ConfigStore.legacyVaultForTesting.clear();
+    });
+    tearDown(() async {
+      ConfigStore.vaultBrokenForTesting = false;
+      ConfigStore.androidOverrideForTesting = null;
+      ConfigStore.vaultForTesting.clear();
+      ConfigStore.legacyVaultForTesting.clear();
+      ConfigStore.useDirectoryForTesting(null);
+      await dir.delete(recursive: true);
+    });
+
+    test('secrets in the pre-namespace store move to the new vault', () async {
+      final config = buildTestConfig().toJson();
+      const ref = 'fedi3.config.legacy';
+      ConfigStore.legacyVaultForTesting[ref] = jsonEncode({
+        'relayToken': config['relayToken'],
+        'internalToken': config['internalToken'],
+      });
+      final public = Map<String, dynamic>.of(config)
+        ..remove('relayToken')
+        ..remove('internalToken')
+        ..['_secretRef'] = ref;
+      ConfigStore.writeConfig(public);
+      final result = await ConfigStore.loadSecure();
+      expect(result.isOk, isTrue);
+      expect(result.data!['relayToken'], config['relayToken']);
+      final newRef = jsonDecode(ConfigStore.configFile().readAsStringSync())[
+          '_secretRef'] as String;
+      expect(newRef, isNot(ref));
+      expect(ConfigStore.vaultForTesting, contains(newRef));
+    });
+
+    test('a broken keystore falls back to the cache and heals', () async {
+      final config = buildTestConfig().toJson();
+      await ConfigStore.writeSecure(config);
+      ConfigStore.vaultBrokenForTesting = true;
+      final broken = await ConfigStore.loadSecure();
+      expect(broken.isOk, isTrue);
+      expect(broken.data!['relayToken'], config['relayToken']);
+      ConfigStore.vaultBrokenForTesting = false;
+      ConfigStore.vaultForTesting.clear();
+      // Next start: the vault lost its entries, the cache still heals it.
+      final healed = await ConfigStore.loadSecure();
+      expect(healed.data!['relayToken'], config['relayToken']);
+      final third = await ConfigStore.loadSecure();
+      expect(third.data!['relayToken'], config['relayToken']);
+      expect(ConfigStore.vaultForTesting, isNotEmpty);
+    });
+
+    test('repeated saves do not grow the vault', () async {
+      final config = buildTestConfig().toJson();
+      for (var i = 0; i < 6; i++) {
+        await ConfigStore.writeSecure({...config, 'username': 'user$i'});
+      }
+      expect(ConfigStore.vaultForTesting.length, lessThanOrEqualTo(2));
+      final result = await ConfigStore.loadSecure();
+      expect(result.data!['username'], 'user5');
+    });
+  });
 }
