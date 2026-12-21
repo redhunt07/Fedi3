@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 - Add remote access to the core client API: scoped (`read`/`write`), optionally expiring client tokens (`Authorization: Bearer f3c_…`) stored as hashes, with owner revocation and rotation, self-logout, an internal-only management API, a route allowlist that keeps identity export and token management internal, a plain-HTTP transport guard and an exact-origin CORS allowlist that never exposes `X-Fedi3-Internal`. See `docs/remote_access.md`.
 - Complete the OpenAPI specification (1.1.0): document every core and relay route, add the `clientToken` scheme and `x-fedi3-client-scope` markers, fix invalid path parameters so the document validates as OpenAPI 3.1, and check the markers against the core allowlist in CI.
+- Redesign the app interface: bundle the Inter typeface, refine the Aurora palette and unify buttons, tabs, menus, dialogs, sheets, tooltips and snackbars in the theme; replace the desktop rail with a labelled sidebar (compact icon rail below 1280 px) with a primary "Write a post" button, unread counters and presence/core status; use outlined/filled navigation icons with badges on mobile; make posts easier to read (`@user@host` handles, hashtags as inline links, spaced action bar, coloured like/boost states); align timeline tabs with the post column; move "Post" to the composer app bar; rebuild the welcome screen around two clear choices; fix presence pills and recorder dialogs in the light theme.
 
 ## [0.12.9] - 2026-12-21
 

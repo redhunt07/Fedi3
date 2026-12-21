@@ -15,7 +15,7 @@ import '../../model/relay_directory.dart';
 import '../../model/ui_prefs.dart';
 import '../../services/relay_directory_service.dart';
 import '../../state/app_state.dart';
-import '../theme/ui_tokens.dart';
+import '../widgets/fedi3_ui.dart';
 import '../widgets/network_error_card.dart';
 import '../widgets/relay_latency_badge.dart';
 import 'onboarding_screen.dart';
@@ -155,66 +155,86 @@ class _FirstRunScreenState extends State<FirstRunScreen> {
             ),
           );
         }
+        final scheme = Theme.of(context).colorScheme;
+        final text = Theme.of(context).textTheme;
+        void open(OnboardingMode mode) {
+          Navigator.of(context).push(
+            MaterialPageRoute(
+              builder: (_) =>
+                  OnboardingScreen(appState: widget.appState, mode: mode),
+            ),
+          );
+        }
+
         return Scaffold(
-          appBar: AppBar(title: Text(context.l10n.firstRunTitle)),
-          body: Center(
-            child: SizedBox(
-              width: UiTokens.contentMaxWidth,
-              child: ListView(
-                padding: const EdgeInsets.all(16),
-                children: [
-                  Text(context.l10n.firstRunIntro),
-                  const SizedBox(height: 16),
-                  Card(
-                    child: ListTile(
-                      leading: const Icon(Icons.language),
-                      title: Text(context.l10n.uiLanguage),
-                      subtitle: Text(_localeLabel(context, prefs.localeTag)),
-                      trailing: const Icon(Icons.chevron_right),
-                      onTap: () => _pickLocale(context, prefs),
+          body: SafeArea(
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 480),
+                child: ListView(
+                  padding: const EdgeInsets.fromLTRB(24, 40, 24, 32),
+                  children: [
+                    const Center(child: BrandMark(size: 76, animated: true)),
+                    const SizedBox(height: 28),
+                    Text(
+                      context.l10n.firstRunTitle,
+                      textAlign: TextAlign.center,
+                      style: text.displaySmall,
                     ),
-                  ),
-                  const SizedBox(height: 16),
-                  _networkPreviewCard(context),
-                  const SizedBox(height: 16),
-                  Card(
-                    child: ListTile(
-                      leading: const Icon(Icons.login),
-                      title: Text(context.l10n.firstRunLoginTitle),
-                      subtitle: Text(context.l10n.firstRunLoginHint),
-                      trailing: const Icon(Icons.chevron_right),
-                      onTap: () {
-                        Navigator.of(context).push(
-                          MaterialPageRoute(
-                            builder: (_) => OnboardingScreen(
-                              appState: widget.appState,
-                              mode: OnboardingMode.loginExisting,
-                            ),
-                          ),
-                        );
-                      },
+                    const SizedBox(height: 10),
+                    Text(
+                      context.l10n.firstRunIntro,
+                      textAlign: TextAlign.center,
+                      style: text.bodyLarge
+                          ?.copyWith(color: scheme.onSurfaceVariant),
                     ),
-                  ),
-                  const SizedBox(height: 10),
-                  Card(
-                    child: ListTile(
-                      leading: const Icon(Icons.person_add_alt_1),
-                      title: Text(context.l10n.firstRunCreateTitle),
-                      subtitle: Text(context.l10n.firstRunCreateHint),
-                      trailing: const Icon(Icons.chevron_right),
-                      onTap: () {
-                        Navigator.of(context).push(
-                          MaterialPageRoute(
-                            builder: (_) => OnboardingScreen(
-                              appState: widget.appState,
-                              mode: OnboardingMode.createNew,
-                            ),
-                          ),
-                        );
-                      },
+                    const SizedBox(height: 36),
+                    FilledButton.icon(
+                      onPressed: () => open(OnboardingMode.createNew),
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size.fromHeight(56),
+                        textStyle: text.labelLarge?.copyWith(fontSize: 16),
+                      ),
+                      icon: const Icon(Icons.person_add_alt_1),
+                      label: Text(context.l10n.firstRunCreateTitle),
                     ),
-                  ),
-                ],
+                    const SizedBox(height: 8),
+                    Text(
+                      context.l10n.firstRunCreateHint,
+                      textAlign: TextAlign.center,
+                      style: text.bodySmall,
+                    ),
+                    const SizedBox(height: 20),
+                    OutlinedButton.icon(
+                      onPressed: () => open(OnboardingMode.loginExisting),
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size.fromHeight(56),
+                        textStyle: text.labelLarge?.copyWith(fontSize: 16),
+                      ),
+                      icon: const Icon(Icons.login),
+                      label: Text(context.l10n.firstRunLoginTitle),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      context.l10n.firstRunLoginHint,
+                      textAlign: TextAlign.center,
+                      style: text.bodySmall,
+                    ),
+                    const SizedBox(height: 28),
+                    Center(
+                      child: TextButton.icon(
+                        onPressed: () => _pickLocale(context, prefs),
+                        icon: const Icon(Icons.language, size: 18),
+                        label: Text(
+                          '${context.l10n.uiLanguage}: '
+                          '${_localeLabel(context, prefs.localeTag)}',
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+                    _networkPreviewCard(context),
+                  ],
+                ),
               ),
             ),
           ),

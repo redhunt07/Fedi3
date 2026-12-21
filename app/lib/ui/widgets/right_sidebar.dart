@@ -188,32 +188,48 @@ class _RightSidebarState extends State<RightSidebar> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Row(
-                        children: [
-                          _ComposeAvatar(iconUrl: cfg.iconUrl, size: 40),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Text(
-                              context.l10n.composeQuickHint,
-                              style: TextStyle(
-                                color: Theme.of(context)
-                                    .colorScheme
-                                    .onSurface
-                                    .withAlpha(190),
-                                fontSize: 13,
-                                height: 1.35,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: UiTokens.gapMd),
-                      AuroraButton(
+                      // A prompt that looks like a text field: one obvious
+                      // way to start a post, without repeating the sidebar's
+                      // "Write a post" button.
+                      Semantics(
+                        button: true,
                         label: context.l10n.composeExpand,
-                        icon: Icons.edit_rounded,
-                        expand: true,
-                        onPressed:
-                            api == null ? null : () => _openComposer(context),
+                        child: InkWell(
+                          borderRadius:
+                              BorderRadius.circular(UiTokens.radiusInput),
+                          onTap:
+                              api == null ? null : () => _openComposer(context),
+                          child: Row(
+                            children: [
+                              _ComposeAvatar(iconUrl: cfg.iconUrl, size: 40),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 14, vertical: 11),
+                                  decoration: BoxDecoration(
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .surfaceContainerHighest,
+                                    borderRadius: BorderRadius.circular(
+                                        UiTokens.radiusPill),
+                                  ),
+                                  child: Text(
+                                    context.l10n.composeQuickHint,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .onSurfaceVariant,
+                                      fontSize: 13.5,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                       ),
                       if (_draft != null) ...[
                         const SizedBox(height: UiTokens.gapMd),

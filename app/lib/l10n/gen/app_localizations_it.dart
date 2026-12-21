@@ -852,21 +852,21 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get firstRunIntro =>
-      'Vuoi fare il login con un account esistente oppure crearne uno nuovo?';
+      'Il tuo social, sul tuo dispositivo. Federato, privato, solo tuo.';
 
   @override
-  String get firstRunLoginTitle => 'Login (config esistente)';
+  String get firstRunLoginTitle => 'Ho già un account';
 
   @override
   String get firstRunLoginHint =>
-      'Inserisci i dati di un account/setup già esistente.';
+      'Accedi con un account Fedi3 che hai già configurato.';
 
   @override
   String get firstRunCreateTitle => 'Crea nuovo account';
 
   @override
   String get firstRunCreateHint =>
-      'Crea una nuova identità locale e configura gli endpoint del relay.';
+      'Crea la tua identità in pochi secondi, ti guidiamo passo passo.';
 
   @override
   String get firstRunRelayPreviewTitle => 'Anteprima rete relay';

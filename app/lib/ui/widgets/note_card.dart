@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_widget_from_html_core/flutter_widget_from_html_core.dart';
 
+import '../theme/ui_tokens.dart';
 import '../../core/core_api.dart';
 import '../../l10n/l10n_ext.dart';
 import '../../model/note_models.dart';
@@ -227,9 +228,10 @@ class _NoteCardState extends State<NoteCard> {
         _extractFirstLinkPreviewUrl(note.contentHtml, note.attachments);
     final display =
         _noteActor?.displayName ?? _fallbackActorLabel(note.attributedTo);
-    final handle = _noteActor?.preferredUsername.isNotEmpty == true
-        ? _noteActor!.preferredUsername
-        : note.attributedTo;
+    final handle =
+        _handleLabel(note.attributedTo, _noteActor?.preferredUsername);
+    final scheme = Theme.of(context).colorScheme;
+    final narrow = MediaQuery.sizeOf(context).width < 600;
     final shouldCw = note.sensitive || note.summary.isNotEmpty;
     final cwTitle = note.summary.isNotEmpty
         ? note.summary
@@ -247,7 +249,7 @@ class _NoteCardState extends State<NoteCard> {
             : null,
         elevation: widget.elevated ? 2 : 0,
         child: InkWell(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(UiTokens.radiusCard),
           onTap: widget.rawActivity == null
               ? null
               : () {
@@ -259,7 +261,8 @@ class _NoteCardState extends State<NoteCard> {
                   );
                 },
           child: Padding(
-            padding: const EdgeInsets.all(12),
+            padding: EdgeInsets.fromLTRB(
+                narrow ? 14 : 18, narrow ? 14 : 16, narrow ? 14 : 18, 8),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -268,18 +271,18 @@ class _NoteCardState extends State<NoteCard> {
                     padding: const EdgeInsets.only(bottom: 8),
                     child: Row(
                       children: [
-                        const Icon(Icons.repeat, size: 16),
-                        const SizedBox(width: 6),
+                        const SizedBox(width: 22),
+                        const Icon(Icons.repeat,
+                            size: 16, color: Color(UiTokens.boost)),
+                        const SizedBox(width: 8),
                         Expanded(
                           child: Text(
                             context.l10n
                                 .noteBoostedBy(_boostActor!.displayName),
                             style: TextStyle(
-                                color: Theme.of(context)
-                                    .colorScheme
-                                    .onSurface
-                                    .withAlpha(179),
-                                fontSize: 12),
+                                color: scheme.onSurfaceVariant,
+                                fontWeight: FontWeight.w600,
+                                fontSize: 12.5),
                           ),
                         ),
                       ],
@@ -294,11 +297,12 @@ class _NoteCardState extends State<NoteCard> {
                       showStatus: true,
                       statusKey: _noteActor?.statusKey,
                     ),
-                    const SizedBox(width: 10),
+                    const SizedBox(width: 12),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
+                          const SizedBox(height: 2),
                           Row(
                             children: [
                               Expanded(
@@ -309,14 +313,17 @@ class _NoteCardState extends State<NoteCard> {
                                   child: Text(
                                     display,
                                     style: const TextStyle(
-                                        fontWeight: FontWeight.w800),
+                                        fontWeight: FontWeight.w700,
+                                        fontSize: 15.5,
+                                        letterSpacing: -0.2),
+                                    maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                   ),
                                 ),
                               ),
                             ],
                           ),
-                          const SizedBox(height: 3),
+                          const SizedBox(height: 2),
                           Row(
                             children: [
                               Expanded(
@@ -327,11 +334,9 @@ class _NoteCardState extends State<NoteCard> {
                                   child: Text(
                                     handle,
                                     style: TextStyle(
-                                        color: Theme.of(context)
-                                            .colorScheme
-                                            .onSurface
-                                            .withAlpha(179),
-                                        fontSize: 12),
+                                        color: scheme.onSurfaceVariant,
+                                        fontSize: 13),
+                                    maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                   ),
                                 ),
@@ -340,11 +345,11 @@ class _NoteCardState extends State<NoteCard> {
                               Text(
                                 _formatPublished(context, note.published),
                                 style: TextStyle(
-                                    color: Theme.of(context)
-                                        .colorScheme
-                                        .onSurface
-                                        .withAlpha(128),
-                                    fontSize: 12),
+                                    color: scheme.onSurfaceVariant,
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures()
+                                    ],
+                                    fontSize: 12.5),
                               ),
                               if (canAct && isOwner && !isDeleted)
                                 PopupMenuButton<String>(
@@ -372,7 +377,7 @@ class _NoteCardState extends State<NoteCard> {
                     ),
                   ],
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 12),
                 if (isDeleted)
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 8),
@@ -458,13 +463,13 @@ class _NoteCardState extends State<NoteCard> {
                 if (note.hashtags.isNotEmpty) ...[
                   const SizedBox(height: 8),
                   Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
+                    spacing: 4,
+                    runSpacing: 4,
                     children: [
                       for (final tag in note.hashtags)
-                        ActionChip(
-                          label: Text('#$tag'),
-                          onPressed: () => _openHashtag(context, tag),
+                        _HashtagLink(
+                          tag: tag,
+                          onTap: () => _openHashtag(context, tag),
                         ),
                     ],
                   ),
@@ -638,73 +643,83 @@ class _NoteCardState extends State<NoteCard> {
                             _loadReplies(api, note.id, cursor: _repliesCursor),
                   ),
                 ],
-                const SizedBox(height: 10),
+                const SizedBox(height: 4),
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     IconButtonTheme(
-                      data: const IconButtonThemeData(
+                      data: IconButtonThemeData(
                         style: ButtonStyle(
-                          minimumSize: WidgetStatePropertyAll(Size(34, 34)),
-                          padding: WidgetStatePropertyAll(
-                              EdgeInsets.symmetric(horizontal: 4)),
-                          iconSize: WidgetStatePropertyAll(20),
+                          minimumSize:
+                              const WidgetStatePropertyAll(Size(40, 40)),
+                          padding: const WidgetStatePropertyAll(
+                              EdgeInsets.symmetric(horizontal: 8)),
+                          iconSize: const WidgetStatePropertyAll(20),
                           visualDensity: VisualDensity.compact,
+                          foregroundColor:
+                              WidgetStatePropertyAll(scheme.onSurfaceVariant),
                         ),
                       ),
-                      child: Wrap(
-                        spacing: 4,
-                        runSpacing: 4,
-                        children: [
-                          Tooltip(
-                            message: context.l10n.activityReply,
-                            child: IconButton(
-                              onPressed: canAct
-                                  ? () => setState(() {
-                                        _replying = !_replying;
-                                      })
-                                  : null,
-                              icon: const Icon(Icons.reply),
-                            ),
-                          ),
-                          Tooltip(
-                            message: context.l10n.activityBoost,
-                            child: IconButton(
-                              onPressed: canAct
-                                  ? () => _toggleBoost(
-                                      context, api, note.id, note.attributedTo)
-                                  : null,
-                              icon: Icon(
-                                Icons.repeat,
-                                color: _myAnnounceId != null
-                                    ? Theme.of(context).colorScheme.primary
-                                    : null,
+                      // Spread the actions across the card (up to a
+                      // comfortable width) so each one is an easy target.
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 460),
+                        child: SizedBox(
+                          width: double.infinity,
+                          child: Wrap(
+                            alignment: WrapAlignment.spaceBetween,
+                            spacing: 4,
+                            runSpacing: 4,
+                            children: [
+                              Tooltip(
+                                message: context.l10n.activityReply,
+                                child: IconButton(
+                                  onPressed: canAct
+                                      ? () => setState(() {
+                                            _replying = !_replying;
+                                          })
+                                      : null,
+                                  icon: const Icon(Icons.reply),
+                                ),
                               ),
-                            ),
-                          ),
-                          Tooltip(
-                            message: context.l10n.activityLike,
-                            child: IconButton(
-                              onPressed: (canAct &&
-                                      note.attributedTo.isNotEmpty)
-                                  ? () => _toggleLike(
-                                      context, api, note.id, note.attributedTo)
-                                  : null,
-                              icon: Icon(
-                                _myLikeId != null
-                                    ? Icons.favorite
-                                    : Icons.favorite_border,
-                                color: _myLikeId != null
-                                    ? Theme.of(context).colorScheme.primary
-                                    : null,
+                              Tooltip(
+                                message: context.l10n.activityBoost,
+                                child: IconButton(
+                                  onPressed: canAct
+                                      ? () => _toggleBoost(context, api,
+                                          note.id, note.attributedTo)
+                                      : null,
+                                  icon: Icon(
+                                    Icons.repeat,
+                                    color: _myAnnounceId != null
+                                        ? const Color(UiTokens.boost)
+                                        : null,
+                                  ),
+                                ),
                               ),
-                            ),
-                          ),
-                          Tooltip(
-                            message: context.l10n.activityReact,
-                            child: IconButton(
-                              onPressed:
-                                  (canAct && note.attributedTo.isNotEmpty)
+                              Tooltip(
+                                message: context.l10n.activityLike,
+                                child: IconButton(
+                                  onPressed:
+                                      (canAct && note.attributedTo.isNotEmpty)
+                                          ? () => _toggleLike(context, api,
+                                              note.id, note.attributedTo)
+                                          : null,
+                                  icon: Icon(
+                                    _myLikeId != null
+                                        ? Icons.favorite
+                                        : Icons.favorite_border,
+                                    color: _myLikeId != null
+                                        ? const Color(UiTokens.like)
+                                        : null,
+                                  ),
+                                ),
+                              ),
+                              Tooltip(
+                                message: context.l10n.activityReact,
+                                child: IconButton(
+                                  onPressed: (canAct &&
+                                          note.attributedTo.isNotEmpty)
                                       ? () async {
                                           final next = !_reactionsOpen;
                                           setState(() => _reactionsOpen = next);
@@ -715,80 +730,83 @@ class _NoteCardState extends State<NoteCard> {
                                           }
                                         }
                                       : null,
-                              icon: Icon(
-                                Icons.add_reaction_outlined,
-                                color: _myEmojiIds.isNotEmpty
-                                    ? Theme.of(context).colorScheme.primary
-                                    : null,
-                              ),
-                            ),
-                          ),
-                          PopupMenuButton<String>(
-                            tooltip: context.l10n.noteMoreActions,
-                            icon: const Icon(Icons.more_horiz),
-                            onSelected: (value) {
-                              switch (value) {
-                                case 'translate':
-                                  _toggleTranslate(context, note.contentHtml);
-                                case 'bookmark':
-                                  _toggleFlag(context, 'bookmark', note.id);
-                                case 'pin':
-                                  _toggleFlag(context, 'pin', note.id);
-                                case 'mute':
-                                  _toggleFlag(context, 'mute', note.id);
-                                case 'raw':
-                                  setState(() => _showRaw = !_showRaw);
-                              }
-                            },
-                            itemBuilder: (context) => [
-                              PopupMenuItem(
-                                value: 'translate',
-                                child: Text(context.l10n.noteTranslate),
-                              ),
-                              PopupMenuItem(
-                                value: 'bookmark',
-                                child: Text(_bookmarked
-                                    ? context.l10n.noteUnbookmark
-                                    : context.l10n.noteBookmark),
-                              ),
-                              PopupMenuItem(
-                                value: 'pin',
-                                child: Text(_pinned
-                                    ? context.l10n.noteUnpin
-                                    : context.l10n.notePin),
-                              ),
-                              PopupMenuItem(
-                                value: 'mute',
-                                child: Text(_muted
-                                    ? context.l10n.noteUnmute
-                                    : context.l10n.noteMute),
-                              ),
-                              if (widget.showRawFallback &&
-                                  widget.rawActivity != null)
-                                PopupMenuItem(
-                                  value: 'raw',
-                                  child: Text(_showRaw
-                                      ? context.l10n.activityHideRaw
-                                      : context.l10n.activityViewRaw),
+                                  icon: Icon(
+                                    Icons.add_reaction_outlined,
+                                    color: _myEmojiIds.isNotEmpty
+                                        ? Theme.of(context).colorScheme.primary
+                                        : null,
+                                  ),
                                 ),
+                              ),
+                              PopupMenuButton<String>(
+                                tooltip: context.l10n.noteMoreActions,
+                                icon: const Icon(Icons.more_horiz),
+                                onSelected: (value) {
+                                  switch (value) {
+                                    case 'translate':
+                                      _toggleTranslate(
+                                          context, note.contentHtml);
+                                    case 'bookmark':
+                                      _toggleFlag(context, 'bookmark', note.id);
+                                    case 'pin':
+                                      _toggleFlag(context, 'pin', note.id);
+                                    case 'mute':
+                                      _toggleFlag(context, 'mute', note.id);
+                                    case 'raw':
+                                      setState(() => _showRaw = !_showRaw);
+                                  }
+                                },
+                                itemBuilder: (context) => [
+                                  PopupMenuItem(
+                                    value: 'translate',
+                                    child: Text(context.l10n.noteTranslate),
+                                  ),
+                                  PopupMenuItem(
+                                    value: 'bookmark',
+                                    child: Text(_bookmarked
+                                        ? context.l10n.noteUnbookmark
+                                        : context.l10n.noteBookmark),
+                                  ),
+                                  PopupMenuItem(
+                                    value: 'pin',
+                                    child: Text(_pinned
+                                        ? context.l10n.noteUnpin
+                                        : context.l10n.notePin),
+                                  ),
+                                  PopupMenuItem(
+                                    value: 'mute',
+                                    child: Text(_muted
+                                        ? context.l10n.noteUnmute
+                                        : context.l10n.noteMute),
+                                  ),
+                                  if (widget.showRawFallback &&
+                                      widget.rawActivity != null)
+                                    PopupMenuItem(
+                                      value: 'raw',
+                                      child: Text(_showRaw
+                                          ? context.l10n.activityHideRaw
+                                          : context.l10n.activityViewRaw),
+                                    ),
+                                ],
+                              ),
+                              Tooltip(
+                                message: 'Copy link',
+                                child: IconButton(
+                                  onPressed: () async {
+                                    await Clipboard.setData(
+                                        ClipboardData(text: note.id));
+                                    if (!context.mounted) return;
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                        SnackBar(
+                                            content: Text(
+                                                context.l10n.noteLinkCopied)));
+                                  },
+                                  icon: const Icon(Icons.link),
+                                ),
+                              ),
                             ],
                           ),
-                          Tooltip(
-                            message: 'Copy link',
-                            child: IconButton(
-                              onPressed: () async {
-                                await Clipboard.setData(
-                                    ClipboardData(text: note.id));
-                                if (!context.mounted) return;
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(
-                                        content:
-                                            Text(context.l10n.noteLinkCopied)));
-                              },
-                              icon: const Icon(Icons.link),
-                            ),
-                          ),
-                        ],
+                        ),
                       ),
                     ),
                   ],
@@ -1718,6 +1736,19 @@ class _NoteCardState extends State<NoteCard> {
     return formatTimeAgo(context, dt.toLocal());
   }
 
+  /// `@user@host`, the fediverse handle people recognise, instead of the raw
+  /// actor URL.
+  String _handleLabel(String actorUrl, String? preferredUsername) {
+    final uri = Uri.tryParse(actorUrl);
+    final host = uri?.host ?? '';
+    final user = (preferredUsername ?? '').trim();
+    if (user.isNotEmpty) {
+      return host.isEmpty ? '@$user' : '@$user@$host';
+    }
+    final fallback = _fallbackActorLabel(actorUrl);
+    return fallback.contains('@') ? '@$fallback' : fallback;
+  }
+
   String _fallbackActorLabel(String url) {
     final uri = Uri.tryParse(url);
     if (uri == null) return url;
@@ -2448,8 +2479,10 @@ class _InlineReplies extends StatelessWidget {
             padding: EdgeInsets.zero,
             minimumSize: const Size(0, 32),
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            textStyle:
-                const TextStyle(fontWeight: FontWeight.w700, fontSize: 12),
+            textStyle: Theme.of(context)
+                .textTheme
+                .labelMedium
+                ?.copyWith(fontWeight: FontWeight.w600),
           ),
           child: Text(show
               ? context.l10n.noteHideReplies
@@ -2636,4 +2669,36 @@ class _NoteAudience {
   final List<String> cc;
   final String objectType;
   final Map<String, dynamic>? objectMap;
+}
+
+/// Hashtag rendered as an inline link: lighter than a chip, so a post with
+/// several tags does not turn into a wall of buttons.
+class _HashtagLink extends StatelessWidget {
+  const _HashtagLink({required this.tag, required this.onTap});
+
+  final String tag;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Semantics(
+      button: true,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(8),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+          child: Text(
+            '#$tag',
+            style: TextStyle(
+              color: scheme.primary,
+              fontWeight: FontWeight.w600,
+              fontSize: 14,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }

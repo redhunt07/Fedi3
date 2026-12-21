@@ -5,6 +5,8 @@
 
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:desktop_drop/desktop_drop.dart';
@@ -15,6 +17,7 @@ import '../../services/media_upload_service.dart';
 import '../../l10n/l10n_ext.dart';
 import '../../state/app_state.dart';
 import '../../state/draft_store.dart';
+import '../theme/ui_tokens.dart';
 import '../widgets/emoji_picker.dart';
 import '../widgets/rich_composer.dart';
 import '../../state/emoji_recent_store.dart';
@@ -113,7 +116,31 @@ class _ComposeScreenState extends State<ComposeScreen> {
           ),
         },
         child: Scaffold(
-          appBar: AppBar(title: Text(context.l10n.composeTitle)),
+          appBar: AppBar(
+            title: Text(context.l10n.composeTitle),
+            actions: [
+              // The primary action sits where people look for it, always
+              // visible above the keyboard instead of below the toolbar.
+              Padding(
+                padding: const EdgeInsets.only(right: 12),
+                child: Tooltip(
+                  message: 'Ctrl+Enter',
+                  child: FilledButton.icon(
+                    // AW-06: an empty post cannot be submitted.
+                    onPressed:
+                        widget.appState.isRunning && !_posting && _hasText
+                            ? () => _post(api)
+                            : null,
+                    style: FilledButton.styleFrom(
+                        minimumSize: const Size(0, 40),
+                        padding: const EdgeInsets.symmetric(horizontal: 18)),
+                    icon: const Icon(Icons.send_rounded, size: 18),
+                    label: Text(context.l10n.composePost),
+                  ),
+                ),
+              ),
+            ],
+          ),
           body: DropTarget(
             onDragEntered: (_) => setState(() => _dragging = true),
             onDragExited: (_) => setState(() => _dragging = false),
@@ -124,7 +151,15 @@ class _ComposeScreenState extends State<ComposeScreen> {
             child: Stack(
               children: [
                 ListView(
-                  padding: const EdgeInsets.all(16),
+                  // Comfortable line length on desktop, full width on phones.
+                  padding: EdgeInsets.symmetric(
+                    horizontal: math.max(
+                        16,
+                        (MediaQuery.sizeOf(context).width -
+                                UiTokens.contentMaxWidth) /
+                            2),
+                    vertical: 16,
+                  ),
                   children: [
                     if (!widget.appState.isRunning)
                       Card(
@@ -229,15 +264,6 @@ class _ComposeScreenState extends State<ComposeScreen> {
                           onPressed: _posting ? null : _clearDraft,
                           icon: const Icon(Icons.delete_outline),
                           label: Text(context.l10n.composeClearDraft),
-                        ),
-                        FilledButton.icon(
-                          // AW-06: an empty post cannot be submitted.
-                          onPressed:
-                              widget.appState.isRunning && !_posting && _hasText
-                                  ? () => _post(api)
-                                  : null,
-                          icon: const Icon(Icons.send),
-                          label: Text(context.l10n.composePost),
                         ),
                       ],
                     ),

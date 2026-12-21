@@ -89,7 +89,7 @@ class _PresencePill extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final dot = _color();
     final radius = BorderRadius.circular(UiTokens.radiusPill);
-    final foreground = selected ? const Color(0xFF07121A) : scheme.onSurface;
+    final foreground = scheme.onSurface;
     return Material(
       color: Colors.transparent,
       child: InkWell(
@@ -104,31 +104,13 @@ class _PresencePill extends StatelessWidget {
           ),
           decoration: BoxDecoration(
             borderRadius: radius,
-            gradient: selected
-                ? const LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [
-                      Color(UiTokens.brandCyan),
-                      Color(0xFF38BDF8),
-                    ],
-                  )
-                : null,
-            color: selected ? null : const Color(UiTokens.darkSurfaceAlt),
+            color: selected
+                ? scheme.primaryContainer
+                : scheme.surfaceContainerHighest,
             border: Border.all(
-              color: selected
-                  ? Colors.white.withAlpha(90)
-                  : scheme.onSurface.withAlpha(28),
+              color: selected ? scheme.primary : scheme.outlineVariant,
+              width: selected ? 1.4 : 1,
             ),
-            boxShadow: selected
-                ? [
-                    BoxShadow(
-                      color: const Color(UiTokens.brandCyan).withAlpha(70),
-                      blurRadius: 12,
-                      offset: const Offset(0, 3),
-                    ),
-                  ]
-                : null,
           ),
           child: FittedBox(
             fit: BoxFit.scaleDown,

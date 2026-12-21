@@ -105,7 +105,7 @@ class _AudioNoteRecorderState extends State<AudioNoteRecorder> {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return Dialog(
-      backgroundColor: const Color(UiTokens.darkSurface),
+      backgroundColor: scheme.surface,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(UiTokens.radiusCard),
       ),
