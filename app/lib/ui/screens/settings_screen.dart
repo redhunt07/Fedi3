@@ -112,16 +112,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                   _tile(
                     context,
-                    icon: Icons.alternate_email_rounded,
-                    title: context.l10n.settingsAccount,
-                    subtitle: '${cfg.username}@${cfg.domain}',
-                    onTap: () => _push(
-                      context,
-                      EditConfigScreen(appState: widget.appState),
-                    ),
-                  ),
-                  _tile(
-                    context,
                     icon: Icons.person_add_alt_1_outlined,
                     title: context.l10n.settingsFollowRequests,
                     subtitle: context.l10n.settingsFollowRequestsHint,
@@ -132,6 +122,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                   _tile(
                     context,
+                    icon: Icons.bookmark_border_rounded,
+                    title: context.l10n.savedTitle,
+                    subtitle: context.l10n.savedHint,
+                    onTap: () =>
+                        _push(context, SavedScreen(appState: widget.appState)),
+                  ),
+                  _section(context, context.l10n.settingsDevicesSection),
+                  _tile(
+                    context,
                     icon: Icons.devices_rounded,
                     title: context.l10n.settingsLinkDevice,
                     subtitle: context.l10n.settingsLinkDeviceHint,
@@ -139,11 +138,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                   _tile(
                     context,
-                    icon: Icons.bookmark_border_rounded,
-                    title: context.l10n.savedTitle,
-                    subtitle: context.l10n.savedHint,
+                    icon: Icons.archive_outlined,
+                    title: context.l10n.backupTitle,
+                    subtitle: context.l10n.backupHint,
                     onTap: () =>
-                        _push(context, SavedScreen(appState: widget.appState)),
+                        _push(context, BackupScreen(appState: widget.appState)),
                   ),
                   _section(context, context.l10n.privacyTitle),
                   _tile(
@@ -158,16 +157,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                   _tile(
                     context,
-                    icon: Icons.shield_outlined,
-                    title: context.l10n.securityTitle,
-                    subtitle: context.l10n.securityHint,
-                    onTap: () => _push(
-                      context,
-                      SecuritySettingsScreen(appState: widget.appState),
-                    ),
-                  ),
-                  _tile(
-                    context,
                     icon: Icons.gavel_rounded,
                     title: context.l10n.moderationTitle,
                     subtitle: context.l10n.moderationHintTitle,
@@ -176,24 +165,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       ModerationSettingsScreen(appState: widget.appState),
                     ),
                   ),
-                  _section(context, context.l10n.networkingTitle),
                   _tile(
                     context,
-                    icon: Icons.lan_outlined,
-                    title: context.l10n.networkingTitle,
-                    subtitle: context.l10n.networkingHintTitle,
+                    icon: Icons.shield_outlined,
+                    title: context.l10n.securityTitle,
+                    subtitle: context.l10n.securityHint,
                     onTap: () => _push(
                       context,
-                      NetworkingSettingsScreen(appState: widget.appState),
+                      SecuritySettingsScreen(appState: widget.appState),
                     ),
-                  ),
-                  _tile(
-                    context,
-                    icon: Icons.hub_rounded,
-                    title: context.l10n.navRelays,
-                    subtitle: context.l10n.settingsRelaysHint,
-                    onTap: () =>
-                        _push(context, RelaysScreen(appState: widget.appState)),
                   ),
                   _section(context, context.l10n.uiSettingsTitle),
                   _tile(
@@ -231,14 +211,42 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         AudioSettingsScreen(appState: widget.appState),
                       ),
                     ),
-                  _section(context, context.l10n.backupTitle),
+                  _section(context, context.l10n.networkingTitle),
                   _tile(
                     context,
-                    icon: Icons.archive_outlined,
-                    title: context.l10n.backupTitle,
-                    subtitle: context.l10n.backupHint,
+                    icon: Icons.dns_outlined,
+                    title: context.l10n.settingsServerConfig,
+                    subtitle: '${cfg.username}@${cfg.domain}',
+                    onTap: () => _push(
+                      context,
+                      EditConfigScreen(appState: widget.appState),
+                    ),
+                  ),
+                  _tile(
+                    context,
+                    icon: Icons.lan_outlined,
+                    title: context.l10n.networkingTitle,
+                    subtitle: context.l10n.networkingHintTitle,
+                    onTap: () => _push(
+                      context,
+                      NetworkingSettingsScreen(appState: widget.appState),
+                    ),
+                  ),
+                  _tile(
+                    context,
+                    icon: Icons.hub_rounded,
+                    title: context.l10n.navRelays,
+                    subtitle: context.l10n.settingsRelaysHint,
                     onTap: () =>
-                        _push(context, BackupScreen(appState: widget.appState)),
+                        _push(context, RelaysScreen(appState: widget.appState)),
+                  ),
+                  _section(context, context.l10n.settingsAdvancedDev),
+                  _tile(
+                    context,
+                    icon: Icons.system_update_alt,
+                    title: context.l10n.clientUpdatesTitle,
+                    subtitle: context.l10n.clientUpdatesHint,
+                    onTap: () => _push(context, const ClientUpdatesScreen()),
                   ),
                   _tile(
                     context,
@@ -252,18 +260,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                   _tile(
                     context,
-                    icon: Icons.system_update_alt,
-                    title: context.l10n.clientUpdatesTitle,
-                    subtitle: context.l10n.clientUpdatesHint,
-                    onTap: () => _push(context, const ClientUpdatesScreen()),
-                  ),
-                  const SizedBox(height: 20),
-                  OutlinedButton(
-                    onPressed: () async {
-                      await widget.appState.stopCore();
-                      await widget.appState.clearConfig();
-                    },
-                    child: Text(context.l10n.settingsResetApp),
+                    icon: Icons.logout_rounded,
+                    title: context.l10n.settingsLogout,
+                    subtitle: context.l10n.settingsLogoutHint,
+                    danger: true,
+                    onTap: () => _removeAccount(context, cfg),
                   ),
                 ],
               ),
@@ -382,6 +383,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     required String title,
     required String subtitle,
     required VoidCallback onTap,
+    bool danger = false,
   }) {
     final scheme = Theme.of(context).colorScheme;
     return Padding(
@@ -396,14 +398,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
               height: 34,
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(11),
-                gradient: LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: [
-                    scheme.primary.withAlpha(220),
-                    const Color(UiTokens.brandCyan).withAlpha(190),
-                  ],
-                ),
+                color: danger ? scheme.error : null,
+                gradient: danger
+                    ? null
+                    : LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [
+                          scheme.primary.withAlpha(220),
+                          const Color(UiTokens.brandCyan).withAlpha(190),
+                        ],
+                      ),
               ),
               child: Icon(icon, size: 18, color: Colors.white),
             ),
@@ -443,6 +448,43 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ),
       ),
     );
+  }
+
+  /// Deleting the identity cannot be undone, so the recovery key is offered first.
+  Future<void> _removeAccount(BuildContext context, CoreConfig cfg) async {
+    final l = context.l10n;
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        icon: Icon(Icons.warning_amber_rounded,
+            color: Theme.of(context).colorScheme.error),
+        title: Text(l.resetAppTitle),
+        content: Text(l.resetAppHint('@${cfg.username}@${cfg.domain}')),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: Text(l.cancel),
+          ),
+          TextButton(
+            style: TextButton.styleFrom(
+                foregroundColor: Theme.of(context).colorScheme.error),
+            onPressed: () => Navigator.of(context).pop('remove'),
+            child: Text(l.resetAppAction),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop('recovery'),
+            child: Text(l.resetAppBackup),
+          ),
+        ],
+      ),
+    );
+    if (!context.mounted) return;
+    if (choice == 'recovery') {
+      _push(context, SecuritySettingsScreen(appState: widget.appState));
+    } else if (choice == 'remove') {
+      await widget.appState.stopCore();
+      await widget.appState.clearConfig();
+    }
   }
 
   void _linkDevice(BuildContext context, CoreConfig cfg) {

@@ -267,14 +267,17 @@ pub async fn announce_live(state: &ApState, stale: Option<String>) {
 pub async fn end_live(state: &ApState) {
     let live_id = state.live.hosting_id().await.or_else(|| hosted_live(state));
     let outbound = state.live.stop().await;
-    if let Some(live_id) = live_id {
-        crate::ap::retract_live_announcement(state, &live_id).await;
-        let _ = state.social.set_local_meta(HOSTED_LIVE_META, "");
-        if let Some(ended) = state.devices.end_local(KIND_LIVE, &live_id) {
-            announce(state, &ended).await;
+    let retract = async {
+        if let Some(live_id) = live_id {
+            crate::ap::retract_live_announcement(state, &live_id).await;
+            let _ = state.social.set_local_meta(HOSTED_LIVE_META, "");
+            if let Some(ended) = state.devices.end_local(KIND_LIVE, &live_id) {
+                announce(state, &ended).await;
+            }
         }
-    }
-    crate::ap::send_live_signals(state, outbound).await;
+    };
+    // The viewers learn it at once, not after the announcement is gone.
+    tokio::join!(crate::ap::send_live_signals(state, outbound), retract);
 }
 
 fn hosted_live(state: &ApState) -> Option<String> {

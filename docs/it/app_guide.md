@@ -47,6 +47,9 @@ sistema e mostra una notifica di condivisione per tutta la durata della diretta.
 Nelle sessioni Linux Wayland la cattura dello schermo è nera; la fotocamera
 funziona.
 
+Quando la diretta finisce, chi la guarda vede **Diretta terminata** con il
+pulsante **Chiudi**.
+
 Il core registra la diretta in parti da circa 30 secondi, da telefono e da PC.
 Quando la termini, scegli **Condividi nella storia** per pubblicare fino ai
 primi 30 minuti come parti di storia, che ripropongono commenti e reazioni nello
@@ -172,7 +175,8 @@ La configurazione viene salvata in modo atomico nella directory dati dell'app, c
 
 - **Sicurezza**: token del relay, rotazione della chiave, visibilità del profilo.
 - **Privacy**: consenso alla telemetria (opzionale), cache dei media, blocco per dominio.
-- **Moderazione**: liste di attori e domini bloccati.
+- **Moderazione**: account bloccati, account silenziati e server bloccati, ognuno con il pulsante per annullare la scelta. Blocca, silenzia e segnala sono nel menu di ogni post, profilo, reel e chat diretta. Il blocco chiude i follow nei due sensi e ferma post, messaggi e chiamate; il silenziamento nasconde solo post e avvisi. La segnalazione arriva agli amministratori del tuo relay e, per gli account di altri server, anche ai loro.
+- **Rimuovi l'account da questo dispositivo**: chiede conferma. Salva prima la chiave di recupero (**Impostazioni > Sicurezza**).
 - **Backup**: esporta e importa configurazione e preferenze come file JSON cifrato (AES-GCM, passphrase di almeno 12 caratteri). Il backup **non** contiene la chiave privata: quella vive nella directory dati del core e va salvata separatamente se vuoi poter migrare.
 - **Lingua**: italiano e inglese.
 

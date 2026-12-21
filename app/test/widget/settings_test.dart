@@ -4,9 +4,13 @@
  */
 
 import 'package:fedi3/core/core_http.dart';
+import 'package:fedi3/state/app_state.dart';
 import 'package:fedi3/state/config_store.dart';
 import 'package:fedi3/ui/screens/edit_config_screen.dart';
+import 'package:fedi3/ui/screens/privacy_settings_screen.dart';
+import 'package:fedi3/ui/screens/settings_screen.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../support/fake_core.dart';
 import '../support/fake_http.dart';
@@ -54,5 +58,52 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('saving a settings page keeps the identity of the account',
+      (tester) async {
+    await setUpPumpEnv(tester);
+    CoreHttp.useTestClient(
+        FakeHttpClient(defaultResponse: FakeHttpResponse(body: '{}')));
+    addTearDown(CoreHttp.reset);
+    final config = buildTestConfig().copyWith(
+      identityPrivateKeyPem: 'identity',
+      chatIdentityPublicB64: 'public',
+      chatIdentitySecretB64: 'secret',
+      conferenceEnable: true,
+      deviceSyncEnable: false,
+    );
+    for (final Widget Function(AppState) page in [
+      (app) => PrivacySettingsScreen(appState: app),
+      (app) => EditConfigScreen(appState: app),
+    ]) {
+      final app = buildTestAppState(config: config);
+      await pumpScreen(tester, page(app));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      expect(app.config!.toJson(), config.toJson());
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
+
+  testWidgets('removing the account asks first and offers the recovery key',
+      (tester) async {
+    await setUpPumpEnv(tester);
+    tester.view.physicalSize = const Size(900, 3200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    CoreHttp.useTestClient(
+        FakeHttpClient(defaultResponse: FakeHttpResponse(body: '{}')));
+    addTearDown(CoreHttp.reset);
+    final app = buildTestAppState(config: buildTestConfig());
+    await pumpScreen(tester, SettingsScreen(appState: app));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Remove account from this device'));
+    await tester.pumpAndSettle();
+    expect(find.text('Show recovery key'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(app.config, isNotNull);
   });
 }

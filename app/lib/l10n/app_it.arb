@@ -37,7 +37,7 @@
   "navChat": "Chat",
   "settingsRelaysHint": "Scegli i relay, scopri i peer e controlla la connettività.",
   "navRelays": "Relay",
-  "navSettings": "Configurazioni",
+  "navSettings": "Impostazioni",
   "save": "Salva",
   "cancel": "Annulla",
   "ok": "OK",
@@ -587,7 +587,7 @@
       }
     }
   },
-  "settingsTitle": "Configurazioni",
+  "settingsTitle": "Impostazioni",
   "settingsCore": "Core",
   "settingsCoreRunning": "In esecuzione (handle={handle})",
   "@settingsCoreRunning": {
@@ -606,11 +606,10 @@
   "settingsAccount": "Account",
   "settingsFollowSection": "Follow / Unfollow",
   "settingsActorUrlLabel": "Actor URL (https://...)",
-  "settingsFollow": "Follow",
-  "settingsUnfollow": "Unfollow",
-  "settingsAdvancedDev": "Avanzate (dev)",
+  "settingsFollow": "Segui",
+  "settingsUnfollow": "Non seguire più",
+  "settingsAdvancedDev": "Avanzate",
   "settingsAdvancedDevHint": "Start/Stop + status migrazione",
-  "settingsResetApp": "Reset app (cancella config)",
   "profileEditTitle": "Profilo",
   "profileEditAction": "Modifica profilo",
   "profileLoadMore": "Carica altri",
@@ -651,7 +650,7 @@
   "profileFieldValue": "Valore",
   "profileFieldNameEmpty": "(vuoto)",
   "privacyTitle": "Privacy",
-  "privacyHint": "Impostazioni privacy account",
+  "privacyHint": "Chi può seguirti",
   "privacyLockedAccount": "Account privato (approvazione follow manuale)",
   "privacyLockedAccountHint": "Se attivo, le richieste di follow richiedono approvazione.",
   "telemetrySectionTitle": "Diagnostica",
@@ -667,20 +666,15 @@
   "telemetryClear": "Svuota",
   "telemetryEmpty": "Nessuna diagnostica",
   "securityTitle": "Sicurezza",
-  "securityHint": "Token e endpoint interni",
+  "securityHint": "Notifiche, chiave di recupero e token",
   "securityInternalToken": "Token interno",
   "securityInternalTokenHint": "Usato per proteggere gli endpoint interni",
   "securityRegenerate": "Rigenera",
   "securityHintInternalEndpoints": "Tieni questo token privato. Se esposto, altri nella tua rete potrebbero chiamare endpoint interni.",
   "moderationTitle": "Moderazione",
-  "moderationHintTitle": "Liste di blocco e policy",
-  "moderationBlockedDomains": "Domini bloccati",
-  "moderationBlockedDomainsHint": "Uno per riga (example.com o *.example.com)",
-  "moderationBlockedActors": "Actor bloccati",
-  "moderationBlockedActorsHint": "Un URL actor per riga",
-  "moderationHint": "I blocchi si applicano a interazioni in ingresso e in uscita.",
-  "networkingTitle": "Networking",
-  "networkingHintTitle": "Relay, P2P e AP relays",
+  "moderationHintTitle": "Account bloccati, silenziati e server bloccati",
+  "networkingTitle": "Rete",
+  "networkingHintTitle": "Relay e collegamenti diretti tra dispositivi",
   "networkingRelay": "Relay public base URL",
   "networkingRelayWs": "Relay WebSocket",
   "networkingBind": "Bind locale",
@@ -1137,9 +1131,9 @@
   "onboardingErrPublicUrl": "L'URL pubblico deve essere un URL http(s) assoluto.",
   "onboardingErrRelayWs": "L'URL WebSocket del relay deve iniziare con ws:// o wss://.",
   "onboardingErrBind": "L'indirizzo di bind deve essere host:porta (es. 127.0.0.1:8788).",
-  "settingsFollowRequests": "Richieste di follow",
+  "settingsFollowRequests": "Richieste di seguirti",
   "settingsFollowRequestsHint": "Approva o rifiuta chi vuole seguire questo account bloccato.",
-  "followRequestsTitle": "Richieste di follow",
+  "followRequestsTitle": "Richieste di seguirti",
   "followRequestsEmpty": "Nessuna richiesta in attesa.",
   "followRequestsApprove": "Approva",
   "followRequestsReject": "Rifiuta",
@@ -1313,7 +1307,6 @@
   "liveEndConfirm": "Terminare la diretta per tutti?",
   "liveJoined": "si è unito",
   "liveConnecting": "Connessione…",
-  "liveEnded": "La diretta è terminata.",
   "liveFull": "La diretta ha raggiunto il numero massimo di spettatori.",
   "liveForbidden": "Solo i follower possono guardare questa diretta.",
   "liveHostLost": "La connessione con chi trasmette si è interrotta.",
@@ -1370,5 +1363,165 @@
   "liveReplayUploading": "Salvataggio nella storia… {done}/{total}",
   "liveReplayFailed": "Impossibile salvare la diretta: {error}",
   "liveReplayLimit": "Vengono conservati solo i primi {minutes} minuti.",
-  "liveReplayPart": "Replica della diretta · parte {part} di {parts}"
+  "liveReplayPart": "Replica della diretta · parte {part} di {parts}",
+  "undo": "Annulla",
+  "accountMute": "Silenzia {name}",
+  "@accountMute": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "accountUnmute": "Riattiva {name}",
+  "@accountUnmute": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "accountBlock": "Blocca {name}",
+  "@accountBlock": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "accountUnblock": "Sblocca {name}",
+  "@accountUnblock": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "accountReport": "Segnala",
+  "accountMutedDone": "{name} è silenziato. Non vedrai più i suoi post.",
+  "@accountMutedDone": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "accountUnmutedDone": "{name} non è più silenziato.",
+  "@accountUnmutedDone": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "accountBlockedDone": "{name} è bloccato.",
+  "@accountBlockedDone": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "accountUnblockedDone": "{name} non è più bloccato.",
+  "@accountUnblockedDone": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "accountBlockConfirm": "Bloccare {name}?",
+  "@accountBlockConfirm": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "accountBlockHint": "Non potrà seguirti, scriverti o chiamarti, e non vedrai i suoi post. Se vi seguite, smetterete di seguirvi. Non riceverà alcun avviso.",
+  "accountBlockAction": "Blocca",
+  "accountUnblockAction": "Sblocca",
+  "accountUnmuteAction": "Riattiva",
+  "accountBlockedNotice": "Hai bloccato questo account.",
+  "accountMutedNotice": "Hai silenziato questo account. I suoi post non compaiono nei tuoi feed.",
+  "reportTitle": "Segnala {name}",
+  "@reportTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "reportHint": "La segnalazione arriva agli amministratori. L'app non avvisa la persona segnalata.",
+  "reportReasonSpam": "Spam o truffa",
+  "reportReasonHarassment": "Molestie o odio",
+  "reportReasonViolence": "Violenza o minacce",
+  "reportReasonNudity": "Nudità o contenuti sessuali",
+  "reportReasonFalse": "Informazioni false o identità rubata",
+  "reportReasonOther": "Altro",
+  "reportDetailsHint": "Aggiungi dettagli (facoltativo)",
+  "reportAlsoBlock": "Blocca anche questo account",
+  "reportSend": "Invia segnalazione",
+  "reportSent": "Segnalazione inviata. Grazie.",
+  "moderationBlockedAccounts": "Account bloccati",
+  "moderationMutedAccounts": "Account silenziati",
+  "moderationBlockedServers": "Server bloccati",
+  "moderationNoBlockedAccounts": "Nessun account bloccato. Per bloccare qualcuno apri il menu di un post o di un profilo.",
+  "moderationNoMutedAccounts": "Nessun account silenziato.",
+  "moderationNoBlockedServers": "Nessun server bloccato.",
+  "moderationAddServer": "Blocca un server",
+  "moderationAddServerHint": "Non riceverai più nulla da questo server. Usa *.example.com per includere i sottodomini.",
+  "moderationServerField": "Nome del server, per esempio example.com",
+  "moderationIntro": "Gli account bloccati non possono contattarti. Quelli silenziati sì, ma non vedi i loro post né i loro avvisi.",
+  "moderationCoreStopped": "Vai online per gestire i blocchi.",
+  "liveEndedViewer": "Diretta terminata",
+  "liveEndedBy": "La diretta di {name} è terminata.",
+  "@liveEndedBy": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "liveEndedClose": "Chiudi",
+  "liveUnavailable": "Diretta non disponibile",
+  "resetAppTitle": "Rimuovere l'account da questo dispositivo?",
+  "resetAppHint": "Esci da {handle} su questo dispositivo. Per rientrare serve la chiave di recupero o un altro dispositivo collegato: il solo backup delle impostazioni non basta.",
+  "@resetAppHint": {
+    "placeholders": {
+      "handle": {
+        "type": "String"
+      }
+    }
+  },
+  "resetAppBackup": "Vedi la chiave di recupero",
+  "resetAppAction": "Rimuovi account",
+  "settingsLogout": "Rimuovi l'account da questo dispositivo",
+  "settingsLogoutHint": "Salva prima la chiave di recupero",
+  "settingsServerConfig": "Server e connessione",
+  "settingsDevicesSection": "Dispositivi e sincronizzazione",
+  "pairingScanned": "Codice letto",
+  "pairingScannedHint": "L'altro dispositivo sta entrando nel tuo account e copiando le chat. Puoi chiudere questa pagina.",
+  "relayAdminReports": "Segnalazioni",
+  "relayAdminBlocks": "Blocchi",
+  "relayReportsNone": "Nessuna segnalazione da esaminare.",
+  "relayReportsNoneClosed": "Nessuna segnalazione gestita.",
+  "relayReportsOpen": "Da esaminare",
+  "relayReportsClosed": "Gestite",
+  "relayReportBy": "Segnalato da {user}, {time}",
+  "@relayReportBy": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      },
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "relayReportBlock": "Blocca su questo relay",
+  "relayReportClose": "Segna come gestita",
+  "relayBlocksNone": "Nessun blocco su questo relay.",
+  "relayBlocksHint": "Nessuno su questo relay riceve nulla da questi account e server.",
+  "relayBlocksField": "Nome del server o indirizzo del profilo"
 }

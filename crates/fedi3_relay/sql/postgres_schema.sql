@@ -351,6 +351,17 @@ CREATE TABLE IF NOT EXISTS remote_users (
 );
 CREATE INDEX IF NOT EXISTS idx_remote_users_relay ON remote_users (relay_url);
 
+CREATE TABLE IF NOT EXISTS reports (
+  id TEXT PRIMARY KEY,
+  created_at_ms BIGINT NOT NULL,
+  reporter TEXT NOT NULL,
+  target TEXT NOT NULL,
+  objects_json TEXT NOT NULL,
+  comment TEXT NOT NULL,
+  resolved_at_ms BIGINT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_reports_open ON reports (resolved_at_ms, created_at_ms);
+
 CREATE TABLE IF NOT EXISTS relay_blocks (
   kind TEXT NOT NULL,
   value TEXT NOT NULL,

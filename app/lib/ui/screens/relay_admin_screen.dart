@@ -14,6 +14,8 @@ import '../../l10n/l10n_ext.dart';
 import '../../services/relay_admin_api.dart';
 import '../../state/app_state.dart';
 import '../widgets/network_error_card.dart';
+import '../widgets/relay_moderation_tabs.dart';
+import 'profile_screen.dart';
 
 class RelayAdminScreen extends StatefulWidget {
   const RelayAdminScreen({super.key, required this.appState});
@@ -26,7 +28,11 @@ class RelayAdminScreen extends StatefulWidget {
 
 class _RelayAdminScreenState extends State<RelayAdminScreen>
     with SingleTickerProviderStateMixin {
-  late final TabController _tabs = TabController(length: 3, vsync: this);
+  late final TabController _tabs = TabController(length: 5, vsync: this)
+    ..addListener(() {
+      // The actions of the title bar depend on the tab.
+      if (!_tabs.indexIsChanging) setState(() {});
+    });
   bool _loading = false;
   String? _error;
   List<Map<String, dynamic>> _users = const [];
@@ -78,7 +84,9 @@ class _RelayAdminScreenState extends State<RelayAdminScreen>
       (current) => current.copyWith(relayAdminToken: _adminToken.text.trim()),
     );
     _reloadApi();
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    setState(() {});
+    await Future.wait([_refreshUsers(reset: true), _refreshAudit(reset: true)]);
   }
 
   Future<void> _refreshUsers({required bool reset}) async {
@@ -287,8 +295,12 @@ class _RelayAdminScreenState extends State<RelayAdminScreen>
         title: Text(context.l10n.relayAdminTitle),
         bottom: TabBar(
           controller: _tabs,
+          isScrollable: true,
+          tabAlignment: TabAlignment.start,
           tabs: [
             Tab(text: context.l10n.relayAdminUsers),
+            Tab(text: context.l10n.relayAdminReports),
+            Tab(text: context.l10n.relayAdminBlocks),
             Tab(text: context.l10n.relayAdminAudit),
             Tab(text: context.l10n.relayAdminRegister),
           ],
@@ -300,11 +312,11 @@ class _RelayAdminScreenState extends State<RelayAdminScreen>
                 ? null
                 : () async {
                     if (_tabs.index == 0) await _refreshUsers(reset: true);
-                    if (_tabs.index == 1) await _refreshAudit(reset: true);
+                    if (_tabs.index == 3) await _refreshAudit(reset: true);
                   },
             icon: const Icon(Icons.refresh),
           ),
-          if (_tabs.index == 1)
+          if (_tabs.index == 3)
             IconButton(
               tooltip: context.l10n.relayAdminAuditExport,
               onPressed: _loading ? null : _exportAudit,
@@ -369,7 +381,7 @@ class _RelayAdminScreenState extends State<RelayAdminScreen>
                       compact: true,
                       onRetry: () async {
                         if (_tabs.index == 0) await _refreshUsers(reset: true);
-                        if (_tabs.index == 1) await _refreshAudit(reset: true);
+                        if (_tabs.index == 3) await _refreshAudit(reset: true);
                       },
                     ),
                   ),
@@ -382,6 +394,10 @@ class _RelayAdminScreenState extends State<RelayAdminScreen>
               controller: _tabs,
               children: [
                 _buildUsersTab(context, hasToken),
+                for (final build in [_reportsTab, _blocksTab])
+                  _api == null
+                      ? Center(child: Text(context.l10n.relayAdminTokenMissing))
+                      : build(_api!),
                 _buildAuditTab(context, hasToken),
                 _buildRegisterTab(context, hasToken),
               ],
@@ -391,6 +407,42 @@ class _RelayAdminScreenState extends State<RelayAdminScreen>
       ),
     );
   }
+
+  Widget _reportsTab(RelayAdminApi api) => RelayReportsTab(
+        key: ObjectKey(api),
+        api: api,
+        onOpenProfile: (actor) => Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) =>
+                ProfileScreen(appState: widget.appState, actorUrl: actor),
+          ),
+        ),
+      );
+
+  Widget _blocksTab(RelayAdminApi api) =>
+      RelayBlocksTab(key: ObjectKey(api), api: api);
+
+  /// One line per value instead of a raw map.
+  Widget _details(Map<String, dynamic> values) => Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (final MapEntry(:key, :value) in values.entries)
+            if (value != null && value != '')
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Text(
+                  '${key.replaceAll('_ms', '').replaceAll('_', ' ')}: '
+                  '${key.endsWith('_ms') && value is num ? _time(value) : value is Map ? value.entries.map((e) => '${e.key} ${e.value}').join(', ') : value}',
+                ),
+              ),
+        ],
+      );
+
+  static String _time(num ms) => DateTime.fromMillisecondsSinceEpoch(ms.toInt())
+      .toString()
+      .split('.')
+      .first;
 
   Widget _buildUsersTab(BuildContext context, bool hasToken) {
     if (!hasToken) {
@@ -473,7 +525,7 @@ class _RelayAdminScreenState extends State<RelayAdminScreen>
                             context: context,
                             builder: (_) => AlertDialog(
                               title: Text(username),
-                              content: Text(detail.toString()),
+                              content: _details(detail),
                               actions: [
                                 TextButton(
                                     onPressed: () => Navigator.pop(context),
@@ -495,7 +547,7 @@ class _RelayAdminScreenState extends State<RelayAdminScreen>
     final totalUsers = _users.length;
     final disabled = _users.where((u) => u['disabled'] == true).length;
     final lastAuditMs =
-        _audit.isNotEmpty ? _audit.first['created_at_ms']?.toString() : null;
+        _audit.isNotEmpty ? _audit.first['created_at_ms'] : null;
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
       child: Wrap(
@@ -504,8 +556,8 @@ class _RelayAdminScreenState extends State<RelayAdminScreen>
         children: [
           _chip(context.l10n.relayAdminUsersCount(totalUsers)),
           _chip(context.l10n.relayAdminUsersDisabledCount(disabled)),
-          if (lastAuditMs != null)
-            _chip('${context.l10n.relayAdminAuditLast}: $lastAuditMs'),
+          if (lastAuditMs is num)
+            _chip('${context.l10n.relayAdminAuditLast}: ${_time(lastAuditMs)}'),
         ],
       ),
     );
@@ -592,7 +644,10 @@ class _RelayAdminScreenState extends State<RelayAdminScreen>
                 child: ListTile(
                   title: Text(
                       '${ev['action']} · ${ok ? context.l10n.ok : context.l10n.relayAdminAuditFailed}'),
-                  subtitle: Text(ev.toString()),
+                  subtitle: _details({...ev}
+                    ..remove('action')
+                    ..remove('ok')
+                    ..remove('id')),
                 ),
               );
             },

@@ -538,7 +538,10 @@ async fn route_request(state: &ApState, req: Request<Body>) -> Response<Body> {
         // Ciphertext envelope flushed from the relay spool: decrypted here, never by the relay.
         ("POST", "/_fedi3/spool/envelope") => spool_envelope_post(state, req).await,
         ("GET", "/_fedi3/blocks") => blocks_list(state, req).await,
-        ("POST", "/_fedi3/blocks") => blocks_update(state, req).await,
+        ("POST", "/_fedi3/blocks") => moderation_post(state, req).await,
+        ("GET", "/_fedi3/mutes") => mutes_list(state, req),
+        ("POST", "/_fedi3/mutes") => moderation_post(state, req).await,
+        ("POST", "/_fedi3/report") => moderation_post(state, req).await,
         ("GET", "/_fedi3/audit/recent") => audit_recent(state, req).await,
         // Internal relay/telemetry endpoint: expose minimal peer information.
         ("GET", "/_fedi3/hello") => hello_get(state).await,
@@ -2708,12 +2711,6 @@ async fn core_health(state: &ApState, req: Request<Body>) -> Response<Body> {
         .into_response()
 }
 
-#[derive(serde::Deserialize)]
-struct BlocksUpdateReq {
-    actor: String,
-    blocked: bool,
-}
-
 async fn blocks_list(state: &ApState, req: Request<Body>) -> Response<Body> {
     let parts = req.into_parts().0;
     if !is_internal(state, &parts.headers) {
@@ -2733,16 +2730,7 @@ async fn blocks_list(state: &ApState, req: Request<Body>) -> Response<Body> {
         .and_then(|p| p.split_once('='))
         .and_then(|(_, v)| v.parse::<u32>().ok())
         .unwrap_or(0);
-    let items = state
-        .social
-        .list_blocked_actors(limit, offset)
-        .unwrap_or_default();
-    (
-        StatusCode::OK,
-        [("Content-Type", "application/json; charset=utf-8")],
-        serde_json::json!({ "actors": items }).to_string(),
-    )
-        .into_response()
+    crate::moderation::list_blocks(state, limit, offset)
 }
 
 #[derive(serde::Serialize)]
@@ -2795,30 +2783,27 @@ async fn audit_recent(state: &ApState, req: Request<Body>) -> Response<Body> {
     axum::Json(serde_json::json!({ "events": out })).into_response()
 }
 
-async fn blocks_update(state: &ApState, req: Request<Body>) -> Response<Body> {
+fn mutes_list(state: &ApState, req: Request<Body>) -> Response<Body> {
+    if !is_internal(state, req.headers()) {
+        return simple(StatusCode::UNAUTHORIZED, "internal token required");
+    }
+    crate::moderation::list_mutes(state)
+}
+
+/// Block, mute and report: the same guard and body limit, then the module.
+async fn moderation_post(state: &ApState, req: Request<Body>) -> Response<Body> {
     let (parts, body) = req.into_parts();
     if !is_internal(state, &parts.headers) {
         return simple(StatusCode::UNAUTHORIZED, "internal token required");
     }
-    let body_bytes = match axum::body::to_bytes(body, 64 * 1024).await {
-        Ok(b) => b,
-        Err(_) => return simple(StatusCode::BAD_REQUEST, "invalid body"),
+    let Ok(body) = axum::body::to_bytes(body, 64 * 1024).await else {
+        return simple(StatusCode::BAD_REQUEST, "invalid body");
     };
-    let upd: BlocksUpdateReq = match serde_json::from_slice(&body_bytes) {
-        Ok(v) => v,
-        Err(_) => return simple(StatusCode::BAD_REQUEST, "invalid json"),
-    };
-    if upd.actor.trim().is_empty() {
-        return simple(StatusCode::BAD_REQUEST, "missing actor");
+    match parts.uri.path() {
+        "/_fedi3/mutes" => crate::moderation::update_mute(state, &body),
+        "/_fedi3/report" => crate::moderation::report(state, &body).await,
+        _ => crate::moderation::update_block(state, &body).await,
     }
-    if upd.blocked {
-        let _ = state.social.block_actor(&upd.actor);
-    } else {
-        let _ = state.social.unblock_actor(&upd.actor);
-    }
-    // Mirror the change on the relay so the block applies to inbound traffic too.
-    sync_blocks_to_relay(state).await;
-    simple(StatusCode::OK, "ok")
 }
 
 #[derive(Debug, serde::Serialize)]
@@ -3635,6 +3620,7 @@ fn timeline_values(state: &ApState, raw_items: Vec<Vec<u8>>) -> Vec<serde_json::
     let mut seen_create_objects = std::collections::HashSet::new();
     let mut cache: std::collections::HashMap<String, serde_json::Value> =
         std::collections::HashMap::new();
+    let hidden = crate::moderation::Hidden::load(state);
     let mut out = Vec::new();
     for mut v in parsed {
         let ty = v.get("type").and_then(|t| t.as_str()).unwrap_or("");
@@ -3653,7 +3639,7 @@ fn timeline_values(state: &ApState, raw_items: Vec<Vec<u8>>) -> Vec<serde_json::
             }
         }
         hydrate_activity(state, &mut v, &mut cache);
-        if v.get("object").is_some_and(visual_story_expired) {
+        if v.get("object").is_some_and(visual_story_expired) || hidden.activity(&v) {
             continue;
         }
         out.push(v);
@@ -4169,10 +4155,13 @@ async fn note_replies_get(state: &ApState, req: Request<Body>) -> Response<Body>
     let mut items = Vec::<serde_json::Value>::new();
     let mut cache: std::collections::HashMap<String, serde_json::Value> =
         std::collections::HashMap::new();
+    let hidden = crate::moderation::Hidden::load(state);
     for it in page.items {
         if let Ok(mut v) = serde_json::from_slice::<serde_json::Value>(&it.activity_json) {
             hydrate_activity(state, &mut v, &mut cache);
-            items.push(v);
+            if !hidden.activity(&v) {
+                items.push(v);
+            }
         }
     }
     axum::Json(serde_json::json!({
@@ -4314,6 +4303,8 @@ async fn search_notes(state: &ApState, req: Request<Body>) -> Response<Body> {
         }
     }
 
+    let hidden = crate::moderation::Hidden::load(state);
+    items.retain(|activity| !hidden.activity(activity));
     axum::Json(serde_json::json!({
       "total": total,
       "items": items,
@@ -4495,6 +4486,13 @@ async fn suggested_actors(state: &ApState, req: Request<Body>) -> Response<Body>
         .list_following_accepted_ids(500)
         .unwrap_or_default();
     exclude.push(canonical_actor_url(&state.cfg));
+    exclude.extend(
+        state
+            .social
+            .list_blocked_actors(1000, 0)
+            .unwrap_or_default(),
+    );
+    exclude.extend(state.social.list_muted_actors().unwrap_or_default());
     match state.social.list_suggested_actor_ids(&exclude, limit) {
         Ok(ids) => axum::Json(serde_json::json!({"items": ids})).into_response(),
         Err(e) => simple(StatusCode::BAD_GATEWAY, &format!("db error: {e}")),
@@ -4822,6 +4820,10 @@ async fn chat_inbox_post(state: &ApState, req: Request<Body>) -> Response<Body> 
         Ok(v) => v,
         Err(e) => return simple(StatusCode::BAD_REQUEST, &format!("decrypt failed: {e}")),
     };
+    if is_blocked_actor(state, &env.sender_actor) {
+        // Same answer as always: the sender must not learn about the block.
+        return simple(StatusCode::OK, "ok");
+    }
     if payload.op == "typing" {
         let ty = format!("typing:{}", env.sender_actor);
         let _ = state
@@ -7372,9 +7374,11 @@ pub async fn sync_blocks_to_relay(state: &ApState) {
             blocked_actors.push(a.to_string());
         }
     }
+    let mut blocked_domains = state.cfg.blocked_domains.clone();
+    blocked_domains.extend(state.social.list_blocked_domains().unwrap_or_default());
     let body = serde_json::json!({
         "blocked_actors": blocked_actors,
-        "blocked_domains": state.cfg.blocked_domains,
+        "blocked_domains": blocked_domains,
     });
     let url = format!(
         "{}/_fedi3/relay/user_blocks/{}",
@@ -9757,23 +9761,10 @@ fn object_owned_by(actor: &str, object_id: &str, attributed_to: Option<&str>) ->
 }
 
 fn is_blocked_actor(state: &ApState, actor_url: &str) -> bool {
-    if state.cfg.blocked_actors.iter().any(|a| a == actor_url) {
-        return true;
-    }
-    if state.social.is_actor_blocked(actor_url).unwrap_or(false) {
-        return true;
-    }
-    let Some(host) = host_from_url(actor_url) else {
-        return false;
-    };
-    state
-        .cfg
-        .blocked_domains
-        .iter()
-        .any(|p| domain_matches(&host, p))
+    crate::moderation::is_blocked(state, actor_url)
 }
 
-fn host_from_url(url: &str) -> Option<String> {
+pub(crate) fn host_from_url(url: &str) -> Option<String> {
     let uri: Uri = url.parse().ok()?;
     uri.host().map(|h| h.to_ascii_lowercase())
 }
@@ -9802,7 +9793,7 @@ fn client_ip_from_request(parts: &http::request::Parts) -> Option<String> {
         .map(|ip| ip.to_string())
 }
 
-fn domain_matches(host: &str, pattern: &str) -> bool {
+pub(crate) fn domain_matches(host: &str, pattern: &str) -> bool {
     let host = host.trim().to_ascii_lowercase();
     let p = pattern.trim().trim_end_matches('.').to_ascii_lowercase();
     if p.is_empty() {
@@ -10601,6 +10592,7 @@ async fn notifications_get(state: &ApState, req: Request<Body>) -> Response<Body
     let mut items = Vec::<serde_json::Value>::new();
     let mut cache: std::collections::HashMap<String, serde_json::Value> =
         std::collections::HashMap::new();
+    let hidden = crate::moderation::Hidden::load(state);
     for (raw, ts) in page.items {
         if items.len() as u32 >= limit {
             break;
@@ -10618,7 +10610,7 @@ async fn notifications_get(state: &ApState, req: Request<Body>) -> Response<Body
                     }
                 }
             }
-            if is_notification(state, &v, &me_actor, &my_handle) {
+            if is_notification(state, &v, &me_actor, &my_handle) && !hidden.activity(&v) {
                 items.push(serde_json::json!({ "ts": ts, "activity": v }));
             }
         }
@@ -11341,7 +11333,7 @@ fn enqueue_object_fetch(state: &ApState, object_url: &str, err: &str) -> anyhow:
     Ok(())
 }
 
-fn now_ms() -> i64 {
+pub(crate) fn now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
@@ -12378,7 +12370,19 @@ pub async fn send_live_signals(state: &ApState, outbound: Vec<crate::live::LiveO
             title: None,
             reaction: None,
         };
-        if let Err(e) = send_ephemeral_chat_payload(state, &thread_id, &signal, &payload).await {
+        let mut sent = send_ephemeral_chat_payload(state, &thread_id, &signal, &payload).await;
+        // The end of a live is said once: a lost signal would leave the viewer
+        // on a frozen picture until the heartbeat timeout.
+        if signal.wire.action == crate::live::ACTION_END {
+            for wait_ms in [500, 2000] {
+                if sent.is_ok() {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(wait_ms)).await;
+                sent = send_ephemeral_chat_payload(state, &thread_id, &signal, &payload).await;
+            }
+        }
+        if let Err(e) = sent {
             debug!(to=%signal.to_actor, action=%signal.wire.action, error=%e, "live signal not delivered");
         }
     });

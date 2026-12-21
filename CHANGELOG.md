@@ -7,6 +7,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [0.12.10] - 2026-12-21
 
+- Block, mute and report from the menu of every post, profile, reel and direct chat. A block ends both follows and hides the account everywhere; a mute hides posts and alerts and can be undone at once; a report goes to the relay administrators and, for other servers, as an ActivityPub `Flag`. **Settings > Moderation** lists blocked accounts, muted accounts and blocked servers instead of two text boxes (`/_fedi3/blocks`, `/_fedi3/mutes`, `/_fedi3/report`).
+- Relay administration: new Reports and Blocks tabs (`/admin/reports`), and readable user and audit details.
+- When a live ends, viewers see a full-screen "Live ended" message with a Close button. The broadcaster's core tells them before anything else and repeats a signal that was not delivered.
+- Network: the relay tunnel reconnects at once when the app returns to the foreground, no longer drops a healthy connection after a pause or during a long upload, and no longer stops for good after a slow handshake. The relay closes tunnels silent for 200 seconds, so messages wait in the spool instead of going to a dead phone.
+- Delivery: up to 8 servers are served side by side, so one slow server no longer holds up the others; temporary failures are retried for about a day and refused deliveries stop earlier.
+- WebRTC peer requests run in parallel, keep the addresses that arrive before the answer and fail fast when the connection is lost.
+- Fix settings pages that dropped the identity and chat keys of a linked device when saved, and a server page that changed the relay and the TURN servers just by being opened.
+- Settings are grouped by account, devices, privacy, appearance and network. Removing the account from a device now asks first and offers the recovery key. The pairing page confirms when the QR code has been scanned.
+- Posts show their text at once instead of a spinner that moved the page, and profiles use one readable column on wide windows.
 - Lives and calls are in sync between your devices: each device tells the others what it is doing through the encrypted chat spool, so a live appears and disappears everywhere within seconds. The core now removes the announcement when a live ends, also when the app was closed or crashed (after 60 seconds without the app, or at the next start), so an account no longer looks live for hours (`GET`/`POST /_fedi3/devices/activity`).
 - Fix lives that opened late or never on a viewer behind a firewall: the viewer's core dropped the broadcaster's network addresses, so only the broadcaster could try to connect. The addresses now travel with the offer, the ones that arrive early are kept, the viewer joins again when the connection fails or takes more than 10 seconds, and the broadcaster sends a keyframe as soon as a viewer connects. The core also stops forwarding media to a viewer whose connection is not ready, which filled the log.
 - A call answered, declined or given up by the caller stops ringing on every device of the account, and the home shows when you are in a call on another device.

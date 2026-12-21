@@ -656,6 +656,16 @@ impl SocialDb {
               created_at_ms INTEGER NOT NULL
             );
 
+            CREATE TABLE IF NOT EXISTS muted_actors (
+              actor_id TEXT PRIMARY KEY,
+              created_at_ms INTEGER NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS blocked_domains (
+              domain TEXT PRIMARY KEY,
+              created_at_ms INTEGER NOT NULL
+            );
+
             CREATE TABLE IF NOT EXISTS audit_events (
               id INTEGER PRIMARY KEY AUTOINCREMENT,
               kind TEXT NOT NULL,

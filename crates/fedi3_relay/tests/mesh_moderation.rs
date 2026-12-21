@@ -268,3 +268,53 @@ async fn relay_mesh_routes_and_moderation_blocks() {
     let ghost = relay_b.get("/users/ghost").await;
     assert_eq!(ghost.status(), reqwest::StatusCode::NOT_FOUND);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_report_reaches_the_admin_and_can_be_closed() {
+    let relay = TestRelay::start_with_env(&[]).await;
+    assert!(relay
+        .register("alice", ALICE_TOKEN)
+        .await
+        .status()
+        .is_success());
+    let report = json!({
+        "target": SPAM_ACTOR,
+        "objects": [format!("{SPAM_ACTOR}/notes/1"), "javascript:alert(1)"],
+        "comment": " unwanted advertising ",
+    });
+    let path = "/_fedi3/relay/reports/alice";
+    let refused = relay
+        .post_json_with(path, &report, &[("X-Fedi3-Relay-Token", "wrong")])
+        .await;
+    assert_eq!(refused.status(), reqwest::StatusCode::UNAUTHORIZED);
+    let sent = relay
+        .post_json_with(path, &report, &[("X-Fedi3-Relay-Token", ALICE_TOKEN)])
+        .await;
+    assert!(sent.status().is_success(), "{}", sent.status());
+
+    assert_eq!(
+        relay.get("/admin/reports").await.status(),
+        reqwest::StatusCode::UNAUTHORIZED
+    );
+    let bearer = relay.admin_bearer();
+    let auth: &[(&str, &str)] = &[("Authorization", &bearer)];
+    let open: serde_json::Value = relay
+        .get_with("/admin/reports", auth)
+        .await
+        .json()
+        .await
+        .unwrap();
+    let item = &open["reports"][0];
+    assert_eq!(item["reporter"], "alice");
+    assert_eq!(item["target"], SPAM_ACTOR);
+    assert_eq!(item["comment"], "unwanted advertising");
+    assert_eq!(item["objects"], json!([format!("{SPAM_ACTOR}/notes/1")]));
+
+    let resolve = format!("/admin/reports/{}/resolve", item["id"].as_str().unwrap());
+    let closed = relay.post_json_with(&resolve, &json!({}), auth).await;
+    assert!(closed.status().is_success(), "{}", closed.status());
+    for (path, count) in [("/admin/reports", 0), ("/admin/reports?resolved=true", 1)] {
+        let list: serde_json::Value = relay.get_with(path, auth).await.json().await.unwrap();
+        assert_eq!(list["reports"].as_array().unwrap().len(), count);
+    }
+}

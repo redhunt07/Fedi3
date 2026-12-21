@@ -25,6 +25,7 @@ import '../screens/media_viewer_screen.dart';
 import '../utils/open_url.dart';
 import '../utils/time_ago.dart';
 import '../utils/media_url.dart';
+import 'account_moderation.dart';
 import 'actor_hover_card.dart';
 import 'inline_media_tile.dart';
 import 'link_preview_card.dart';
@@ -230,6 +231,11 @@ class _NoteCardState extends State<NoteCard> {
         _noteActor?.displayName ?? _fallbackActorLabel(note.attributedTo);
     final handle =
         _handleLabel(note.attributedTo, _noteActor?.preferredUsername);
+    final target = ModerationTarget(
+      actor: note.attributedTo,
+      name: handle.isEmpty ? display : handle,
+      posts: [if (note.id.isNotEmpty) note.id],
+    );
     final scheme = Theme.of(context).colorScheme;
     final narrow = MediaQuery.sizeOf(context).width < 600;
     final shouldCw = note.sensitive || note.summary.isNotEmpty;
@@ -767,11 +773,14 @@ class _NoteCardState extends State<NoteCard> {
                                   ),
                                 ),
                               ),
-                              PopupMenuButton<String>(
+                              PopupMenuButton<Object>(
                                 tooltip: context.l10n.noteMoreActions,
                                 icon: const Icon(Icons.more_horiz),
                                 onSelected: (value) {
                                   switch (value) {
+                                    case final AccountAction action:
+                                      runAccountAction(context, widget.appState,
+                                          action, target);
                                     case 'translate':
                                       _toggleTranslate(
                                           context, note.contentHtml);
@@ -816,6 +825,12 @@ class _NoteCardState extends State<NoteCard> {
                                           ? context.l10n.activityHideRaw
                                           : context.l10n.activityViewRaw),
                                     ),
+                                  if (canAct &&
+                                      !isOwner &&
+                                      note.attributedTo.isNotEmpty) ...[
+                                    const PopupMenuDivider(),
+                                    ...accountMenuEntries(context, target),
+                                  ],
                                 ],
                               ),
                               Tooltip(
@@ -2178,7 +2193,8 @@ class _NoteContent extends StatelessWidget {
   Widget build(BuildContext context) {
     return HtmlWidget(
       html,
-      buildAsync: true,
+      // Only very long posts are laid out later: a short one must not show a
+      // spinner first and then push the page down.
       enableCaching: true,
       onTapUrl: onTapUrl,
       customWidgetBuilder: (element) {
@@ -2227,9 +2243,7 @@ class _ContentWarning extends StatelessWidget {
         children: [
           Row(
             children: [
-              Expanded(
-                  child: HtmlWidget(titleHtml,
-                      buildAsync: true, enableCaching: true)),
+              Expanded(child: HtmlWidget(titleHtml, enableCaching: true)),
               TextButton(
                 onPressed: onToggle,
                 child: Text(open

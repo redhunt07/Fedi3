@@ -534,6 +534,7 @@ class _ComposeScreenState extends State<ComposeScreen> {
     final cfg = widget.appState.config;
     if (cfg == null) return;
     await DraftStore.clear(username: cfg.username, domain: cfg.domain);
+    if (!mounted) return;
     setState(() {
       _text.clear();
       _cw.clear();
@@ -551,6 +552,7 @@ class _ComposeScreenState extends State<ComposeScreen> {
       final files = await openFiles();
       await _addFiles(files);
     } catch (e) {
+      if (!mounted) return;
       setState(
           () => _status = context.l10n.composeErrUnableReadFile(e.toString()));
     }
@@ -640,9 +642,10 @@ class _ComposeScreenState extends State<ComposeScreen> {
       });
       if (mounted) Navigator.of(context).maybePop();
     } catch (e) {
+      if (!mounted) return;
       setState(() => _status = context.l10n.composeErrGeneric(e.toString()));
     } finally {
-      setState(() => _posting = false);
+      if (mounted) setState(() => _posting = false);
     }
   }
 

@@ -173,18 +173,15 @@ where
         // such legacy connections once an account key has been pinned.
         use base64::Engine as _;
         use tower::ServiceExt;
-        // A fresh nonce per connection: relays reject a repeated tunnel nonce.
-        static NONCE_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        let nanos = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0);
-        let seq = NONCE_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let nonce = format!("{nanos}-{seq}");
-        request
-            .headers_mut()
-            .insert("Sec-WebSocket-Key", nonce.parse()?);
-        let nonce = nonce.as_str();
+        // tungstenite generates a fresh random key for every handshake. It is the
+        // nonce of the proof too, so it stays a valid RFC 6455 key that strict
+        // proxies accept.
+        let nonce = request
+            .headers()
+            .get("Sec-WebSocket-Key")
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or_default()
+            .to_string();
         let proof_request = Request::builder()
             .method("POST")
             .uri("/_fedi3/account/proof")
@@ -192,24 +189,33 @@ where
                 &serde_json::json!({"nonce":nonce}),
             )?))?;
         if sign_identity {
-            let Ok(response) = tokio::time::timeout(
+            // A slow core (busy database at start) must not end the tunnel task:
+            // without a proof the relay asks for one over the open connection.
+            let response = tokio::time::timeout(
                 options.connect_timeout,
                 handler.clone().oneshot(proof_request),
             )
-            .await?;
-            if response.status().is_success() {
-                if let Ok(bytes) = axum::body::to_bytes(response.into_body(), 16384).await {
-                    if serde_json::from_slice::<fedi3_protocol::account_sync::TunnelProof>(&bytes)
+            .await;
+            match response {
+                Ok(Ok(response)) if response.status().is_success() => {
+                    if let Ok(bytes) = axum::body::to_bytes(response.into_body(), 16384).await {
+                        if serde_json::from_slice::<fedi3_protocol::account_sync::TunnelProof>(
+                            &bytes,
+                        )
                         .is_ok()
-                    {
-                        request.headers_mut().insert(
-                            "X-Fedi3-Account-Proof",
-                            base64::engine::general_purpose::STANDARD
-                                .encode(bytes)
-                                .parse()?,
-                        );
+                        {
+                            request.headers_mut().insert(
+                                "X-Fedi3-Account-Proof",
+                                base64::engine::general_purpose::STANDARD
+                                    .encode(bytes)
+                                    .parse()?,
+                            );
+                        }
                     }
                 }
+                Ok(Ok(_)) => {}
+                Ok(Err(never)) => match never {},
+                Err(_) => warn!("tunnel identity proof timed out; connecting without it"),
             }
         }
         let connect = tokio::time::timeout(
@@ -270,6 +276,8 @@ where
         info!("tunnel reconnect in {:?}", delay);
         tokio::select! {
             _ = tokio::time::sleep(delay) => {}
+            // Opening the app is the moment the user is waiting for the network.
+            _ = foregrounded() => attempt = 0,
             _ = shutdown.changed() => {
                 if *shutdown.borrow() { break; }
             }
@@ -280,6 +288,16 @@ where
     Ok(())
 }
 
+/// Completes when the app returns to the foreground.
+async fn foregrounded() {
+    loop {
+        crate::power::changed().await;
+        if crate::power::is_foreground() {
+            return;
+        }
+    }
+}
+
 /// Outbound websocket frames produced by the tunnel.
 enum TunnelOut {
     Text(String),
@@ -287,6 +305,12 @@ enum TunnelOut {
     Pong(Vec<u8>),
     Close,
 }
+
+/// Longest time a single frame may take to leave the device.
+const WRITE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
+/// How fast the relay must answer the ping sent when the app is reopened. The
+/// network often changed meanwhile and the old socket is silently dead.
+const RESUME_PONG_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(8);
 
 async fn run_connection<S>(
     ws: tokio_tungstenite::WebSocketStream<
@@ -312,7 +336,11 @@ where
     // federation fetch must never block the tunnel read loop, otherwise two peers fetching each
     // other's keys deadlock until the relay timeout), while the websocket sink stays single-owner.
     let (out_tx, mut out_rx) = tokio::sync::mpsc::channel::<TunnelOut>(128);
-    let writer = tokio::spawn(async move {
+    // Set while a frame is being written: a ping queued behind a large media
+    // response on a slow uplink cannot be answered yet.
+    let writing = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let writing_flag = writing.clone();
+    let mut writer = tokio::spawn(async move {
         while let Some(out) = out_rx.recv().await {
             let msg = match out {
                 TunnelOut::Text(t) => tungstenite::Message::Text(t),
@@ -320,9 +348,20 @@ where
                 TunnelOut::Pong(p) => tungstenite::Message::Pong(p),
                 TunnelOut::Close => tungstenite::Message::Close(None),
             };
-            if let Err(e) = ws_tx.send(msg).await {
-                error!("tunnel write failed: {e}");
-                break;
+            // On a dead link the socket buffer fills up and a write never ends.
+            writing_flag.store(true, std::sync::atomic::Ordering::Relaxed);
+            let sent = tokio::time::timeout(WRITE_TIMEOUT, ws_tx.send(msg)).await;
+            writing_flag.store(false, std::sync::atomic::Ordering::Relaxed);
+            match sent {
+                Ok(Ok(())) => {}
+                Ok(Err(e)) => {
+                    error!("tunnel write failed: {e}");
+                    break;
+                }
+                Err(_) => {
+                    error!("tunnel write stalled for {WRITE_TIMEOUT:?}");
+                    break;
+                }
             }
         }
     });
@@ -344,7 +383,10 @@ where
         std::time::Duration::from_secs(secs).max(base)
     }
     let mut next_ping = tokio::time::Instant::now() + scaled(options.ping_interval, 30, 60);
-    let mut last_pong = std::time::Instant::now();
+    // Deadline for an answer to the oldest unanswered ping. Measuring from the
+    // ping, and not from the last pong, keeps a healthy tunnel alive when the
+    // cadence shortens after a long background interval.
+    let mut pong_deadline: Option<tokio::time::Instant> = None;
 
     let mut result: anyhow::Result<()> = Ok(());
     let capacity = std::sync::Arc::new(tokio::sync::Semaphore::new(64));
@@ -354,29 +396,39 @@ where
             _ = handlers.join_next(), if !handlers.is_empty() => {},
             _ = shutdown.changed() => {
                 if *shutdown.borrow() {
-                    let _ = out_tx.send(TunnelOut::Close).await;
+                    let _ = out_tx.try_send(TunnelOut::Close);
                     break;
                 }
             }
-            _ = tokio::time::sleep_until(next_ping) => {
-                next_ping = tokio::time::Instant::now() + scaled(options.ping_interval, 30, 60);
-                let pong_timeout = scaled(options.pong_timeout, 60, 120);
-                // Watchdog: a half-open tunnel that never answers pings must be replaced.
-                if last_pong.elapsed() > pong_timeout {
-                    result = Err(anyhow::anyhow!(
-                        "no pong for {:?} (watchdog)",
-                        last_pong.elapsed()
-                    ));
-                    break;
+            _ = &mut writer => {
+                result = Err(anyhow::anyhow!("tunnel writer stopped"));
+                break;
+            }
+            _ = async { tokio::time::sleep_until(pong_deadline.unwrap()).await }, if pong_deadline.is_some() => {
+                if writing.load(std::sync::atomic::Ordering::Relaxed) {
+                    // Bounded by the write timeout.
+                    pong_deadline = Some(tokio::time::Instant::now() + options.pong_timeout);
+                    continue;
                 }
+                result = Err(anyhow::anyhow!("no answer to the tunnel ping (watchdog)"));
+                break;
+            }
+            _ = foregrounded() => {
+                next_ping = tokio::time::Instant::now();
+                let deadline = next_ping + options.pong_timeout.min(RESUME_PONG_TIMEOUT);
+                pong_deadline = Some(pong_deadline.map_or(deadline, |d| d.min(deadline)));
+            }
+            _ = tokio::time::sleep_until(next_ping) => {
+                let now = tokio::time::Instant::now();
+                next_ping = now + scaled(options.ping_interval, 30, 60);
                 let now_ms = std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
                     .unwrap_or_default()
                     .as_millis() as u64;
-                let payload = now_ms.to_be_bytes().to_vec();
-                if out_tx.send(TunnelOut::Ping(payload)).await.is_err() {
-                    result = Err(anyhow::anyhow!("tunnel writer stopped"));
-                    break;
+                // A full queue means responses are still being written: the
+                // write timeout covers that case.
+                if out_tx.try_send(TunnelOut::Ping(now_ms.to_be_bytes().to_vec())).is_ok() {
+                    pong_deadline.get_or_insert(now + scaled(options.pong_timeout, 60, 120));
                 }
             }
             msg = ws_rx.next() => {
@@ -390,10 +442,11 @@ where
                         break;
                     }
                 };
+                // Any frame proves that the relay is still there.
+                pong_deadline = None;
                 let text = match msg {
                     tungstenite::Message::Text(t) => t,
                     tungstenite::Message::Pong(p) => {
-                        last_pong = std::time::Instant::now();
                         if p.len() == 8 {
                             let mut a = [0u8; 8];
                             a.copy_from_slice(&p);
@@ -407,7 +460,7 @@ where
                         continue;
                     }
                     tungstenite::Message::Ping(p) => {
-                        let _ = out_tx.send(TunnelOut::Pong(p)).await;
+                        let _ = out_tx.try_send(TunnelOut::Pong(p));
                         continue;
                     }
                     tungstenite::Message::Close(_) => break,
@@ -428,7 +481,7 @@ where
                     Ok(permit) => permit,
                     Err(_) => {
                         let response = RelayHttpResponse { id: req.id, status: 503, headers: Vec::new(), body_b64: String::new() };
-                        if let Ok(json) = serde_json::to_string(&response) { let _ = out_tx.send(TunnelOut::Text(json)).await; }
+                        if let Ok(json) = serde_json::to_string(&response) { let _ = out_tx.try_send(TunnelOut::Text(json)); }
                         continue;
                     }
                 };
@@ -452,7 +505,15 @@ where
     handlers.abort_all();
     while handlers.join_next().await.is_some() {}
     drop(out_tx);
-    let _ = writer.await;
+    // Let the close frame out, but never wait on a dead socket: the reconnect
+    // must start now.
+    if !writer.is_finished()
+        && tokio::time::timeout(std::time::Duration::from_secs(1), &mut writer)
+            .await
+            .is_err()
+    {
+        writer.abort();
+    }
     result
 }
 

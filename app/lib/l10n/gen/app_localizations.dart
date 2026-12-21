@@ -2462,12 +2462,6 @@ abstract class AppLocalizations {
   /// **'Start/Stop + migration status'**
   String get settingsAdvancedDevHint;
 
-  /// No description provided for @settingsResetApp.
-  ///
-  /// In en, this message translates to:
-  /// **'Reset app (clear config)'**
-  String get settingsResetApp;
-
   /// No description provided for @profileEditTitle.
   ///
   /// In en, this message translates to:
@@ -2627,7 +2621,7 @@ abstract class AppLocalizations {
   /// No description provided for @privacyHint.
   ///
   /// In en, this message translates to:
-  /// **'Account privacy settings'**
+  /// **'Who can follow you'**
   String get privacyHint;
 
   /// No description provided for @privacyLockedAccount.
@@ -2723,7 +2717,7 @@ abstract class AppLocalizations {
   /// No description provided for @securityHint.
   ///
   /// In en, this message translates to:
-  /// **'Tokens and internal endpoints'**
+  /// **'Notifications, recovery key and tokens'**
   String get securityHint;
 
   /// No description provided for @securityInternalToken.
@@ -2759,38 +2753,8 @@ abstract class AppLocalizations {
   /// No description provided for @moderationHintTitle.
   ///
   /// In en, this message translates to:
-  /// **'Block lists and policies'**
+  /// **'Blocked and muted accounts, blocked servers'**
   String get moderationHintTitle;
-
-  /// No description provided for @moderationBlockedDomains.
-  ///
-  /// In en, this message translates to:
-  /// **'Blocked domains'**
-  String get moderationBlockedDomains;
-
-  /// No description provided for @moderationBlockedDomainsHint.
-  ///
-  /// In en, this message translates to:
-  /// **'One per line (example.com or *.example.com)'**
-  String get moderationBlockedDomainsHint;
-
-  /// No description provided for @moderationBlockedActors.
-  ///
-  /// In en, this message translates to:
-  /// **'Blocked actors'**
-  String get moderationBlockedActors;
-
-  /// No description provided for @moderationBlockedActorsHint.
-  ///
-  /// In en, this message translates to:
-  /// **'One actor URL per line'**
-  String get moderationBlockedActorsHint;
-
-  /// No description provided for @moderationHint.
-  ///
-  /// In en, this message translates to:
-  /// **'Blocks apply to inbound and outbound interactions.'**
-  String get moderationHint;
 
   /// No description provided for @networkingTitle.
   ///
@@ -5492,12 +5456,6 @@ abstract class AppLocalizations {
   /// **'Connecting…'**
   String get liveConnecting;
 
-  /// No description provided for @liveEnded.
-  ///
-  /// In en, this message translates to:
-  /// **'The live has ended.'**
-  String get liveEnded;
-
   /// No description provided for @liveFull.
   ///
   /// In en, this message translates to:
@@ -5839,6 +5797,402 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Live replay · part {part} of {parts}'**
   String liveReplayPart(int part, int parts);
+
+  /// No description provided for @undo.
+  ///
+  /// In en, this message translates to:
+  /// **'Undo'**
+  String get undo;
+
+  /// No description provided for @accountMute.
+  ///
+  /// In en, this message translates to:
+  /// **'Mute {name}'**
+  String accountMute(String name);
+
+  /// No description provided for @accountUnmute.
+  ///
+  /// In en, this message translates to:
+  /// **'Unmute {name}'**
+  String accountUnmute(String name);
+
+  /// No description provided for @accountBlock.
+  ///
+  /// In en, this message translates to:
+  /// **'Block {name}'**
+  String accountBlock(String name);
+
+  /// No description provided for @accountUnblock.
+  ///
+  /// In en, this message translates to:
+  /// **'Unblock {name}'**
+  String accountUnblock(String name);
+
+  /// No description provided for @accountReport.
+  ///
+  /// In en, this message translates to:
+  /// **'Report'**
+  String get accountReport;
+
+  /// No description provided for @accountMutedDone.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} is muted. You will no longer see their posts.'**
+  String accountMutedDone(String name);
+
+  /// No description provided for @accountUnmutedDone.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} is no longer muted.'**
+  String accountUnmutedDone(String name);
+
+  /// No description provided for @accountBlockedDone.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} is blocked.'**
+  String accountBlockedDone(String name);
+
+  /// No description provided for @accountUnblockedDone.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} is no longer blocked.'**
+  String accountUnblockedDone(String name);
+
+  /// No description provided for @accountBlockConfirm.
+  ///
+  /// In en, this message translates to:
+  /// **'Block {name}?'**
+  String accountBlockConfirm(String name);
+
+  /// No description provided for @accountBlockHint.
+  ///
+  /// In en, this message translates to:
+  /// **'They will not be able to follow you, write to you or call you, and you will not see their posts. If you follow each other, that ends. They are not told.'**
+  String get accountBlockHint;
+
+  /// No description provided for @accountBlockAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Block'**
+  String get accountBlockAction;
+
+  /// No description provided for @accountUnblockAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Unblock'**
+  String get accountUnblockAction;
+
+  /// No description provided for @accountUnmuteAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Unmute'**
+  String get accountUnmuteAction;
+
+  /// No description provided for @accountBlockedNotice.
+  ///
+  /// In en, this message translates to:
+  /// **'You blocked this account.'**
+  String get accountBlockedNotice;
+
+  /// No description provided for @accountMutedNotice.
+  ///
+  /// In en, this message translates to:
+  /// **'You muted this account. Its posts are hidden from your feeds.'**
+  String get accountMutedNotice;
+
+  /// No description provided for @reportTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Report {name}'**
+  String reportTitle(String name);
+
+  /// No description provided for @reportHint.
+  ///
+  /// In en, this message translates to:
+  /// **'The report goes to the administrators. The reported person is not told by the app.'**
+  String get reportHint;
+
+  /// No description provided for @reportReasonSpam.
+  ///
+  /// In en, this message translates to:
+  /// **'Spam or scam'**
+  String get reportReasonSpam;
+
+  /// No description provided for @reportReasonHarassment.
+  ///
+  /// In en, this message translates to:
+  /// **'Harassment or hate'**
+  String get reportReasonHarassment;
+
+  /// No description provided for @reportReasonViolence.
+  ///
+  /// In en, this message translates to:
+  /// **'Violence or threats'**
+  String get reportReasonViolence;
+
+  /// No description provided for @reportReasonNudity.
+  ///
+  /// In en, this message translates to:
+  /// **'Nudity or sexual content'**
+  String get reportReasonNudity;
+
+  /// No description provided for @reportReasonFalse.
+  ///
+  /// In en, this message translates to:
+  /// **'False information or impersonation'**
+  String get reportReasonFalse;
+
+  /// No description provided for @reportReasonOther.
+  ///
+  /// In en, this message translates to:
+  /// **'Something else'**
+  String get reportReasonOther;
+
+  /// No description provided for @reportDetailsHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Add details (optional)'**
+  String get reportDetailsHint;
+
+  /// No description provided for @reportAlsoBlock.
+  ///
+  /// In en, this message translates to:
+  /// **'Also block this account'**
+  String get reportAlsoBlock;
+
+  /// No description provided for @reportSend.
+  ///
+  /// In en, this message translates to:
+  /// **'Send report'**
+  String get reportSend;
+
+  /// No description provided for @reportSent.
+  ///
+  /// In en, this message translates to:
+  /// **'Report sent. Thank you.'**
+  String get reportSent;
+
+  /// No description provided for @moderationBlockedAccounts.
+  ///
+  /// In en, this message translates to:
+  /// **'Blocked accounts'**
+  String get moderationBlockedAccounts;
+
+  /// No description provided for @moderationMutedAccounts.
+  ///
+  /// In en, this message translates to:
+  /// **'Muted accounts'**
+  String get moderationMutedAccounts;
+
+  /// No description provided for @moderationBlockedServers.
+  ///
+  /// In en, this message translates to:
+  /// **'Blocked servers'**
+  String get moderationBlockedServers;
+
+  /// No description provided for @moderationNoBlockedAccounts.
+  ///
+  /// In en, this message translates to:
+  /// **'No blocked accounts. To block someone, open the menu of a post or profile.'**
+  String get moderationNoBlockedAccounts;
+
+  /// No description provided for @moderationNoMutedAccounts.
+  ///
+  /// In en, this message translates to:
+  /// **'No muted accounts.'**
+  String get moderationNoMutedAccounts;
+
+  /// No description provided for @moderationNoBlockedServers.
+  ///
+  /// In en, this message translates to:
+  /// **'No blocked servers.'**
+  String get moderationNoBlockedServers;
+
+  /// No description provided for @moderationAddServer.
+  ///
+  /// In en, this message translates to:
+  /// **'Block a server'**
+  String get moderationAddServer;
+
+  /// No description provided for @moderationAddServerHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing from this server will reach you. Use *.example.com to include its subdomains.'**
+  String get moderationAddServerHint;
+
+  /// No description provided for @moderationServerField.
+  ///
+  /// In en, this message translates to:
+  /// **'Server name, for example example.com'**
+  String get moderationServerField;
+
+  /// No description provided for @moderationIntro.
+  ///
+  /// In en, this message translates to:
+  /// **'Blocked accounts cannot contact you. Muted accounts can, but you do not see their posts or alerts.'**
+  String get moderationIntro;
+
+  /// No description provided for @moderationCoreStopped.
+  ///
+  /// In en, this message translates to:
+  /// **'Go online to manage blocks.'**
+  String get moderationCoreStopped;
+
+  /// No description provided for @liveEndedViewer.
+  ///
+  /// In en, this message translates to:
+  /// **'Live ended'**
+  String get liveEndedViewer;
+
+  /// No description provided for @liveEndedBy.
+  ///
+  /// In en, this message translates to:
+  /// **'{name}\'s live has ended.'**
+  String liveEndedBy(String name);
+
+  /// No description provided for @liveEndedClose.
+  ///
+  /// In en, this message translates to:
+  /// **'Close'**
+  String get liveEndedClose;
+
+  /// No description provided for @liveUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Live not available'**
+  String get liveUnavailable;
+
+  /// No description provided for @resetAppTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove the account from this device?'**
+  String get resetAppTitle;
+
+  /// No description provided for @resetAppHint.
+  ///
+  /// In en, this message translates to:
+  /// **'You are signed out of {handle} on this device. To sign in again you need the recovery key or another linked device: the settings backup alone is not enough.'**
+  String resetAppHint(String handle);
+
+  /// No description provided for @resetAppBackup.
+  ///
+  /// In en, this message translates to:
+  /// **'Show recovery key'**
+  String get resetAppBackup;
+
+  /// No description provided for @resetAppAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove account'**
+  String get resetAppAction;
+
+  /// No description provided for @settingsLogout.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove account from this device'**
+  String get settingsLogout;
+
+  /// No description provided for @settingsLogoutHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Save the recovery key first'**
+  String get settingsLogoutHint;
+
+  /// No description provided for @settingsServerConfig.
+  ///
+  /// In en, this message translates to:
+  /// **'Server and connection'**
+  String get settingsServerConfig;
+
+  /// No description provided for @settingsDevicesSection.
+  ///
+  /// In en, this message translates to:
+  /// **'Devices and sync'**
+  String get settingsDevicesSection;
+
+  /// No description provided for @pairingScanned.
+  ///
+  /// In en, this message translates to:
+  /// **'Code scanned'**
+  String get pairingScanned;
+
+  /// No description provided for @pairingScannedHint.
+  ///
+  /// In en, this message translates to:
+  /// **'The other device is signing in to your account and copying your chats. You can close this page.'**
+  String get pairingScannedHint;
+
+  /// No description provided for @relayAdminReports.
+  ///
+  /// In en, this message translates to:
+  /// **'Reports'**
+  String get relayAdminReports;
+
+  /// No description provided for @relayAdminBlocks.
+  ///
+  /// In en, this message translates to:
+  /// **'Blocks'**
+  String get relayAdminBlocks;
+
+  /// No description provided for @relayReportsNone.
+  ///
+  /// In en, this message translates to:
+  /// **'No reports to review.'**
+  String get relayReportsNone;
+
+  /// No description provided for @relayReportsNoneClosed.
+  ///
+  /// In en, this message translates to:
+  /// **'No handled reports yet.'**
+  String get relayReportsNoneClosed;
+
+  /// No description provided for @relayReportsOpen.
+  ///
+  /// In en, this message translates to:
+  /// **'To review'**
+  String get relayReportsOpen;
+
+  /// No description provided for @relayReportsClosed.
+  ///
+  /// In en, this message translates to:
+  /// **'Handled'**
+  String get relayReportsClosed;
+
+  /// No description provided for @relayReportBy.
+  ///
+  /// In en, this message translates to:
+  /// **'Reported by {user}, {time}'**
+  String relayReportBy(String user, String time);
+
+  /// No description provided for @relayReportBlock.
+  ///
+  /// In en, this message translates to:
+  /// **'Block on this relay'**
+  String get relayReportBlock;
+
+  /// No description provided for @relayReportClose.
+  ///
+  /// In en, this message translates to:
+  /// **'Mark as handled'**
+  String get relayReportClose;
+
+  /// No description provided for @relayBlocksNone.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing is blocked on this relay.'**
+  String get relayBlocksNone;
+
+  /// No description provided for @relayBlocksHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Nobody on this relay receives anything from these accounts and servers.'**
+  String get relayBlocksHint;
+
+  /// No description provided for @relayBlocksField.
+  ///
+  /// In en, this message translates to:
+  /// **'Server name or profile address'**
+  String get relayBlocksField;
 }
 
 class _AppLocalizationsDelegate

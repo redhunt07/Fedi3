@@ -1402,7 +1402,7 @@ fn run_core(
         let net_for_tunnel = net.clone();
         let tunnel = if tunnel_enabled {
             Some(tokio::spawn(async move {
-                crate::tunnel::run_tunnel_with_options_identity(
+                let result = crate::tunnel::run_tunnel_with_options_identity(
                     &user,
                     &relay_ws,
                     &relay_token,
@@ -1412,7 +1412,12 @@ fn run_core(
                     crate::tunnel::TunnelOptions::default(),
                     true,
                 )
-                .await
+                .await;
+                if let Err(e) = &result {
+                    // Only a configuration the tunnel cannot use ends it.
+                    tracing::error!("relay tunnel stopped: {e:#}");
+                }
+                result
             }))
         } else {
             net.set_relay_connected(false);
