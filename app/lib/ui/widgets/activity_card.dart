@@ -550,6 +550,7 @@ class _AttachmentsGrid extends StatelessWidget {
                 borderRadius: BorderRadius.circular(12),
                 child: Image.network(
                   a.url,
+                  cacheWidth: ((count == 1 ? w : cell) * 2.5).round(),
                   width: count == 1 ? w : cell,
                   height: count == 1 ? w * 0.6 : cell,
                   fit: BoxFit.cover,

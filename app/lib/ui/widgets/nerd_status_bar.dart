@@ -1,4 +1,4 @@
-import '../../services/app_activity.dart';
+import '../utils/visible_polling.dart';
 /*
  * SPDX-FileCopyrightText: 2026 RedHunt07 - FEDI3 Project
  * SPDX-License-Identifier: AGPL-3.0-only
@@ -21,7 +21,12 @@ class NerdStatusBar extends StatefulWidget {
   State<NerdStatusBar> createState() => _NerdStatusBarState();
 }
 
-class _NerdStatusBarState extends State<NerdStatusBar> {
+class _NerdStatusBarState extends State<NerdStatusBar> with VisiblePolling {
+  @override
+  void onVisibleAgain() {
+    _poll();
+  }
+
   Timer? _timer;
   bool _loading = false;
 
@@ -49,7 +54,7 @@ class _NerdStatusBarState extends State<NerdStatusBar> {
   @override
   void initState() {
     super.initState();
-    _timer = AppActivity.periodic(const Duration(seconds: 2), (_) => _poll());
+    _timer = visiblePeriodic(const Duration(seconds: 2), () => _poll());
     WidgetsBinding.instance.addPostFrameCallback((_) => _poll());
   }
 

@@ -7,6 +7,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../utils/visible_polling.dart';
 import '../../services/app_activity.dart';
 
 import '../../core/core_api.dart';
@@ -37,7 +38,12 @@ class RelationsScreen extends StatefulWidget {
   State<RelationsScreen> createState() => _RelationsScreenState();
 }
 
-class _RelationsScreenState extends State<RelationsScreen> {
+class _RelationsScreenState extends State<RelationsScreen> with VisiblePolling {
+  @override
+  void onVisibleAgain() {
+    _load();
+  }
+
   bool _loading = false;
   String? _error;
   List<String> _actorIds = const [];
@@ -60,7 +66,7 @@ class _RelationsScreenState extends State<RelationsScreen> {
   void initState() {
     super.initState();
     _load();
-    _poll = AppActivity.periodic(const Duration(seconds: 20), (_) => _load());
+    _poll = visiblePeriodic(const Duration(seconds: 20), () => _load());
     _activity = AppActivity.changes.listen((active) {
       if (active && mounted) _load();
     });

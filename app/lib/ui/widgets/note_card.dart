@@ -1944,6 +1944,7 @@ class _EmojiOrImage extends StatelessWidget {
     return Image.network(
       url,
       semanticLabel: code,
+      cacheWidth: 48,
       width: 16,
       height: 16,
       fit: BoxFit.contain,

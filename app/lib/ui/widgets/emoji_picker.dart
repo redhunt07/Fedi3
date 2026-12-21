@@ -202,6 +202,7 @@ class _EmojiPickerState extends State<EmojiPicker> {
                         else
                           Image.network(
                             e.value,
+                            cacheWidth: 66,
                             width: 22,
                             height: 22,
                             fit: BoxFit.contain,

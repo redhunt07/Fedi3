@@ -140,7 +140,9 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
     _markSeen();
     _markThreadSeen();
     _lastCallSignalMs = DateTime.now().millisecondsSinceEpoch - 30000;
-    _callPollTimer = AppActivity.periodic(const Duration(seconds: 2), (_) {
+    // Call signals for this thread also arrive through the chat event
+    // stream; the poll is a fallback, so it does not need a 2 s heartbeat.
+    _callPollTimer = AppActivity.periodic(const Duration(seconds: 4), (_) {
       _pollCallSignals();
     });
     // The chat SSE stream already pushes new messages; this poll is only a
@@ -3217,6 +3219,7 @@ class _GifPickerState extends State<_GifPicker> {
                                 borderRadius: BorderRadius.circular(10),
                                 child: Image.network(
                                   gif.previewUrl,
+                                  cacheWidth: 320,
                                   fit: BoxFit.cover,
                                   filterQuality: FilterQuality.low,
                                   errorBuilder: (_, __, ___) => Container(

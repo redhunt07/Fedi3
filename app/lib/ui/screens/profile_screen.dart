@@ -1,3 +1,4 @@
+import '../utils/visible_polling.dart';
 import '../../model/profile_content.dart';
 import '../../model/note_models.dart';
 import '../utils/media_url.dart';
@@ -44,7 +45,12 @@ class ProfileScreen extends StatefulWidget {
   State<ProfileScreen> createState() => _ProfileScreenState();
 }
 
-class _ProfileScreenState extends State<ProfileScreen> {
+class _ProfileScreenState extends State<ProfileScreen> with VisiblePolling {
+  @override
+  void onVisibleAgain() {
+    _refreshRelations();
+  }
+
   ActorProfile? _profile;
   String? _error;
   bool _loading = false;
@@ -84,8 +90,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
         });
       }, onError: (_) {});
     }
-    _relationsPoll = AppActivity.periodic(
-        const Duration(seconds: 15), (_) => _refreshRelations());
+    _relationsPoll =
+        visiblePeriodic(const Duration(seconds: 30), () => _refreshRelations());
     _activity = AppActivity.changes.listen((active) {
       if (active && mounted) _refreshRelations();
     });
@@ -504,6 +510,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 if (url.isNotEmpty && !isVideo && !isAudio)
                   Image.network(
                     url,
+                    cacheWidth: 600,
                     fit: BoxFit.cover,
                     errorBuilder: (_, __, ___) => placeholder,
                     loadingBuilder: (context, child, progress) =>
@@ -607,8 +614,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   void _ensureFollowPoll() {
     if (_followPoll != null) return;
-    _followPoll = AppActivity.periodic(
-        const Duration(seconds: 6), (_) => _refreshFollowingStatus());
+    _followPoll = visiblePeriodic(
+        const Duration(seconds: 8), () => _refreshFollowingStatus());
   }
 
   void _stopFollowPoll() {
@@ -673,6 +680,7 @@ class _ProfileHeader extends StatelessWidget {
                         child: profile.imageUrl.trim().isNotEmpty
                             ? Image.network(
                                 profile.imageUrl,
+                                cacheWidth: 1600,
                                 fit: BoxFit.cover,
                                 loadingBuilder: (context, child, progress) {
                                   if (progress == null) return child;

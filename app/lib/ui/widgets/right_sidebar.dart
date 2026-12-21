@@ -1,4 +1,4 @@
-import '../../services/app_activity.dart';
+import '../utils/visible_polling.dart';
 /*
  * SPDX-FileCopyrightText: 2026 RedHunt07 - FEDI3 Project
  * SPDX-License-Identifier: AGPL-3.0-only
@@ -32,7 +32,12 @@ class RightSidebar extends StatefulWidget {
   State<RightSidebar> createState() => _RightSidebarState();
 }
 
-class _RightSidebarState extends State<RightSidebar> {
+class _RightSidebarState extends State<RightSidebar> with VisiblePolling {
+  @override
+  void onVisibleAgain() {
+    _refresh();
+  }
+
   Timer? _poll;
   Timer? _trendingTimer;
   StreamSubscription<CoreEvent>? _streamSub;
@@ -51,10 +56,9 @@ class _RightSidebarState extends State<RightSidebar> {
   @override
   void initState() {
     super.initState();
-    _poll =
-        AppActivity.periodic(const Duration(seconds: 10), (_) => _refresh());
-    _trendingTimer = AppActivity.periodic(
-        const Duration(minutes: 5), (_) => _loadTrending());
+    _poll = visiblePeriodic(const Duration(seconds: 30), () => _refresh());
+    _trendingTimer =
+        visiblePeriodic(const Duration(minutes: 5), () => _loadTrending());
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _refresh();
       _loadTrending();
@@ -761,6 +765,7 @@ class _ComposeAvatar extends StatelessWidget {
     return ClipOval(
       child: Image.network(
         iconUrl,
+        cacheWidth: (size * 3).round(),
         width: size,
         height: size,
         fit: BoxFit.cover,

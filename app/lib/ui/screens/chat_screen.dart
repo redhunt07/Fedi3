@@ -4,6 +4,7 @@
  */
 
 import 'dart:async';
+import '../utils/visible_polling.dart';
 import '../../services/app_activity.dart';
 
 import 'package:material_ui/material_ui.dart';
@@ -33,7 +34,12 @@ class ChatScreen extends StatefulWidget {
   State<ChatScreen> createState() => _ChatScreenState();
 }
 
-class _ChatScreenState extends State<ChatScreen> {
+class _ChatScreenState extends State<ChatScreen> with VisiblePolling {
+  @override
+  void onVisibleAgain() {
+    _loadThreads(reset: true);
+  }
+
   bool _loading = false;
   Timer? _poll;
   StreamSubscription<bool>? _activity;
@@ -56,8 +62,8 @@ class _ChatScreenState extends State<ChatScreen> {
     WidgetsBinding.instance
         .addPostFrameCallback((_) => _loadThreads(reset: true));
     _markSeen();
-    _poll = AppActivity.periodic(
-        const Duration(seconds: 10), (_) => _loadThreads(reset: true));
+    _poll = visiblePeriodic(
+        const Duration(seconds: 20), () => _loadThreads(reset: true));
     _activity = AppActivity.changes.listen((foreground) {
       if (foreground && mounted) _loadThreads(reset: true);
     });
