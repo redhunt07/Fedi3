@@ -14,13 +14,13 @@ un relay pubblico opzionale per federazione e consegna offline.
 **Sito pubblico:** [redhunt07.github.io/Fedi3/it](https://redhunt07.github.io/Fedi3/it/) ·
 [English](https://redhunt07.github.io/Fedi3/) — guide, confronti e download.
 
-> **Stato: pre-1.0 — release [0.12.8](https://github.com/redhunt07/Fedi3/releases/tag/v0.12.8) (build 6043).**
+> **Stato: pre-1.0 — release [0.12.10](https://github.com/redhunt07/Fedi3/releases/tag/v0.12.10) (build 6045).**
 > I pacchetti comprendono AppImage Linux x86_64, Debian/Ubuntu amd64, Windows x64
 > e APK Android arm64-v8a/x86_64, con checksum SHA256. Gli APK conservano il
 > certificato del canale esistente, che è un certificato debug; per aggiornare
 > serve un certificato compatibile. Non sono inclusi pacchetti iOS/macOS. Vedi le
-> [note bilingui](docs/releases/v0.12.8.md) e il
-> [rapporto di verifica](docs/audit/release_0.12.8_2026-12-21.md) (in inglese).
+> [note bilingui](docs/releases/v0.12.10.md) e il
+> [rapporto di verifica](docs/it/audit/release_0.12.10_2026-12-21.md).
 
 ## Screenshot
 
@@ -276,6 +276,7 @@ Italiano:
 - [API di sync del relay](docs/it/relay_sync_api.md)
 - [Specifica OpenAPI](docs/openapi.yaml)
 - [Annunci](ANNOUNCEMENTS.it.md) e [changelog](CHANGELOG.md)
+- [Verifica della release 0.12.10](docs/it/audit/release_0.12.10_2026-12-21.md)
 - [Verifica della release 0.11.10](docs/it/audit/release_0.11.10_2026-11-09.md)
 
 Documentazione inglese (default): [`docs/`](docs/README.md).

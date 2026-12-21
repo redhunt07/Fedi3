@@ -9,6 +9,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 - Live from the screen: choose **Screen + camera** to stream the PC screen or the phone display with the camera as a bubble the broadcaster drags anywhere and makes round or square (or hides); viewers see the same layout. The SFU forwards a second video slot for the camera and the core relays the layout with the live heartbeat (`POST /_fedi3/live/layout`, `screen` in `/_fedi3/live/start`).
 - Fix lives that could not be ended: the "End" button and the back gesture asked for confirmation and then stayed on the live screen, so the broadcast and its announcement never stopped.
+- Android 14+: sharing the screen in a live or a call no longer closes the app. The app asks for capture consent, waits until the mediaProjection foreground service runs, and only then starts the capture.
+- Bottom sheets (go live, reactions, emoji, filters, chat attachments and others) and the reel caption and buttons stay above the Android navigation bar on edge-to-edge devices.
+- Story and reel editor: large preview, Gallery and Record side by side and a single Publish button at the top. Compose no longer repeats the Emoji button, hides the drop zone on phones, shows "Sensitive media" only with attachments and labels the visibility button; the desktop right column no longer duplicates "What's happening".
+- The stories and reels screen no longer shows an error when opened.
 - Busy mode: while a call, live, story, reel or the story/reel composer is open, chat, update and announcement banners are not shown (sounds still play and unread counters still grow), any banner already on screen is cleared, and an online user is published as busy until the screen closes.
 - Chat, update and announcement banners disappear on their own again: a SnackBar with an action button persisted until tapped.
 - Live announcements no longer appear in the feed as an unsupported item; they belong to the stories tray.
