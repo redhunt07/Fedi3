@@ -310,7 +310,7 @@ fn ensure_schema(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
-fn conn(db: &SocialDb) -> Result<Connection> {
+fn conn(db: &SocialDb) -> Result<crate::social_db::PooledConnection> {
     let conn = db.connect()?;
     ensure_schema(&conn)?;
     Ok(conn)
@@ -436,7 +436,7 @@ pub fn list_tokens(db: &SocialDb) -> Result<Vec<TokenInfo>> {
 }
 
 pub fn get_token(db: &SocialDb, id: &str) -> Result<Option<TokenInfo>> {
-    Ok(get_row(&conn(db)?, id)?.map(|(info, _)| info))
+    Ok(get_row(&*conn(db)?, id)?.map(|(info, _)| info))
 }
 
 /// Revoke a token. Idempotent: revoking twice keeps the first revocation time.
