@@ -24,7 +24,7 @@ use tokio::sync::Mutex as AsyncMutex;
 use tracing::debug;
 
 use crate::live_record::{LiveRecorder, MediaTap, Recording};
-use crate::sfu::{SfuConfig, SfuHost};
+use crate::sfu::{RTCIceCandidateInit, SfuConfig, SfuHost};
 
 /// Viewers one broadcaster serves: every viewer costs a full copy of the
 /// stream on the broadcaster's uplink.
@@ -42,6 +42,12 @@ const CHAT_SPACING: Duration = Duration::from_millis(400);
 const REACTION_SPACING: Duration = Duration::from_millis(120);
 /// Reactions relayed per batch; bursts above this are dropped.
 const MAX_REACTIONS_PER_BATCH: usize = 40;
+/// ICE candidates accepted from one signal, and kept for the app.
+const MAX_CANDIDATES: usize = 64;
+/// How long an offer waits for the broadcaster's local addresses, which are
+/// known almost at once, so that the viewer can connect without another
+/// round trip. Slower candidates follow in their own signal.
+const OFFER_CANDIDATES_WAIT: Duration = Duration::from_millis(200);
 
 pub const ACTION_JOIN: &str = "live_join";
 pub const ACTION_OFFER: &str = "live_offer";
@@ -75,6 +81,10 @@ pub struct LiveWire {
     pub sdp: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub candidate: Option<serde_json::Value>,
+    /// Several candidates at once: the broadcaster sends the ones it already
+    /// has with the offer, and later ones together.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub candidates: Vec<serde_json::Value>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub events: Vec<LiveEvent>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -95,6 +105,16 @@ impl LiveWire {
     /// True when a call-signal action belongs to the live state machine.
     pub fn is_live(action: &str) -> bool {
         action.starts_with("live_")
+    }
+
+    /// All ICE candidates this signal carries, with normalized names.
+    fn ice_candidates(&self) -> impl Iterator<Item = serde_json::Value> + '_ {
+        self.candidate
+            .iter()
+            .chain(&self.candidates)
+            .take(MAX_CANDIDATES)
+            .cloned()
+            .map(normalize_candidate)
     }
 
     fn new(action: &str, live_id: &str) -> Self {
@@ -283,6 +303,12 @@ struct Watching {
 }
 
 impl Watching {
+    /// Queues the broadcaster's candidates for the app.
+    fn add_candidates(&mut self, wire: &LiveWire) {
+        let room = MAX_CANDIDATES.saturating_sub(self.app_candidates.len());
+        self.app_candidates.extend(wire.ice_candidates().take(room));
+    }
+
     fn to_host(&self, wire: LiveWire) -> LiveOutbound {
         LiveOutbound {
             to_actor: self.host_actor.clone(),
@@ -588,8 +614,18 @@ impl LiveManager {
         }
         let mut out = Vec::new();
         let mut guard = self.watching.lock().await;
+        // A viewer that joins the same live again (its connection failed)
+        // keeps the events: the app goes on from its cursor.
+        let mut log = EventLog::default();
+        let mut last_host_seen = Instant::now();
         if let Some(old) = guard.take() {
-            if old.live_id != live_id && old.ended.is_none() {
+            if old.live_id == live_id {
+                log = old.log;
+                if old.ended.is_none() {
+                    // Trying again is no sign of life from the broadcaster.
+                    last_host_seen = old.last_host_seen;
+                }
+            } else if old.ended.is_none() {
                 out.push(old.to_host(LiveWire::new(ACTION_LEAVE, &old.live_id)));
             }
         }
@@ -599,10 +635,10 @@ impl LiveManager {
             host_peer: None,
             app_offer: None,
             app_candidates: Vec::new(),
-            log: EventLog::default(),
+            log,
             viewers: 0,
             ended: None,
-            last_host_seen: Instant::now(),
+            last_host_seen,
             layout: None,
         });
         out.push(LiveOutbound {
@@ -667,6 +703,12 @@ impl LiveManager {
             last_reaction: None,
         };
         match wire.action.as_str() {
+            // Both sides send candidates: they are for the one this device
+            // is not.
+            ACTION_CANDIDATE if !self.is_hosting(&wire.live_id).await => {
+                self.on_host_signal(&viewer.actor, viewer.peer, wire).await;
+                Ok(Vec::new())
+            }
             ACTION_JOIN | ACTION_ANSWER | ACTION_CANDIDATE | ACTION_CHAT | ACTION_REACTION
             | ACTION_LEAVE => self.on_viewer_signal(viewer, wire, allowed || own).await,
             ACTION_OFFER | ACTION_EVENTS | ACTION_END | ACTION_DENY => {
@@ -715,7 +757,8 @@ impl LiveManager {
                 return deny("forbidden");
             }
             // A viewer that reconnects gets a fresh connection.
-            if hosting.viewers.remove(from).is_some() {
+            let returning = hosting.viewers.remove(from).is_some();
+            if returning {
                 hosting.sfu.leave(from).await;
             }
             let offer = match hosting.sfu.join_viewer(from, self.max_viewers).await {
@@ -725,11 +768,14 @@ impl LiveManager {
                     return deny("full");
                 }
             };
-            let joined = event("join", &sender.actor, None);
-            hosting.log.push(joined.clone());
-            hosting.pending.push((key.clone(), joined));
+            if !returning {
+                let joined = event("join", &sender.actor, None);
+                hosting.log.push(joined.clone());
+                hosting.pending.push((key.clone(), joined));
+            }
             let mut offer_wire = LiveWire::new(ACTION_OFFER, &hosting.live_id);
             offer_wire.sdp = Some(offer);
+            offer_wire.candidates = first_candidates(&hosting.sfu, from).await;
             offer_wire.viewers = Some(hosting.viewers.len() as u32 + 1);
             // Recent chat, so the newcomer does not land in an empty room.
             let recent: Vec<LiveEvent> = hosting
@@ -755,9 +801,13 @@ impl LiveManager {
                 }
             }
             ACTION_CANDIDATE => {
-                if let Some(candidate) = wire.candidate.clone() {
-                    if let Ok(init) = serde_json::from_value(normalize_candidate(candidate)) {
-                        hosting.sfu.add_ice_candidate(from, init).await?;
+                for candidate in wire.ice_candidates() {
+                    let Ok(init) = serde_json::from_value(candidate) else {
+                        continue;
+                    };
+                    // One unusable address must not stop the others.
+                    if let Err(e) = hosting.sfu.add_ice_candidate(from, init).await {
+                        debug!(viewer = %from, error = %e, "live candidate refused");
                     }
                 }
             }
@@ -832,7 +882,11 @@ impl LiveManager {
             watching.log.push(e.clone());
         }
         match wire.action.as_str() {
-            ACTION_OFFER => watching.app_offer = wire.sdp.clone(),
+            ACTION_OFFER => {
+                watching.app_offer = wire.sdp.clone();
+                watching.add_candidates(wire);
+            }
+            ACTION_CANDIDATE => watching.add_candidates(wire),
             ACTION_END | ACTION_DENY => {
                 watching.ended = Some(wire.reason.clone().unwrap_or_else(|| "ended".into()));
             }
@@ -921,22 +975,16 @@ impl LiveManager {
         let mut out = Vec::new();
         if let Some(hosting) = self.hosting.lock().await.as_mut() {
             let local = hosting.sfu.take_candidates(&self.local_actor);
-            hosting.app_candidates.extend(
-                local
-                    .into_iter()
-                    .filter_map(|c| serde_json::to_value(c).ok()),
-            );
+            hosting.app_candidates.extend(candidates_json(local));
             // Viewers whose connection died without a leave are dropped once
             // the SFU no longer lists them.
             let listed = hosting.sfu.participants();
             hosting.viewers.retain(|v, _| listed.contains(v));
             for (key, viewer) in &hosting.viewers {
-                for candidate in hosting.sfu.take_candidates(key) {
-                    let Ok(value) = serde_json::to_value(&candidate) else {
-                        continue;
-                    };
+                let candidates = candidates_json(hosting.sfu.take_candidates(key));
+                if !candidates.is_empty() {
                     let mut wire = LiveWire::new(ACTION_CANDIDATE, &hosting.live_id);
-                    wire.candidate = Some(value);
+                    wire.candidates = candidates;
                     out.push(viewer.outbound(wire));
                 }
             }
@@ -1049,6 +1097,29 @@ impl LiveManager {
             .await
             .as_ref()
             .is_some_and(|h| h.live_id == live_id)
+    }
+}
+
+fn candidates_json(candidates: Vec<RTCIceCandidateInit>) -> Vec<serde_json::Value> {
+    candidates
+        .into_iter()
+        .filter_map(|c| serde_json::to_value(c).ok())
+        .collect()
+}
+
+/// The candidates gathered right after the offer for `participant` was made.
+async fn first_candidates(sfu: &SfuHost, participant: &str) -> Vec<serde_json::Value> {
+    let deadline = Instant::now() + OFFER_CANDIDATES_WAIT;
+    let mut found = Vec::new();
+    loop {
+        let new = candidates_json(sfu.take_candidates(participant));
+        // The interfaces are listed in one go: stop after a quiet round.
+        if (new.is_empty() && !found.is_empty()) || Instant::now() >= deadline {
+            found.extend(new);
+            return found;
+        }
+        found.extend(new);
+        tokio::time::sleep(Duration::from_millis(20)).await;
     }
 }
 
@@ -1284,6 +1355,118 @@ mod tests {
         assert_eq!(state["active"], false);
         assert_eq!(state["ended"], "ended");
         assert!(fan.send("ancora?", false).await.is_err());
+        Ok(())
+    }
+
+    /// The viewer sits behind a firewall that drops whatever it did not ask
+    /// for, so the broadcaster can not reach it first: the viewer needs the
+    /// broadcaster's candidates. Its own overtake the answer.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn viewer_connects_with_the_hosts_candidates() -> Result<()> {
+        use crate::sfu::tests::{make_client, video_packet};
+        use rtc::peer_connection::sdp::RTCSessionDescription;
+        use std::sync::atomic::Ordering;
+        use webrtc::media_stream::track_local::TrackLocal;
+
+        let host = manager(HOST);
+        let fan = manager(FAN);
+        let caster = make_client().await?;
+        let (live_id, offer) = host.start("prova", false).await?;
+        caster
+            .pc
+            .set_remote_description(RTCSessionDescription::offer(offer)?)
+            .await?;
+        let answer = caster.pc.create_answer(None).await?;
+        caster.pc.set_local_description(answer.clone()).await?;
+        host.app_answer(&answer.sdp).await?;
+
+        let join = fan.watch(HOST, &live_id).await?;
+        let replies = deliver(&host, FAN, join).await;
+        assert!(
+            !replies[0].wire.candidates.is_empty(),
+            "the offer brings the addresses to connect to"
+        );
+        deliver(&fan, HOST, replies).await;
+        let state = fan.poll_json(0).await;
+        let viewer = make_client().await?;
+        let sdp = state["offer"].as_str().unwrap().to_string();
+        viewer
+            .pc
+            .set_remote_description(RTCSessionDescription::offer(sdp)?)
+            .await?;
+        for candidate in state["candidates"].as_array().unwrap() {
+            // The app skips candidates without a section index.
+            assert!(candidate["sdpMLineIndex"].is_number());
+            viewer
+                .pc
+                .add_ice_candidate(serde_json::from_value(candidate.clone())?)
+                .await?;
+        }
+        let answer = viewer.pc.create_answer(None).await?;
+        viewer.pc.set_local_description(answer.clone()).await?;
+        // A candidate that arrives before the answer is not an error. This
+        // one leads nowhere: only the viewer can open the path.
+        let early = fan
+            .app_candidate(serde_json::json!({
+                "candidate": "candidate:1 1 udp 2130706431 127.0.0.1 9 typ host",
+                "sdpMid": "0",
+                "sdpMLineIndex": 0,
+            }))
+            .await?;
+        deliver(&host, FAN, early).await;
+        let signal = fan.app_answer(&answer.sdp).await?;
+        deliver(&host, FAN, signal).await;
+
+        let mut seq = 0;
+        while viewer.received.load(Ordering::Relaxed) == 0 {
+            assert!(seq < 500, "the viewer never got the video");
+            let batch = host.tick().await;
+            for candidate in host.poll_json(0).await["candidates"].as_array().unwrap() {
+                let init = serde_json::from_value(candidate.clone())?;
+                caster.pc.add_ice_candidate(init).await?;
+            }
+            deliver(&fan, HOST, batch).await;
+            caster
+                .track
+                .write_rtp(video_packet(seq, seq as u32 * 3000))
+                .await?;
+            seq += 1;
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        host.stop().await;
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn joining_again_keeps_the_chat_and_joins_once() -> Result<()> {
+        let host = manager(HOST);
+        let fan = manager(FAN).with_host_timeout(Duration::from_millis(80));
+        let (live_id, _) = host.start("prova", false).await?;
+        let join = fan.watch(HOST, &live_id).await?;
+        let replies = deliver(&host, FAN, join).await;
+        deliver(&fan, HOST, replies).await;
+        fan.send("ciao", false).await?;
+        let cursor = fan.poll_json(0).await["cursor"].as_u64().unwrap();
+
+        let join = fan.watch(HOST, &live_id).await?;
+        let replies = deliver(&host, FAN, join).await;
+        assert_eq!(replies[0].wire.action, ACTION_OFFER);
+        assert_eq!(replies[0].wire.viewers, Some(1));
+        let state = fan.poll_json(cursor).await;
+        assert_eq!(state["cursor"].as_u64(), Some(cursor));
+        let joins = host.poll_json(0).await["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|e| e["kind"] == "join")
+            .count();
+        assert_eq!(joins, 1);
+
+        // Trying again does not hide a broadcaster that is gone.
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        fan.watch(HOST, &live_id).await?;
+        fan.tick().await;
+        assert_eq!(fan.poll_json(0).await["ended"], "host_lost");
         Ok(())
     }
 

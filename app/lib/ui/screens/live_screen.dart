@@ -16,6 +16,7 @@ import '../../model/live_layout.dart';
 import '../../services/actor_repository.dart';
 import '../../services/call_ice_config.dart';
 import '../../services/call_media_policy.dart';
+import '../../services/live_connect_watch.dart';
 import '../../services/live_replay_service.dart';
 import '../../services/relay_capabilities.dart';
 import '../../services/screen_share_service.dart';
@@ -168,7 +169,13 @@ class _LiveScreenState extends State<LiveScreen> with BusyScreen {
   bool _statsVisible = false;
   bool _closing = false;
   bool _rendererReady = false;
+
+  /// Candidates that arrived before the offer was applied: libwebrtc refuses
+  /// them until then.
   final List<RTCIceCandidate> _pendingCandidates = [];
+  bool _offerApplied = false;
+  Future<List<Map<String, dynamic>>>? _iceServersReady;
+  final _connectWatch = LiveConnectWatch();
 
   /// The recording the core kept of this live, offered for the story.
   LiveReplaySummary? _replay;
@@ -201,12 +208,13 @@ class _LiveScreenState extends State<LiveScreen> with BusyScreen {
         await _startBroadcast(api);
       } else {
         _liveId = widget.liveId ?? '';
+        // Asked now, so that the offer does not wait for the relay.
+        _iceServersReady = _iceServers();
+        _connectWatch.started(DateTime.now());
         await api.watchLive(hostActor: widget.hostActor!, liveId: _liveId);
       }
       if (!mounted) return;
-      _pollTimer =
-          Timer.periodic(const Duration(seconds: 1), (_) => unawaited(_poll()));
-      unawaited(_poll());
+      unawaited(_pollLoop());
     } catch (e) {
       if (!mounted) return;
       final reason = e is StateError ? e.message : e.toString();
@@ -305,7 +313,10 @@ class _LiveScreenState extends State<LiveScreen> with BusyScreen {
     ];
     try {
       final known = servers.map((s) => s['urls']?.toString()).toSet();
-      for (final server in await RelayCapabilities.turnPool(cfg)) {
+      // Late is worse than without: the next attempt finds it in the cache.
+      final pool = await RelayCapabilities.turnPool(cfg)
+          .timeout(const Duration(seconds: 2));
+      for (final server in pool) {
         if (known.add(server['urls']?.toString())) servers.add(server);
       }
     } catch (_) {
@@ -318,12 +329,12 @@ class _LiveScreenState extends State<LiveScreen> with BusyScreen {
     final existing = _pc;
     if (existing != null) return existing;
     final pc = await createPeerConnection({
-      'iceServers': await _iceServers(),
+      'iceServers': await (_iceServersReady ?? _iceServers()),
       'sdpSemantics': 'unified-plan',
     });
     _pc = pc;
     pc.onIceCandidate = (candidate) {
-      if (candidate.candidate == null) return;
+      if (candidate.candidate == null || !identical(pc, _pc)) return;
       unawaited(_api?.addLiveCandidate({
         'candidate': candidate.candidate,
         'sdpMid': candidate.sdpMid,
@@ -331,8 +342,13 @@ class _LiveScreenState extends State<LiveScreen> with BusyScreen {
       }).catchError((_) {}));
     };
     pc.onConnectionState = (state) {
+      if (!identical(pc, _pc)) return;
       final connected =
           state == RTCPeerConnectionState.RTCPeerConnectionStateConnected;
+      if (connected) _connectWatch.connected();
+      if (state == RTCPeerConnectionState.RTCPeerConnectionStateFailed) {
+        _connectWatch.failed();
+      }
       if (mounted && connected != _connected) {
         setState(() => _connected = connected);
       }
@@ -355,17 +371,39 @@ class _LiveScreenState extends State<LiveScreen> with BusyScreen {
         });
       };
     }
-    for (final candidate in _pendingCandidates) {
-      await pc.addCandidate(candidate).catchError((_) {});
-    }
-    _pendingCandidates.clear();
     return pc;
+  }
+
+  Future<void> _closePeer() async {
+    final pc = _pc;
+    _pc = null;
+    _offerApplied = false;
+    if (pc != null) await pc.close().catchError((_) {});
+  }
+
+  /// Joins the live again after a connection that failed or never came up.
+  Future<void> _rejoin(CoreApi api) async {
+    _connectWatch.started(DateTime.now());
+    await _closePeer();
+    if (!mounted || _closing) return;
+    if (_connected) setState(() => _connected = false);
+    _pendingCandidates.clear();
+    _iceServersReady = _iceServers();
+    await api.watchLive(hostActor: widget.hostActor!, liveId: _liveId);
   }
 
   Future<void> _applyOffer(String offer) async {
     _appliedOffer = offer;
+    // The broadcaster never renegotiates a viewer: another offer belongs to a
+    // new connection.
+    if (!widget.broadcasting) await _closePeer();
     final pc = await _peer();
     await pc.setRemoteDescription(RTCSessionDescription(offer, 'offer'));
+    _offerApplied = true;
+    for (final candidate in _pendingCandidates) {
+      await pc.addCandidate(candidate).catchError((_) {});
+    }
+    _pendingCandidates.clear();
     final answer = await pc.createAnswer();
     await pc.setLocalDescription(answer);
     final sdp = answer.sdp ?? '';
@@ -374,11 +412,23 @@ class _LiveScreenState extends State<LiveScreen> with BusyScreen {
         widget.broadcasting && widget.screen ? markPipSection(sdp) : sdp);
   }
 
+  /// Polls every second, and faster while a viewer waits for the picture.
+  Future<void> _pollLoop() async {
+    await _poll();
+    if (!mounted || _closing || _endPanel || _ended != null) return;
+    final waiting = !widget.broadcasting && !_connected;
+    _pollTimer = Timer(Duration(milliseconds: waiting ? 250 : 1000),
+        () => unawaited(_pollLoop()));
+  }
+
   Future<void> _poll() async {
     final api = _api;
     if (api == null || _polling || _closing || !mounted) return;
     _polling = true;
     try {
+      if (!widget.broadcasting && _connectWatch.retryDue(DateTime.now())) {
+        await _rejoin(api);
+      }
       final state = await api.pollLive(cursor: _cursor);
       if (!mounted || _closing) return;
       if (state.liveId.isNotEmpty &&
@@ -395,7 +445,7 @@ class _LiveScreenState extends State<LiveScreen> with BusyScreen {
         final mid = c['sdpMid']?.toString() ?? c['sdp_mid']?.toString();
         final candidate = RTCIceCandidate(value, mid, index);
         final pc = _pc;
-        if (pc == null) {
+        if (pc == null || !_offerApplied) {
           _pendingCandidates.add(candidate);
         } else {
           await pc.addCandidate(candidate).catchError((_) {});

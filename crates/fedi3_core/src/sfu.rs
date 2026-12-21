@@ -72,6 +72,8 @@ fn media_slots(video_slots: u8) -> Vec<(RtpCodecKind, u8)> {
 pub const MAX_PARTICIPANTS: usize = 8;
 /// Keyframes are requested periodically so a late joiner can start decoding.
 const PLI_INTERVAL: Duration = Duration::from_secs(2);
+/// Remote candidates kept for a participant that has not answered yet.
+const MAX_EARLY_CANDIDATES: usize = 64;
 
 /// Configuration of the SFU host.
 #[derive(Clone, Default)]
@@ -128,12 +130,16 @@ struct SfuInner {
     /// Also gets the main audio and video of one participant (the recording
     /// of a live).
     tap: Mutex<Option<(String, Arc<dyn MediaTap>)>>,
+    /// Asks the senders for a keyframe now, for somebody who just connected.
+    keyframe: tokio::sync::Notify,
 }
 
 struct Participant {
     id: String,
     pc: Arc<dyn PeerConnection>,
     candidates: Mutex<Vec<RTCIceCandidateInit>>,
+    /// Remote candidates that overtook the answer; `None` once it is applied.
+    early_candidates: Mutex<Option<Vec<RTCIceCandidateInit>>>,
     /// Tracks the host sends to this participant, keyed by source, kind and
     /// video slot, with the SSRC and payload type negotiated for that leg.
     senders: Mutex<HashMap<SenderKey, ForwardSender>>,
@@ -155,6 +161,7 @@ impl SfuHost {
                 participants: Mutex::new(HashMap::new()),
                 stats: SfuStats::default(),
                 tap: Mutex::new(None),
+                keyframe: tokio::sync::Notify::new(),
             }),
         }
     }
@@ -329,16 +336,30 @@ impl SfuHost {
             .pc
             .set_remote_description(RTCSessionDescription::answer(sdp)?)
             .await?;
+        let early = participant.early_candidates.lock().unwrap().take();
+        for candidate in early.unwrap_or_default() {
+            if let Err(e) = participant.pc.add_ice_candidate(candidate).await {
+                debug!(participant = %participant_id, error = %e, "sfu: early candidate refused");
+            }
+        }
         Ok(())
     }
 
-    /// Adds a remote ICE candidate for a participant (trickle ICE).
+    /// Adds a remote ICE candidate for a participant (trickle ICE). Signals
+    /// can overtake each other: a candidate that arrives before the answer is
+    /// kept until the answer is applied.
     pub async fn add_ice_candidate(
         &self,
         participant_id: &str,
         candidate: RTCIceCandidateInit,
     ) -> Result<()> {
         let participant = self.participant(participant_id)?;
+        if let Some(early) = participant.early_candidates.lock().unwrap().as_mut() {
+            if early.len() < MAX_EARLY_CANDIDATES {
+                early.push(candidate);
+            }
+            return Ok(());
+        }
         participant.pc.add_ice_candidate(candidate).await?;
         Ok(())
     }
@@ -440,6 +461,7 @@ impl Participant {
             id: id.to_string(),
             pc,
             candidates: Mutex::new(Vec::new()),
+            early_candidates: Mutex::new(Some(Vec::new())),
             senders: Mutex::new(HashMap::new()),
             forwarders: Mutex::new(Vec::new()),
             connected: std::sync::atomic::AtomicBool::new(false),
@@ -479,9 +501,11 @@ impl PeerConnectionEventHandler for SfuHandler {
     }
 
     async fn on_connection_state_change(&self, state: RTCPeerConnectionState) {
-        if state != RTCPeerConnectionState::Connected {
-            return;
-        }
+        let connected = match state {
+            RTCPeerConnectionState::Connected => true,
+            RTCPeerConnectionState::Failed | RTCPeerConnectionState::Closed => false,
+            _ => return,
+        };
         let Some(inner) = self.inner.upgrade() else {
             return;
         };
@@ -492,7 +516,11 @@ impl PeerConnectionEventHandler for SfuHandler {
             .get(&self.participant_id)
             .cloned();
         if let Some(participant) = participant {
-            participant.connected.store(true, Ordering::Relaxed);
+            participant.connected.store(connected, Ordering::Relaxed);
+            if connected {
+                // Nothing can be decoded before the next keyframe.
+                inner.keyframe.notify_waiters();
+            }
         }
     }
 
@@ -534,9 +562,12 @@ impl PeerConnectionEventHandler for SfuHandler {
         }
         if kind == RtpCodecKind::Video {
             let pli_track = track.clone();
+            let pli_inner = Arc::downgrade(&inner);
             let pli_task = tokio::spawn(async move {
-                loop {
-                    tokio::time::sleep(PLI_INTERVAL).await;
+                while let Some(inner) = pli_inner.upgrade() {
+                    // Periodically, and at once when somebody connects.
+                    let _ = tokio::time::timeout(PLI_INTERVAL, inner.keyframe.notified()).await;
+                    drop(inner);
                     let pli: Box<dyn rtc::rtcp::Packet> = Box::new(PictureLossIndication {
                         sender_ssrc: 0,
                         media_ssrc,
@@ -592,7 +623,8 @@ impl SfuInner {
             .lock()
             .unwrap()
             .values()
-            .filter(|p| p.id != source)
+            // Media can not be encrypted before the handshake is over.
+            .filter(|p| p.id != source && p.connected.load(Ordering::Relaxed))
             .cloned()
             .collect();
         for target in targets {
@@ -722,7 +754,7 @@ fn forward_sender(source_id: &str, target_id: &str, kind: RtpCodecKind, slot: u8
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use bytes::Bytes;
     use std::sync::atomic::{AtomicBool, AtomicU64};
@@ -766,15 +798,15 @@ mod tests {
         }
     }
 
-    struct Client {
-        pc: Arc<dyn PeerConnection>,
-        track: Arc<TrackLocalStaticRTP>,
-        received: Arc<AtomicU64>,
+    pub(crate) struct Client {
+        pub(crate) pc: Arc<dyn PeerConnection>,
+        pub(crate) track: Arc<TrackLocalStaticRTP>,
+        pub(crate) received: Arc<AtomicU64>,
         candidates: Arc<Mutex<Vec<RTCIceCandidateInit>>>,
         connected: Arc<AtomicBool>,
     }
 
-    async fn make_client() -> Result<Client> {
+    pub(crate) async fn make_client() -> Result<Client> {
         let mut media_engine = MediaEngine::default();
         register_forward_codecs(&mut media_engine)?;
         let registry = register_default_interceptors(Registry::new(), &mut media_engine)?;
@@ -854,7 +886,7 @@ mod tests {
         Ok(())
     }
 
-    fn video_packet(seq: u16, ts: u32) -> rtp::Packet {
+    pub(crate) fn video_packet(seq: u16, ts: u32) -> rtp::Packet {
         rtp::Packet {
             header: rtp::Header {
                 version: 2,
