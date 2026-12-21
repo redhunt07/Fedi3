@@ -4,6 +4,10 @@ Aggiornamenti ufficiali dai maintainer. Questa pagina è letta direttamente dal
 repository Git e il client la controlla periodicamente. La controparte inglese è
 [ANNOUNCEMENTS.md](ANNOUNCEMENTS.md).
 
+## 2026-12-21 — Fedi3 0.12.10
+
+Fedi3 0.12.10 è disponibile per Linux, Windows e Android. Porta la nuova sezione Reel, il pulsante Crea per post, storie, reel e dirette, storie più ricche, le dirette (beta) salvabili nella storia, dalla fotocamera o dallo schermo con la fotocamera in un riquadro trascinabile, rotondo o quadrato, la modalità occupato che nasconde i banner durante chiamate, dirette, storie e reel, spunte di lettura condivise tra i dispositivi, note vocali riproducibili su PC e un editor più pulito per storie, reel e post. Le dirette ora terminano e la condivisione dello schermo su Android 14+ non chiude più l’app. Nelle sessioni Linux Wayland la cattura dello schermo in diretta resta nera. Gli APK mantengono il certificato debug del canale esistente. [Release e download](https://github.com/redhunt07/Fedi3/releases/tag/v0.12.10) · [Note e limiti](docs/releases/v0.12.10.md).
+
 ## 2026-12-21 — Fedi3 0.12.8
 
 Fedi3 0.12.8 è disponibile per Linux, Windows e Android. Include recupero della cronologia dei profili, ricerca combinata, cache media, aggiornamenti P2P e miglioramenti a media e chiamate. I pacchetti desktop includono le librerie native necessarie all’avvio. Il client segnala la nuova versione; su Android l’installazione richiede la conferma dell’utente. Gli APK mantengono il certificato debug del canale esistente. [Release e download](https://github.com/redhunt07/Fedi3/releases/tag/v0.12.8) · [Note e limiti](docs/releases/v0.12.8.md).

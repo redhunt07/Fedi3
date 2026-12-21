@@ -5,19 +5,24 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.12.10] - 2026-12-21
+
 - Reels tab: a full-screen vertical feed with snap scrolling, the next reel opened in advance, tap to mute, hold to pause, double tap to like with a heart burst, like/comment/share/mute/more actions, author with a follow button, expandable caption and a progress line. On desktop the reels stand in a 9:16 column and the arrow keys move between them.
 - Phone navigation: Home, Search, Reels, Chat, Account. The home bar has a create button (post, story, reel, live) and a heart with the unread count that opens the notifications. The old visual feed button and the compose button over the timeline are gone.
 - Stories: video stories last as long as the video, holding pauses the video too, the authors turn like a cube, and other people's stories have a like and a private reply field.
 - Lives saved to the story: the core records the broadcast itself (VP8 + Opus into WebM parts of about 30 seconds, up to 30 minutes), on phones and on PC. When the live ends the broadcaster can share it to the story or discard it. Each part carries the comments, reactions and joins of its time, which the story player shows again at the same moment (`POST /_fedi3/live/replay`, `/_fedi3/live/replay/part`, `/_fedi3/live/replay/discard`).
+- A reel or a photo posted without a caption shows its media in the timeline instead of "Unsupported item" and the raw address.
 - Fix a crash on phones when going live: the app no longer runs a second video encoder next to the broadcast.
 - Fix the dark band that covered most of the live screen; the camera now shows with only a light shade behind the top bar and the chat.
 - Your own live shows first in the stories tray, also on your other devices, and tapping it explains that watching needs another account that follows you. The tray refreshes every 20 seconds, so a new live appears without reopening the home.
 - Story and reel composer opens straight on the camera: tap the shutter for a photo, hold it (or tap in reel mode) to record up to 60 seconds, switch camera with the button or a double tap, flash, gallery, and a Story/Reel switch. The capture is then shown full screen with a caption and one share button.
 
-## [0.12.10] - 2026-12-21
-
 - Live from the screen: choose **Screen + camera** to stream the PC screen or the phone display with the camera as a bubble the broadcaster drags anywhere and makes round or square (or hides); viewers see the same layout. The SFU forwards a second video slot for the camera and the core relays the layout with the live heartbeat (`POST /_fedi3/live/layout`, `screen` in `/_fedi3/live/start`).
 - Fix lives that could not be ended: the "End" button and the back gesture asked for confirmation and then stayed on the live screen, so the broadcast and its announcement never stopped.
+- Android 14+: sharing the screen in a live or a call no longer closes the app. The app asks for capture consent, waits until the mediaProjection foreground service runs, and only then starts the capture.
+- Bottom sheets (go live, reactions, emoji, filters, chat attachments and others) and the reel caption and buttons stay above the Android navigation bar on edge-to-edge devices.
+- Story and reel editor: large preview, Gallery and Record side by side and a single Publish button at the top. Compose no longer repeats the Emoji button, hides the drop zone on phones, shows "Sensitive media" only with attachments and labels the visibility button; the desktop right column no longer duplicates "What's happening".
+- The stories and reels screen no longer shows an error when opened.
 - Busy mode: while a call, live, story, reel or the story/reel composer is open, chat, update and announcement banners are not shown (sounds still play and unread counters still grow), any banner already on screen is cleared, and an online user is published as busy until the screen closes.
 - Chat, update and announcement banners disappear on their own again: a SnackBar with an action button persisted until tapped.
 - Live announcements no longer appear in the feed as an unsupported item; they belong to the stories tray.
