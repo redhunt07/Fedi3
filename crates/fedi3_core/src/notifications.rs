@@ -50,7 +50,12 @@ pub(crate) fn record(state: &ApState, activity: &Value, historical: bool) -> Res
     )? > 0;
     tx.execute("INSERT OR IGNORE INTO inbox_items(activity_id,created_at_ms,actor_id,type,activity_json) VALUES(?1,?2,?3,?4,?5)",params![id,ts,actor,kind,raw])?;
     if added {
-        alert(&tx, &id, ts, !historical)?;
+        let muted: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM muted_actors WHERE actor_id=?1)",
+            [actor.unwrap_or("").trim_end_matches('/')],
+            |r| r.get(0),
+        )?;
+        alert(&tx, &id, ts, !historical && !muted)?;
     }
     tx.commit()?;
     if added {

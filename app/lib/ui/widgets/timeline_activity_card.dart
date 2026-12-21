@@ -11,6 +11,7 @@ import '../../core/core_api.dart';
 import '../../l10n/l10n_ext.dart';
 import '../../model/note_models.dart';
 import '../../state/app_state.dart';
+import '../../state/moderation_store.dart';
 import 'note_card.dart';
 
 class TimelineActivityCard extends StatefulWidget {
@@ -19,11 +20,15 @@ class TimelineActivityCard extends StatefulWidget {
     required this.appState,
     required this.activity,
     this.elevated = false,
+    this.showHidden = false,
   });
 
   final AppState appState;
   final Map<String, dynamic> activity;
   final bool elevated;
+
+  /// Show the posts of a muted or blocked account: its own profile does.
+  final bool showHidden;
 
   @override
   State<TimelineActivityCard> createState() => _TimelineActivityCardState();
@@ -74,7 +79,24 @@ class _TimelineActivityCardState extends State<TimelineActivityCard> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => widget.showHidden
+      ? _card(context)
+      : ListenableBuilder(
+          listenable: ModerationStore.instance,
+          builder: (context, _) =>
+              _hidden ? const SizedBox.shrink() : _card(context),
+        );
+
+  bool get _hidden {
+    final a = _activity ?? widget.activity;
+    final store = ModerationStore.instance;
+    final object = a['object'];
+    return [a['actor'], if (object is Map) object['attributedTo']]
+        .whereType<String>()
+        .any(store.hides);
+  }
+
+  Widget _card(BuildContext context) {
     final a = _activity ?? widget.activity;
     final item = TimelineItem.tryFromActivity(a);
 

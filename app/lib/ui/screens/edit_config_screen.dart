@@ -66,8 +66,7 @@ class _EditConfigScreenState extends State<EditConfigScreen> {
     _webrtcEnable = cfg.webrtcEnable;
     _conferenceEnable = cfg.conferenceEnable;
     _postDeliveryMode = cfg.postDeliveryMode;
-    _seedRelayOptions(cfg.publicBaseUrl);
-    _autofillNetworkingDefaults(force: false);
+    _seedRelayOptions(cfg.publicBaseUrl, cfg.relayWs);
   }
 
   @override
@@ -272,14 +271,15 @@ class _EditConfigScreenState extends State<EditConfigScreen> {
     );
   }
 
-  void _seedRelayOptions(String current) {
+  /// Opening the page changes nothing: a relay or a TURN server set by hand
+  /// stays until the user picks another one.
+  void _seedRelayOptions(String current, String relayWs) {
     final set = <String>{};
-    final currentOpt = _relayOptionFromUrl(current);
+    final currentOpt = _relayOptionFromUrl(current, wsUrl: relayWs);
     if (currentOpt != null) {
       _relayOptions.add(currentOpt);
       set.add(currentOpt.publicUrl);
       _selectedRelay = currentOpt;
-      _applyRelayOption(currentOpt);
     }
     _loadDirectoryOptions(set);
   }
@@ -314,14 +314,17 @@ class _EditConfigScreenState extends State<EditConfigScreen> {
       }
       if (!mounted) return;
       setState(() {
+        // The account lives on its relay: a faster one is only offered.
+        final current = _selectedRelay;
+        final listed =
+            found.where((r) => r.publicUrl == current?.publicUrl).firstOrNull;
         _relayOptions
           ..clear()
-          ..addAll(found);
-        final reachable = found.where((r) => r.latencyMs != null).toList();
-        _selectedRelay = reachable.isNotEmpty ? reachable.first : found.first;
-        if (reachable.isNotEmpty) {
-          _applyRelayOption(_selectedRelay!);
-        }
+          ..addAll([
+            if (current != null && listed == null) current,
+            ...found,
+          ]);
+        _selectedRelay = listed ?? current;
       });
     } catch (e) {
       if (!mounted) return;
@@ -364,7 +367,7 @@ class _EditConfigScreenState extends State<EditConfigScreen> {
     _autofillNetworkingDefaults(force: true);
   }
 
-  _RelayOption? _relayOptionFromUrl(String url) {
+  _RelayOption? _relayOptionFromUrl(String url, {String? wsUrl}) {
     final uri = Uri.tryParse(url);
     if (uri == null || uri.host.isEmpty) return null;
     final scheme = uri.scheme.isEmpty ? 'https' : uri.scheme;
@@ -374,7 +377,7 @@ class _EditConfigScreenState extends State<EditConfigScreen> {
         .trim()
         .replaceAll(RegExp(r'/$'), '');
     final wsScheme = scheme == 'https' ? 'wss' : 'ws';
-    final wsUrl = uri
+    final derivedWs = uri
         .replace(scheme: wsScheme)
         .toString()
         .trim()
@@ -382,7 +385,7 @@ class _EditConfigScreenState extends State<EditConfigScreen> {
     final domain = uri.host;
     return _RelayOption(
       publicUrl: publicUrl,
-      wsUrl: wsUrl,
+      wsUrl: (wsUrl ?? '').trim().isEmpty ? derivedWs : wsUrl!.trim(),
       domain: domain,
       label: uri.host,
     );
@@ -406,7 +409,7 @@ class _EditConfigScreenState extends State<EditConfigScreen> {
       );
       return;
     }
-    final cfg = CoreConfig(
+    final cfg = widget.appState.config!.copyWith(
       username: _username.text.trim(),
       domain: _domain.text.trim(),
       publicBaseUrl: _publicBaseUrl.text.trim(),
@@ -415,9 +418,6 @@ class _EditConfigScreenState extends State<EditConfigScreen> {
       bind: _bind.text.trim(),
       internalToken: _internalToken.text.trim(),
       p2pEnable: _p2pEnable,
-      p2pBootstrap: widget.appState.config!.p2pBootstrap,
-      p2pPublicDiscovery: widget.appState.config!.p2pPublicDiscovery,
-      p2pPeerExchange: widget.appState.config!.p2pPeerExchange,
       p2pRelayReserve: _p2pRelayReserve.text
           .split('\n')
           .map((s) => s.trim())
@@ -436,23 +436,7 @@ class _EditConfigScreenState extends State<EditConfigScreen> {
       webrtcIceCredential: _webrtcIceCredential.text.trim().isEmpty
           ? null
           : _webrtcIceCredential.text.trim(),
-      apRelays: widget.appState.config?.apRelays ?? const [],
-      displayName: widget.appState.config?.displayName ?? '',
-      summary: widget.appState.config?.summary ?? '',
-      iconUrl: widget.appState.config?.iconUrl ?? '',
-      iconMediaType: widget.appState.config?.iconMediaType ?? '',
-      imageUrl: widget.appState.config?.imageUrl ?? '',
-      imageMediaType: widget.appState.config?.imageMediaType ?? '',
-      profileFields: widget.appState.config?.profileFields ?? const [],
-      manuallyApprovesFollowers:
-          widget.appState.config?.manuallyApprovesFollowers ?? false,
-      blockedDomains: widget.appState.config?.blockedDomains ?? const [],
-      blockedActors: widget.appState.config?.blockedActors ?? const [],
       postDeliveryMode: _postDeliveryMode,
-      p2pCacheTtlSecs: widget.appState.config?.p2pCacheTtlSecs,
-      previousPublicBaseUrl: widget.appState.config?.previousPublicBaseUrl,
-      previousRelayToken: widget.appState.config?.previousRelayToken,
-      anchorActorUrl: widget.appState.config?.anchorActorUrl,
     );
 
     try {

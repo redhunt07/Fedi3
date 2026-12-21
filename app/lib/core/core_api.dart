@@ -1301,6 +1301,58 @@ class CoreApi {
     );
   }
 
+  Future<({List<String> actors, List<String> domains})> fetchBlocks() async {
+    final resp = await _request(
+      method: 'GET',
+      uri: _internal('/_fedi3/blocks', {'limit': '200'}),
+      headers: _internalHeaders,
+    );
+    final json = _decodeMap(resp, 'blocks');
+    return (
+      actors: _strings(json['actors']),
+      domains: _strings(json['domains']),
+    );
+  }
+
+  Future<List<String>> fetchMutes() async {
+    final resp = await _request(
+      method: 'GET',
+      uri: _internal('/_fedi3/mutes'),
+      headers: _internalHeaders,
+    );
+    return _strings(_decodeMap(resp, 'mutes')['actors']);
+  }
+
+  static List<String> _strings(Object? raw) =>
+      raw is List ? raw.whereType<String>().toList() : const [];
+
+  Future<void> _postModeration(String path, Map<String, Object> body) =>
+      _request(
+        method: 'POST',
+        uri: _internal(path),
+        headers: _jsonHeaders,
+        body: jsonEncode(body),
+        anySuccess: true,
+      );
+
+  Future<void> setBlocked(String actor, bool blocked) =>
+      _postModeration('/_fedi3/blocks', {'actor': actor, 'blocked': blocked});
+
+  Future<void> setDomainBlocked(String domain, bool blocked) =>
+      _postModeration('/_fedi3/blocks', {'domain': domain, 'blocked': blocked});
+
+  Future<void> setMuted(String actor, bool muted) =>
+      _postModeration('/_fedi3/mutes', {'actor': actor, 'muted': muted});
+
+  /// Reports an account, and possibly some of its posts, to the administrators.
+  Future<void> report({
+    required String actor,
+    List<String> objects = const [],
+    String comment = '',
+  }) =>
+      _postModeration('/_fedi3/report',
+          {'actor': actor, 'objects': objects, 'comment': comment});
+
   Future<String> fetchFollowingStatus(String actorUrl) async {
     final actor =
         (await _resolveActorInput(actorUrl)).replaceAll(RegExp(r'/+$'), '');

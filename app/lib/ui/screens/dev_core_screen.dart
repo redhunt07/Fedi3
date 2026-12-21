@@ -95,9 +95,11 @@ class _DevCoreScreenState extends State<DevCoreScreen> {
       final base = cfg.localBaseUri;
       final uri = base.replace(path: '/_fedi3/migration/status');
       final r = await _getJson(uri, cfg.internalToken);
+      if (!mounted) return;
       setState(
           () => _migrationJson = const JsonEncoder.withIndent('  ').convert(r));
     } catch (e) {
+      if (!mounted) return;
       setState(() => _migrationJson = context.l10n.settingsErr(e.toString()));
     }
   }

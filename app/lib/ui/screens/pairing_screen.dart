@@ -35,6 +35,8 @@ class _PairingScreenState extends State<PairingScreen> {
   String? _code;
   String? _relayBase;
   Timer? _expiryTimer;
+  Timer? _scanPoll;
+  bool _scanned = false;
   bool _busy = false;
   bool _ready = false;
   String? _error;
@@ -52,6 +54,7 @@ class _PairingScreenState extends State<PairingScreen> {
   @override
   void dispose() {
     _expiryTimer?.cancel();
+    _scanPoll?.cancel();
     super.dispose();
   }
 
@@ -94,6 +97,7 @@ class _PairingScreenState extends State<PairingScreen> {
       return;
     }
     _expiryTimer?.cancel();
+    _scanPoll?.cancel();
     _generation++;
     final generation = _generation;
     final code = _randomCode();
@@ -101,6 +105,7 @@ class _PairingScreenState extends State<PairingScreen> {
       _code = code;
       _relayBase = relayBase;
       _ready = false;
+      _scanned = false;
       _busy = true;
       _error = null;
       _status = context.l10n.pairingPreparing;
@@ -110,6 +115,7 @@ class _PairingScreenState extends State<PairingScreen> {
       setState(() {
         _ready = false;
         _status = null;
+        _scanPoll?.cancel();
         _error = context.l10n.pairingExpired;
       });
     });
@@ -166,6 +172,7 @@ class _PairingScreenState extends State<PairingScreen> {
         _busy = false;
         _status = context.l10n.pairingWaiting;
       });
+      _watchScan(relayBase, code);
     } catch (e) {
       if (!mounted || generation != _generation) return;
       setState(() {
@@ -177,6 +184,32 @@ class _PairingScreenState extends State<PairingScreen> {
             : context.l10n.pairingError(e.toString());
       });
     }
+  }
+
+  /// The other device does the rest by itself: say so as soon as it has
+  /// scanned, instead of showing a QR that waits forever.
+  void _watchScan(String relayBase, String code) {
+    var asking = false;
+    _scanPoll = Timer.periodic(const Duration(seconds: 3), (timer) async {
+      if (asking) return;
+      asking = true;
+      try {
+        final scanned =
+            await IdentitySync.pairingScanned(relayBase: relayBase, code: code);
+        if (!mounted || !scanned || !timer.isActive) return;
+        timer.cancel();
+        _expiryTimer?.cancel();
+        setState(() {
+          _scanned = true;
+          _ready = false;
+          _status = null;
+        });
+      } catch (_) {
+        // The QR stays usable without this answer.
+      } finally {
+        asking = false;
+      }
+    });
   }
 
   void _cancel() {
@@ -203,7 +236,25 @@ class _PairingScreenState extends State<PairingScreen> {
                 style: TextStyle(color: scheme.onSurfaceVariant),
               ),
               const SizedBox(height: 18),
-              if (_ready && _code != null && _relayBase != null)
+              if (_scanned) ...[
+                const Icon(Icons.check_circle_rounded,
+                    size: 72, color: Color(0xFF3DDC97)),
+                const SizedBox(height: 14),
+                Text(
+                  context.l10n.pairingScanned,
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context)
+                      .textTheme
+                      .titleMedium
+                      ?.copyWith(fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  context.l10n.pairingScannedHint,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: scheme.onSurfaceVariant),
+                ),
+              ] else if (_ready && _code != null && _relayBase != null)
                 Center(
                   child: Container(
                     padding: const EdgeInsets.all(12),
@@ -288,8 +339,10 @@ class _PairingScreenState extends State<PairingScreen> {
               const SizedBox(height: 8),
               OutlinedButton.icon(
                 onPressed: _cancel,
-                icon: const Icon(Icons.close_rounded),
-                label: Text(context.l10n.cancel),
+                icon:
+                    Icon(_scanned ? Icons.check_rounded : Icons.close_rounded),
+                label:
+                    Text(_scanned ? context.l10n.close : context.l10n.cancel),
               ),
             ],
           ),

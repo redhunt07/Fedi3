@@ -72,7 +72,8 @@ Moderation is applied **on the relay, before the core**:
 - relay-wide blocklist managed by the admin (`/admin/blocks`, types `actor` and `domain`, with optional expiry);
 - per-user blocklist sent by the core with the relay token (`PUT /_fedi3/relay/user_blocks/<user>`, header `X-Fedi3-Relay-Token`);
 - application on the shared `/inbox` and on `/users/<user>/inbox`: a blocked sender receives `202` and is neither forwarded nor put in spool;
-- the core synchronizes its blocklist to the relay at startup and on every change (`/_fedi3/blocks`).
+- the core synchronizes its blocklist to the relay at startup and on every change (`/_fedi3/blocks`);
+- users report accounts to the relay administrators (`POST /_fedi3/relay/reports/<user>`), who review them in the app under relay administration (`/admin/reports`).
 
 Why it matters: for the fediverse the relay is **a single instance** with many users. Blocking an entire relay is costly; with per-user blocklists and small, plural relays, a block hits a narrow group.
 

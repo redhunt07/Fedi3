@@ -127,7 +127,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get navRelays => 'Relay';
 
   @override
-  String get navSettings => 'Configurazioni';
+  String get navSettings => 'Impostazioni';
 
   @override
   String get save => 'Salva';
@@ -1273,7 +1273,7 @@ class AppLocalizationsIt extends AppLocalizations {
   }
 
   @override
-  String get settingsTitle => 'Configurazioni';
+  String get settingsTitle => 'Impostazioni';
 
   @override
   String get settingsCore => 'Core';
@@ -1312,19 +1312,16 @@ class AppLocalizationsIt extends AppLocalizations {
   String get settingsActorUrlLabel => 'Actor URL (https://...)';
 
   @override
-  String get settingsFollow => 'Follow';
+  String get settingsFollow => 'Segui';
 
   @override
-  String get settingsUnfollow => 'Unfollow';
+  String get settingsUnfollow => 'Non seguire più';
 
   @override
-  String get settingsAdvancedDev => 'Avanzate (dev)';
+  String get settingsAdvancedDev => 'Avanzate';
 
   @override
   String get settingsAdvancedDevHint => 'Start/Stop + status migrazione';
-
-  @override
-  String get settingsResetApp => 'Reset app (cancella config)';
 
   @override
   String get profileEditTitle => 'Profilo';
@@ -1409,7 +1406,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get privacyTitle => 'Privacy';
 
   @override
-  String get privacyHint => 'Impostazioni privacy account';
+  String get privacyHint => 'Chi può seguirti';
 
   @override
   String get privacyLockedAccount =>
@@ -1462,7 +1459,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get securityTitle => 'Sicurezza';
 
   @override
-  String get securityHint => 'Token e endpoint interni';
+  String get securityHint => 'Notifiche, chiave di recupero e token';
 
   @override
   String get securityInternalToken => 'Token interno';
@@ -1482,30 +1479,15 @@ class AppLocalizationsIt extends AppLocalizations {
   String get moderationTitle => 'Moderazione';
 
   @override
-  String get moderationHintTitle => 'Liste di blocco e policy';
+  String get moderationHintTitle =>
+      'Account bloccati, silenziati e server bloccati';
 
   @override
-  String get moderationBlockedDomains => 'Domini bloccati';
+  String get networkingTitle => 'Rete';
 
   @override
-  String get moderationBlockedDomainsHint =>
-      'Uno per riga (example.com o *.example.com)';
-
-  @override
-  String get moderationBlockedActors => 'Actor bloccati';
-
-  @override
-  String get moderationBlockedActorsHint => 'Un URL actor per riga';
-
-  @override
-  String get moderationHint =>
-      'I blocchi si applicano a interazioni in ingresso e in uscita.';
-
-  @override
-  String get networkingTitle => 'Networking';
-
-  @override
-  String get networkingHintTitle => 'Relay, P2P e AP relays';
+  String get networkingHintTitle =>
+      'Relay e collegamenti diretti tra dispositivi';
 
   @override
   String get networkingRelay => 'Relay public base URL';
@@ -2555,14 +2537,14 @@ class AppLocalizationsIt extends AppLocalizations {
       'L\'indirizzo di bind deve essere host:porta (es. 127.0.0.1:8788).';
 
   @override
-  String get settingsFollowRequests => 'Richieste di follow';
+  String get settingsFollowRequests => 'Richieste di seguirti';
 
   @override
   String get settingsFollowRequestsHint =>
       'Approva o rifiuta chi vuole seguire questo account bloccato.';
 
   @override
-  String get followRequestsTitle => 'Richieste di follow';
+  String get followRequestsTitle => 'Richieste di seguirti';
 
   @override
   String get followRequestsEmpty => 'Nessuna richiesta in attesa.';
@@ -2975,9 +2957,6 @@ class AppLocalizationsIt extends AppLocalizations {
   String get liveConnecting => 'Connessione…';
 
   @override
-  String get liveEnded => 'La diretta è terminata.';
-
-  @override
   String get liveFull =>
       'La diretta ha raggiunto il numero massimo di spettatori.';
 
@@ -3171,4 +3150,237 @@ class AppLocalizationsIt extends AppLocalizations {
   String liveReplayPart(int part, int parts) {
     return 'Replica della diretta · parte $part di $parts';
   }
+
+  @override
+  String get undo => 'Annulla';
+
+  @override
+  String accountMute(String name) {
+    return 'Silenzia $name';
+  }
+
+  @override
+  String accountUnmute(String name) {
+    return 'Riattiva $name';
+  }
+
+  @override
+  String accountBlock(String name) {
+    return 'Blocca $name';
+  }
+
+  @override
+  String accountUnblock(String name) {
+    return 'Sblocca $name';
+  }
+
+  @override
+  String get accountReport => 'Segnala';
+
+  @override
+  String accountMutedDone(String name) {
+    return '$name è silenziato. Non vedrai più i suoi post.';
+  }
+
+  @override
+  String accountUnmutedDone(String name) {
+    return '$name non è più silenziato.';
+  }
+
+  @override
+  String accountBlockedDone(String name) {
+    return '$name è bloccato.';
+  }
+
+  @override
+  String accountUnblockedDone(String name) {
+    return '$name non è più bloccato.';
+  }
+
+  @override
+  String accountBlockConfirm(String name) {
+    return 'Bloccare $name?';
+  }
+
+  @override
+  String get accountBlockHint =>
+      'Non potrà seguirti, scriverti o chiamarti, e non vedrai i suoi post. Se vi seguite, smetterete di seguirvi. Non riceverà alcun avviso.';
+
+  @override
+  String get accountBlockAction => 'Blocca';
+
+  @override
+  String get accountUnblockAction => 'Sblocca';
+
+  @override
+  String get accountUnmuteAction => 'Riattiva';
+
+  @override
+  String get accountBlockedNotice => 'Hai bloccato questo account.';
+
+  @override
+  String get accountMutedNotice =>
+      'Hai silenziato questo account. I suoi post non compaiono nei tuoi feed.';
+
+  @override
+  String reportTitle(String name) {
+    return 'Segnala $name';
+  }
+
+  @override
+  String get reportHint =>
+      'La segnalazione arriva agli amministratori. L\'app non avvisa la persona segnalata.';
+
+  @override
+  String get reportReasonSpam => 'Spam o truffa';
+
+  @override
+  String get reportReasonHarassment => 'Molestie o odio';
+
+  @override
+  String get reportReasonViolence => 'Violenza o minacce';
+
+  @override
+  String get reportReasonNudity => 'Nudità o contenuti sessuali';
+
+  @override
+  String get reportReasonFalse => 'Informazioni false o identità rubata';
+
+  @override
+  String get reportReasonOther => 'Altro';
+
+  @override
+  String get reportDetailsHint => 'Aggiungi dettagli (facoltativo)';
+
+  @override
+  String get reportAlsoBlock => 'Blocca anche questo account';
+
+  @override
+  String get reportSend => 'Invia segnalazione';
+
+  @override
+  String get reportSent => 'Segnalazione inviata. Grazie.';
+
+  @override
+  String get moderationBlockedAccounts => 'Account bloccati';
+
+  @override
+  String get moderationMutedAccounts => 'Account silenziati';
+
+  @override
+  String get moderationBlockedServers => 'Server bloccati';
+
+  @override
+  String get moderationNoBlockedAccounts =>
+      'Nessun account bloccato. Per bloccare qualcuno apri il menu di un post o di un profilo.';
+
+  @override
+  String get moderationNoMutedAccounts => 'Nessun account silenziato.';
+
+  @override
+  String get moderationNoBlockedServers => 'Nessun server bloccato.';
+
+  @override
+  String get moderationAddServer => 'Blocca un server';
+
+  @override
+  String get moderationAddServerHint =>
+      'Non riceverai più nulla da questo server. Usa *.example.com per includere i sottodomini.';
+
+  @override
+  String get moderationServerField =>
+      'Nome del server, per esempio example.com';
+
+  @override
+  String get moderationIntro =>
+      'Gli account bloccati non possono contattarti. Quelli silenziati sì, ma non vedi i loro post né i loro avvisi.';
+
+  @override
+  String get moderationCoreStopped => 'Vai online per gestire i blocchi.';
+
+  @override
+  String get liveEndedViewer => 'Diretta terminata';
+
+  @override
+  String liveEndedBy(String name) {
+    return 'La diretta di $name è terminata.';
+  }
+
+  @override
+  String get liveEndedClose => 'Chiudi';
+
+  @override
+  String get liveUnavailable => 'Diretta non disponibile';
+
+  @override
+  String get resetAppTitle => 'Rimuovere l\'account da questo dispositivo?';
+
+  @override
+  String resetAppHint(String handle) {
+    return 'Esci da $handle su questo dispositivo. Per rientrare serve la chiave di recupero o un altro dispositivo collegato: il solo backup delle impostazioni non basta.';
+  }
+
+  @override
+  String get resetAppBackup => 'Vedi la chiave di recupero';
+
+  @override
+  String get resetAppAction => 'Rimuovi account';
+
+  @override
+  String get settingsLogout => 'Rimuovi l\'account da questo dispositivo';
+
+  @override
+  String get settingsLogoutHint => 'Salva prima la chiave di recupero';
+
+  @override
+  String get settingsServerConfig => 'Server e connessione';
+
+  @override
+  String get settingsDevicesSection => 'Dispositivi e sincronizzazione';
+
+  @override
+  String get pairingScanned => 'Codice letto';
+
+  @override
+  String get pairingScannedHint =>
+      'L\'altro dispositivo sta entrando nel tuo account e copiando le chat. Puoi chiudere questa pagina.';
+
+  @override
+  String get relayAdminReports => 'Segnalazioni';
+
+  @override
+  String get relayAdminBlocks => 'Blocchi';
+
+  @override
+  String get relayReportsNone => 'Nessuna segnalazione da esaminare.';
+
+  @override
+  String get relayReportsNoneClosed => 'Nessuna segnalazione gestita.';
+
+  @override
+  String get relayReportsOpen => 'Da esaminare';
+
+  @override
+  String get relayReportsClosed => 'Gestite';
+
+  @override
+  String relayReportBy(String user, String time) {
+    return 'Segnalato da $user, $time';
+  }
+
+  @override
+  String get relayReportBlock => 'Blocca su questo relay';
+
+  @override
+  String get relayReportClose => 'Segna come gestita';
+
+  @override
+  String get relayBlocksNone => 'Nessun blocco su questo relay.';
+
+  @override
+  String get relayBlocksHint =>
+      'Nessuno su questo relay riceve nulla da questi account e server.';
+
+  @override
+  String get relayBlocksField => 'Nome del server o indirizzo del profilo';
 }

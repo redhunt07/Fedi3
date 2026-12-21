@@ -302,7 +302,8 @@ class GlassPanel extends StatelessWidget {
                 ),
               ],
       ),
-      child: child,
+      // List tiles and buttons inside draw their ripples on this surface.
+      child: Material(type: MaterialType.transparency, child: child),
     );
     if (onTap == null && onLongPress == null) return content;
     return Material(

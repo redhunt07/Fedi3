@@ -105,6 +105,9 @@ durante l'accesso manuale e avvia il core con le chiavi trasferite.
 - `GET /_fedi3/pair/:code`: restituisce il pacchetto sigillato senza
   autenticazione (il codice è un segreto di 128 bit) oppure `404`/`410` se
   manca/scaduto.
+- `GET /_fedi3/pair/:code/status`: `{"scanned": true}` dopo che un altro
+  dispositivo ha letto il pacchetto. Chi mostra il QR lo usa per confermare la
+  lettura.
 
 Il client già autenticato mostra un codice QR contenente
 `fedi3://pair?relay=<relay-base>&code=<code>`. Prima di mostrarlo esporta il

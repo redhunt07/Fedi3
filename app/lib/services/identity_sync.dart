@@ -447,6 +447,21 @@ class IdentitySync {
     return _decode(resp, 'pairing fetch');
   }
 
+  /// GET /_fedi3/pair/:code/status: whether another device has read the
+  /// package. An older relay does not know the route and gives false.
+  static Future<bool> pairingScanned({
+    required String relayBase,
+    required String code,
+    http.Client? client,
+  }) async {
+    final uri = _pairUri(relayBase, await pairingId(code));
+    final resp = await (client ?? CoreHttp.client)
+        .get(uri.replace(path: '${uri.path}/status'))
+        .timeout(CoreHttp.totalTimeout);
+    if (resp.statusCode != 200) return false;
+    return (await _decode(resp, 'pairing status'))['scanned'] == true;
+  }
+
   /// PUT /_fedi3/pair/:code?user=:user. The relay replies with 204.
   static Future<void> uploadPairingPackage({
     required String relayBase,

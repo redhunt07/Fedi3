@@ -5,8 +5,9 @@
 
 use crate::crypto_envelope::encrypt_relay_http_request_body;
 use crate::delivery::build_signed_post_relay_http_request;
-use crate::delivery::Delivery;
+use crate::delivery::{ActorInfo, Delivery};
 use anyhow::{Context, Result};
+use futures_util::stream::{self, StreamExt as _};
 use rand::{rngs::OsRng, RngCore};
 use rusqlite::{params, Connection};
 use std::{
@@ -17,6 +18,13 @@ use std::{
 };
 use tokio::sync::{watch, Notify};
 use tracing::{info, warn};
+
+/// Destinations served at the same time.
+const MAX_PARALLEL_DELIVERIES: usize = 8;
+/// Attempts for a request the remote server refuses with a client error.
+const MAX_REFUSED_ATTEMPTS: u32 = 10;
+/// Resends of an activity whose recipient never acknowledges it.
+const MAX_RECEIPT_ATTEMPTS: u32 = 10;
 
 #[derive(Clone)]
 pub struct DeliveryQueue {
@@ -37,7 +45,7 @@ pub struct QueueSettings {
 impl Default for QueueSettings {
     fn default() -> Self {
         Self {
-            max_attempts: 10,
+            max_attempts: 30,
             base_backoff_secs: 5,
             max_backoff_secs: 3600,
             post_delivery_mode: PostDeliveryMode::P2pRelay,
@@ -194,7 +202,8 @@ impl DeliveryQueue {
             // Jobs waiting for a receipt must also reach max_attempts instead of being retried forever.
             let mut live = Vec::with_capacity(jobs.len());
             for job in jobs.drain(..) {
-                if job.status == 3 && job.attempt >= settings.max_attempts {
+                if job.status == 3 && job.attempt >= settings.max_attempts.min(MAX_RECEIPT_ATTEMPTS)
+                {
                     let _ = self
                         .mark_dead(&job.id, "receipt never received (max attempts)")
                         .await;
@@ -213,155 +222,154 @@ impl DeliveryQueue {
             }
 
             // Dedup deliveries to sharedInbox by grouping on resolved inbox URL.
-            let mut actor_cache: HashMap<String, crate::delivery::ActorInfo> = HashMap::new();
-            let mut groups: HashMap<(String, String, String), Vec<Job>> = HashMap::new();
-            let mut passthrough = Vec::<Job>::new();
-
-            for job in jobs {
-                if *shutdown.borrow() {
-                    break;
-                }
-
-                // Keep P2P-capable jobs as-is: no sharedInbox concern and may use mailbox fallback.
-                if !job.target.contains("/inbox") {
-                    match resolve_actor_cached(
-                        &delivery,
-                        &private_key_pem,
-                        job.key_id.as_deref().unwrap_or(&key_id),
-                        &job.target,
-                        &mut actor_cache,
-                    )
-                    .await
-                    {
-                        Ok(info) if info.p2p_peer_id.is_some() => {
-                            passthrough.push(job);
-                            continue;
-                        }
-                        Ok(_) => {
-                            // Actor resolved but no P2P peer, fall through to HTTP delivery
-                        }
-                        Err(e) => {
-                            if crate::delivery::permanent_failure(&e) {
-                                let _ =
-                                    self.mark_dead(&job.id, "peer deleted or unreachable").await;
-                                continue;
-                            } else {
-                                // Transient resolution failure: reschedule with backoff instead of
-                                // hammering the remote every 2s tick (and eventually dead-letter).
-                                let attempt_no = job.attempt.saturating_add(1);
-                                if attempt_no >= settings.max_attempts {
-                                    let _ = self
-                                        .mark_dead(&job.id, &format!("actor resolve failed: {e:#}"))
-                                        .await;
-                                } else {
-                                    let delay = next_backoff(
-                                        attempt_no,
-                                        settings.base_backoff_secs,
-                                        settings.max_backoff_secs,
-                                    );
-                                    let _ = self
-                                        .reschedule(
-                                            &job.id,
-                                            attempt_no,
-                                            delay,
-                                            &format!("resolve: {e:#}"),
-                                        )
-                                        .await;
-                                }
-                                continue;
-                            }
-                        }
-                    }
-                }
-
-                let effective_key_id = job.key_id.as_deref().unwrap_or(&key_id).to_string();
-                let inbox_url = if job.target.contains("/inbox") {
-                    job.target.clone()
-                } else {
-                    match resolve_actor_cached(
-                        &delivery,
-                        &private_key_pem,
-                        &effective_key_id,
-                        &job.target,
-                        &mut actor_cache,
-                    )
-                    .await
-                    {
-                        Ok(info) => info.inbox,
-                        Err(e) => {
-                            if crate::delivery::permanent_failure(&e) {
-                                let _ =
-                                    self.mark_dead(&job.id, "peer deleted or unreachable").await;
-                                continue;
-                            } else {
-                                warn!("delivery resolve error: {e:#}");
-                                let attempt_no = job.attempt.saturating_add(1);
-                                if attempt_no >= settings.max_attempts {
-                                    let _ = self
-                                        .mark_dead(&job.id, &format!("actor resolve failed: {e:#}"))
-                                        .await;
-                                } else {
-                                    let delay = next_backoff(
-                                        attempt_no,
-                                        settings.base_backoff_secs,
-                                        settings.max_backoff_secs,
-                                    );
-                                    let _ = self
-                                        .reschedule(
-                                            &job.id,
-                                            attempt_no,
-                                            delay,
-                                            &format!("resolve: {e:#}"),
-                                        )
-                                        .await;
-                                }
-                                continue;
-                            }
-                        }
-                    }
-                };
-
-                let body_hash = short_body_hash(&job.activity_json);
-                groups
-                    .entry((effective_key_id, inbox_url, body_hash))
-                    .or_default()
-                    .push(job);
-            }
-
-            // Process grouped HTTP jobs first.
-            for ((effective_key_id, inbox_url, _), jobs) in groups {
-                if *shutdown.borrow() {
-                    break;
-                }
-                if let Err(e) = self
-                    .process_group_http(
-                        &delivery,
-                        &private_key_pem,
-                        &effective_key_id,
-                        &settings,
-                        &inbox_url,
-                        jobs,
-                    )
-                    .await
-                {
-                    warn!("delivery group error: {e:#}");
-                }
-            }
-
-            // Then process passthrough jobs with the full P2P pipeline.
-            for job in passthrough {
-                if *shutdown.borrow() {
-                    break;
-                }
-                let res = self
-                    .process_one(&delivery, &private_key_pem, &key_id, &settings, job)
-                    .await;
-                if let Err(e) = res {
-                    warn!("delivery job error: {e:#}");
-                }
+            // One slow or unreachable server must not hold back everybody else, so
+            // the batch runs concurrently. A stop request drops it: the jobs keep
+            // their state in the database and receivers dedupe by activity id.
+            tokio::select! {
+                _ = self.process_batch(&delivery, &private_key_pem, &key_id, &settings, jobs) => {}
+                _ = stop_requested(&mut shutdown) => {}
             }
         }
         Ok(())
+    }
+
+    async fn process_batch(
+        &self,
+        delivery: &Delivery,
+        private_key_pem: &str,
+        key_id: &str,
+        settings: &QueueSettings,
+        jobs: Vec<Job>,
+    ) {
+        // Resolve each distinct actor once, a few at a time.
+        let mut lookups: Vec<(String, String)> = Vec::new();
+        for job in jobs.iter().filter(|j| !j.target.contains("/inbox")) {
+            let lookup = (job.effective_key_id(key_id), job.target.clone());
+            if !lookups.contains(&lookup) {
+                lookups.push(lookup);
+            }
+        }
+        let resolved: HashMap<(String, String), Result<ActorInfo>> = stream::iter(lookups)
+            .map(|lookup| async move {
+                let info = resolve_actor(delivery, private_key_pem, &lookup.0, &lookup.1).await;
+                (lookup, info)
+            })
+            .buffer_unordered(MAX_PARALLEL_DELIVERIES)
+            .collect()
+            .await;
+
+        // Activities for the same destination stay in order (an Undo must not
+        // overtake its Follow); different destinations are independent. HTTP jobs
+        // with the same body and sharedInbox collapse into one request.
+        let mut order: Vec<(String, String)> = Vec::new();
+        let mut lanes: HashMap<(String, String), Vec<Work>> = HashMap::new();
+        for job in jobs {
+            let effective_key_id = job.effective_key_id(key_id);
+            let (lane, p2p) = if job.target.contains("/inbox") {
+                (job.target.clone(), false)
+            } else {
+                match resolved.get(&(effective_key_id.clone(), job.target.clone())) {
+                    // Keep P2P-capable jobs as-is: no sharedInbox concern and
+                    // may use the mailbox fallback.
+                    Some(Ok(info)) if info.p2p_peer_id.is_some() => (job.target.clone(), true),
+                    Some(Ok(info)) => (info.inbox.clone(), false),
+                    Some(Err(e)) => {
+                        self.record_failure(&job, settings, "actor resolve failed", e)
+                            .await;
+                        continue;
+                    }
+                    None => continue,
+                }
+            };
+            let key = (effective_key_id, lane);
+            let works = lanes.entry(key.clone()).or_insert_with(|| {
+                order.push(key);
+                Vec::new()
+            });
+            if p2p {
+                works.push(Work::Peer(job));
+                continue;
+            }
+            let same_body = works.iter_mut().find_map(|work| match work {
+                Work::Http(group) if group[0].activity_json == job.activity_json => Some(group),
+                _ => None,
+            });
+            match same_body {
+                Some(group) => group.push(job),
+                None => works.push(Work::Http(vec![job])),
+            }
+        }
+
+        let lanes: Vec<_> = order
+            .into_iter()
+            .filter_map(|key| lanes.remove(&key).map(|works| (key, works)))
+            .collect();
+        stream::iter(lanes)
+            .for_each_concurrent(
+                MAX_PARALLEL_DELIVERIES,
+                |((effective_key_id, lane), works)| async move {
+                    for work in works {
+                        match work {
+                            Work::Http(group) => {
+                                self.process_group_http(
+                                    delivery,
+                                    private_key_pem,
+                                    &effective_key_id,
+                                    settings,
+                                    &lane,
+                                    group,
+                                )
+                                .await
+                            }
+                            Work::Peer(job) => {
+                                let result = self
+                                    .process_one(
+                                        delivery,
+                                        private_key_pem,
+                                        key_id,
+                                        settings,
+                                        job.clone(),
+                                    )
+                                    .await;
+                                if let Err(e) = result {
+                                    // Without a new due time the job would be picked
+                                    // up again at once, in a tight loop.
+                                    warn!("delivery job error: {e:#}");
+                                    self.record_failure(&job, settings, "delivery failed", &e)
+                                        .await;
+                                }
+                            }
+                        }
+                    }
+                },
+            )
+            .await;
+    }
+
+    /// Schedules the next attempt after a failure, or gives up when the attempts are spent.
+    async fn record_failure(
+        &self,
+        job: &Job,
+        settings: &QueueSettings,
+        context: &str,
+        error: &anyhow::Error,
+    ) {
+        if context == "actor resolve failed" && crate::delivery::permanent_failure(error) {
+            let _ = self.mark_dead(&job.id, "peer deleted or unreachable").await;
+            return;
+        }
+        let attempt = job.attempt.saturating_add(1);
+        let message = format!("{context}: {error:#}");
+        let _ = if attempt >= attempt_limit(settings, error) {
+            self.mark_dead(&job.id, &message).await
+        } else {
+            let delay = next_backoff(
+                attempt,
+                settings.base_backoff_secs,
+                settings.max_backoff_secs,
+            );
+            self.reschedule(&job.id, attempt, delay, &message).await
+        };
     }
 
     async fn fetch_due_jobs(&self, limit: u32) -> Result<Vec<Job>> {
@@ -375,7 +383,7 @@ impl DeliveryQueue {
                     SELECT id, attempt, target, activity_json, key_id, activity_id, status
                     FROM delivery_jobs
                     WHERE status IN (0, 3) AND next_attempt_at_ms <= ?1
-                    ORDER BY next_attempt_at_ms ASC
+                    ORDER BY next_attempt_at_ms ASC, created_at_ms ASC, rowid ASC
                     LIMIT ?2
                     "#,
                 )?;
@@ -555,17 +563,8 @@ impl DeliveryQueue {
                 Ok(())
             }
             Err(e) => {
-                if attempt_no >= settings.max_attempts {
-                    self.mark_dead(&job.id, &format!("{e:#}")).await?;
-                    return Ok(());
-                }
-                let delay = next_backoff(
-                    attempt_no,
-                    settings.base_backoff_secs,
-                    settings.max_backoff_secs,
-                );
-                self.reschedule(&job.id, attempt_no, delay, &format!("{e:#}"))
-                    .await?;
+                self.record_failure(&job, settings, "relay/http delivery failed", &e)
+                    .await;
                 Ok(())
             }
         }
@@ -603,7 +602,7 @@ impl DeliveryQueue {
             move || -> Result<()> {
                 let conn = open_conn(&db_path)?;
                 conn.execute(
-                    "UPDATE delivery_jobs SET status = 3, attempt = ?2, next_attempt_at_ms = ?3, last_error = ?4 WHERE id = ?1",
+                    "UPDATE delivery_jobs SET status = 3, attempt = ?2, next_attempt_at_ms = ?3, last_error = ?4 WHERE id = ?1 AND status != 1",
                     params![id, attempt, next, note],
                 )?;
                 Ok(())
@@ -621,7 +620,7 @@ impl DeliveryQueue {
             move || -> Result<()> {
                 let conn = open_conn(&db_path)?;
                 conn.execute(
-                    "UPDATE delivery_jobs SET status = 2, last_error = ?2 WHERE id = ?1",
+                    "UPDATE delivery_jobs SET status = 2, last_error = ?2 WHERE id = ?1 AND status != 1",
                     params![id, err],
                 )?;
                 Ok(())
@@ -640,7 +639,7 @@ impl DeliveryQueue {
             move || -> Result<()> {
                 let conn = open_conn(&db_path)?;
                 conn.execute(
-                    "UPDATE delivery_jobs SET attempt = ?2, next_attempt_at_ms = ?3, last_error = ?4 WHERE id = ?1",
+                    "UPDATE delivery_jobs SET attempt = ?2, next_attempt_at_ms = ?3, last_error = ?4 WHERE id = ?1 AND status != 1",
                     params![id, attempt, next, err],
                 )?;
                 Ok(())
@@ -667,7 +666,7 @@ impl DeliveryQueue {
             move || -> Result<u64> {
                 let conn = open_conn(&db_path)?;
                 let changed = conn.execute(
-                    "UPDATE delivery_jobs SET status = 1, last_error = NULL WHERE status = 3 AND activity_id = ?1 AND (target = ?2 OR target = ?3)",
+                    "UPDATE delivery_jobs SET status = 1, last_error = NULL WHERE status IN (0, 3) AND activity_id = ?1 AND (target = ?2 OR target = ?3)",
                     params![activity_id, from_actor, from_inbox],
                 )?;
                 Ok(changed as u64)
@@ -746,77 +745,86 @@ impl DeliveryQueue {
         settings: &QueueSettings,
         inbox_url: &str,
         jobs: Vec<Job>,
-    ) -> Result<()> {
-        if jobs.is_empty() {
-            return Ok(());
-        }
-        let body = jobs[0].activity_json.clone();
+    ) {
+        let Some(first) = jobs.first() else {
+            return;
+        };
         match delivery
-            .deliver_json(private_key_pem, effective_key_id, inbox_url, &body)
+            .deliver_json(
+                private_key_pem,
+                effective_key_id,
+                inbox_url,
+                &first.activity_json,
+            )
             .await
         {
             Ok(()) => {
-                for j in jobs {
-                    let _ = self.mark_delivered(&j.id).await;
+                for job in &jobs {
+                    let _ = self.mark_delivered(&job.id).await;
                 }
-                Ok(())
             }
             Err(e) => {
-                for j in jobs {
-                    let attempt_no: u32 = j.attempt.saturating_add(1);
-                    if attempt_no >= settings.max_attempts {
-                        let _ = self.mark_dead(&j.id, &format!("{e:#}")).await;
-                        continue;
-                    }
-                    let delay = next_backoff(
-                        attempt_no,
-                        settings.base_backoff_secs,
-                        settings.max_backoff_secs,
-                    );
-                    let _ = self
-                        .reschedule(&j.id, attempt_no, delay, &format!("{e:#}"))
+                for job in &jobs {
+                    self.record_failure(job, settings, "http delivery failed", &e)
                         .await;
                 }
-                Ok(())
             }
         }
     }
 }
 
-async fn resolve_actor_cached(
+async fn resolve_actor(
     delivery: &Delivery,
     private_key_pem: &str,
     key_id: &str,
     actor_url: &str,
-    cache: &mut HashMap<String, crate::delivery::ActorInfo>,
-) -> Result<crate::delivery::ActorInfo> {
-    if let Some(v) = cache.get(actor_url).cloned() {
-        return Ok(v);
-    }
-    let info = match delivery
+) -> Result<ActorInfo> {
+    match delivery
         .resolve_actor_info_signed(private_key_pem, key_id, actor_url)
         .await
     {
-        Ok(v) => v,
-        Err(e) => {
+        Ok(info) => Ok(info),
+        // The server answered and said no: an unsigned retry cannot help.
+        Err(e)
             if crate::delivery::permanent_failure(&e)
-                || crate::delivery::remote_failure_status(&e) == Some(429)
-            {
-                return Err(e);
-            } else {
-                delivery.resolve_actor_info(actor_url).await?
-            }
+                || crate::delivery::remote_failure_status(&e) == Some(429) =>
+        {
+            Err(e)
         }
-    };
-    cache.insert(actor_url.to_string(), info.clone());
-    Ok(info)
+        Err(_) => delivery.resolve_actor_info(actor_url).await,
+    }
 }
 
-fn short_body_hash(bytes: &[u8]) -> String {
-    use sha2::Digest as _;
-    let mut h = sha2::Sha256::new();
-    h.update(bytes);
-    hex::encode(&h.finalize()[..8])
+async fn stop_requested(shutdown: &mut watch::Receiver<bool>) {
+    if shutdown.wait_for(|stop| *stop).await.is_err() {
+        // Nobody can ask for a stop any more.
+        std::future::pending::<()>().await;
+    }
+}
+
+/// Attempts allowed for a job that failed with `error`. A server that is down or
+/// overloaded gets the whole budget (about a day); one that keeps refusing the
+/// request will not change its mind.
+fn attempt_limit(settings: &QueueSettings, error: &anyhow::Error) -> u32 {
+    match crate::delivery::remote_failure_status(error) {
+        Some(status) if (400..500).contains(&status) && !matches!(status, 408 | 425 | 429) => {
+            settings.max_attempts.min(MAX_REFUSED_ATTEMPTS)
+        }
+        _ => settings.max_attempts,
+    }
+}
+
+/// One step for a destination: a single HTTP request that settles every job in
+/// the group, or a job that goes through the P2P pipeline.
+enum Work {
+    Http(Vec<Job>),
+    Peer(Job),
+}
+
+impl Job {
+    fn effective_key_id(&self, default: &str) -> String {
+        self.key_id.as_deref().unwrap_or(default).to_string()
+    }
 }
 
 #[derive(Debug, Clone)]

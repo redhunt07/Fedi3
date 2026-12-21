@@ -110,9 +110,99 @@ struct Session {
     remote_relay_base: String,
     pc: Arc<RTCPeerConnection>,
     last_used_ms: i64,
+    /// Candidates are only accepted once the remote description is in place.
+    remote_ready: bool,
     // For offerer flow:
     pending_resp: Option<oneshot::Sender<Result<RelayHttpResponse>>>,
     pending_req_id: Option<String>,
+}
+
+type Sessions = Arc<tokio::sync::Mutex<HashMap<String, Session>>>;
+
+/// Requests that may be connecting at the same time. An unreachable peer takes
+/// the whole connect timeout, and must not hold back requests to other peers.
+const MAX_PARALLEL_REQUESTS: usize = 8;
+const MAX_PENDING_SESSIONS: usize = 128;
+const MAX_PENDING_PER_SESSION: usize = 64;
+const PENDING_CANDIDATE_TTL_MS: i64 = 60_000;
+
+/// ICE candidates received before the remote description they belong to. The two
+/// travel as separate signals, so candidates often overtake the offer or answer.
+#[derive(Default)]
+struct PendingCandidates(std::sync::Mutex<HashMap<String, (i64, Vec<RTCIceCandidateInit>)>>);
+
+impl PendingCandidates {
+    fn push(&self, session_id: &str, candidate: RTCIceCandidateInit) {
+        let mut map = self.0.lock().unwrap();
+        // Anyone can send signals for sessions that never start.
+        if !map.contains_key(session_id) && map.len() >= MAX_PENDING_SESSIONS {
+            return;
+        }
+        let (_, list) = map
+            .entry(session_id.to_string())
+            .or_insert_with(|| (now_ms(), Vec::new()));
+        if list.len() < MAX_PENDING_PER_SESSION {
+            list.push(candidate);
+        }
+    }
+
+    fn take(&self, session_id: &str) -> Vec<RTCIceCandidateInit> {
+        self.0
+            .lock()
+            .unwrap()
+            .remove(session_id)
+            .map(|(_, list)| list)
+            .unwrap_or_default()
+    }
+
+    fn cleanup(&self, now: i64) {
+        self.0
+            .lock()
+            .unwrap()
+            .retain(|_, (at, _)| now.saturating_sub(*at) < PENDING_CANDIDATE_TTL_MS);
+    }
+}
+
+/// Removes a session and tells the waiting request, if any, why it ended.
+async fn end_session(sessions: &Sessions, metrics: &NetMetrics, session_id: &str, reason: &str) {
+    let session = {
+        let mut guard = sessions.lock().await;
+        let session = guard.remove(session_id);
+        metrics.webrtc_sessions_set(guard.len() as u64);
+        session
+    };
+    if let Some(session) = session {
+        if let Some(tx) = session.pending_resp {
+            let _ = tx.send(Err(anyhow!("{reason}")));
+        }
+        let _ = session.pc.close().await;
+    }
+}
+
+/// Releases the session as soon as its connection fails, instead of waiting for
+/// a timeout or for the idle cleanup.
+fn watch_connection(
+    pc: &RTCPeerConnection,
+    sessions: &Sessions,
+    metrics: &Arc<NetMetrics>,
+    session_id: &str,
+) {
+    let sessions = sessions.clone();
+    let metrics = metrics.clone();
+    let session_id = session_id.to_string();
+    pc.on_peer_connection_state_change(Box::new(move |state: RTCPeerConnectionState| {
+        let sessions = sessions.clone();
+        let metrics = metrics.clone();
+        let session_id = session_id.clone();
+        Box::pin(async move {
+            if matches!(
+                state,
+                RTCPeerConnectionState::Failed | RTCPeerConnectionState::Closed
+            ) {
+                end_session(&sessions, &metrics, &session_id, "webrtc connection failed").await;
+            }
+        })
+    }));
 }
 
 const FRAME_V1: u8 = 1;
@@ -454,6 +544,207 @@ async fn resolve_peer_id_from_actor(
     Ok(pid)
 }
 
+/// Opens a connection to a peer, sends one request over it and leaves the session
+/// waiting for the response.
+async fn send_request(
+    http: &reqwest::Client,
+    cfg: &ManagerCfg,
+    sessions: &Sessions,
+    metrics: &Arc<NetMetrics>,
+    msg: OutboundMsg,
+) {
+    let OutboundMsg::Request {
+        peer_actor_url,
+        peer_id,
+        req,
+        resp_tx,
+    } = msg;
+
+    let remote_relay_base = match relay_base_from_actor(&peer_actor_url) {
+        Some(v) => v,
+        None => {
+            let _ = resp_tx.send(Err(anyhow!("invalid peer actor url")));
+            return;
+        }
+    };
+
+    if resp_tx.is_closed() {
+        return; // The caller gave up while the request was queued.
+    }
+    let session_id = format!("{}-{}", &cfg.self_peer_id, random_id());
+    let pc = match new_peer_connection(cfg).await {
+        Ok(v) => v,
+        Err(e) => {
+            let _ = resp_tx.send(Err(e));
+            return;
+        }
+    };
+
+    // Trickle ICE from us -> remote.
+    {
+        let http2 = http.clone();
+        let cfg2 = cfg.clone();
+        let peer_id2 = peer_id.clone();
+        let remote_relay_base2 = remote_relay_base.clone();
+        let session_id2 = session_id.clone();
+        let peer_actor_url2 = peer_actor_url.clone();
+        pc.on_ice_candidate(Box::new(move |cand| {
+            let http2 = http2.clone();
+            let cfg2 = cfg2.clone();
+            let peer_id2 = peer_id2.clone();
+            let remote_relay_base2 = remote_relay_base2.clone();
+            let session_id2 = session_id2.clone();
+            let peer_actor_url2 = peer_actor_url2.clone();
+            Box::pin(async move {
+                let Some(cand) = cand else { return };
+                if let Ok(init) = cand.to_json() {
+                    let payload = serde_json::to_value(&init).unwrap_or(serde_json::Value::Null);
+                    if let Err(e) = send_signal(
+                        &http2,
+                        &cfg2,
+                        &remote_relay_base2,
+                        &peer_id2,
+                        &session_id2,
+                        "candidate",
+                        payload,
+                    )
+                    .await
+                    {
+                        warn!(to=%peer_actor_url2, "webrtc send candidate failed: {e:#}");
+                    }
+                }
+            })
+        }));
+    }
+
+    // Create data channel and wait for open.
+    let dc = match pc.create_data_channel("fedi3", None).await {
+        Ok(v) => Arc::new(v),
+        Err(e) => {
+            let _ = resp_tx.send(Err(anyhow!("create datachannel failed: {e:#}")));
+            return;
+        }
+    };
+    let (open_tx, open_rx) = oneshot::channel::<()>();
+    dc.on_open(Box::new(move || {
+        let _ = open_tx.send(());
+        Box::pin(async {})
+    }));
+
+    // Handle response.
+    {
+        let sessions2 = sessions.clone();
+        let session_id2 = session_id.clone();
+        let assembler = Arc::new(tokio::sync::Mutex::new(Assembler::default()));
+        let metrics2 = metrics.clone();
+        let peer_id2 = peer_id.clone();
+        dc.on_message(Box::new(move |m: DataChannelMessage| {
+            let sessions2 = sessions2.clone();
+            let session_id2 = session_id2.clone();
+            let assembler = assembler.clone();
+            let metrics2 = metrics2.clone();
+            let peer_id2 = peer_id2.clone();
+            Box::pin(async move {
+                let frame_bytes = m.data;
+                metrics2.webrtc_rx_add(frame_bytes.len() as u64);
+                metrics2.webrtc_peer_seen(&peer_id2);
+                let payload = {
+                    let mut a = assembler.lock().await;
+                    a.ingest(&frame_bytes)
+                };
+                let Some(payload) = payload else { return };
+                let Ok(w) = serde_json::from_slice::<WireMsg>(&payload) else {
+                    return;
+                };
+                match w {
+                    WireMsg::Resp { id: _, resp } => {
+                        let waiting = sessions2
+                            .lock()
+                            .await
+                            .get_mut(&session_id2)
+                            .and_then(|s| s.pending_resp.take());
+                        if let Some(tx) = waiting {
+                            let _ = tx.send(Ok(resp));
+                        }
+                        end_session(&sessions2, &metrics2, &session_id2, "done").await;
+                    }
+                    _ => {}
+                }
+            })
+        }));
+    }
+
+    // Offer / local description.
+    let offer = match pc.create_offer(None).await {
+        Ok(v) => v,
+        Err(e) => {
+            let _ = resp_tx.send(Err(anyhow!("create_offer failed: {e:#}")));
+            return;
+        }
+    };
+    if let Err(e) = pc.set_local_description(offer.clone()).await {
+        let _ = resp_tx.send(Err(anyhow!("set_local_description failed: {e:#}")));
+        return;
+    }
+    // Register the session before the offer leaves: the answer can come back while
+    // the signalling request is still completing.
+    {
+        let mut guard = sessions.lock().await;
+        guard.insert(
+            session_id.clone(),
+            Session {
+                session_id: session_id.clone(),
+                remote_actor: peer_actor_url.clone(),
+                remote_peer_id: peer_id.clone(),
+                remote_relay_base: remote_relay_base.clone(),
+                pc: pc.clone(),
+                last_used_ms: now_ms(),
+                remote_ready: false,
+                pending_resp: Some(resp_tx),
+                pending_req_id: Some(req.id.clone()),
+            },
+        );
+        metrics.webrtc_sessions_set(guard.len() as u64);
+    }
+    watch_connection(&pc, sessions, metrics, &session_id);
+
+    let payload = serde_json::to_value(&offer).unwrap_or(serde_json::Value::Null);
+    if let Err(e) = send_signal(
+        http,
+        cfg,
+        &remote_relay_base,
+        &peer_id,
+        &session_id,
+        "offer",
+        payload,
+    )
+    .await
+    {
+        end_session(sessions, metrics, &session_id, &format!("{e:#}")).await;
+        return;
+    }
+
+    // Wait for open, then send the request. A failed connection drops the sender.
+    let opened = tokio::time::timeout(Duration::from_secs(cfg.connect_timeout_secs), open_rx).await;
+    if !matches!(opened, Ok(Ok(()))) {
+        end_session(sessions, metrics, &session_id, "webrtc connect timeout").await;
+        return;
+    }
+
+    let wire = WireMsg::Req {
+        id: req.id.clone(),
+        req,
+    };
+    if let Ok(bytes) = serde_json::to_vec(&wire) {
+        metrics.webrtc_tx_add(bytes.len() as u64);
+        metrics.webrtc_peer_seen(&peer_id);
+        if let Err(e) = send_bytes_chunked(&dc, &bytes).await {
+            let reason = format!("webrtc send failed: {e:#}");
+            end_session(sessions, metrics, &session_id, &reason).await;
+        }
+    }
+}
+
 async fn handle_incoming_wire_message<H>(
     cfg: &ManagerCfg,
     handler: H,
@@ -547,10 +838,8 @@ where
     let (tx, mut rx) = mpsc::channel::<OutboundMsg>(128);
     let handle = WebrtcHandle { tx };
 
-    let sessions: Arc<tokio::sync::Mutex<HashMap<String, Session>>> =
-        Arc::new(tokio::sync::Mutex::new(HashMap::new()));
-    let pending_candidates: Arc<tokio::sync::Mutex<HashMap<String, Vec<RTCIceCandidateInit>>>> =
-        Arc::new(tokio::sync::Mutex::new(HashMap::new()));
+    let sessions: Sessions = Arc::new(tokio::sync::Mutex::new(HashMap::new()));
+    let pending_candidates = Arc::new(PendingCandidates::default());
 
     // Poller + dispatcher.
     {
@@ -586,6 +875,7 @@ where
                     guard.retain(|_, s| s.last_used_ms >= cutoff);
                     metrics.webrtc_sessions_set(guard.len() as u64);
                 }
+                pending_candidates.cleanup(now_ms());
 
                 let url = format!(
                     "{}/_fedi3/webrtc/poll?to_peer_id={}&limit=200",
@@ -626,25 +916,6 @@ where
                         continue;
                     }
 
-                    // Ensure we know the remote peer id to respond.
-                    let remote_peer_id = match resolve_peer_id_from_actor(&http, &m.from_actor)
-                        .await
-                    {
-                        Ok(Some(pid)) => pid,
-                        _ => {
-                            warn!(from_actor=%m.from_actor, "webrtc signal ignored: cannot resolve remote peer id");
-                            ack_ids.push(m.id);
-                            continue;
-                        }
-                    };
-                    let remote_relay_base = match relay_base_from_actor(&m.from_actor) {
-                        Some(v) => v,
-                        None => {
-                            ack_ids.push(m.id);
-                            continue;
-                        }
-                    };
-
                     if kind == "offer" {
                         // Create answerer session if absent.
                         let guard = sessions.lock().await;
@@ -653,6 +924,25 @@ where
                             continue;
                         }
                         drop(guard);
+
+                        // Ensure we know the remote peer id to respond.
+                        let remote_peer_id = match resolve_peer_id_from_actor(&http, &m.from_actor)
+                            .await
+                        {
+                            Ok(Some(pid)) => pid,
+                            _ => {
+                                warn!(from_actor=%m.from_actor, "webrtc signal ignored: cannot resolve remote peer id");
+                                ack_ids.push(m.id);
+                                continue;
+                            }
+                        };
+                        let remote_relay_base = match relay_base_from_actor(&m.from_actor) {
+                            Some(v) => v,
+                            None => {
+                                ack_ids.push(m.id);
+                                continue;
+                            }
+                        };
 
                         let offer = match serde_json::from_value::<RTCSessionDescription>(
                             m.payload.clone(),
@@ -788,14 +1078,10 @@ where
                             warn!("webrtc send answer failed: {e:#}");
                         }
 
-                        // Apply buffered candidates (if any).
-                        let buffered = {
-                            let mut pcand = pending_candidates.lock().await;
-                            pcand.remove(&session_id).unwrap_or_default()
-                        };
-                        for c in buffered {
+                        for c in pending_candidates.take(&session_id) {
                             let _ = pc.add_ice_candidate(c).await;
                         }
+                        watch_connection(&pc, &sessions, &metrics, &session_id);
 
                         let mut guard = sessions.lock().await;
                         guard.insert(
@@ -807,6 +1093,7 @@ where
                                 remote_relay_base,
                                 pc,
                                 last_used_ms: now_ms(),
+                                remote_ready: true,
                                 pending_resp: None,
                                 pending_req_id: None,
                             },
@@ -828,7 +1115,15 @@ where
                         };
                         let mut guard = sessions.lock().await;
                         if let Some(s) = guard.get_mut(&session_id) {
-                            let _ = s.pc.set_remote_description(answer).await;
+                            match s.pc.set_remote_description(answer).await {
+                                Ok(()) => {
+                                    s.remote_ready = true;
+                                    for c in pending_candidates.take(&session_id) {
+                                        let _ = s.pc.add_ice_candidate(c).await;
+                                    }
+                                }
+                                Err(e) => warn!("webrtc answer rejected: {e:#}"),
+                            }
                             s.last_used_ms = now_ms();
                         }
                         ack_ids.push(m.id);
@@ -846,13 +1141,12 @@ where
                             }
                         };
                         let mut guard = sessions.lock().await;
-                        if let Some(s) = guard.get_mut(&session_id) {
-                            let _ = s.pc.add_ice_candidate(cand).await;
-                            s.last_used_ms = now_ms();
-                        } else {
-                            drop(guard);
-                            let mut pcand = pending_candidates.lock().await;
-                            pcand.entry(session_id.clone()).or_default().push(cand);
+                        match guard.get_mut(&session_id) {
+                            Some(s) if s.remote_ready => {
+                                let _ = s.pc.add_ice_candidate(cand).await;
+                                s.last_used_ms = now_ms();
+                            }
+                            _ => pending_candidates.push(&session_id, cand),
                         }
                         ack_ids.push(m.id);
                         continue;
@@ -870,236 +1164,55 @@ where
     {
         let cfg = cfg.clone();
         let sessions = sessions.clone();
-        let pending_candidates = pending_candidates.clone();
         let metrics = metrics.clone();
         tokio::spawn(async move {
+            let slots = Arc::new(tokio::sync::Semaphore::new(MAX_PARALLEL_REQUESTS));
             while let Some(msg) = rx.recv().await {
-                let OutboundMsg::Request {
-                    peer_actor_url,
-                    peer_id,
-                    req,
-                    resp_tx,
-                } = msg;
-
-                let remote_relay_base = match relay_base_from_actor(&peer_actor_url) {
-                    Some(v) => v,
-                    None => {
-                        let _ = resp_tx.send(Err(anyhow!("invalid peer actor url")));
-                        continue;
-                    }
+                let Ok(slot) = slots.clone().acquire_owned().await else {
+                    break;
                 };
-
-                let session_id = format!("{}-{}", &cfg.self_peer_id, random_id());
-                let pc = match new_peer_connection(&cfg).await {
-                    Ok(v) => v,
-                    Err(e) => {
-                        let _ = resp_tx.send(Err(e));
-                        continue;
-                    }
-                };
-
-                // Trickle ICE from us -> remote.
-                {
-                    let http2 = http.clone();
-                    let cfg2 = cfg.clone();
-                    let peer_id2 = peer_id.clone();
-                    let remote_relay_base2 = remote_relay_base.clone();
-                    let session_id2 = session_id.clone();
-                    let peer_actor_url2 = peer_actor_url.clone();
-                    pc.on_ice_candidate(Box::new(move |cand| {
-                        let http2 = http2.clone();
-                        let cfg2 = cfg2.clone();
-                        let peer_id2 = peer_id2.clone();
-                        let remote_relay_base2 = remote_relay_base2.clone();
-                        let session_id2 = session_id2.clone();
-                        let peer_actor_url2 = peer_actor_url2.clone();
-                        Box::pin(async move {
-                            let Some(cand) = cand else { return };
-                                    if let Ok(init) = cand.to_json() {
-                                        let payload = serde_json::to_value(&init).unwrap_or(serde_json::Value::Null);
-                                        if let Err(e) = send_signal(&http2, &cfg2, &remote_relay_base2, &peer_id2, &session_id2, "candidate", payload).await {
-                                            warn!(to=%peer_actor_url2, "webrtc send candidate failed: {e:#}");
-                                        }
-                                    }
-                                })
-                    }));
-                }
-
-                // Create data channel and wait for open.
-                let dc = match pc.create_data_channel("fedi3", None).await {
-                    Ok(v) => Arc::new(v),
-                    Err(e) => {
-                        let _ = resp_tx.send(Err(anyhow!("create datachannel failed: {e:#}")));
-                        continue;
-                    }
-                };
-                let (open_tx, open_rx) = oneshot::channel::<()>();
-                dc.on_open(Box::new(move || {
-                    let _ = open_tx.send(());
-                    Box::pin(async {})
-                }));
-
-                // Handle response.
-                {
-                    let sessions2 = sessions.clone();
-                    let session_id2 = session_id.clone();
-                    let assembler = Arc::new(tokio::sync::Mutex::new(Assembler::default()));
-                    let metrics2 = metrics.clone();
-                    let peer_id2 = peer_id.clone();
-                    dc.on_message(Box::new(move |m: DataChannelMessage| {
-                        let sessions2 = sessions2.clone();
-                        let session_id2 = session_id2.clone();
-                        let assembler = assembler.clone();
-                        let metrics2 = metrics2.clone();
-                        let peer_id2 = peer_id2.clone();
-                        Box::pin(async move {
-                            let frame_bytes = m.data;
-                            metrics2.webrtc_rx_add(frame_bytes.len() as u64);
-                            metrics2.webrtc_peer_seen(&peer_id2);
-                            let payload = {
-                                let mut a = assembler.lock().await;
-                                a.ingest(&frame_bytes)
-                            };
-                            let Some(payload) = payload else { return };
-                            let Ok(w) = serde_json::from_slice::<WireMsg>(&payload) else {
-                                return;
-                            };
-                            match w {
-                                WireMsg::Resp { id: _, resp } => {
-                                    let mut guard = sessions2.lock().await;
-                                    if let Some(s) = guard.remove(&session_id2) {
-                                        if let Some(tx) = s.pending_resp {
-                                            let _ = tx.send(Ok(resp));
-                                        }
-                                        let _ = s.pc.close().await;
-                                    }
-                                    metrics2.webrtc_sessions_set(guard.len() as u64);
-                                }
-                                _ => {}
-                            }
-                        })
-                    }));
-                }
-
-                // Offer / local description.
-                let offer = match pc.create_offer(None).await {
-                    Ok(v) => v,
-                    Err(e) => {
-                        let _ = resp_tx.send(Err(anyhow!("create_offer failed: {e:#}")));
-                        continue;
-                    }
-                };
-                if let Err(e) = pc.set_local_description(offer.clone()).await {
-                    let _ = resp_tx.send(Err(anyhow!("set_local_description failed: {e:#}")));
-                    continue;
-                }
-                let payload = serde_json::to_value(&offer).unwrap_or(serde_json::Value::Null);
-                if let Err(e) = send_signal(
-                    &http,
-                    &cfg,
-                    &remote_relay_base,
-                    &peer_id,
-                    &session_id,
-                    "offer",
-                    payload,
-                )
-                .await
-                {
-                    let _ = resp_tx.send(Err(e));
-                    continue;
-                }
-
-                // Apply any buffered candidates we may have already polled (rare).
-                let buffered = {
-                    let mut pcand = pending_candidates.lock().await;
-                    pcand.remove(&session_id).unwrap_or_default()
-                };
-                for c in buffered {
-                    let _ = pc.add_ice_candidate(c).await;
-                }
-
-                // Register session before waiting for answer/candidates.
-                {
-                    let mut guard = sessions.lock().await;
-                    guard.insert(
-                        session_id.clone(),
-                        Session {
-                            session_id: session_id.clone(),
-                            remote_actor: peer_actor_url.clone(),
-                            remote_peer_id: peer_id.clone(),
-                            remote_relay_base: remote_relay_base.clone(),
-                            pc: pc.clone(),
-                            last_used_ms: now_ms(),
-                            pending_resp: Some(resp_tx),
-                            pending_req_id: Some(req.id.clone()),
-                        },
-                    );
-                    metrics.webrtc_sessions_set(guard.len() as u64);
-                }
-
-                // Wait for open, then send the request.
-                let open_ok = matches!(
-                    tokio::time::timeout(Duration::from_secs(cfg.connect_timeout_secs), open_rx)
-                        .await,
-                    Ok(Ok(()))
-                );
-                if !open_ok {
-                    let mut guard = sessions.lock().await;
-                    if let Some(s) = guard.remove(&session_id) {
-                        if let Some(tx) = s.pending_resp {
-                            let _ = tx.send(Err(anyhow!("webrtc connect timeout")));
-                        }
-                        let _ = s.pc.close().await;
-                    }
-                    continue;
-                }
-
-                let wire = WireMsg::Req {
-                    id: req.id.clone(),
-                    req,
-                };
-                if let Ok(bytes) = serde_json::to_vec(&wire) {
-                    metrics.webrtc_tx_add(bytes.len() as u64);
-                    metrics.webrtc_peer_seen(&peer_id);
-                    if let Err(e) = send_bytes_chunked(&dc, &bytes).await {
-                        let mut guard = sessions.lock().await;
-                        if let Some(s) = guard.remove(&session_id) {
-                            if let Some(tx) = s.pending_resp {
-                                let _ = tx.send(Err(anyhow!("webrtc send failed: {e:#}")));
-                            }
-                            let _ = s.pc.close().await;
-                        }
-                        metrics.webrtc_sessions_set(guard.len() as u64);
-                        continue;
-                    }
-                }
-
-                // Best-effort: if peer connection fails, release session.
-                {
-                    let sessions3 = sessions.clone();
-                    let session_id3 = session_id.clone();
-                    let metrics3 = metrics.clone();
-                    pc.on_peer_connection_state_change(Box::new(
-                        move |st: RTCPeerConnectionState| {
-                            let sessions3 = sessions3.clone();
-                            let session_id3 = session_id3.clone();
-                            let metrics3 = metrics3.clone();
-                            Box::pin(async move {
-                                if st == RTCPeerConnectionState::Failed
-                                    || st == RTCPeerConnectionState::Closed
-                                {
-                                    let mut guard = sessions3.lock().await;
-                                    let _ = guard.remove(&session_id3);
-                                    metrics3.webrtc_sessions_set(guard.len() as u64);
-                                }
-                            })
-                        },
-                    ));
-                }
+                let http = http.clone();
+                let cfg = cfg.clone();
+                let sessions = sessions.clone();
+                let metrics = metrics.clone();
+                tokio::spawn(async move {
+                    let _slot = slot;
+                    send_request(&http, &cfg, &sessions, &metrics, msg).await;
+                });
             }
         });
     }
 
     info!(peer=%cfg.self_peer_id, "webrtc enabled");
     Ok(Some(handle))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn early_candidates_are_kept_in_order_and_bounded() {
+        let pending = PendingCandidates::default();
+        for n in 0..MAX_PENDING_PER_SESSION + 5 {
+            pending.push(
+                "s",
+                RTCIceCandidateInit {
+                    candidate: format!("candidate:{n}"),
+                    ..Default::default()
+                },
+            );
+        }
+        let list = pending.take("s");
+        assert_eq!(list.len(), MAX_PENDING_PER_SESSION);
+        assert_eq!(list[0].candidate, "candidate:0");
+        assert!(pending.take("s").is_empty());
+
+        for n in 0..MAX_PENDING_SESSIONS + 5 {
+            pending.push(&format!("s{n}"), RTCIceCandidateInit::default());
+        }
+        assert_eq!(pending.0.lock().unwrap().len(), MAX_PENDING_SESSIONS);
+        pending.cleanup(now_ms() + PENDING_CANDIDATE_TTL_MS + 1);
+        assert!(pending.0.lock().unwrap().is_empty());
+    }
 }
