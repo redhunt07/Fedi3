@@ -16,6 +16,7 @@ import '../../services/core_event_stream.dart';
 import '../../state/app_state.dart';
 import 'compose_screen.dart';
 import 'search_screen.dart';
+import 'visual_feed_screen.dart';
 import '../widgets/fedi3_ui.dart';
 import '../widgets/network_error_card.dart';
 import '../widgets/status_avatar.dart';
@@ -150,6 +151,15 @@ class _TimelinesScreenState extends State<TimelinesScreen>
                         48 * MediaQuery.textScalerOf(context).scale(1) + 4),
                     child: _timelineTabs(context)),
             actions: [
+              IconButton(
+                tooltip: context.l10n.visualTitle,
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => VisualFeedScreen(appState: widget.appState),
+                  ),
+                ),
+                icon: const Icon(Icons.video_collection_outlined),
+              ),
               IconButton(
                 tooltip: context.l10n.searchTitle,
                 onPressed: () => Navigator.of(context).push(

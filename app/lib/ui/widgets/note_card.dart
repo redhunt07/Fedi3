@@ -218,6 +218,7 @@ class _NoteCardState extends State<NoteCard> {
     final canAct = widget.appState.isRunning;
 
     final note = _overrideNote ?? widget.item.note;
+    if (note.isExpired) return const SizedBox.shrink();
     final isDeleted = _deletedOverride;
     final isOwner = _isOwner(note);
     final stats = _liveStats ?? _statsFromRaw(widget.rawActivity);

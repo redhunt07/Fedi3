@@ -4714,7 +4714,9 @@ async fn forward_to_user_inner(
                     let body = if kind == "outbox" {
                         let base = user_base_url(&state.cfg, &user);
                         let actor_url = format!("{}/users/{user}", base.trim_end_matches('/'));
-                        normalize_outbox_actors(&json, &actor_url).unwrap_or(json)
+                        filter_expired_outbox(
+                            normalize_outbox_actors(&json, &actor_url).unwrap_or(json),
+                        )
                     } else {
                         json
                     };
@@ -7425,7 +7427,8 @@ async fn relay_search_notes(
         state.cfg.search_backend
     );
     if let Some(cache) = state.search_cache.as_ref() {
-        if let Some(cached) = cache.get_notes(&cache_key).await {
+        if let Some(mut cached) = cache.get_notes(&cache_key).await {
+            filter_expired_stories(&mut cached);
             return axum::Json(cached).into_response();
         }
     }
@@ -7460,6 +7463,7 @@ async fn relay_search_notes(
         .items
         .into_iter()
         .filter_map(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
+        .filter(|note| !relay_story_expired(note))
         .collect();
     let total = match state.cfg.search_total_mode {
         SearchTotalMode::Exact => page.total,
@@ -9135,7 +9139,65 @@ fn extract_notes_from_value(value: &serde_json::Value) -> Vec<serde_json::Value>
     out
 }
 
+/// Expired stories must not be exposed from relay search or an offline cached
+/// outbox. Keep the full JSON for non-expired visual posts and ordinary notes.
+fn relay_story_expired(note: &serde_json::Value) -> bool {
+    note.get("fedi3MediaKind").and_then(|v| v.as_str()) == Some("story")
+        && note
+            .get("expiresAt")
+            .and_then(|v| v.as_str())
+            .and_then(|v| chrono::DateTime::parse_from_rfc3339(v).ok())
+            .is_none_or(|expires| expires <= chrono::Utc::now())
+}
+
+fn relay_expired_activity(value: &serde_json::Value) -> bool {
+    relay_story_expired(value)
+        || value.get("object").is_some_and(|object| {
+            relay_story_expired(object) || object.get("object").is_some_and(relay_story_expired)
+        })
+}
+
+fn filter_expired_stories(value: &mut serde_json::Value) {
+    for key in ["items", "orderedItems"] {
+        if let Some(items) = value.get_mut(key).and_then(|v| v.as_array_mut()) {
+            items.retain(|item| !relay_expired_activity(item));
+        }
+    }
+}
+
+fn filter_expired_outbox(json: String) -> String {
+    let Ok(mut value) = serde_json::from_str::<serde_json::Value>(&json) else {
+        return json;
+    };
+    filter_expired_stories(&mut value);
+    value.to_string()
+}
+
+#[test]
+fn visual_relay_preserves_live_metadata_and_filters_expired_cached_outbox() {
+    let story = serde_json::json!({"id":"https://example.test/story","type":"Note",
+        "fedi3MediaKind":"story","expiresAt":"2999-01-01T00:00:00Z","attachment":[{"mediaType":"image/jpeg","url":"https://example.test/p.jpg"}]});
+    let indexed = note_to_index(&story).unwrap();
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&indexed.note_json).unwrap(),
+        story
+    );
+    let mut expired = story.clone();
+    expired["expiresAt"] = serde_json::json!("2000-01-01T00:00:00Z");
+    assert!(note_to_index(&expired).is_none());
+    let body = serde_json::json!({"next":"https://example.test/page2","orderedItems":[
+        {"type":"Create","object":expired},{"type":"Create","object":story}
+    ]});
+    let filtered: serde_json::Value =
+        serde_json::from_str(&filter_expired_outbox(body.to_string())).unwrap();
+    assert_eq!(filtered["orderedItems"].as_array().unwrap().len(), 1);
+    assert_eq!(filtered["next"], body["next"]);
+}
+
 fn note_to_index(note: &serde_json::Value) -> Option<RelayNoteIndex> {
+    if relay_story_expired(note) {
+        return None;
+    }
     let id = note
         .get("id")
         .and_then(|v| v.as_str())

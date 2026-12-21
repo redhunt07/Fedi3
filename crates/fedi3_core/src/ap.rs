@@ -304,6 +304,8 @@ pub async fn handle_request(state: &ApState, req: Request<Body>) -> Response<Bod
             migration_legacy_aliases_set(state, req).await
         }
         // UI timelines (internal).
+        ("GET", "/_fedi3/timeline/stories") => timeline_visual(state, req, "story").await,
+        ("GET", "/_fedi3/timeline/reels") => timeline_visual(state, req, "reel").await,
         ("GET", "/_fedi3/timeline/home") => timeline_home(state, req).await,
         ("GET", "/_fedi3/timeline/unified") => timeline_unified(state, req).await,
         ("GET", "/_fedi3/timeline/federated") => timeline_federated(state, req).await,
@@ -582,12 +584,21 @@ async fn object_deref_get(state: &ApState, req: Request<Body>) -> Response<Body>
     let object_url = format!("{base}{prefix}{suffix}");
 
     match state.social.get_object_json(&object_url) {
-        Ok(Some(bytes)) => (
-            StatusCode::OK,
-            [("Content-Type", "application/activity+json; charset=utf-8")],
-            bytes,
-        )
-            .into_response(),
+        Ok(Some(bytes)) => {
+            if serde_json::from_slice::<serde_json::Value>(&bytes)
+                .ok()
+                .as_ref()
+                .is_some_and(visual_story_expired)
+            {
+                return simple(StatusCode::GONE, "story expired");
+            }
+            (
+                StatusCode::OK,
+                [("Content-Type", "application/activity+json; charset=utf-8")],
+                bytes,
+            )
+                .into_response()
+        }
         Ok(None) => simple(StatusCode::NOT_FOUND, "not found"),
         Err(e) => simple(StatusCode::BAD_GATEWAY, &format!("db error: {e}")),
     }
@@ -1493,6 +1504,13 @@ async fn object_get(state: &ApState, req: Request<Body>) -> Response<Body> {
 
     match state.social.get_object_json(&object_url) {
         Ok(Some(bytes)) => {
+            if serde_json::from_slice::<serde_json::Value>(&bytes)
+                .ok()
+                .as_ref()
+                .is_some_and(visual_story_expired)
+            {
+                return simple(StatusCode::GONE, "story expired");
+            }
             // Prefer ActivityPub content-type.
             (
                 StatusCode::OK,
@@ -2967,6 +2985,9 @@ fn timeline_values(state: &ApState, raw_items: Vec<Vec<u8>>) -> Vec<serde_json::
             }
         }
         hydrate_activity(state, &mut v, &mut cache);
+        if v.get("object").is_some_and(visual_story_expired) {
+            continue;
+        }
         out.push(v);
     }
     out
@@ -3052,6 +3073,161 @@ async fn discover_timeline(state: &ApState, req: Request<Body>) -> Response<Body
         "next": page.next,
     }))
     .into_response()
+}
+
+/// Validate visual publication after uploaded media IDs have been expanded.
+/// Desktop receives the same object format but cannot publish it locally.
+fn prepare_visual_post(
+    obj: &mut serde_json::Map<String, serde_json::Value>,
+    now: i64,
+    mobile: bool,
+) -> Result<(), (StatusCode, &'static str)> {
+    let Some(kind) = obj.get("fedi3MediaKind") else {
+        return Ok(());
+    };
+    if !mobile {
+        return Err((StatusCode::FORBIDDEN, "visual publishing is mobile only"));
+    }
+    let kind = kind.as_str().unwrap_or("").to_owned();
+    if !matches!(kind.as_str(), "story" | "reel")
+        || obj.get("type").and_then(|v| v.as_str()) != Some("Note")
+    {
+        return Err((StatusCode::BAD_REQUEST, "invalid visual media kind"));
+    }
+    let valid = obj
+        .get("attachment")
+        .and_then(|v| v.as_array())
+        .is_some_and(|files| {
+            files.len() == 1
+                && files[0]
+                    .get("url")
+                    .and_then(|v| v.as_str())
+                    .is_some_and(|url| url.starts_with("https://") || url.starts_with("http://"))
+                && files[0]
+                    .get("mediaType")
+                    .and_then(|v| v.as_str())
+                    .is_some_and(|mime| {
+                        mime.starts_with("video/")
+                            || (kind == "story" && mime.starts_with("image/"))
+                    })
+        });
+    if !valid {
+        return Err((StatusCode::BAD_REQUEST, "invalid visual attachment"));
+    }
+    if let Some(published) = ms_to_rfc3339(now) {
+        obj.insert("published".into(), serde_json::Value::String(published));
+    }
+    obj.remove("expiresAt");
+    if kind == "story" {
+        if let Some(expires) = ms_to_rfc3339(now + 86_400_000) {
+            obj.insert("expiresAt".into(), serde_json::Value::String(expires));
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn visual_creation_policy_is_enforced_in_core() {
+    let mut story = serde_json::json!({"type":"Note","fedi3MediaKind":"story",
+        "expiresAt":"2999-01-01T00:00:00Z",
+        "attachment":[{"mediaType":"image/jpeg","url":"https://example.test/photo.jpg"}]});
+    let obj = story.as_object_mut().unwrap();
+    assert_eq!(
+        prepare_visual_post(obj, 1_700_000_000_000, false)
+            .unwrap_err()
+            .0,
+        StatusCode::FORBIDDEN
+    );
+    prepare_visual_post(obj, 1_700_000_000_000, true).unwrap();
+    assert_eq!(obj["expiresAt"], ms_to_rfc3339(1_700_086_400_000).unwrap());
+    obj.insert("fedi3MediaKind".into(), serde_json::json!("reel"));
+    assert_eq!(
+        prepare_visual_post(obj, 1_700_000_000_000, true)
+            .unwrap_err()
+            .0,
+        StatusCode::BAD_REQUEST
+    );
+    obj["attachment"][0]["mediaType"] = serde_json::json!("video/mp4");
+    prepare_visual_post(obj, 1_700_000_000_000, true).unwrap();
+    assert!(!obj.contains_key("expiresAt"));
+}
+
+fn visual_story_expired(object: &serde_json::Value) -> bool {
+    if object.get("fedi3MediaKind").and_then(|v| v.as_str()) != Some("story") {
+        return false;
+    }
+    let expires = object
+        .get("expiresAt")
+        .and_then(|v| v.as_str())
+        .and_then(|v| {
+            time::OffsetDateTime::parse(v, &time::format_description::well_known::Rfc3339).ok()
+        });
+    expires.is_none_or(|v| v <= time::OffsetDateTime::now_utc())
+}
+
+#[test]
+fn visual_story_requires_a_future_expiry() {
+    assert!(visual_story_expired(
+        &serde_json::json!({"fedi3MediaKind":"story"})
+    ));
+    assert!(visual_story_expired(
+        &serde_json::json!({"fedi3MediaKind":"story","expiresAt":"2000-01-01T00:00:00Z"})
+    ));
+    assert!(!visual_story_expired(
+        &serde_json::json!({"fedi3MediaKind":"story","expiresAt":"2999-01-01T00:00:00Z"})
+    ));
+    assert!(!visual_story_expired(
+        &serde_json::json!({"fedi3MediaKind":"reel"})
+    ));
+}
+
+async fn timeline_visual(state: &ApState, req: Request<Body>, kind: &str) -> Response<Body> {
+    let (parts, _) = req.into_parts();
+    if let Err(resp) = require_internal(state, &parts.headers) {
+        return resp;
+    }
+    let query = parts.uri.query().unwrap_or("");
+    let limit = query
+        .split('&')
+        .find_map(|p| p.strip_prefix("limit="))
+        .and_then(|v| v.parse::<u32>().ok())
+        .unwrap_or(30)
+        .clamp(1, 100);
+    let cursor_value = query
+        .split('&')
+        .find_map(|p| p.strip_prefix("cursor="))
+        .map(url_decode);
+    let cursor = if let Some(value) = cursor_value.as_deref() {
+        let Some((ms, id)) = value.split_once(':') else {
+            return simple(StatusCode::BAD_REQUEST, "invalid visual cursor");
+        };
+        let Ok(ms) = ms.parse::<i64>() else {
+            return simple(StatusCode::BAD_REQUEST, "invalid visual cursor");
+        };
+        Some((ms, id))
+    } else {
+        None
+    };
+    let page = match state.social.list_visual_feed(kind, limit, cursor) {
+        Ok(page) => page,
+        Err(e) => return simple(StatusCode::BAD_GATEWAY, &format!("db error: {e}")),
+    };
+    let items: Vec<_> = timeline_values(
+        state,
+        page.items
+            .into_iter()
+            .map(|item| item.activity_json)
+            .collect(),
+    )
+    .into_iter()
+    .filter(|activity| {
+        activity.get("object").is_some_and(|obj| {
+            obj.get("fedi3MediaKind").and_then(|v| v.as_str()) == Some(kind)
+                && !visual_story_expired(obj)
+        })
+    })
+    .collect();
+    axum::Json(serde_json::json!({"items": items, "next": page.next})).into_response()
 }
 
 async fn timeline_federated(state: &ApState, req: Request<Body>) -> Response<Body> {
@@ -3284,7 +3460,9 @@ async fn search_notes(state: &ApState, req: Request<Body>) -> Response<Body> {
             else {
                 continue;
             };
-            if note_value.get("type").and_then(|t| t.as_str()) != Some("Note") {
+            if note_value.get("type").and_then(|t| t.as_str()) != Some("Note")
+                || visual_story_expired(&note_value)
+            {
                 continue;
             }
             let Some(activity) = activity_from_note(&note_value) else {
@@ -3315,7 +3493,9 @@ async fn search_notes(state: &ApState, req: Request<Body>) -> Response<Body> {
                 next = relay_page.next.clone();
             }
             for note_value in relay_page.items {
-                if note_value.get("type").and_then(|t| t.as_str()) != Some("Note") {
+                if note_value.get("type").and_then(|t| t.as_str()) != Some("Note")
+                    || visual_story_expired(&note_value)
+                {
                     continue;
                 }
                 let Some(activity) = activity_from_note(&note_value) else {
@@ -7195,6 +7375,14 @@ async fn outbox_post(state: &ApState, req: Request<Body>) -> Response<Body> {
                 // If the UI references uploaded media by id, expand to ActivityStreams attachments.
                 expand_media_attachments(state, obj_map);
 
+                if let Err((status, message)) = prepare_visual_post(
+                    obj_map,
+                    now_ms(),
+                    cfg!(any(target_os = "android", target_os = "ios")),
+                ) {
+                    return simple(status, message);
+                }
+
                 if let Ok(obj_bytes) =
                     serde_json::to_vec(&serde_json::Value::Object(obj_map.clone()))
                 {
@@ -7227,11 +7415,17 @@ async fn outbox_post(state: &ApState, req: Request<Body>) -> Response<Body> {
         if !obj_id.contains(&local_prefix) {
             return simple(StatusCode::FORBIDDEN, "not owner");
         }
+        // Visual kind and expiry are immutable after creation.
+        obj_map.remove("fedi3MediaKind");
         // Preserve fields omitted by a partial Update (published, attachments,
         // tags, ...) so an edit does not erase the post metadata or its media.
         if let Ok(Some(existing)) = state.social.get_object_json(&obj_id) {
             if let Ok(existing_v) = serde_json::from_slice::<serde_json::Value>(&existing) {
                 if let Some(existing_map) = existing_v.as_object() {
+                    if existing_map.contains_key("fedi3MediaKind") {
+                        obj_map.remove("expiresAt");
+                        obj_map.remove("published");
+                    }
                     for (k, v) in existing_map {
                         if k == "id" || k == "type" || k == "content" || k == "updated" {
                             continue;

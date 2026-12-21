@@ -9,6 +9,48 @@ class AppLocalizationsIt extends AppLocalizations {
   AppLocalizationsIt([String locale = 'it']) : super(locale);
 
   @override
+  String get visualFileTooLarge =>
+      'Il file supera il limite di 20 MiB. Seleziona un video più breve o compresso.';
+
+  @override
+  String get visualTitle => 'Storie e Reel';
+
+  @override
+  String get visualStories => 'Storie';
+
+  @override
+  String get visualReels => 'Reel';
+
+  @override
+  String get visualEmpty => 'Nessun contenuto visivo disponibile';
+
+  @override
+  String get visualMore => 'Carica altro';
+
+  @override
+  String get visualDiscussion => 'Apri discussione';
+
+  @override
+  String get visualExpired => 'Questa storia è scaduta';
+
+  @override
+  String get visualNewStory => 'Nuova storia';
+
+  @override
+  String get visualNewReel => 'Nuovo reel';
+
+  @override
+  String get visualStoryPublicHint =>
+      'Foto o video pubblico. La storia scompare dai feed di Fedi3 dopo 24 ore.';
+
+  @override
+  String get visualReelPublicHint =>
+      'Video pubblico. I reel restano disponibili fino alla rimozione.';
+
+  @override
+  String get visualCaption => 'Didascalia (facoltativa)';
+
+  @override
   String get appTitle => 'Fedi3';
 
   @override

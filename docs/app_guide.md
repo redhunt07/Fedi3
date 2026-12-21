@@ -7,6 +7,23 @@ FEDI3 is made of two parts that run on your machine:
 
 The core listens on `127.0.0.1` and is protected by an automatically generated internal token. The relay is optional: without a relay you can still use P2P and chat, but you are not reachable from traditional fediverse instances.
 
+## Stories and reels
+
+Open **Stories & Reels** using the media icon on the timeline toolbar. Both mobile
+and desktop clients can browse stories and open the vertical reel viewer.
+Android and iOS can also publish a photo/video story or a video reel, from a
+file or the existing video recorder; the desktop core rejects visual publishing.
+The initial composer uses public visibility and the existing media limit (20 MiB).
+Stories expire in Fedi3 feeds 24 hours after publication; external servers and
+cached copies may retain their media. Reels do not expire automatically.
+
+Transport uses Fedi3's normal ActivityPub Create(Note) with
+`fedi3MediaKind` (`story` or `reel`), one media attachment, and a
+core-generated RFC 3339 `expiresAt` for stories. It uses the configured
+P2P/relay delivery and media backend, not the InstaPub server. Legacy clients
+can render these objects as ordinary posts; native InstaPub Story/Video object
+interop and a full effects/music editor are not implemented.
+
 ## Screenshots
 
 Desktop client (Linux AppImage, English UI):

@@ -9,6 +9,48 @@ class AppLocalizationsEn extends AppLocalizations {
   AppLocalizationsEn([String locale = 'en']) : super(locale);
 
   @override
+  String get visualFileTooLarge =>
+      'The file exceeds the 20 MiB limit. Select a shorter or compressed video.';
+
+  @override
+  String get visualTitle => 'Stories & Reels';
+
+  @override
+  String get visualStories => 'Stories';
+
+  @override
+  String get visualReels => 'Reels';
+
+  @override
+  String get visualEmpty => 'No visual posts yet';
+
+  @override
+  String get visualMore => 'Load more';
+
+  @override
+  String get visualDiscussion => 'Open discussion';
+
+  @override
+  String get visualExpired => 'This story has expired';
+
+  @override
+  String get visualNewStory => 'New story';
+
+  @override
+  String get visualNewReel => 'New reel';
+
+  @override
+  String get visualStoryPublicHint =>
+      'Public photo or video. The story disappears from Fedi3 feeds after 24 hours.';
+
+  @override
+  String get visualReelPublicHint =>
+      'Public video. Reels stay available until deleted.';
+
+  @override
+  String get visualCaption => 'Caption (optional)';
+
+  @override
   String get appTitle => 'Fedi3';
 
   @override

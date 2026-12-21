@@ -98,6 +98,84 @@ abstract class AppLocalizations {
     Locale('it')
   ];
 
+  /// No description provided for @visualFileTooLarge.
+  ///
+  /// In en, this message translates to:
+  /// **'The file exceeds the 20 MiB limit. Select a shorter or compressed video.'**
+  String get visualFileTooLarge;
+
+  /// No description provided for @visualTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Stories & Reels'**
+  String get visualTitle;
+
+  /// No description provided for @visualStories.
+  ///
+  /// In en, this message translates to:
+  /// **'Stories'**
+  String get visualStories;
+
+  /// No description provided for @visualReels.
+  ///
+  /// In en, this message translates to:
+  /// **'Reels'**
+  String get visualReels;
+
+  /// No description provided for @visualEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No visual posts yet'**
+  String get visualEmpty;
+
+  /// No description provided for @visualMore.
+  ///
+  /// In en, this message translates to:
+  /// **'Load more'**
+  String get visualMore;
+
+  /// No description provided for @visualDiscussion.
+  ///
+  /// In en, this message translates to:
+  /// **'Open discussion'**
+  String get visualDiscussion;
+
+  /// No description provided for @visualExpired.
+  ///
+  /// In en, this message translates to:
+  /// **'This story has expired'**
+  String get visualExpired;
+
+  /// No description provided for @visualNewStory.
+  ///
+  /// In en, this message translates to:
+  /// **'New story'**
+  String get visualNewStory;
+
+  /// No description provided for @visualNewReel.
+  ///
+  /// In en, this message translates to:
+  /// **'New reel'**
+  String get visualNewReel;
+
+  /// No description provided for @visualStoryPublicHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Public photo or video. The story disappears from Fedi3 feeds after 24 hours.'**
+  String get visualStoryPublicHint;
+
+  /// No description provided for @visualReelPublicHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Public video. Reels stay available until deleted.'**
+  String get visualReelPublicHint;
+
+  /// No description provided for @visualCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'Caption (optional)'**
+  String get visualCaption;
+
   /// No description provided for @appTitle.
   ///
   /// In en, this message translates to:

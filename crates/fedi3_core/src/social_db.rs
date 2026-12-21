@@ -51,6 +51,39 @@ mod inbox_claim_tests {
     }
 
     #[test]
+    fn visual_feed_filters_before_pagination_and_keeps_equal_timestamps() {
+        let dir = crate::test_support::TempDir::new("visual-feed");
+        let db = SocialDb::open(dir.path().join("social.db")).unwrap();
+        for (id, ts, kind) in [
+            ("reel-a", 10, "reel"),
+            ("reel-b", 10, "reel"),
+            ("story", 15, "story"),
+            ("expired-story", 19, "story"),
+            ("plain", 20, ""),
+        ] {
+            let activity = serde_json::json!({
+                "id": id, "type": "Create",
+                "object": {"id": format!("object-{id}"), "type":"Note", "fedi3MediaKind":kind,
+                    "expiresAt": if id == "expired-story" {"2000-01-01T00:00:00Z"} else {"2999-01-01T00:00:00Z"}}
+            });
+            db.store_outbox_at(id, ts, serde_json::to_vec(&activity).unwrap())
+                .unwrap();
+        }
+        let first = db.list_visual_feed("reel", 1, None).unwrap();
+        assert_eq!(first.items[0].activity_id, "reel-b");
+        let (ts, id) = first.next.as_deref().unwrap().split_once(':').unwrap();
+        let second = db
+            .list_visual_feed("reel", 1, Some((ts.parse().unwrap(), id)))
+            .unwrap();
+        assert_eq!(second.items[0].activity_id, "reel-a");
+        assert!(second.next.is_none());
+        assert_eq!(
+            db.list_visual_feed("story", 10, None).unwrap().items.len(),
+            1
+        );
+    }
+
+    #[test]
     fn profile_history_survives_reopen_and_does_not_depend_on_feed_head() {
         let dir = crate::test_support::TempDir::new("profile-history");
         let path = dir.path().join("social.db");
@@ -1506,6 +1539,75 @@ impl SocialDb {
             None
         };
         Ok(CollectionPage { total, items, next })
+    }
+
+    /// Dedicated visual feed, using the same audience-filtered sources as Home.
+    /// Filter before pagination so text-heavy timelines cannot bury visual posts.
+    pub fn list_visual_feed(
+        &self,
+        kind: &str,
+        limit: u32,
+        cursor: Option<(i64, &str)>,
+    ) -> Result<CollectionPage<GlobalFeedItem>> {
+        let conn = self.connect()?;
+        let limit = limit.clamp(1, 200) as usize;
+        let (cursor_ms, cursor_id) = cursor.unwrap_or((i64::MAX, ""));
+        let mut stmt = conn.prepare(
+            r#"
+            WITH candidates AS (
+              SELECT activity_id, created_at_ms, actor_id, activity_json FROM global_feed
+              UNION ALL
+              SELECT activity_id, created_at_ms, actor_id, activity_json FROM federated_feed
+              UNION ALL
+              SELECT activity_id, created_at_ms, actor_id, activity_json FROM inbox_items
+                WHERE actor_id IN (SELECT actor_id FROM following WHERE status=?1)
+              UNION ALL
+              SELECT id, created_at_ms, NULL, activity_json FROM outbox_items
+            ), visual AS (
+              SELECT activity_id, MAX(created_at_ms) AS ts, actor_id, activity_json
+              FROM candidates
+              WHERE CASE WHEN json_valid(CAST(activity_json AS TEXT))
+                THEN json_extract(CAST(activity_json AS TEXT), '$.type') = 'Create'
+                 AND json_extract(CAST(activity_json AS TEXT), '$.object.fedi3MediaKind') = ?2
+                 AND (?2 != 'story' OR julianday(json_extract(CAST(activity_json AS TEXT), '$.object.expiresAt')) > julianday('now'))
+                ELSE 0 END
+              GROUP BY activity_id
+            )
+            SELECT activity_id, ts, actor_id, activity_json FROM visual
+            WHERE ts < ?3 OR (ts = ?3 AND activity_id < ?4)
+            ORDER BY ts DESC, activity_id DESC LIMIT ?5
+        "#,
+        )?;
+        let mut rows = stmt.query(params![
+            FollowingStatus::Accepted as u32,
+            kind,
+            cursor_ms,
+            cursor_id,
+            limit as i64 + 1
+        ])?;
+        let mut items = Vec::new();
+        while let Some(row) = rows.next()? {
+            items.push(GlobalFeedItem {
+                activity_id: row.get(0)?,
+                created_at_ms: row.get(1)?,
+                actor_id: row.get(2)?,
+                activity_json: row.get(3)?,
+            });
+        }
+        let has_more = items.len() > limit;
+        items.truncate(limit);
+        let next = if has_more {
+            items
+                .last()
+                .map(|item| format!("{}:{}", item.created_at_ms, item.activity_id))
+        } else {
+            None
+        };
+        Ok(CollectionPage {
+            total: items.len() as u64,
+            items,
+            next,
+        })
     }
 
     pub fn list_unified_feed(

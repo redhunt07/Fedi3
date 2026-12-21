@@ -85,6 +85,8 @@ class Note {
     required this.attachments,
     required this.emojis,
     required this.hashtags,
+    this.visualKind = '',
+    this.expiresAt,
   });
 
   final String id;
@@ -97,6 +99,13 @@ class Note {
   final List<NoteAttachment> attachments;
   final List<NoteEmoji> emojis;
   final List<String> hashtags;
+  final String visualKind;
+  final DateTime? expiresAt;
+
+  bool get isStory => visualKind == 'story';
+  bool get isReel => visualKind == 'reel';
+  bool get isExpired =>
+      isStory && (expiresAt == null || !expiresAt!.isAfter(DateTime.now()));
 
   static List<String> parseHashtags(dynamic tags) {
     if (tags == null) return const [];
@@ -191,6 +200,10 @@ class Note {
       attachments: attachments,
       emojis: emojis,
       hashtags: hashtags,
+      visualKind: json['fedi3MediaKind'] is String
+          ? json['fedi3MediaKind'] as String
+          : '',
+      expiresAt: DateTime.tryParse(json['expiresAt']?.toString() ?? ''),
     );
   }
 }

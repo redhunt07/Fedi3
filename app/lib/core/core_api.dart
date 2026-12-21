@@ -1464,7 +1464,15 @@ class CoreApi {
     String? directTo,
     String? inReplyTo,
     String? replyToActor,
+    String? visualKind,
   }) async {
+    if (visualKind != null &&
+        (!(Platform.isAndroid || Platform.isIOS) ||
+            !['story', 'reel'].contains(visualKind) ||
+            mediaIds.length != 1)) {
+      throw CoreApiException(CoreApiErrorKind.badRequest,
+          'Visual publishing requires a mobile device and one attachment');
+    }
     final followers = '$_me/followers';
 
     final mode = visibility.trim().isEmpty ? 'public' : visibility.trim();
@@ -1507,6 +1515,7 @@ class CoreApi {
       if (cc.isNotEmpty) 'cc': cc,
       'object': {
         'type': 'Note',
+        if (visualKind != null) 'fedi3MediaKind': visualKind,
         'content': content,
         if (summary != null && summary.trim().isNotEmpty)
           'summary': summary.trim(),

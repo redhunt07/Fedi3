@@ -78,6 +78,8 @@ class _TimelineActivityCardState extends State<TimelineActivityCard> {
     final a = _activity ?? widget.activity;
     final item = TimelineItem.tryFromActivity(a);
 
+    if (item?.note.isStory == true) return const SizedBox.shrink();
+
     if (item == null) {
       final type = (a['type'] as String?)?.trim() ?? '';
       final actor = (a['actor'] as String?)?.trim() ?? '';

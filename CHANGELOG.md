@@ -5,6 +5,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.12.9] - 2026-12-21
+
+- Add mobile-only photo/video stories and video reels, browsable on desktop and mobile through a dedicated feed and viewer.
+- Deliver visual posts as compatible ActivityPub Notes using existing P2P, relay and media paths; distinguish them with `fedi3MediaKind`.
+- Set story expiry in the core at publication, enforce the desktop publication restriction in Rust, preserve the expiry through caption edits, and hide expired stories from core feeds, object reads and relay cached outboxes/search.
+- Add separate cursor-paginated visual timeline endpoints and prevent equal-timestamp posts from being skipped.
+- Preserve visual metadata in relay replication; existing clients can still display compatible Notes.
+
 ## [0.12.8] - 2026-12-21
 
 - Refresh cached TURN credentials before expiry and when account credentials change.

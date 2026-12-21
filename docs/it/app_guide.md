@@ -7,6 +7,25 @@ FEDI3 è composta da due parti che girano sulla tua macchina:
 
 Il core ascolta su `127.0.0.1` ed è protetto da un token interno generato automaticamente. Il relay è opzionale: senza relay puoi comunque usare P2P e chat, ma non sei raggiungibile dalle istanze del fediverso tradizionale.
 
+## Storie e Reel
+
+Apri **Storie e Reel** dall'icona media nella barra della timeline. Sia il
+client mobile sia quello desktop possono sfogliare le storie e aprire il
+visualizzatore verticale dei reel. Android e iOS permettono anche di pubblicare
+una storia (foto/video) o un reel (video), selezionando un file oppure usando
+il registratore video esistente; il core desktop rifiuta la pubblicazione
+visuale. Il composer iniziale pubblica contenuti pubblici, con un limite di 20 MiB.
+Le storie scadono nei feed Fedi3 dopo 24 ore; server esterni e copie in cache
+possono conservare il contenuto. I reel non hanno scadenza automatica.
+
+Il trasporto usa il normale Create(Note) ActivityPub di Fedi3 con
+`fedi3MediaKind` (`story` o `reel`), un allegato multimediale e
+`expiresAt` RFC 3339 generato dal core per le storie. Si utilizzano la
+consegna P2P/relay e il backend media configurati, senza il server InstaPub.
+I client tradizionali possono mostrare questi oggetti come post normali;
+l'interoperabilità nativa con gli oggetti Story/Video di InstaPub e l'editor
+completo con effetti e musica non sono ancora implementati.
+
 ## Screenshot
 
 Client desktop (AppImage Linux, interfaccia in inglese):
