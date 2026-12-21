@@ -18,6 +18,7 @@ import '../../services/media_upload_service.dart';
 import '../../state/app_state.dart';
 import '../../utils/mfm_codec.dart';
 import '../utils/media_url.dart';
+import 'story_viewer_screen.dart';
 import '../widgets/fedi_media_player.dart';
 import '../widgets/media_note_recorder.dart';
 import 'note_detail_screen.dart';
@@ -122,7 +123,7 @@ class _VisualFeedScreenState extends State<VisualFeedScreen> {
     if (!_canPublishVisual) return;
     final posted = await Navigator.of(context).push<bool>(
       MaterialPageRoute(
-          builder: (_) => _VisualComposer(
+          builder: (_) => VisualComposer(
                 appState: widget.appState,
                 kind: _kind,
               )),
@@ -206,6 +207,26 @@ class _VisualFeedScreenState extends State<VisualFeedScreen> {
                         clipBehavior: Clip.antiAlias,
                         child: InkWell(
                           onTap: () async {
+                            if (_kind == 'story') {
+                              // Stories play grouped by author, full screen.
+                              final groups = StoryGroup.fromActivities(items);
+                              final start = groups.indexWhere(
+                                  (g) => g.actor == item.note.attributedTo);
+                              final changed =
+                                  await Navigator.of(context).push<bool>(
+                                MaterialPageRoute(
+                                  builder: (_) => StoryViewerScreen(
+                                    appState: widget.appState,
+                                    groups: groups,
+                                    initialGroup: start < 0 ? 0 : start,
+                                  ),
+                                ),
+                              );
+                              if (mounted && changed == true) {
+                                await _load(reset: true);
+                              }
+                              return;
+                            }
                             final deleted =
                                 await Navigator.of(context).push<bool>(
                               MaterialPageRoute(
@@ -226,9 +247,8 @@ class _VisualFeedScreenState extends State<VisualFeedScreen> {
                             children: [
                               if (!item.note.sensitive)
                                 Image.network(
-                                  a.mediaType.startsWith('video/')
-                                      ? thumbUrl(url)
-                                      : url,
+                                  // The server preview is enough for a tile.
+                                  thumbUrl(url),
                                   cacheWidth: 600,
                                   fit: BoxFit.cover,
                                   errorBuilder: (_, __, ___) => const Center(
@@ -512,16 +532,16 @@ class _VisualViewerState extends State<_VisualViewer> {
   }
 }
 
-class _VisualComposer extends StatefulWidget {
-  const _VisualComposer({required this.appState, required this.kind});
+class VisualComposer extends StatefulWidget {
+  const VisualComposer({super.key, required this.appState, required this.kind});
   final AppState appState;
   final String kind;
 
   @override
-  State<_VisualComposer> createState() => _VisualComposerState();
+  State<VisualComposer> createState() => _VisualComposerState();
 }
 
-class _VisualComposerState extends State<_VisualComposer> {
+class _VisualComposerState extends State<VisualComposer> {
   final _caption = TextEditingController();
   XFile? _file;
   bool _busy = false;
