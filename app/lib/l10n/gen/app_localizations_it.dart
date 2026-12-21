@@ -2821,4 +2821,66 @@ class AppLocalizationsIt extends AppLocalizations {
   @override
   String get pairingAuthenticationRejected =>
       'Il relay ha rifiutato il token dell’account di questo dispositivo. Questa schermata genera un QR; per leggere quello mostrato dal PC usa Login → Accedi con QR sul telefono. Conserva i dati esistenti e genera il codice da un dispositivo già connesso.';
+
+  @override
+  String get statsTitle => 'Statistiche';
+
+  @override
+  String get statsCodec => 'Codec';
+
+  @override
+  String get statsResolution => 'Risoluzione';
+
+  @override
+  String get statsFps => 'Frame/s';
+
+  @override
+  String get statsBitrate => 'Bitrate';
+
+  @override
+  String get statsBuffer => 'Buffer';
+
+  @override
+  String get statsLatency => 'Latenza';
+
+  @override
+  String get statsJitter => 'Jitter';
+
+  @override
+  String get statsLoss => 'Pacchetti persi';
+
+  @override
+  String get statsRoute => 'Percorso';
+
+  @override
+  String get statsRouteDirect => 'P2P diretto';
+
+  @override
+  String get statsRouteNat => 'P2P via NAT';
+
+  @override
+  String get statsRouteRelay => 'Relay TURN';
+
+  @override
+  String get statsPeers => 'Peer';
+
+  @override
+  String get statsWaiting => 'In attesa di dati…';
+
+  @override
+  String get liveNoViewers => 'Ancora nessuno sta guardando.';
+
+  @override
+  String get liveChatHint => 'Aggiungi un commento…';
+
+  @override
+  String liveViewersTitle(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count spettatori',
+      one: '1 spettatore',
+    );
+    return '$_temp0';
+  }
 }

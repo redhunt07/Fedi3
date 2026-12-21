@@ -9,7 +9,11 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
+
 import 'package:visibility_detector/visibility_detector.dart';
+
+import '../../l10n/l10n_ext.dart';
+import 'live/media_stats.dart';
 
 /// Inline video player used by feed, chat and the full-screen viewer.
 ///
@@ -73,6 +77,7 @@ class _FediMediaPlayerState extends State<FediMediaPlayer> {
   bool _buffering = false;
   bool _controlsVisible = true;
   bool _volumePanelVisible = false;
+  bool _statsVisible = false;
   bool _muted = false;
   double _volume = 100;
   Duration _position = Duration.zero;
@@ -502,6 +507,11 @@ class _FediMediaPlayerState extends State<FediMediaPlayer> {
                       ),
                     ],
                     const Spacer(),
+                    _iconButton(
+                      Icons.query_stats_rounded,
+                      context.l10n.statsTitle,
+                      () => setState(() => _statsVisible = !_statsVisible),
+                    ),
                     _qualityMenu(),
                     _fitMenu(),
                     _iconButton(
@@ -538,6 +548,15 @@ class _FediMediaPlayerState extends State<FediMediaPlayer> {
               widget.posterUrl!.trim(),
               fit: _fit,
               errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+            ),
+          ),
+        if (_statsVisible)
+          Positioned(
+            top: 8,
+            left: 8,
+            child: GestureDetector(
+              onTap: () => setState(() => _statsVisible = false),
+              child: MediaStatsPanel(read: () async => playerStats(_player)),
             ),
           ),
         if (widget.showControls)

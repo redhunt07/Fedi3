@@ -5215,6 +5215,114 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The relay rejected this device’s account token. This screen creates a QR; to scan the QR shown on your PC, use Login → Log in with QR on the phone. Keep existing account data and use a device that is already connected to generate the code.'**
   String get pairingAuthenticationRejected;
+
+  /// No description provided for @statsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Stats for nerds'**
+  String get statsTitle;
+
+  /// No description provided for @statsCodec.
+  ///
+  /// In en, this message translates to:
+  /// **'Codec'**
+  String get statsCodec;
+
+  /// No description provided for @statsResolution.
+  ///
+  /// In en, this message translates to:
+  /// **'Resolution'**
+  String get statsResolution;
+
+  /// No description provided for @statsFps.
+  ///
+  /// In en, this message translates to:
+  /// **'Frame rate'**
+  String get statsFps;
+
+  /// No description provided for @statsBitrate.
+  ///
+  /// In en, this message translates to:
+  /// **'Bitrate'**
+  String get statsBitrate;
+
+  /// No description provided for @statsBuffer.
+  ///
+  /// In en, this message translates to:
+  /// **'Buffer'**
+  String get statsBuffer;
+
+  /// No description provided for @statsLatency.
+  ///
+  /// In en, this message translates to:
+  /// **'Latency'**
+  String get statsLatency;
+
+  /// No description provided for @statsJitter.
+  ///
+  /// In en, this message translates to:
+  /// **'Jitter'**
+  String get statsJitter;
+
+  /// No description provided for @statsLoss.
+  ///
+  /// In en, this message translates to:
+  /// **'Packet loss'**
+  String get statsLoss;
+
+  /// No description provided for @statsRoute.
+  ///
+  /// In en, this message translates to:
+  /// **'Route'**
+  String get statsRoute;
+
+  /// No description provided for @statsRouteDirect.
+  ///
+  /// In en, this message translates to:
+  /// **'Direct P2P'**
+  String get statsRouteDirect;
+
+  /// No description provided for @statsRouteNat.
+  ///
+  /// In en, this message translates to:
+  /// **'P2P through NAT'**
+  String get statsRouteNat;
+
+  /// No description provided for @statsRouteRelay.
+  ///
+  /// In en, this message translates to:
+  /// **'TURN relay'**
+  String get statsRouteRelay;
+
+  /// No description provided for @statsPeers.
+  ///
+  /// In en, this message translates to:
+  /// **'Peers'**
+  String get statsPeers;
+
+  /// No description provided for @statsWaiting.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for data…'**
+  String get statsWaiting;
+
+  /// No description provided for @liveNoViewers.
+  ///
+  /// In en, this message translates to:
+  /// **'Nobody is watching yet.'**
+  String get liveNoViewers;
+
+  /// No description provided for @liveChatHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Add a comment…'**
+  String get liveChatHint;
+
+  /// No description provided for @liveViewersTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'{count,plural,=1{1 viewer}other{{count} viewers}}'**
+  String liveViewersTitle(int count);
 }
 
 class _AppLocalizationsDelegate

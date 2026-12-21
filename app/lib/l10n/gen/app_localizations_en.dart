@@ -2806,4 +2806,66 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get pairingAuthenticationRejected =>
       'The relay rejected this device’s account token. This screen creates a QR; to scan the QR shown on your PC, use Login → Log in with QR on the phone. Keep existing account data and use a device that is already connected to generate the code.';
+
+  @override
+  String get statsTitle => 'Stats for nerds';
+
+  @override
+  String get statsCodec => 'Codec';
+
+  @override
+  String get statsResolution => 'Resolution';
+
+  @override
+  String get statsFps => 'Frame rate';
+
+  @override
+  String get statsBitrate => 'Bitrate';
+
+  @override
+  String get statsBuffer => 'Buffer';
+
+  @override
+  String get statsLatency => 'Latency';
+
+  @override
+  String get statsJitter => 'Jitter';
+
+  @override
+  String get statsLoss => 'Packet loss';
+
+  @override
+  String get statsRoute => 'Route';
+
+  @override
+  String get statsRouteDirect => 'Direct P2P';
+
+  @override
+  String get statsRouteNat => 'P2P through NAT';
+
+  @override
+  String get statsRouteRelay => 'TURN relay';
+
+  @override
+  String get statsPeers => 'Peers';
+
+  @override
+  String get statsWaiting => 'Waiting for data…';
+
+  @override
+  String get liveNoViewers => 'Nobody is watching yet.';
+
+  @override
+  String get liveChatHint => 'Add a comment…';
+
+  @override
+  String liveViewersTitle(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count viewers',
+      one: '1 viewer',
+    );
+    return '$_temp0';
+  }
 }
