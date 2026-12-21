@@ -1,4 +1,4 @@
-import '../../services/app_activity.dart';
+import '../utils/visible_polling.dart';
 /*
  * SPDX-FileCopyrightText: 2026 RedHunt07 - FEDI3 Project
  * SPDX-License-Identifier: AGPL-3.0-only
@@ -28,7 +28,12 @@ class RelaysScreen extends StatefulWidget {
   State<RelaysScreen> createState() => _RelaysScreenState();
 }
 
-class _RelaysScreenState extends State<RelaysScreen> {
+class _RelaysScreenState extends State<RelaysScreen> with VisiblePolling {
+  @override
+  void onVisibleAgain() {
+    _refreshPeers();
+  }
+
   bool _loading = false;
   String? _error;
   Map<String, dynamic>? _stats;
@@ -46,8 +51,8 @@ class _RelaysScreenState extends State<RelaysScreen> {
   void initState() {
     super.initState();
     _refresh();
-    _peerRefresh = AppActivity.periodic(
-        const Duration(seconds: 10), (_) => _refreshPeers());
+    _peerRefresh =
+        visiblePeriodic(const Duration(seconds: 10), () => _refreshPeers());
   }
 
   @override

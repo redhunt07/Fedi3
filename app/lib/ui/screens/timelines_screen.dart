@@ -22,6 +22,7 @@ import '../widgets/network_error_card.dart';
 import '../widgets/status_avatar.dart';
 import '../widgets/timeline_activity_card.dart';
 import '../theme/ui_tokens.dart';
+import '../utils/visible_polling.dart';
 
 class TimelinesScreen extends StatefulWidget {
   const TimelinesScreen({super.key, required this.appState});
@@ -247,91 +248,77 @@ class _TimelinesScreenState extends State<TimelinesScreen>
                         ),
                       ),
                     )
-                  : TabBarView(
-                      controller: _tabs,
-                      children: [
-                        _TimelineList(
-                          key: _listKeys[0],
-                          appState: widget.appState,
-                          api: api,
-                          kind: 'unified',
-                          headerTitle: context.l10n.timelineTabHome,
-                          headerTooltip: context.l10n.timelineHomeTooltip,
-                          constrainWidth: true,
-                        ),
-                        _TimelineList(
-                          key: _listKeys[1],
-                          appState: widget.appState,
-                          api: api,
-                          kind: 'home',
-                          headerTitle: context.l10n.timelineTabFollowing,
-                          headerTooltip: context.l10n.timelineLocalTooltip,
-                          constrainWidth: true,
-                        ),
-                        _TimelineList(
-                          key: _listKeys[2],
-                          appState: widget.appState,
-                          api: api,
-                          kind: 'discover',
-                          headerTitle: context.l10n.timelineTabDiscover,
-                          headerTooltip: context.l10n.timelineSocialTooltip,
-                          constrainWidth: true,
-                          header: _ExploreHeader(appState: widget.appState),
-                        ),
-                        _TimelineList(
-                          key: _listKeys[3],
-                          appState: widget.appState,
-                          api: api,
-                          kind: 'federated',
-                          headerTitle: context.l10n.timelineTabFederated,
-                          headerTooltip: context.l10n.timelineFederatedTooltip,
-                          constrainWidth: true,
-                        ),
-                      ],
-                    ))
-              : TabBarView(
-                  controller: _tabs,
-                  children: [
-                    _TimelineList(
-                      key: _listKeys[0],
-                      appState: widget.appState,
-                      api: api,
-                      kind: 'unified',
-                      headerTitle: context.l10n.timelineTabHome,
-                      headerTooltip: context.l10n.timelineHomeTooltip,
-                      constrainWidth: true,
-                    ),
-                    _TimelineList(
-                      key: _listKeys[1],
-                      appState: widget.appState,
-                      api: api,
-                      kind: 'home',
-                      headerTitle: context.l10n.timelineTabFollowing,
-                      headerTooltip: context.l10n.timelineLocalTooltip,
-                      constrainWidth: true,
-                    ),
-                    _TimelineList(
-                      key: _listKeys[2],
-                      appState: widget.appState,
-                      api: api,
-                      kind: 'discover',
-                      headerTitle: context.l10n.timelineTabDiscover,
-                      headerTooltip: context.l10n.timelineSocialTooltip,
-                      constrainWidth: true,
-                    ),
-                    _TimelineList(
-                      key: _listKeys[3],
-                      appState: widget.appState,
-                      api: api,
-                      kind: 'federated',
-                      headerTitle: context.l10n.timelineTabFederated,
-                      headerTooltip: context.l10n.timelineFederatedTooltip,
-                      constrainWidth: true,
-                    ),
-                  ],
-                ),
+                  : _tabbedLists(api, exploreHeader: true))
+              : _tabbedLists(api, exploreHeader: false),
         );
       },
+    );
+  }
+
+  /// Tab pages are kept alive; only the visible one gets tickers, which also
+  /// pauses the hidden tabs' polling (see [VisiblePolling]).
+  Widget _tabbedLists(CoreApi api, {required bool exploreHeader}) {
+    Widget tab(int index, Widget child) => ListenableBuilder(
+          listenable: _tabs,
+          builder: (context, child) =>
+              TickerMode(enabled: _tabs.index == index, child: child!),
+          child: child,
+        );
+    return TabBarView(
+      controller: _tabs,
+      children: [
+        tab(
+          0,
+          _TimelineList(
+            key: _listKeys[0],
+            appState: widget.appState,
+            api: api,
+            kind: 'unified',
+            headerTitle: context.l10n.timelineTabHome,
+            headerTooltip: context.l10n.timelineHomeTooltip,
+            constrainWidth: true,
+          ),
+        ),
+        tab(
+          1,
+          _TimelineList(
+            key: _listKeys[1],
+            appState: widget.appState,
+            api: api,
+            kind: 'home',
+            headerTitle: context.l10n.timelineTabFollowing,
+            headerTooltip: context.l10n.timelineLocalTooltip,
+            constrainWidth: true,
+          ),
+        ),
+        tab(
+          2,
+          _TimelineList(
+            key: _listKeys[2],
+            appState: widget.appState,
+            api: api,
+            kind: 'discover',
+            headerTitle: context.l10n.timelineTabDiscover,
+            headerTooltip: context.l10n.timelineSocialTooltip,
+            constrainWidth: true,
+            header: exploreHeader
+                ? _ExploreHeader(appState: widget.appState)
+                : null,
+          ),
+        ),
+        tab(
+          3,
+          _TimelineList(
+            key: _listKeys[3],
+            appState: widget.appState,
+            api: api,
+            kind: 'federated',
+            headerTitle: context.l10n.timelineTabFederated,
+            headerTooltip: context.l10n.timelineFederatedTooltip,
+            constrainWidth: true,
+          ),
+        ),
+      ],
     );
   }
 
@@ -390,7 +377,7 @@ class _ExploreHeader extends StatefulWidget {
   State<_ExploreHeader> createState() => _ExploreHeaderState();
 }
 
-class _ExploreHeaderState extends State<_ExploreHeader> {
+class _ExploreHeaderState extends State<_ExploreHeader> with VisiblePolling {
   List<Map<String, dynamic>> _trending = const [];
   List<ActorProfile> _suggested = const [];
   final Set<String> _followed = <String>{};
@@ -402,8 +389,9 @@ class _ExploreHeaderState extends State<_ExploreHeader> {
   void initState() {
     super.initState();
     _load();
-    _suggestionsPoll =
-        AppActivity.periodic(const Duration(seconds: 30), (_) => _load());
+    // Trends and suggestions change slowly: refresh every few minutes, and
+    // only while the Discover tab is on screen.
+    _suggestionsPoll = visiblePeriodic(const Duration(minutes: 3), _load);
   }
 
   @override
@@ -706,7 +694,7 @@ class _TimelineList extends StatefulWidget {
 }
 
 class _TimelineListState extends State<_TimelineList>
-    with AutomaticKeepAliveClientMixin {
+    with AutomaticKeepAliveClientMixin, VisiblePolling {
   String? _cursor;
   bool _loading = false;
   bool _syncing = false;
@@ -730,6 +718,9 @@ class _TimelineListState extends State<_TimelineList>
   @override
   bool get wantKeepAlive => true;
 
+  @override
+  void onVisibleAgain() => _pollNew();
+
   void scrollToTop() {
     if (!_scroll.hasClients) return;
     _scroll.animateTo(
@@ -752,8 +743,7 @@ class _TimelineListState extends State<_TimelineList>
     _refresh();
     // Live updates arrive through the core event stream; this periodic poll is
     // only a safety net, so keep it slow to spare battery and CPU.
-    _poll =
-        AppActivity.periodic(const Duration(seconds: 20), (_) => _pollNew());
+    _poll = visiblePeriodic(const Duration(seconds: 20), _pollNew);
     _activity = AppActivity.changes.listen((active) {
       if (active && mounted) _pollNew();
     });
@@ -1002,7 +992,8 @@ class _TimelineListState extends State<_TimelineList>
         key: PageStorageKey('timeline-${widget.kind}'),
         controller: _scroll,
         padding:
-            EdgeInsets.fromLTRB(16, widget.constrainWidth ? 4 : 16, 16, 20),
+            // Room for the compose button so it never covers the last post.
+            EdgeInsets.fromLTRB(16, widget.constrainWidth ? 4 : 16, 16, 96),
         scrollCacheExtent: const ScrollCacheExtent.pixels(1200),
         addAutomaticKeepAlives: false,
         itemCount: filtered.length + 3,

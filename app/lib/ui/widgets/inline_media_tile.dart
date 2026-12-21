@@ -124,6 +124,27 @@ class _InlineMediaTileState extends State<InlineMediaTile> {
         _hasExtension(widget.name, _videoExtensions);
   }
 
+  /// Poster for a video without a server thumbnail.
+  ///
+  /// A full media player per tile (opened only to decode one frame) costs
+  /// memory, decoder time and battery while scrolling, and on Linux a libmpv
+  /// instance created during the first timeline frames crashed the flatpak
+  /// build. A lightweight placeholder is shown until the user taps play.
+  Widget _posterFallback(String url) {
+    return const DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFF1C1F28), Color(0xFF0B0C11)],
+        ),
+      ),
+      child: Center(
+        child: Icon(Icons.movie_outlined, color: Colors.white38, size: 40),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final url = widget.url.trim();
@@ -206,23 +227,10 @@ class _InlineMediaTileState extends State<InlineMediaTile> {
                       Image.network(
                         thumbUrl(url),
                         fit: BoxFit.cover,
-                        errorBuilder: (_, __, ___) => FediMediaPlayer(
-                          url: url,
-                          autoplay: false,
-                          fit: BoxFit.cover,
-                          showControls: false,
-                          muted: true,
-                          posterUrl: thumbUrl(url),
-                        ),
+                        errorBuilder: (_, __, ___) => _posterFallback(url),
                       )
                     else
-                      FediMediaPlayer(
-                        url: url,
-                        autoplay: false,
-                        fit: BoxFit.cover,
-                        showControls: false,
-                        muted: true,
-                      ),
+                      _posterFallback(url),
                   InkWell(
                     onTap: () => setState(() => _showPlayer = true),
                     child: Container(

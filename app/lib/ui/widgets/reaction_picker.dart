@@ -213,6 +213,7 @@ class _ReactionPickerState extends State<ReactionPicker> {
                         else
                           Image.network(
                             e.value,
+                            cacheWidth: 66,
                             width: 22,
                             height: 22,
                             fit: BoxFit.contain,

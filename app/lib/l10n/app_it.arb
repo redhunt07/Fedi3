@@ -104,6 +104,7 @@
     }
   },
   "announcementsMarkRead": "Segna come letti",
+  "chatSelectThreadHint": "Seleziona una conversazione per leggerla qui.",
   "chatEmptyHint": "Le conversazioni cifrate end-to-end appariranno qui.",
   "chatEmpty": "Nessun messaggio",
   "chatNoMessages": "Nessun messaggio",

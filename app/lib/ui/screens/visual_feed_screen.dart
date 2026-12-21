@@ -229,6 +229,7 @@ class _VisualFeedScreenState extends State<VisualFeedScreen> {
                                   a.mediaType.startsWith('video/')
                                       ? thumbUrl(url)
                                       : url,
+                                  cacheWidth: 600,
                                   fit: BoxFit.cover,
                                   errorBuilder: (_, __, ___) => const Center(
                                       child: Icon(Icons.perm_media_outlined)),

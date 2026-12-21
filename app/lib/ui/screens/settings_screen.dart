@@ -61,7 +61,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
             child: SizedBox(
               width: UiTokens.contentMaxWidth,
               child: ListView(
-                padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+                // Keep the last entries clear of the system navigation bar.
+                padding: EdgeInsets.fromLTRB(
+                    20, 16, 20, 24 + MediaQuery.paddingOf(context).bottom),
                 children: [
                   _accountHeader(context, cfg),
                   if (widget.appState.lastError != null)
@@ -294,6 +296,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
           CircleAvatar(
             radius: 26,
             backgroundColor: scheme.primary.withAlpha(40),
+            // The profile picture when there is one, the initial otherwise.
+            foregroundImage: cfg.iconUrl.trim().isEmpty
+                ? null
+                : ResizeImage(NetworkImage(cfg.iconUrl.trim()), width: 156),
+            onForegroundImageError:
+                cfg.iconUrl.trim().isEmpty ? null : (_, __) {},
             child: Text(
               cfg.username.isEmpty
                   ? '?'

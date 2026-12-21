@@ -104,6 +104,7 @@
     }
   },
   "announcementsMarkRead": "Mark as read",
+  "chatSelectThreadHint": "Select a conversation to read it here.",
   "chatEmptyHint": "End-to-end encrypted conversations will appear here.",
   "chatEmpty": "No messages yet",
   "chatNoMessages": "No messages",

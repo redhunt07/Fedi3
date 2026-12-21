@@ -52,6 +52,7 @@ class LinkPreviewCard extends StatelessWidget {
                         left: Radius.circular(14)),
                     child: Image.network(
                       img,
+                      cacheWidth: 288,
                       width: 96,
                       height: 96,
                       fit: BoxFit.cover,
@@ -279,6 +280,7 @@ class _VideoPreviewCardState extends State<_VideoPreviewCard> {
                       if (poster.isNotEmpty)
                         Image.network(
                           poster,
+                          cacheWidth: 960,
                           fit: BoxFit.cover,
                           errorBuilder: (_, __, ___) =>
                               const ColoredBox(color: Colors.black),

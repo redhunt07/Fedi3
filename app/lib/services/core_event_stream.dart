@@ -54,7 +54,49 @@ class CoreEventStream {
   /// caller can reconnect with backoff. Notification workers opt into
   /// [background] and [reconnect] so lifecycle changes and transient failures
   /// cannot permanently silence them. A missing 15 s heartbeat times out.
+  ///
+  /// Screens that are open together (shell, timeline, chat list, sidebar,
+  /// notifications, profile) share one connection per configuration and mode
+  /// instead of each holding its own SSE socket and heartbeat, which kept up
+  /// to seven connections waking the radio and CPU. Events are filtered by
+  /// [kind] on the client, exactly as the core filters them.
   Stream<CoreEvent> stream({
+    String? kind,
+    bool background = false,
+    bool reconnect = false,
+  }) {
+    if (_client != null) {
+      return _rawStream(
+          kind: kind, background: background, reconnect: reconnect);
+    }
+    final key = '${config.localBaseUri}|${config.internalToken}|'
+        '$background|$reconnect';
+    final wanted = kind?.trim() ?? '';
+    return Stream<CoreEvent>.multi((listener) {
+      var hub = _hubs[key];
+      if (hub == null || hub.closed) {
+        hub = _EventHub(
+          () => _rawStream(background: background, reconnect: reconnect),
+          onClosed: (closing) {
+            if (identical(_hubs[key], closing)) _hubs.remove(key);
+          },
+        );
+        _hubs[key] = hub;
+      }
+      final sub = hub.out.stream.listen(
+        (event) {
+          if (wanted.isEmpty || event.kind == wanted) listener.add(event);
+        },
+        onError: listener.addError,
+        onDone: listener.close,
+      );
+      listener.onCancel = sub.cancel;
+    });
+  }
+
+  static final Map<String, _EventHub> _hubs = <String, _EventHub>{};
+
+  Stream<CoreEvent> _rawStream({
     String? kind,
     bool background = false,
     bool reconnect = false,
@@ -191,5 +233,40 @@ class CoreEventStream {
     } catch (_) {
       return null;
     }
+  }
+}
+
+/// One shared SSE connection fanned out to every listener.
+class _EventHub {
+  _EventHub(this._open, {required this.onClosed}) {
+    out = StreamController<CoreEvent>.broadcast(
+      onListen: _start,
+      onCancel: () => _close(cancelSource: true),
+    );
+  }
+
+  final Stream<CoreEvent> Function() _open;
+  final void Function(_EventHub hub) onClosed;
+  late final StreamController<CoreEvent> out;
+  StreamSubscription<CoreEvent>? _source;
+  bool closed = false;
+
+  void _start() {
+    if (closed || _source != null) return;
+    _source = _open().listen(
+      out.add,
+      onError: out.addError,
+      onDone: () => _close(cancelSource: false),
+    );
+  }
+
+  void _close({required bool cancelSource}) {
+    if (closed) return;
+    closed = true;
+    onClosed(this);
+    final source = _source;
+    _source = null;
+    if (cancelSource) unawaited(source?.cancel());
+    if (!out.isClosed) unawaited(out.close());
   }
 }

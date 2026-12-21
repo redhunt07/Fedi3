@@ -271,6 +271,10 @@ class AppLocalizationsIt extends AppLocalizations {
   String get announcementsMarkRead => 'Segna come letti';
 
   @override
+  String get chatSelectThreadHint =>
+      'Seleziona una conversazione per leggerla qui.';
+
+  @override
   String get chatEmptyHint =>
       'Le conversazioni cifrate end-to-end appariranno qui.';
 
