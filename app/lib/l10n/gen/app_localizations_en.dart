@@ -63,6 +63,44 @@ class AppLocalizationsEn extends AppLocalizations {
   String get visualCaption => 'Caption (optional)';
 
   @override
+  String get visualCameraDenied =>
+      'Allow camera and microphone access in the system settings to shoot here.';
+
+  @override
+  String get visualCameraUnavailable =>
+      'Camera not available. You can still pick from the gallery.';
+
+  @override
+  String get visualCameraRetry => 'Try again';
+
+  @override
+  String get visualFlash => 'Flash';
+
+  @override
+  String get visualFlipCamera => 'Switch camera';
+
+  @override
+  String get visualShutterHintStory => 'Tap for a photo, hold for a video';
+
+  @override
+  String get visualShutterHintReel => 'Tap or hold to record';
+
+  @override
+  String get visualRetake => 'Retake';
+
+  @override
+  String get visualShareStory => 'Your story';
+
+  @override
+  String get visualShareReel => 'Share';
+
+  @override
+  String get visualStopRecording => 'Stop recording';
+
+  @override
+  String get visualTakePhoto => 'Take photo';
+
+  @override
   String get appTitle => 'Fedi3';
 
   @override
@@ -2886,6 +2924,13 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get liveBadge => 'LIVE';
+
+  @override
+  String get liveYourLive => 'Your live';
+
+  @override
+  String get liveOwnOtherDevice =>
+      'You\'re live from another device. To watch it, use another account that follows you.';
 
   @override
   String get liveTitleHint => 'Add a title (optional)';

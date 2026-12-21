@@ -6,7 +6,9 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:camera/camera.dart';
 import 'package:file_selector/file_selector.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mime/mime.dart';
 
@@ -16,87 +18,314 @@ import '../../l10n/l10n_ext.dart';
 import '../../services/media_upload_service.dart';
 import '../../state/app_state.dart';
 import '../../utils/mfm_codec.dart';
-import '../widgets/media_note_recorder.dart';
+import '../widgets/fedi_media_player.dart';
 
 bool get _canPublishVisual => Platform.isAndroid || Platform.isIOS;
 
+/// Longest clip the capture button records. At [_videoBitrate] this stays
+/// well under the upload limit.
+const visualMaxRecording = Duration(seconds: 60);
+const _videoBitrate = 2000000;
+const _audioBitrate = 96000;
+const _maxUploadBytes = 20 * 1024 * 1024;
+
+/// Story and reel composer. It opens straight on the camera: tap the shutter
+/// for a photo (stories), hold it to record a video, or pick from the
+/// gallery. The capture is then shown full screen with a caption field and
+/// a single share button.
 class VisualComposer extends StatefulWidget {
   const VisualComposer({super.key, required this.appState, required this.kind});
   final AppState appState;
+
+  /// Initial mode, 'story' or 'reel'. The user can switch before capturing.
   final String kind;
 
   @override
   State<VisualComposer> createState() => _VisualComposerState();
 }
 
-class _VisualComposerState extends State<VisualComposer> with BusyScreen {
+class _VisualComposerState extends State<VisualComposer>
+    with BusyScreen, WidgetsBindingObserver, SingleTickerProviderStateMixin {
   final _caption = TextEditingController();
-  XFile? _file;
-  bool _busy = false;
-  bool _sensitive = false;
-  String? _error;
-  String? _mediaId;
-  String? _recordedPath;
+  late String _kind = widget.kind == 'reel' ? 'reel' : 'story';
 
-  bool get _story => widget.kind == 'story';
+  // Camera stage.
+  List<CameraDescription> _cameras = const [];
+  CameraController? _camera;
+  int _cameraIndex = 0;
+  FlashMode _flash = FlashMode.off;
+  bool _cameraStarting = false;
+  String? _cameraError;
+  bool _recording = false;
+  bool _holdRecording = false;
+  bool _holdActive = false;
+  bool _stoppingRecording = false;
+  late final AnimationController _recordProgress =
+      AnimationController(vsync: this, duration: visualMaxRecording)
+        ..addStatusListener((status) {
+          if (status == AnimationStatus.completed) unawaited(_stopRecording());
+        });
+
+  // Review stage.
+  XFile? _file;
+  bool _ownFile = false;
+  String? _mediaId;
+  bool _sensitive = false;
+  bool _busy = false;
+  String? _error;
+
+  bool get _story => _kind == 'story';
+
+  String get _mime {
+    final file = _file;
+    if (file == null) return '';
+    return lookupMimeType(file.name) ?? file.mimeType ?? '';
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    unawaited(_startCamera());
+  }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _recordProgress.dispose();
+    final camera = _camera;
+    _camera = null;
+    unawaited(camera?.dispose());
     _caption.dispose();
-    _deleteRecording();
+    _deleteOwnFile();
     super.dispose();
   }
 
-  void _deleteRecording() {
-    final path = _recordedPath;
-    _recordedPath = null;
-    if (path != null) {
-      unawaited(File(path).delete().then<void>((_) {}, onError: (Object _) {}));
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // The camera is a shared device: release it in the background and take
+    // it back on return, as the platform plugins expect.
+    if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.paused) {
+      if (_recording) unawaited(_stopRecording(discard: true));
+      final camera = _camera;
+      _camera = null;
+      if (camera != null) {
+        if (mounted) setState(() {});
+        unawaited(camera.dispose());
+      }
+    } else if (state == AppLifecycleState.resumed && _file == null) {
+      unawaited(_startCamera());
     }
   }
 
-  Future<void> _pick({bool camera = false}) async {
-    if (_busy || !_canPublishVisual) return;
+  void _deleteOwnFile() {
+    final file = _file;
+    if (file != null && _ownFile) {
+      unawaited(
+          File(file.path).delete().then<void>((_) {}, onError: (Object _) {}));
+    }
+  }
+
+  Future<void> _startCamera() async {
+    if (!_canPublishVisual || _cameraStarting || _camera != null) return;
+    _cameraStarting = true;
     try {
-      XFile? file;
-      if (camera) {
-        final path = await showDialog<String>(
-            context: context,
-            barrierDismissible: false,
-            builder: (_) => const MediaNoteRecorder(video: true));
-        if (path != null) file = XFile(path);
-      } else {
-        file = await openFile(acceptedTypeGroups: [
-          XTypeGroup(label: 'Media', mimeTypes: [
-            if (_story) 'image/*',
-            'video/*',
-          ], uniformTypeIdentifiers: [
-            if (_story) 'public.image',
-            'public.movie',
-          ]),
-        ]);
-      }
-      if (file == null || !mounted) return;
-      final mime = lookupMimeType(file.name) ?? file.mimeType ?? '';
-      if (!mime.startsWith('video/') &&
-          !(_story && mime.startsWith('image/'))) {
-        if (camera) await File(file.path).delete();
-        if (mounted) {
-          setState(
-              () => _error = context.l10n.composeErrInvalidMediaType(mime));
-        }
+      if (_cameras.isEmpty) _cameras = await availableCameras();
+      if (_cameras.isEmpty) throw CameraException('NoCamera', null);
+      // Back camera first, like the system camera app.
+      if (_cameraIndex >= _cameras.length) _cameraIndex = 0;
+      final controller = CameraController(
+        _cameras[_cameraIndex],
+        ResolutionPreset.high,
+        videoBitrate: _videoBitrate,
+        audioBitrate: _audioBitrate,
+      );
+      await controller.initialize();
+      if (!mounted || _file != null) {
+        await controller.dispose();
         return;
       }
-      _deleteRecording();
+      try {
+        await controller.lockCaptureOrientation(DeviceOrientation.portraitUp);
+      } on CameraException {
+        // Orientation lock is best effort.
+      }
+      try {
+        await controller.setFlashMode(_flash);
+      } on CameraException {
+        // Front cameras usually have no flash.
+      }
       setState(() {
-        _file = file;
-        _recordedPath = camera ? file!.path : null;
-        _mediaId = null;
+        _camera = controller;
+        _cameraError = null;
+      });
+    } on CameraException catch (e) {
+      if (!mounted) return;
+      final l = context.l10n;
+      setState(() => _cameraError = switch (e.code) {
+            'CameraAccessDenied' ||
+            'CameraAccessDeniedWithoutPrompt' ||
+            'CameraAccessRestricted' ||
+            'AudioAccessDenied' ||
+            'AudioAccessDeniedWithoutPrompt' ||
+            'AudioAccessRestricted' =>
+              l.visualCameraDenied,
+            _ => l.visualCameraUnavailable,
+          });
+    } catch (_) {
+      if (mounted) {
+        setState(() => _cameraError = context.l10n.visualCameraUnavailable);
+      }
+    } finally {
+      _cameraStarting = false;
+    }
+  }
+
+  Future<void> _flipCamera() async {
+    if (_cameras.length < 2 || _recording || _cameraStarting) return;
+    final old = _camera;
+    setState(() {
+      _camera = null;
+      _cameraIndex = (_cameraIndex + 1) % _cameras.length;
+    });
+    await old?.dispose();
+    await _startCamera();
+  }
+
+  Future<void> _toggleFlash() async {
+    final camera = _camera;
+    if (camera == null) return;
+    final next = _flash == FlashMode.off ? FlashMode.always : FlashMode.off;
+    try {
+      await camera.setFlashMode(next);
+      if (mounted) setState(() => _flash = next);
+    } on CameraException {
+      // No flash on this lens.
+    }
+  }
+
+  Future<void> _takePhoto() async {
+    final camera = _camera;
+    if (camera == null || _recording || camera.value.isTakingPicture) return;
+    try {
+      unawaited(HapticFeedback.lightImpact());
+      final file = await camera.takePicture();
+      _useCapture(file, own: true);
+    } on CameraException catch (e) {
+      if (mounted) setState(() => _error = e.description ?? e.code);
+    }
+  }
+
+  Future<void> _startRecording({required bool hold}) async {
+    final camera = _camera;
+    if (camera == null || _recording || camera.value.isRecordingVideo) return;
+    try {
+      await camera.startVideoRecording();
+      unawaited(HapticFeedback.mediumImpact());
+      if (!mounted) return;
+      setState(() {
+        _recording = true;
+        _holdRecording = hold;
         _error = null;
       });
+      _recordProgress.forward(from: 0);
+      // The finger may have lifted while the recorder was starting.
+      if (hold && !_holdActive) unawaited(_stopRecording());
+    } on CameraException catch (e) {
+      if (mounted) setState(() => _error = e.description ?? e.code);
+    }
+  }
+
+  Future<void> _stopRecording({bool discard = false}) async {
+    final camera = _camera;
+    if (!_recording || _stoppingRecording || camera == null) return;
+    _stoppingRecording = true;
+    _recordProgress.stop();
+    try {
+      final file = await camera.stopVideoRecording();
+      if (discard || !mounted) {
+        unawaited(File(file.path)
+            .delete()
+            .then<void>((_) {}, onError: (Object _) {}));
+      } else {
+        _useCapture(file, own: true);
+      }
+    } on CameraException catch (e) {
+      if (mounted) setState(() => _error = e.description ?? e.code);
+    } finally {
+      _stoppingRecording = false;
+      _recording = false;
+      _holdRecording = false;
+      if (mounted) setState(() {});
+    }
+  }
+
+  void _onShutterTap() {
+    if (_recording) {
+      unawaited(_stopRecording());
+    } else if (_story) {
+      unawaited(_takePhoto());
+    } else {
+      // Reels are video only: a tap starts a hands-free recording.
+      unawaited(_startRecording(hold: false));
+    }
+  }
+
+  Future<void> _pickFromGallery() async {
+    if (_busy || _recording || !_canPublishVisual) return;
+    try {
+      final file = await openFile(acceptedTypeGroups: [
+        XTypeGroup(label: 'Media', mimeTypes: [
+          if (_story) 'image/*',
+          'video/*',
+        ], uniformTypeIdentifiers: [
+          if (_story) 'public.image',
+          'public.movie',
+        ]),
+      ]);
+      if (file == null || !mounted) return;
+      _useCapture(file, own: false);
     } catch (e) {
       if (mounted) setState(() => _error = e.toString());
     }
+  }
+
+  void _useCapture(XFile file, {required bool own}) {
+    if (!mounted) return;
+    final mime = lookupMimeType(file.name) ?? file.mimeType ?? '';
+    if (!mime.startsWith('video/') && !(_story && mime.startsWith('image/'))) {
+      if (own) {
+        unawaited(File(file.path)
+            .delete()
+            .then<void>((_) {}, onError: (Object _) {}));
+      }
+      setState(() => _error = context.l10n.composeErrInvalidMediaType(mime));
+      return;
+    }
+    _deleteOwnFile();
+    final camera = _camera;
+    setState(() {
+      _file = file;
+      _ownFile = own;
+      _mediaId = null;
+      _error = null;
+      _camera = null;
+    });
+    // Free the sensor while the capture is reviewed.
+    unawaited(camera?.dispose());
+  }
+
+  void _retake() {
+    if (_busy) return;
+    _deleteOwnFile();
+    setState(() {
+      _file = null;
+      _ownFile = false;
+      _mediaId = null;
+      _error = null;
+    });
+    unawaited(_startCamera());
   }
 
   Future<void> _publish() async {
@@ -110,6 +339,7 @@ class _VisualComposerState extends State<VisualComposer> with BusyScreen {
       return;
     }
     final fileTooLarge = context.l10n.visualFileTooLarge;
+    FocusScope.of(context).unfocus();
     setState(() {
       _busy = true;
       _error = null;
@@ -117,7 +347,7 @@ class _VisualComposerState extends State<VisualComposer> with BusyScreen {
     try {
       final api = CoreApi(config: cfg);
       if (_mediaId == null) {
-        if (await file.length() > 20 * 1024 * 1024) {
+        if (await file.length() > _maxUploadBytes) {
           throw StateError(fileTooLarge);
         }
         final result = await MediaUploadService.upload(api,
@@ -132,7 +362,7 @@ class _VisualComposerState extends State<VisualComposer> with BusyScreen {
         public: true,
         mediaIds: [_mediaId!],
         sensitive: _sensitive,
-        visualKind: widget.kind,
+        visualKind: _kind,
       );
       if (mounted) {
         setState(() => _busy = false);
@@ -147,128 +377,635 @@ class _VisualComposerState extends State<VisualComposer> with BusyScreen {
 
   @override
   Widget build(BuildContext context) {
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light,
+      child: PopScope(
+        canPop: !_busy && _file == null && !_recording,
+        onPopInvokedWithResult: (didPop, _) {
+          if (didPop) return;
+          if (_recording) {
+            unawaited(_stopRecording(discard: true));
+          } else if (_file != null) {
+            _retake();
+          }
+        },
+        child: Theme(
+          data: ThemeData.dark(useMaterial3: true),
+          child: Scaffold(
+            backgroundColor: Colors.black,
+            resizeToAvoidBottomInset: _file != null,
+            body: _file == null ? _buildCamera(context) : _buildReview(context),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCamera(BuildContext context) {
     final l = context.l10n;
-    final scheme = Theme.of(context).colorScheme;
-    final file = _file;
-    final mime =
-        file == null ? '' : (lookupMimeType(file.name) ?? file.mimeType ?? '');
-    return PopScope(
-      canPop: !_busy,
-      child: Scaffold(
-        appBar: AppBar(
-          title: Text(_story ? l.visualNewStory : l.visualNewReel),
-          actions: [
-            // Same place as the post composer: one publish button, always
-            // visible above the keyboard.
-            Padding(
-              padding: const EdgeInsets.only(right: 12),
-              child: FilledButton.icon(
-                onPressed: _busy || file == null ? null : _publish,
-                style: FilledButton.styleFrom(
-                    minimumSize: const Size(0, 40),
-                    padding: const EdgeInsets.symmetric(horizontal: 18)),
-                icon: const Icon(Icons.send_rounded, size: 18),
-                label: Text(l.composePost),
+    final camera = _camera;
+    final ready = camera != null && camera.value.isInitialized;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        // Rounded 9:16 viewfinder, filled edge to edge like the final story.
+        SafeArea(
+          bottom: false,
+          child: Padding(
+            padding: const EdgeInsets.only(bottom: 132),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(18),
+              child: ColoredBox(
+                color: const Color(0xFF111111),
+                child: ready
+                    ? GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onDoubleTap: _flipCamera,
+                        child: _CoverPreview(controller: camera),
+                      )
+                    : Center(
+                        child: _cameraError == null
+                            ? (_canPublishVisual
+                                ? const CircularProgressIndicator(
+                                    color: Colors.white54, strokeWidth: 2)
+                                : _CameraMessage(
+                                    text: l.visualCameraUnavailable))
+                            : _CameraMessage(
+                                text: _cameraError!,
+                                action: l.visualCameraRetry,
+                                onAction: () {
+                                  setState(() => _cameraError = null);
+                                  unawaited(_startCamera());
+                                },
+                              ),
+                      ),
               ),
             ),
-          ],
+          ),
         ),
-        body: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxHeight: 420),
-                child: AspectRatio(
-                  aspectRatio: 9 / 16,
-                  child: Material(
-                    color: scheme.surfaceContainerHighest,
-                    clipBehavior: Clip.antiAlias,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(20),
-                      side: BorderSide(color: scheme.outlineVariant),
+        // Top bar: close and flash.
+        SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+            child: Row(
+              children: [
+                _RoundIcon(
+                  icon: Icons.close_rounded,
+                  tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
+                  onPressed: _recording
+                      ? null
+                      : () => Navigator.of(context).maybePop(),
+                ),
+                const Spacer(),
+                if (_recording)
+                  AnimatedBuilder(
+                    animation: _recordProgress,
+                    builder: (context, _) => _RecordingBadge(
+                      elapsed: visualMaxRecording * _recordProgress.value,
                     ),
-                    child: InkWell(
-                      onTap: _busy ? null : () => _pick(),
-                      child: file != null && mime.startsWith('image/')
-                          ? Image.file(File(file.path), fit: BoxFit.cover)
-                          : Padding(
-                              padding: const EdgeInsets.all(20),
-                              child: Column(
-                                mainAxisAlignment: MainAxisAlignment.center,
+                  ),
+                const Spacer(),
+                _RoundIcon(
+                  icon: _flash == FlashMode.off
+                      ? Icons.flash_off_rounded
+                      : Icons.flash_on_rounded,
+                  tooltip: l.visualFlash,
+                  onPressed: ready && !_recording ? _toggleFlash : null,
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (_error != null)
+          Positioned(
+            left: 16,
+            right: 16,
+            bottom: 210,
+            child: _ErrorPill(text: _error!),
+          ),
+        // Bottom controls: gallery, shutter, flip, then the mode switch.
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: 0,
+          child: SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      _RoundIcon(
+                        icon: Icons.photo_library_outlined,
+                        tooltip: l.visualPickGallery,
+                        size: 48,
+                        onPressed: _recording || !_canPublishVisual
+                            ? null
+                            : _pickFromGallery,
+                      ),
+                      _Shutter(
+                        recording: _recording,
+                        videoOnly: !_story,
+                        progress: _recordProgress,
+                        enabled: ready,
+                        onTap: _onShutterTap,
+                        onHoldStart: () {
+                          _holdActive = true;
+                          unawaited(_startRecording(hold: true));
+                        },
+                        onHoldEnd: () {
+                          _holdActive = false;
+                          if (_holdRecording) unawaited(_stopRecording());
+                        },
+                      ),
+                      _RoundIcon(
+                        icon: Icons.flip_camera_ios_outlined,
+                        tooltip: l.visualFlipCamera,
+                        size: 48,
+                        onPressed: ready && _cameras.length > 1 && !_recording
+                            ? _flipCamera
+                            : null,
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    _story ? l.visualShutterHintStory : l.visualShutterHintReel,
+                    style: const TextStyle(color: Colors.white70, fontSize: 12),
+                  ),
+                  const SizedBox(height: 10),
+                  _ModeSwitch(
+                    story: _story,
+                    enabled: !_recording,
+                    storyLabel: l.createStory,
+                    reelLabel: l.createReel,
+                    onChanged: (story) =>
+                        setState(() => _kind = story ? 'story' : 'reel'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildReview(BuildContext context) {
+    final l = context.l10n;
+    final file = _file!;
+    final image = _mime.startsWith('image/');
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        SafeArea(
+          bottom: false,
+          child: Padding(
+            padding: const EdgeInsets.only(bottom: 132),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(18),
+              child: image
+                  ? Image.file(File(file.path), fit: BoxFit.cover)
+                  : FediMediaPlayer(
+                      url: file.path,
+                      autoplay: true,
+                      loop: true,
+                      showControls: false,
+                      fit: BoxFit.cover,
+                    ),
+            ),
+          ),
+        ),
+        SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+            child: Row(
+              children: [
+                _RoundIcon(
+                  icon: Icons.arrow_back_rounded,
+                  tooltip: l.visualRetake,
+                  onPressed: _busy ? null : _retake,
+                ),
+                const Spacer(),
+                _RoundIcon(
+                  icon: _sensitive
+                      ? Icons.visibility_off_rounded
+                      : Icons.visibility_outlined,
+                  tooltip: l.composeSensitiveMediaTitle,
+                  selected: _sensitive,
+                  onPressed: _busy
+                      ? null
+                      : () => setState(() => _sensitive = !_sensitive),
+                ),
+              ],
+            ),
+          ),
+        ),
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: 0,
+          child: SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (_error != null) ...[
+                    _ErrorPill(text: _error!),
+                    const SizedBox(height: 8),
+                  ],
+                  TextField(
+                    controller: _caption,
+                    enabled: !_busy,
+                    minLines: 1,
+                    maxLines: 3,
+                    textCapitalization: TextCapitalization.sentences,
+                    style: const TextStyle(color: Colors.white),
+                    decoration: InputDecoration(
+                      hintText: l.visualCaption,
+                      hintStyle: const TextStyle(color: Colors.white60),
+                      filled: true,
+                      fillColor: Colors.white.withValues(alpha: 0.12),
+                      contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 18, vertical: 12),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(24),
+                        borderSide: BorderSide.none,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          _story
+                              ? l.visualStoryPublicHint
+                              : l.visualReelPublicHint,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              color: Colors.white60, fontSize: 11.5),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      FilledButton(
+                        onPressed: _busy ? null : _publish,
+                        style: FilledButton.styleFrom(
+                          backgroundColor: Colors.white,
+                          foregroundColor: Colors.black,
+                          minimumSize: const Size(0, 44),
+                          padding: const EdgeInsets.symmetric(horizontal: 20),
+                          shape: const StadiumBorder(),
+                        ),
+                        child: _busy
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                    strokeWidth: 2, color: Colors.black),
+                              )
+                            : Row(
+                                mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  Icon(
-                                    file == null
-                                        ? Icons.add_photo_alternate_outlined
-                                        : Icons.movie_outlined,
-                                    size: 48,
-                                    color: scheme.primary,
-                                  ),
-                                  const SizedBox(height: 12),
-                                  Text(
-                                    file?.name ??
-                                        (_story
-                                            ? l.visualPickStoryHint
-                                            : l.visualPickReelHint),
-                                    textAlign: TextAlign.center,
-                                    maxLines: 3,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
+                                  Text(_story
+                                      ? l.visualShareStory
+                                      : l.visualShareReel),
+                                  const SizedBox(width: 6),
+                                  const Icon(Icons.arrow_forward_rounded,
+                                      size: 18),
                                 ],
                               ),
-                            ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Camera preview scaled to cover its box without stretching.
+class _CoverPreview extends StatelessWidget {
+  const _CoverPreview({required this.controller});
+  final CameraController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    // previewSize is reported in landscape; the UI is locked to portrait.
+    final size = controller.value.previewSize;
+    if (size == null) return CameraPreview(controller);
+    return FittedBox(
+      fit: BoxFit.cover,
+      clipBehavior: Clip.hardEdge,
+      child: SizedBox(
+        width: size.height,
+        height: size.width,
+        child: CameraPreview(controller),
+      ),
+    );
+  }
+}
+
+class _Shutter extends StatelessWidget {
+  const _Shutter({
+    required this.recording,
+    required this.videoOnly,
+    required this.progress,
+    required this.enabled,
+    required this.onTap,
+    required this.onHoldStart,
+    required this.onHoldEnd,
+  });
+
+  final bool recording;
+  final bool videoOnly;
+  final Animation<double> progress;
+  final bool enabled;
+  final VoidCallback onTap;
+  final VoidCallback onHoldStart;
+  final VoidCallback onHoldEnd;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = context.l10n;
+    return Semantics(
+      button: true,
+      enabled: enabled,
+      label: recording
+          ? l.visualStopRecording
+          : (videoOnly ? l.visualRecordVideo : l.visualTakePhoto),
+      child: GestureDetector(
+        onTap: enabled ? onTap : null,
+        onLongPressStart: enabled ? (_) => onHoldStart() : null,
+        onLongPressEnd: enabled ? (_) => onHoldEnd() : null,
+        child: AnimatedScale(
+          scale: recording ? 1.18 : 1,
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOut,
+          child: SizedBox(
+            width: 82,
+            height: 82,
+            child: AnimatedBuilder(
+              animation: progress,
+              builder: (context, _) => CustomPaint(
+                painter: _ShutterRingPainter(
+                  progress: recording ? progress.value : 0,
+                  enabled: enabled,
+                ),
+                child: Center(
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 180),
+                    width: recording ? 30 : 64,
+                    height: recording ? 30 : 64,
+                    decoration: BoxDecoration(
+                      color: recording || videoOnly
+                          ? const Color(0xFFFF3040)
+                          : Colors.white.withValues(alpha: enabled ? 1 : 0.4),
+                      borderRadius: BorderRadius.circular(recording ? 8 : 32),
                     ),
                   ),
                 ),
               ),
             ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                      onPressed: _busy ? null : () => _pick(),
-                      icon: const Icon(Icons.photo_library_outlined),
-                      label: Text(l.visualPickGallery)),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: OutlinedButton.icon(
-                      onPressed: _busy ? null : () => _pick(camera: true),
-                      icon: const Icon(Icons.videocam_outlined),
-                      label: Text(l.visualRecordVideo)),
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            TextField(
-                controller: _caption,
-                enabled: !_busy,
-                minLines: 1,
-                maxLines: 4,
-                decoration: InputDecoration(labelText: l.visualCaption)),
-            SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                value: _sensitive,
-                onChanged: _busy
-                    ? null
-                    : (value) => setState(() => _sensitive = value),
-                title: Text(l.composeSensitiveMediaTitle)),
-            Text(
-              _story ? l.visualStoryPublicHint : l.visualReelPublicHint,
-              style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12.5),
-            ),
-            if (_error != null) ...[
-              const SizedBox(height: 8),
-              Text(_error!, style: TextStyle(color: scheme.error)),
-            ],
-            if (_busy) ...[
-              const SizedBox(height: 12),
-              const LinearProgressIndicator(),
-            ],
-          ],
+          ),
         ),
       ),
+    );
+  }
+}
+
+class _ShutterRingPainter extends CustomPainter {
+  _ShutterRingPainter({required this.progress, required this.enabled});
+  final double progress;
+  final bool enabled;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = size.center(Offset.zero);
+    final radius = size.width / 2 - 3;
+    canvas.drawCircle(
+      center,
+      radius,
+      Paint()
+        ..color = Colors.white.withValues(alpha: enabled ? 0.9 : 0.35)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 4,
+    );
+    if (progress > 0) {
+      canvas.drawArc(
+        Rect.fromCircle(center: center, radius: radius),
+        -1.5708,
+        6.28318 * progress,
+        false,
+        Paint()
+          ..shader = const SweepGradient(colors: [
+            Color(0xFFFEDA75),
+            Color(0xFFFA7E1E),
+            Color(0xFFD62976),
+            Color(0xFF962FBF),
+            Color(0xFFFEDA75),
+          ]).createShader(Rect.fromCircle(center: center, radius: radius))
+          ..style = PaintingStyle.stroke
+          ..strokeCap = StrokeCap.round
+          ..strokeWidth = 5,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_ShutterRingPainter old) =>
+      old.progress != progress || old.enabled != enabled;
+}
+
+class _ModeSwitch extends StatelessWidget {
+  const _ModeSwitch({
+    required this.story,
+    required this.enabled,
+    required this.storyLabel,
+    required this.reelLabel,
+    required this.onChanged,
+  });
+
+  final bool story;
+  final bool enabled;
+  final String storyLabel;
+  final String reelLabel;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget tab(String label, bool value) {
+      final selected = story == value;
+      return Semantics(
+        button: true,
+        selected: selected,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: enabled && !selected ? () => onChanged(value) : null,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 160),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
+            decoration: BoxDecoration(
+              color: selected ? Colors.white : Colors.transparent,
+              borderRadius: BorderRadius.circular(18),
+            ),
+            child: Text(
+              label.toUpperCase(),
+              style: TextStyle(
+                color: selected ? Colors.black : Colors.white70,
+                fontWeight: FontWeight.w700,
+                fontSize: 12.5,
+                letterSpacing: 0.6,
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return GestureDetector(
+      // Swipe left or right to change mode.
+      onHorizontalDragEnd: enabled
+          ? (details) {
+              final v = details.primaryVelocity ?? 0;
+              if (v < -200 && story) onChanged(false);
+              if (v > 200 && !story) onChanged(true);
+            }
+          : null,
+      child: Container(
+        padding: const EdgeInsets.all(3),
+        decoration: BoxDecoration(
+          color: Colors.white.withValues(alpha: 0.12),
+          borderRadius: BorderRadius.circular(21),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [tab(storyLabel, true), tab(reelLabel, false)],
+        ),
+      ),
+    );
+  }
+}
+
+class _RoundIcon extends StatelessWidget {
+  const _RoundIcon({
+    required this.icon,
+    required this.tooltip,
+    required this.onPressed,
+    this.size = 44,
+    this.selected = false,
+  });
+
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback? onPressed;
+  final double size;
+  final bool selected;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: size,
+      height: size,
+      child: IconButton(
+        tooltip: tooltip,
+        onPressed: onPressed,
+        padding: EdgeInsets.zero,
+        style: IconButton.styleFrom(
+          backgroundColor:
+              selected ? Colors.white : Colors.black.withValues(alpha: 0.35),
+          foregroundColor: selected ? Colors.black : Colors.white,
+          disabledForegroundColor: Colors.white30,
+          disabledBackgroundColor: Colors.black.withValues(alpha: 0.2),
+        ),
+        icon: Icon(icon, size: size * 0.5),
+      ),
+    );
+  }
+}
+
+class _RecordingBadge extends StatelessWidget {
+  const _RecordingBadge({required this.elapsed});
+  final Duration elapsed;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = elapsed.inSeconds;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFF3040),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Text(
+        '${s ~/ 60}:${(s % 60).toString().padLeft(2, '0')}',
+        style: const TextStyle(
+          color: Colors.white,
+          fontWeight: FontWeight.w700,
+          fontFeatures: [FontFeature.tabularFigures()],
+        ),
+      ),
+    );
+  }
+}
+
+class _CameraMessage extends StatelessWidget {
+  const _CameraMessage({required this.text, this.action, this.onAction});
+  final String text;
+  final String? action;
+  final VoidCallback? onAction;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.all(32),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.no_photography_outlined,
+              color: Colors.white54, size: 44),
+          const SizedBox(height: 12),
+          Text(text,
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: Colors.white70)),
+          if (action != null) ...[
+            const SizedBox(height: 12),
+            OutlinedButton(onPressed: onAction, child: Text(action!)),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _ErrorPill extends StatelessWidget {
+  const _ErrorPill({required this.text});
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+      decoration: BoxDecoration(
+        color: const Color(0xE6B3261E),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Text(text,
+          textAlign: TextAlign.center,
+          maxLines: 3,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(color: Colors.white, fontSize: 13)),
     );
   }
 }

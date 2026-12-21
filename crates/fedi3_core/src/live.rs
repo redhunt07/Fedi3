@@ -14,6 +14,8 @@
 //! viewer count, so each viewer gets at most one envelope per poll.
 
 use std::collections::{HashMap, VecDeque};
+use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, Result};
@@ -21,6 +23,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex as AsyncMutex;
 use tracing::debug;
 
+use crate::live_record::{LiveRecorder, MediaTap, Recording};
 use crate::sfu::{SfuConfig, SfuHost};
 
 /// Viewers one broadcaster serves: every viewer costs a full copy of the
@@ -111,7 +114,12 @@ pub struct LiveOutbound {
 struct EventLog {
     next: u64,
     items: VecDeque<(u64, LiveEvent)>,
+    /// Everything that happened, for the replay (bounded).
+    all: Vec<LiveEvent>,
 }
+
+/// Events kept for the replay of one live.
+const REPLAY_EVENTS: usize = 5_000;
 
 impl EventLog {
     fn push(&mut self, event: LiveEvent) -> bool {
@@ -119,6 +127,9 @@ impl EventLog {
             return false;
         }
         self.next += 1;
+        if self.all.len() < REPLAY_EVENTS && event.kind != "leave" {
+            self.all.push(event.clone());
+        }
         self.items.push_back((self.next, event));
         while self.items.len() > EVENT_HISTORY {
             self.items.pop_front();
@@ -157,6 +168,72 @@ struct Hosting {
     peak_viewers: usize,
     /// What the broadcast shows and where the camera bubble sits.
     layout: serde_json::Value,
+    /// Recording for the replay, when the core has somewhere to keep it.
+    recorder: Option<Arc<LiveRecorder>>,
+}
+
+/// The recording of the last live this account hosted, waiting for the
+/// broadcaster to share it to the story or let it go.
+#[derive(Debug, Clone)]
+pub struct LiveReplay {
+    pub live_id: String,
+    pub title: String,
+    pub peak_viewers: usize,
+    pub recording: Recording,
+    pub events: Vec<LiveEvent>,
+}
+
+impl LiveReplay {
+    /// The parts with the events that happened while each was recorded, as
+    /// offsets from the start of the part.
+    pub fn to_json(&self) -> serde_json::Value {
+        let parts: Vec<serde_json::Value> = self
+            .recording
+            .parts
+            .iter()
+            .enumerate()
+            .map(|(i, part)| {
+                let end = self
+                    .recording
+                    .parts
+                    .get(i + 1)
+                    .map(|next| next.started_at_ms)
+                    .unwrap_or(part.started_at_ms + part.duration_ms as i64);
+                let events: Vec<serde_json::Value> = self
+                    .events
+                    .iter()
+                    .filter(|e| {
+                        // Whatever came before the first frame opens the replay.
+                        (e.at_ms >= part.started_at_ms || i == 0) && e.at_ms < end
+                    })
+                    .map(|e| {
+                        let mut v = serde_json::json!({
+                            "t": (e.at_ms - part.started_at_ms).max(0),
+                            "k": e.kind,
+                            "a": e.actor,
+                        });
+                        if let Some(text) = &e.text {
+                            v["x"] = serde_json::Value::String(text.clone());
+                        }
+                        v
+                    })
+                    .collect();
+                serde_json::json!({
+                    "index": part.index,
+                    "duration_ms": part.duration_ms,
+                    "bytes": part.bytes,
+                    "events": events,
+                })
+            })
+            .collect();
+        serde_json::json!({
+            "live_id": self.live_id,
+            "title": self.title,
+            "peak_viewers": self.peak_viewers,
+            "truncated": self.recording.truncated,
+            "parts": parts,
+        })
+    }
 }
 
 struct Watching {
@@ -180,6 +257,9 @@ pub struct LiveManager {
     host_timeout: Duration,
     hosting: AsyncMutex<Option<Hosting>>,
     watching: AsyncMutex<Option<Watching>>,
+    /// Where replays are recorded; none disables recording.
+    replay_dir: Option<PathBuf>,
+    replay: AsyncMutex<Option<LiveReplay>>,
 }
 
 fn same_actor(a: &str, b: &str) -> bool {
@@ -237,7 +317,47 @@ impl LiveManager {
             host_timeout: HOST_TIMEOUT,
             hosting: AsyncMutex::new(None),
             watching: AsyncMutex::new(None),
+            replay_dir: None,
+            replay: AsyncMutex::new(None),
         }
+    }
+
+    /// Records every live under `dir` so it can be shared to the story.
+    pub fn with_replay_dir(mut self, dir: PathBuf) -> Self {
+        self.replay_dir = Some(dir);
+        self
+    }
+
+    /// The recording of the last live, if it was kept.
+    pub async fn replay(&self) -> Option<LiveReplay> {
+        self.replay.lock().await.clone()
+    }
+
+    /// Deletes the recording of the last live.
+    pub async fn discard_replay(&self) {
+        self.replay.lock().await.take();
+        if let Some(dir) = &self.replay_dir {
+            crate::live_record::remove_dir(dir);
+        }
+    }
+
+    /// Closes the recording of `hosting` and keeps it for the broadcaster.
+    async fn keep_replay(&self, hosting: &Hosting) {
+        let Some(recorder) = hosting.recorder.as_ref() else {
+            return;
+        };
+        hosting.sfu.set_tap(None);
+        let recording = recorder.finish();
+        if recording.parts.is_empty() {
+            return;
+        }
+        *self.replay.lock().await = Some(LiveReplay {
+            live_id: hosting.live_id.clone(),
+            title: hosting.title.clone(),
+            peak_viewers: hosting.peak_viewers,
+            recording,
+            events: hosting.log.all.clone(),
+        });
     }
 
     /// Overrides the viewer cap (tests, small devices).
@@ -280,6 +400,7 @@ impl LiveManager {
                 return Err(anyhow!("a live is already running"));
             }
             if let Some(stale) = guard.take() {
+                self.keep_replay(&stale).await;
                 stale.sfu.leave(&self.local_actor).await;
                 debug!(live = %stale.live_id, "abandoned live replaced");
             }
@@ -289,6 +410,30 @@ impl LiveManager {
         let joined = sfu
             .join_with_video_slots(&self.local_actor, if screen { 2 } else { 1 })
             .await?;
+        // A new live replaces the replay of the previous one.
+        let recorder = match &self.replay_dir {
+            Some(dir) => {
+                self.replay.lock().await.take();
+                crate::live_record::remove_dir(dir);
+                let safe: String = live_id
+                    .chars()
+                    .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+                    .collect();
+                match LiveRecorder::new(dir.join(safe)) {
+                    Ok(recorder) => {
+                        let recorder = Arc::new(recorder);
+                        let tap: Arc<dyn MediaTap> = recorder.clone();
+                        sfu.set_tap(Some((self.local_actor.clone(), tap)));
+                        Some(recorder)
+                    }
+                    Err(e) => {
+                        debug!(error = %e, "live replay disabled");
+                        None
+                    }
+                }
+            }
+            None => None,
+        };
         *guard = Some(Hosting {
             live_id: live_id.clone(),
             title: clean_chat(title).unwrap_or_default(),
@@ -303,6 +448,7 @@ impl LiveManager {
             started: Instant::now(),
             peak_viewers: 0,
             layout: default_layout(screen),
+            recorder,
         });
         drop(guard);
         // Watching and broadcasting share the camera and the overlay.
@@ -341,6 +487,7 @@ impl LiveManager {
                 wire: end.clone(),
             });
         }
+        self.keep_replay(&hosting).await;
         hosting.sfu.leave(&self.local_actor).await;
         debug!(live = %hosting.live_id, peak = hosting.peak_viewers, "live ended");
         out
