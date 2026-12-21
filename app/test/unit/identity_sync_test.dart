@@ -390,11 +390,94 @@ void main() {
           jsonDecode(client.requestBodies[client.requestBodies.length - 1])
               as Map<String, dynamic>;
       expect(IdentitySync.looksSealed(envelope), isTrue);
-      final opened = await IdentitySync.open(
-          envelope, await IdentitySync.recoverySecret('private'));
+      expect(envelope['v'], 3);
+      // The RSA key alone, which its public half may one day give away, is not enough.
+      await expectLater(
+          IdentitySync.open(
+              envelope, await IdentitySync.recoverySecret('private')),
+          throwsA(isA<SecretBoxAuthenticationError>()));
+      final opened = await IdentitySync.open(envelope,
+          await IdentitySync.hybridRecoverySecret('private', 'chat-secret'));
       expect(opened['identity_private_key_pem'], 'private');
       expect(opened['chat_identity_public_b64'], 'chat-public');
       expect(opened['chat_identity_secret_b64'], 'chat-secret');
+    });
+
+    group('recovery key', () {
+      late FakeHttpClient client;
+      Map<String, dynamic>? stored;
+      var acceptsHybrid = true;
+      final config = buildTestConfig();
+
+      setUp(() {
+        stored = null;
+        acceptsHybrid = true;
+        client = FakeHttpClient();
+        client.json('GET', '/_fedi3/identity/export', {
+          'private_key_pem': 'private',
+          'chat_identity_secret_b64': 'chat-secret',
+        });
+        client.handler = (request) {
+          if (!request.url.path.endsWith('/users/alice/identity')) {
+            return client.routes['${request.method} ${request.url.path}']!;
+          }
+          if (request.method == 'GET') {
+            return stored == null
+                ? FakeHttpResponse(statusCode: 404)
+                : FakeHttpResponse(body: jsonEncode(stored));
+          }
+          final body = jsonDecode(client.lastBody) as Map<String, dynamic>;
+          if (body['v'] == 3 && !acceptsHybrid) {
+            return FakeHttpResponse(statusCode: 400);
+          }
+          stored = body;
+          return FakeHttpResponse(statusCode: 204, body: '');
+        };
+        CoreHttp.useTestClient(client);
+        addTearDown(CoreHttp.reset);
+      });
+
+      test('a new account gets the key that opens its package', () async {
+        final recovery =
+            await IdentitySync.localRecovery(config, newAccount: true);
+        expect(recovery.upgradable, isFalse);
+        expect(stored!['v'], 3);
+        await IdentitySync.open(stored!, recovery.secret);
+      });
+
+      test('a relay that is not updated yet still stores the identity',
+          () async {
+        acceptsHybrid = false;
+        final recovery =
+            await IdentitySync.localRecovery(config, newAccount: true);
+        expect(stored!['v'], 2);
+        expect(recovery.upgradable, isTrue);
+        await IdentitySync.open(stored!, recovery.secret);
+      });
+
+      test('a saved key keeps working until the user replaces it', () async {
+        final saved = await IdentitySync.recoverySecret('private');
+        stored = await IdentitySync.seal({'old': true}, saved);
+        final before = await IdentitySync.localRecovery(config);
+        expect((before.secret, before.upgradable), (saved, true));
+        expect(stored!['v'], 2);
+
+        final replaced = await IdentitySync.upgradeRecovery(config);
+        expect(stored!['v'], 3);
+        await IdentitySync.open(stored!, replaced);
+        await expectLater(IdentitySync.open(stored!, saved),
+            throwsA(isA<SecretBoxAuthenticationError>()));
+        final after = await IdentitySync.localRecovery(config);
+        expect((after.secret, after.upgradable), (replaced, false));
+      });
+
+      test('an unreachable relay gives an error, not a wrong key', () async {
+        client.handler = (request) => request.url.path.endsWith('/export')
+            ? client.routes['GET /_fedi3/identity/export']!
+            : FakeHttpResponse(statusCode: 503);
+        await expectLater(
+            IdentitySync.localRecovery(config), throwsA(isA<StateError>()));
+      });
     });
   });
 }

@@ -649,7 +649,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         if (sealed != null) {
           relayHasIdentity = true;
           final recovery = _identityRecovery.text.trim();
-          if (sealed['v'] != 2 || recovery.isEmpty) {
+          if (!const {2, 3}.contains(sealed['v']) || recovery.isEmpty) {
             throw StateError(
               'Usa il QR/backup del client esistente oppure la chiave di recupero identità.',
             );
@@ -738,7 +738,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   }
 
   Future<void> _showRecoveryCode(CoreConfig cfg) async {
-    final identityRecovery = await IdentitySync.localRecoverySecret(cfg);
+    final identityRecovery =
+        (await IdentitySync.localRecovery(cfg, newAccount: true)).secret;
     if (!mounted) return;
     Widget codeRow(String label, String value) {
       return Padding(

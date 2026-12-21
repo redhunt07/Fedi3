@@ -11984,6 +11984,26 @@ mod tests {
         let stored: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
         assert_eq!(stored, envelope);
 
+        // Once the stronger package is stored, an older client cannot put its own back.
+        for (version, expected) in [
+            (3, StatusCode::NO_CONTENT),
+            (2, StatusCode::CONFLICT),
+            (4, StatusCode::BAD_REQUEST),
+            (3, StatusCode::NO_CONTENT),
+        ] {
+            let mut package = envelope.clone();
+            package["v"] = version.into();
+            let response = user_identity_put(
+                State(state.clone()),
+                ConnectInfo(peer),
+                Path("alice".to_string()),
+                auth.clone(),
+                Bytes::from(serde_json::to_vec(&package).unwrap()),
+            )
+            .await;
+            assert_eq!(response.status(), expected, "version {version}");
+        }
+
         let code = "0123456789abcdef0123456789abcdef";
         let response = pair_session_put(
             State(state.clone()),

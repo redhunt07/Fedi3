@@ -124,9 +124,10 @@ pub struct ChatAttachment {
 pub fn ensure_chat_keys(state: &ApState) -> Result<()> {
     if state.social.get_chat_identity_key()?.is_none() {
         let (pk, sk) = kyber768::keypair();
+        // Startup tasks may race here: they must all end up with the first key.
         state
             .social
-            .set_chat_identity_key(&B64.encode(pk.as_bytes()), &B64.encode(sk.as_bytes()))?;
+            .init_chat_identity_key(&B64.encode(pk.as_bytes()), &B64.encode(sk.as_bytes()))?;
     }
     let prekey_count = state.social.count_unused_chat_prekeys()?;
     if prekey_count >= CHAT_PREKEY_TARGET {
@@ -1055,6 +1056,8 @@ pub fn start_chat_spool_worker(
                 }
             };
             wait = match crate::power::mode() {
+                // Not answered yet: learn what the relay supports before holding.
+                _ if poller.account_seen.is_none() => 0,
                 crate::power::FOREGROUND => CHAT_SPOOL_WAIT_SECS,
                 crate::power::BACKGROUND => CHAT_SPOOL_BACKGROUND_WAIT_SECS,
                 _ => 0,

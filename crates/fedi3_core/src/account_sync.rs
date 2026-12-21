@@ -56,11 +56,15 @@ pub(crate) fn enable_hybrid_state(state: &ApState) -> Result<()> {
         return Ok(());
     }
     schema(&state.social)?;
-    state
-        .social
-        .connect()?
-        .execute("UPDATE account_replica SET dirty=1", [])?;
-    state.social.set_local_meta(HYBRID_STATE_META, "1")?;
+    // Together: an upload in the older format may be running (see `acknowledge`).
+    let mut conn = state.social.connect()?;
+    let tx = conn.transaction()?;
+    tx.execute("UPDATE account_replica SET dirty=1", [])?;
+    tx.execute(
+        "INSERT OR REPLACE INTO local_meta(key,value) VALUES(?1,'1')",
+        [HYBRID_STATE_META],
+    )?;
+    tx.commit()?;
     state.social.account_notify.notify_one();
     Ok(())
 }
@@ -961,9 +965,23 @@ async fn upload_batch(
         .send()
         .await?
         .error_for_status()?;
-    let mut conn = state.social.connect()?;
-    let tx = conn.transaction()?;
-    for env in batch {
+    acknowledge(&state.social, batch)
+}
+
+/// Marks uploaded records as stored on the relay. Records sent in the older format while
+/// the hybrid one was being enabled still have to be sent again.
+fn acknowledge(db: &SocialDb, batch: &[AccountEnvelope]) -> Result<()> {
+    let mut conn = db.connect()?;
+    let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let hybrid: bool = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM local_meta WHERE key=?1)",
+        [HYBRID_STATE_META],
+        |r| r.get(0),
+    )?;
+    for env in batch
+        .iter()
+        .filter(|env| !hybrid || env.v == AccountEnvelope::HYBRID)
+    {
         tx.execute("UPDATE account_replica SET dirty=0 WHERE kind=?1 AND key=?2 AND clock=?3 AND device=?4",params![env.kind,env.key,env.clock,env.device])?;
     }
     tx.commit()?;
@@ -1334,6 +1352,47 @@ mod tests {
                 .actor
                 == "https://other.example/users/alice"
         );
+    }
+    #[test]
+    fn hybrid_records_need_the_chat_keys_and_replace_older_uploads() {
+        let pem = include_str!("../../fedi3_protocol/tests/fixtures/legacy_rsa/private.pem");
+        let actor = "https://self.example/users/alice";
+        let keys = AccountKeys::derive(&[1; 2400]).unwrap();
+        let (_dir, db) = db("hybrid-upload");
+        db.block_actor("https://spam.example/users/x").unwrap();
+        capture(&db).unwrap();
+        let record = records(&db, true, 0)
+            .unwrap()
+            .into_iter()
+            .find(|r| r.kind == "blocked_actors")
+            .unwrap();
+        let hybrid = seal(actor, pem, Some(&keys), &record).unwrap();
+        assert_eq!(hybrid.v, AccountEnvelope::HYBRID);
+        assert!(serde_json::to_string(&hybrid)
+            .unwrap()
+            .starts_with(r#"{"v":2,"#));
+        assert_eq!(
+            open(actor, pem, Some(&keys), &hybrid).unwrap().key,
+            record.key
+        );
+        // The account key alone, or somebody else's chat keys, do not open it.
+        assert!(open(actor, pem, None, &hybrid).is_err());
+        let other = AccountKeys::derive(&[2; 2400]).unwrap();
+        assert!(open(actor, pem, Some(&other), &hybrid).is_err());
+
+        // An upload in the older format finishes after the switch: it must be repeated.
+        let pending = || {
+            records(&db, true, 0)
+                .unwrap()
+                .iter()
+                .any(|r| r.key == record.key)
+        };
+        let older = seal(actor, pem, None, &record).unwrap();
+        db.set_local_meta(HYBRID_STATE_META, "1").unwrap();
+        acknowledge(&db, &[older]).unwrap();
+        assert!(pending());
+        acknowledge(&db, &[hybrid]).unwrap();
+        assert!(!pending());
     }
     #[test]
     fn changing_one_local_config_field_preserves_newer_remote_fields_on_restart() {
