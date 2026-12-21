@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import yaml
 
@@ -119,6 +120,10 @@ def main():
                 check_refs(child)
 
     check_refs(spec)
+    # Client-token routes in the spec must match the core allowlist (client_auth.rs).
+    subprocess.run(
+        [sys.executable, str(ROOT / 'scripts/check_openapi_client_scopes.py')], check=True
+    )
     print('Compose credentials/health/limits and OpenAPI contracts passed')
 
 

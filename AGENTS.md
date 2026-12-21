@@ -78,7 +78,9 @@ flutter run
 - `docs/troubleshooting.md`: common issues.
 - `docs/it/`: Italian counterparts of every document.
 - `docs/audit/`: historical audit reports and remediation plans.
-- `docs/openapi.yaml`: OpenAPI 3.1 specification for core and relay.
+- `docs/openapi.yaml`: OpenAPI 3.1 specification for core and relay; client-token
+  operations carry `x-fedi3-client-scope` (checked by `scripts/check_openapi_client_scopes.py`).
+- `docs/remote_access.md`: client tokens, scopes, revocation/rotation and CORS for remote clients.
 - `docs/media_codec.md`: media codec/compression policy, previews and call profiles.
 - `docs/p2p_reference_review.md`: P2P call/chat/screen-sharing architecture
   review and adoption options against a reference open-source P2P suite.
@@ -158,6 +160,9 @@ flutter run
 - `GET /readyz`
 - `GET /_fedi3/health` (requires `X-Fedi3-Internal`)
 - `GET /_fedi3/net/metrics` or `/_fedi3/net/metrics.prom` (requires `X-Fedi3-Internal`)
+- `/_fedi3/client/tokens`, `/_fedi3/client/cors` (owner, `X-Fedi3-Internal`) and
+  `/_fedi3/client/session` (remote clients, `Authorization: Bearer f3c_…`); the allowlist
+  of client-token routes is `client_route` in `crates/fedi3_core/src/client_auth.rs`.
 
 ### Relay
 - `GET /healthz` (public liveness probe)
