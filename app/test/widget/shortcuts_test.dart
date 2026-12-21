@@ -98,7 +98,7 @@ void main() {
     await tester.pump(const Duration(seconds: 3));
   });
 
-  testWidgets('AW-41b phone bottom bar keeps five readable sections',
+  testWidgets('AW-41b phone bottom bar keeps five readable sections with reels',
       (tester) async {
     await setUpPumpEnv(tester);
     CoreHttp.useTestClient(FakeHttpClient(
@@ -120,8 +120,11 @@ void main() {
     expect(_tooltip('Timeline (Ctrl+1)'), findsWidgets);
     expect(_tooltip('Search (Ctrl+2)'), findsWidgets);
     expect(_tooltip('Chat (Ctrl+3)'), findsWidgets);
-    expect(_tooltip('Notifications (Ctrl+4)'), findsWidgets);
+    expect(_tooltip('Reels (Ctrl+8)'), findsWidgets);
     expect(_tooltip('Account (Ctrl+7)'), findsWidgets);
+    // Notifications moved behind the heart on the home bar.
+    expect(_tooltip('Notifications (Ctrl+4)'), findsNothing);
+    expect(_tooltip('Notifications'), findsWidgets);
     // Relay management and settings are reachable from the account tab, so the
     // phone bar must not crowd them in.
     expect(_tooltip('Relays (Ctrl+5)'), findsNothing);

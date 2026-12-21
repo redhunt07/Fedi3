@@ -1350,5 +1350,97 @@
         "type": "String"
       }
     }
+  },
+  "navReels": "Reels",
+  "reelsTitle": "Reels",
+  "reelsEmpty": "No reels yet",
+  "reelsEmptyHint": "Reels from the people you follow and from the network show up here.",
+  "reelsCreate": "Create a reel",
+  "reelsLike": "Like",
+  "reelsComments": "Comments",
+  "reelsShare": "Share",
+  "reelsMore": "More",
+  "reelsMute": "Mute",
+  "reelsUnmute": "Unmute",
+  "reelsFollow": "Follow",
+  "reelsCopyLink": "Copy link",
+  "reelsViewProfile": "View profile",
+  "reelsShowSensitive": "Show",
+  "createTitle": "Create",
+  "createPost": "Post",
+  "createPostHint": "Text, photos and videos in the feed",
+  "createStory": "Story",
+  "createStoryHint": "Visible for 24 hours",
+  "createReel": "Reel",
+  "createReelHint": "Vertical video for the Reels feed",
+  "createLive": "Live",
+  "createLiveHint": "Broadcast now to your followers",
+  "createMobileOnly": "Stories and reels are published from the phone app.",
+  "storyReplyHint": "Send a message…",
+  "storyReplySent": "Message sent",
+  "storyLike": "Like",
+  "liveReplayBadge": "REPLAY",
+  "liveEndedTitle": "Your live has ended",
+  "liveReplayShare": "Share to story",
+  "liveReplayDiscard": "Discard",
+  "liveReplayDone": "Done",
+  "liveReplaySaved": "The live is in your story",
+  "liveReplayNoRecording": "This device could not record the live.",
+  "storyReplyTo": "Reply to {name}…",
+  "@storyReplyTo": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "liveReplayInfo": "{minutes} min · {megabytes} MB, with comments and reactions. It stays in your story for 24 hours.",
+  "@liveReplayInfo": {
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      },
+      "megabytes": {
+        "type": "int"
+      }
+    }
+  },
+  "liveReplayUploading": "Saving to your story… {done}/{total}",
+  "@liveReplayUploading": {
+    "placeholders": {
+      "done": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "liveReplayFailed": "Could not save the live: {error}",
+  "@liveReplayFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "liveReplayLimit": "Only the first {minutes} minutes are kept.",
+  "@liveReplayLimit": {
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "liveReplayPart": "Live replay · part {part} of {parts}",
+  "@liveReplayPart": {
+    "placeholders": {
+      "part": {
+        "type": "int"
+      },
+      "parts": {
+        "type": "int"
+      }
+    }
   }
 }
