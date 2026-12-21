@@ -2888,6 +2888,37 @@ paths:
       summary: Esci dalla conferenza corrente
       responses:
         '200': {description: Uscita notificata}
+  /_fedi3/devices/activity:
+    get:
+      security: [{internalToken: []}]
+      tags: [core]
+      summary: Dirette e chiamate in corso sui dispositivi dell'account
+      description: local elenca le attività di questo dispositivo, remote quelle degli altri con l'id del dispositivo. Un dispositivo che non dà notizie per 150 secondi scompare.
+      responses:
+        '200':
+          description: OK
+    post:
+      security: [{internalToken: []}]
+      tags: [core]
+      summary: Segnala una chiamata agli altri dispositivi
+      description: Da ripetere almeno ogni 60 secondi finché la chiamata dura; active false la termina.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [kind, id, active]
+              properties:
+                kind: {type: string, enum: [call]}
+                id: {type: string}
+                title: {type: string}
+                active: {type: boolean}
+      responses:
+        '200':
+          description: OK
+        '400':
+          description: Attività non valida
   /_fedi3/live/start:
     post:
       security: [{internalToken: []}]
@@ -2914,7 +2945,7 @@ paths:
       security: [{internalToken: []}]
       tags: [core]
       summary: Termina la diretta
-      description: Invia live_end a ogni spettatore.
+      description: Invia live_end a ogni spettatore, elimina l'annuncio e avvisa gli altri dispositivi dell'account.
       responses:
         '200':
           description: OK

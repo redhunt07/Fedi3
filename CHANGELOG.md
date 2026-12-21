@@ -7,6 +7,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [0.12.10] - 2026-12-21
 
+- Lives and calls are in sync between your devices: each device tells the others what it is doing through the encrypted chat spool, so a live appears and disappears everywhere within seconds. The core now removes the announcement when a live ends, also when the app was closed or crashed (after 60 seconds without the app, or at the next start), so an account no longer looks live for hours (`GET`/`POST /_fedi3/devices/activity`).
+- A call answered, declined or given up by the caller stops ringing on every device of the account, and the home shows when you are in a call on another device.
+- Photos and videos published from one device open at once on the others: the core asks the relay first instead of waiting up to 15 seconds for the other device, and also fetches the preview.
 - Reels tab: a full-screen vertical feed with snap scrolling, the next reel opened in advance, tap to mute, hold to pause, double tap to like with a heart burst, like/comment/share/mute/more actions, author with a follow button, expandable caption and a progress line. On desktop the reels stand in a 9:16 column and the arrow keys move between them.
 - Phone navigation: Home, Search, Reels, Chat, Account. The home bar has a create button (post, story, reel, live) and a heart with the unread count that opens the notifications. The old visual feed button and the compose button over the timeline are gone.
 - Stories: video stories last as long as the video, holding pauses the video too, the authors turn like a cube, and other people's stories have a like and a private reply field.
@@ -14,7 +17,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - A reel or a photo posted without a caption shows its media in the timeline instead of "Unsupported item" and the raw address.
 - Fix a crash on phones when going live: the app no longer runs a second video encoder next to the broadcast.
 - Fix the dark band that covered most of the live screen; the camera now shows with only a light shade behind the top bar and the chat.
-- Your own live shows first in the stories tray, also on your other devices, and tapping it explains that watching needs another account that follows you. The tray refreshes every 20 seconds, so a new live appears without reopening the home.
+- Your own live shows first in the stories tray, also on your other devices, where you can open it and watch it like any viewer. The tray refreshes every 20 seconds, so a new live appears without reopening the home.
 - Story and reel composer opens straight on the camera: tap the shutter for a photo, hold it (or tap in reel mode) to record up to 60 seconds, switch camera with the button or a double tap, flash, gallery, and a Story/Reel switch. The capture is then shown full screen with a caption and one share button.
 
 - Live from the screen: choose **Screen + camera** to stream the PC screen or the phone display with the camera as a bubble the broadcaster drags anywhere and makes round or square (or hides); viewers see the same layout. The SFU forwards a second video slot for the camera and the core relays the layout with the live heartbeat (`POST /_fedi3/live/layout`, `screen` in `/_fedi3/live/start`).
