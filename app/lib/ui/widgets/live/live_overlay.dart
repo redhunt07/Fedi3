@@ -57,8 +57,8 @@ class _Bubble {
   Duration born;
 }
 
-/// Emoji that rise and fade on the right side of the video, as on Instagram
-/// Live. One ticker drives every bubble and stops when none is left.
+/// Emoji that rise and fade on the right side of the video during a live.
+/// One ticker drives every bubble and stops when none is left.
 class FloatingReactions extends StatefulWidget {
   const FloatingReactions({super.key, required this.controller});
 
@@ -168,8 +168,8 @@ class LiveChatController extends ChangeNotifier {
   void add(LiveChatLine line) {
     history.add(line);
     if (history.length > maxHistory) history.removeAt(0);
-    // As on Instagram Live, the floating lines stay while the chat is
-    // active and all fade together a few seconds after the last message.
+    // The floating lines stay while the chat is active and all fade
+    // together a few seconds after the last message.
     _sweep?.cancel();
     _sweep = Timer(visibleFor, () {
       for (final l in history) {
@@ -177,6 +177,13 @@ class LiveChatController extends ChangeNotifier {
       }
       notifyListeners();
     });
+    notifyListeners();
+  }
+
+  /// Forgets every line (a replay that jumps to another segment).
+  void clear() {
+    _sweep?.cancel();
+    history.clear();
     notifyListeners();
   }
 
@@ -191,7 +198,7 @@ class LiveChatController extends ChangeNotifier {
 }
 
 /// Floating chat over the bottom-left of the video. Lines fade out a few
-/// seconds after the last message, like Instagram Live.
+/// seconds after the last message.
 class LiveChatOverlay extends StatelessWidget {
   const LiveChatOverlay({super.key, required this.controller});
 

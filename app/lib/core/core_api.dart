@@ -1466,6 +1466,7 @@ class CoreApi {
     String? inReplyTo,
     String? replyToActor,
     String? visualKind,
+    Map<String, dynamic>? extra,
   }) async {
     if (visualKind != null &&
         (!(Platform.isAndroid || Platform.isIOS) ||
@@ -1524,6 +1525,11 @@ class CoreApi {
         if (inReplyTo != null && inReplyTo.trim().isNotEmpty)
           'inReplyTo': inReplyTo.trim(),
         if (mediaIds.isNotEmpty) 'attachment': mediaIds,
+        // Extension properties (fedi3*) only: the standard ones above win.
+        if (extra != null)
+          for (final entry in extra.entries)
+            if (entry.key.startsWith('fedi3') && entry.key != 'fedi3MediaKind')
+              entry.key: entry.value,
       },
     });
   }
