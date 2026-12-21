@@ -27,27 +27,29 @@ if [[ "$profile" == release && ! -f "$repo_root/app/android/key.properties" ]]; 
   echo 'warning: app/android/key.properties is missing; the release APK uses the debug key.' >&2
 fi
 
-# Every profile also ships x86_64 so the app can run on Android emulators.
-# Release builds are split per ABI: phones take the arm64 APK and emulators can
-# install the x86_64 one for realistic performance checks. The armeabi-v7a APK
-# is dropped because the Rust core is not built for 32-bit ARM.
-targets=("aarch64-linux-android")
-abis=("arm64-v8a")
-platforms=("android-arm64")
-targets+=("x86_64-linux-android")
-abis+=("x86_64")
-platforms+=("android-x64")
+# Build every supported ABI by default. A single ABI can be selected for local
+# testing without rebuilding the other targets.
+case "${2:-all}" in
+  all) abis=(armeabi-v7a arm64-v8a x86_64) ;;
+  armeabi-v7a|arm64-v8a|x86_64) abis=("$2") ;;
+  *) echo "Usage: $0 [debug|profile|release] [all|armeabi-v7a|arm64-v8a|x86_64]" >&2; exit 2 ;;
+esac
+platforms=()
 
 build_core() {
   local triple="$1"
   local abi="$2"
-  local cc="$ndk_bin/${triple}24-clang"
+  local clang_triple="$triple"
+  [[ "$triple" != armv7-linux-androideabi ]] || clang_triple=armv7a-linux-androideabi
+  local cc="$ndk_bin/${clang_triple}24-clang"
+  local lower="${triple//-/_}"
+  [[ -x "$cc" ]] || { echo "Missing NDK clang: $cc" >&2; return 2; }
   local upper
   upper="$(printf '%s' "$triple" | tr 'a-z-' 'A-Z_')"
-  rustup target add "$triple"
+  grep -Fxq "$triple" <<< "$(rustup target list --installed)" || rustup target add "$triple"
   (cd "$repo_root" && \
     PATH="$ndk_bin:$PATH" \
-    env "CARGO_TARGET_${upper}_LINKER=$cc" "CC_${upper}=$cc" "AR_${upper}=$ndk_bin/llvm-ar" \
+    env "CARGO_TARGET_${upper}_LINKER=$cc" "CC_${lower}=$cc" "AR_${lower}=$ndk_bin/llvm-ar" \
     cargo build --release --target "$triple" -p fedi3_core --lib --locked)
   mkdir -p "$repo_root/app/android/app/src/main/jniLibs/$abi"
   cp "$repo_root/target/$triple/release/libfedi3_core.so" \
@@ -57,14 +59,23 @@ build_core() {
 # Stale ABIs from an earlier profile would otherwise be packaged as well, so a
 # release APK could carry emulator-only libraries.
 rm -rf "$repo_root/app/android/app/src/main/jniLibs"
-for i in "${!targets[@]}"; do
-  build_core "${targets[$i]}" "${abis[$i]}"
+for abi in "${abis[@]}"; do
+  case "$abi" in
+    armeabi-v7a) triple=armv7-linux-androideabi; platform=android-arm ;;
+    arm64-v8a) triple=aarch64-linux-android; platform=android-arm64 ;;
+    x86_64) triple=x86_64-linux-android; platform=android-x64 ;;
+  esac
+  build_core "$triple" "$abi"
+  platforms+=("$platform")
 done
 
 platform_list="$(IFS=,; echo "${platforms[*]}")"
 if [[ "$profile" == release ]]; then
   (cd "$repo_root/app" && flutter build apk --release --target-platform "$platform_list" --split-per-abi)
-  rm -f "$repo_root/app/build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk"
+  for abi in "${abis[@]}"; do
+    python3 "$repo_root/scripts/verify_android_apk.py" \
+      "$repo_root/app/build/app/outputs/flutter-apk/app-$abi-release.apk" "$abi"
+  done
 else
   (cd "$repo_root/app" && flutter build apk --"$profile" --target-platform "$platform_list")
 fi

@@ -191,8 +191,9 @@ impostazioni se devi cambiare certificato e reinstallare. I dispositivi ARM a
 
 ## Build Android ed emulatore
 
-- `scripts/build_android.sh debug` compila il core per `arm64-v8a` e `x86_64` e produce un APK di debug. `profile` fa lo stesso con una build AOT, utile per misurare prestazioni realistiche su un emulatore.
-- `scripts/build_android.sh release` compila il core per `arm64-v8a` e `x86_64` e produce APK separati per ABI. L'APK `arm64-v8a` è quello da distribuire (circa 70 MB); l'APK `x86_64` si installa su un emulatore; l'APK `armeabi-v7a` viene scartato perché il core non è compilato per ARM a 32 bit. Senza `android/key.properties` l'APK di release è firmato con la chiave di debug.
+- `scripts/build_android.sh debug` e `profile` compilano il core per ARM a 32 bit (`armeabi-v7a`), ARM64 e x86_64.
+- `scripts/build_android.sh release` produce tre APK separati. Usare ARM64 sui telefoni con sistema operativo a 64 bit, ARMv7 sui firmware a 32 bit e x86_64 sugli emulatori. La build singola si avvia con `scripts/build_android.sh release armeabi-v7a`. La pipeline verifica le librerie ELF e include tutte e tre le varianti nei checksum. Senza `android/key.properties` la firma usa la chiave debug.
+- Compatibilità legacy: vedere [la procedura di verifica Redmi 7](android_legacy.md). Il supporto ARM32 è una nuova variante da verificare su hardware reale prima della distribuzione.
 - Le librerie native rimaste da una build precedente vengono rimosse prima di ogni build, così un APK di release non trasporta ABI pensate solo per l'emulatore.
 - Requisiti: Android SDK, NDK 28.2.13676358 e un JDK 17 completo (`javac` è necessario; il solo JRE fa fallire la build Gradle).
 - Android non espone la directory `HOME`, quindi l'app salva la configurazione nella directory di supporto dell'app e passa un `data_dir` esplicito al core. Entrambi i percorsi restano nella sandbox dell'app.
