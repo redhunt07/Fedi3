@@ -35,6 +35,9 @@ class FediMediaPlayer extends StatefulWidget {
     this.fullscreen = false,
     this.startAt,
     this.initialVolume,
+    this.paused = false,
+    this.onProgress,
+    this.onCompleted,
   });
 
   final String url;
@@ -56,6 +59,15 @@ class FediMediaPlayer extends StatefulWidget {
   /// Initial volume (0..100), shared with the full-screen instance.
   final double? initialVolume;
 
+  /// Held by the parent (a story kept pressed): playback stops until false.
+  final bool paused;
+
+  /// Position and length as playback advances (stories pace their bars on it).
+  final void Function(Duration position, Duration duration)? onProgress;
+
+  /// The media played to its end (never fires while looping).
+  final VoidCallback? onCompleted;
+
   @override
   State<FediMediaPlayer> createState() => _FediMediaPlayerState();
 }
@@ -71,6 +83,7 @@ class _FediMediaPlayerState extends State<FediMediaPlayer> {
   StreamSubscription<double>? _volumeSub;
   StreamSubscription<bool>? _bufferingSub;
   StreamSubscription<Tracks>? _tracksSub;
+  StreamSubscription<bool>? _completedSub;
 
   bool _playing = false;
   bool _hasFrame = false;
@@ -112,6 +125,10 @@ class _FediMediaPlayerState extends State<FediMediaPlayer> {
     _positionSub = _player.stream.position.listen((v) {
       if (!mounted) return;
       setState(() => _position = v);
+      widget.onProgress?.call(v, _duration);
+    });
+    _completedSub = _player.stream.completed.listen((done) {
+      if (done && mounted && !widget.loop) widget.onCompleted?.call();
     });
     _durationSub = _player.stream.duration.listen((v) {
       if (!mounted) return;
@@ -147,6 +164,13 @@ class _FediMediaPlayerState extends State<FediMediaPlayer> {
     }
     if (oldWidget.muted != widget.muted) {
       _applyMute(widget.muted);
+    }
+    if (oldWidget.paused != widget.paused) {
+      if (widget.paused) {
+        _player.pause();
+      } else {
+        _player.play();
+      }
     }
   }
 
@@ -281,6 +305,7 @@ class _FediMediaPlayerState extends State<FediMediaPlayer> {
     _volumeSub?.cancel();
     _bufferingSub?.cancel();
     _tracksSub?.cancel();
+    _completedSub?.cancel();
     _player.dispose();
     super.dispose();
   }

@@ -30,6 +30,7 @@ import 'screens/compose_screen.dart';
 import 'screens/notifications_screen.dart';
 import 'screens/chat_thread_screen.dart';
 import 'screens/profile_screen.dart';
+import 'screens/reels_screen.dart';
 import 'screens/relays_screen.dart';
 import 'screens/search_screen.dart';
 import 'screens/settings_screen.dart';
@@ -53,6 +54,9 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
   int _index = 0;
   final GlobalKey _searchScreenKey = GlobalKey();
   late final List<Widget> _pages;
+
+  /// Reels come last in the page list so the other indexes stay stable.
+  late final int _reelsIndex;
   StreamSubscription<CoreEvent>? _chatStream;
   Timer? _chatDebounce;
   Timer? _chatRetry;
@@ -128,7 +132,10 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
       }
     });
     _pages = <Widget>[
-      TimelinesScreen(appState: widget.appState),
+      TimelinesScreen(
+        appState: widget.appState,
+        onOpenNotifications: _openNotifications,
+      ),
       SearchScreen(key: _searchScreenKey, appState: widget.appState),
       ChatScreen(appState: widget.appState),
       NotificationsScreen(appState: widget.appState, active: false),
@@ -141,6 +148,8 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
           onOpenSettings: _openSettings,
         ),
     ];
+    _reelsIndex = _pages.length;
+    _pages.add(ReelsScreen(appState: widget.appState, active: false));
     _lastRunning = widget.appState.isRunning;
     _appStateListener = () {
       final running = widget.appState.isRunning;
@@ -704,6 +713,8 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
       _index = index;
       _pages[3] =
           NotificationsScreen(appState: widget.appState, active: index == 3);
+      _pages[_reelsIndex] =
+          ReelsScreen(appState: widget.appState, active: index == _reelsIndex);
     });
     if (index == 3) widget.appState.clearUnreadNotifications();
     if (!MediaQuery.of(context).disableAnimations) {
@@ -718,6 +729,24 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
         builder: (_) => ComposeScreen(appState: widget.appState),
       ),
     );
+  }
+
+  /// Phones reach notifications from the heart on the home bar, as a page of
+  /// its own; desktop keeps them in the sidebar.
+  Future<void> _openNotifications() async {
+    if (!mounted) return;
+    final isWide =
+        MediaQuery.of(context).size.width >= UiTokens.desktopBreakpoint;
+    if (isWide) {
+      _selectSection(3);
+      return;
+    }
+    widget.appState.clearUnreadNotifications();
+    await Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) =>
+          NotificationsScreen(appState: widget.appState, active: true),
+    ));
+    if (mounted) widget.appState.clearUnreadNotifications();
   }
 
   void _focusSearch() {
@@ -769,6 +798,8 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
           _selectSection(5),
       const SingleActivator(LogicalKeyboardKey.digit7, control: true): () =>
           _selectSection(6),
+      const SingleActivator(LogicalKeyboardKey.digit8, control: true): () =>
+          _selectSection(_reelsIndex),
       const SingleActivator(LogicalKeyboardKey.keyN, control: true):
           _openComposer,
       const SingleActivator(LogicalKeyboardKey.keyF, control: true):
@@ -805,7 +836,7 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
             child: HeroMode(
               enabled: i == _index,
               child: PrimaryScrollController.none(
-                child: wide && i != 0 && i != 2
+                child: wide && i != 0 && i != 2 && i != _reelsIndex
                     ? _CenteredSection(child: _pages[i])
                     : _pages[i],
               ),
@@ -837,9 +868,18 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
             ),
           ),
           bottomNavigationBar: Builder(builder: (context) {
-            final sections = <int>[0, 1, 2, 3, if (_pages.length > 6) 6];
+            // Home, search, reels, chat and the profile; notifications sit
+            // behind the heart on the home bar.
+            final sections = <int>[
+              0,
+              1,
+              _reelsIndex,
+              2,
+              if (_reelsIndex > 6) 6,
+            ];
             final selected = sections.indexOf(_index);
-            return NavigationBar(
+            final reels = _index == _reelsIndex;
+            final bar = NavigationBar(
               selectedIndex: selected < 0 ? 0 : selected,
               onDestinationSelected: (i) => _selectSection(sections[i]),
               destinations: [
@@ -862,6 +902,24 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
                   ),
               ],
             );
+            if (!reels) return bar;
+            // The bar goes dark over the full-screen videos.
+            return Theme(
+              data: Theme.of(context).copyWith(
+                colorScheme: ColorScheme.fromSeed(
+                  seedColor: Theme.of(context).colorScheme.primary,
+                  brightness: Brightness.dark,
+                  surface: Colors.black,
+                ),
+                navigationBarTheme:
+                    Theme.of(context).navigationBarTheme.copyWith(
+                          backgroundColor: Colors.black,
+                          surfaceTintColor: Colors.transparent,
+                          indicatorColor: Colors.white24,
+                        ),
+              ),
+              child: bar,
+            );
           }),
         ),
       );
@@ -880,6 +938,12 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
             _FediRail(
               appState: widget.appState,
               items: items,
+              order: [
+                0,
+                _reelsIndex,
+                for (var i = 1; i < _pages.length; i++)
+                  if (i != _reelsIndex) i,
+              ],
               index: _index,
               onSelect: _selectSection,
               onBrandTap: _openAnnouncements,
@@ -953,13 +1017,18 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
           label: context.l10n.navSettings,
           shortcut: 'Ctrl+6'),
     ];
-    if (_pages.length > items.length) {
+    if (_reelsIndex > 6) {
       items.add(_RailItem(
           icon: Icons.person_outline_rounded,
           activeIcon: Icons.person_rounded,
           label: context.l10n.settingsAccount,
           shortcut: 'Ctrl+7'));
     }
+    items.add(_RailItem(
+        icon: Icons.slow_motion_video_outlined,
+        activeIcon: Icons.slow_motion_video_rounded,
+        label: context.l10n.navReels,
+        shortcut: 'Ctrl+8'));
     return items;
   }
 
@@ -1014,6 +1083,7 @@ class _FediRail extends StatelessWidget {
   const _FediRail({
     required this.appState,
     required this.items,
+    required this.order,
     required this.index,
     required this.onSelect,
     required this.onBrandTap,
@@ -1024,6 +1094,9 @@ class _FediRail extends StatelessWidget {
 
   final AppState appState;
   final List<_RailItem> items;
+
+  /// Page indexes in the order the rail lists them.
+  final List<int> order;
   final int index;
   final ValueChanged<int> onSelect;
   final VoidCallback onBrandTap;
@@ -1133,16 +1206,16 @@ class _FediRail extends StatelessWidget {
               child: ListView(
                 padding: EdgeInsets.symmetric(horizontal: hPad, vertical: 4),
                 children: [
-                  for (var i = 0; i < items.length; i++)
+                  for (var n = 0; n < order.length; n++)
                     Padding(
                       padding: const EdgeInsets.symmetric(vertical: 2),
                       child: FocusTraversalOrder(
-                        order: NumericFocusOrder(i.toDouble()),
+                        order: NumericFocusOrder(n.toDouble()),
                         child: _RailButton(
-                          item: items[i],
-                          active: i == index,
+                          item: items[order[n]],
+                          active: order[n] == index,
                           expanded: expanded,
-                          onTap: () => onSelect(i),
+                          onTap: () => onSelect(order[n]),
                         ),
                       ),
                     ),

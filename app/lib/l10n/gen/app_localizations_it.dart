@@ -2982,4 +2982,142 @@ class AppLocalizationsIt extends AppLocalizations {
   String liveWatchFailed(String error) {
     return 'Impossibile aprire la diretta: $error';
   }
+
+  @override
+  String get navReels => 'Reels';
+
+  @override
+  String get reelsTitle => 'Reels';
+
+  @override
+  String get reelsEmpty => 'Ancora nessun reel';
+
+  @override
+  String get reelsEmptyHint =>
+      'Qui compaiono i reel delle persone che segui e della rete.';
+
+  @override
+  String get reelsCreate => 'Crea un reel';
+
+  @override
+  String get reelsLike => 'Mi piace';
+
+  @override
+  String get reelsComments => 'Commenti';
+
+  @override
+  String get reelsShare => 'Condividi';
+
+  @override
+  String get reelsMore => 'Altro';
+
+  @override
+  String get reelsMute => 'Disattiva audio';
+
+  @override
+  String get reelsUnmute => 'Attiva audio';
+
+  @override
+  String get reelsFollow => 'Segui';
+
+  @override
+  String get reelsCopyLink => 'Copia link';
+
+  @override
+  String get reelsViewProfile => 'Vedi profilo';
+
+  @override
+  String get reelsShowSensitive => 'Mostra';
+
+  @override
+  String get createTitle => 'Crea';
+
+  @override
+  String get createPost => 'Post';
+
+  @override
+  String get createPostHint => 'Testo, foto e video nel feed';
+
+  @override
+  String get createStory => 'Storia';
+
+  @override
+  String get createStoryHint => 'Visibile per 24 ore';
+
+  @override
+  String get createReel => 'Reel';
+
+  @override
+  String get createReelHint => 'Video verticale per la sezione Reels';
+
+  @override
+  String get createLive => 'Diretta';
+
+  @override
+  String get createLiveHint => 'Trasmetti ora ai tuoi follower';
+
+  @override
+  String get createMobileOnly =>
+      'Storie e reel si pubblicano dall\'app per telefono.';
+
+  @override
+  String get storyReplyHint => 'Invia un messaggio…';
+
+  @override
+  String get storyReplySent => 'Messaggio inviato';
+
+  @override
+  String get storyLike => 'Mi piace';
+
+  @override
+  String get liveReplayBadge => 'REPLICA';
+
+  @override
+  String get liveEndedTitle => 'La tua diretta è terminata';
+
+  @override
+  String get liveReplayShare => 'Condividi nella storia';
+
+  @override
+  String get liveReplayDiscard => 'Elimina';
+
+  @override
+  String get liveReplayDone => 'Fine';
+
+  @override
+  String get liveReplaySaved => 'La diretta è nella tua storia';
+
+  @override
+  String get liveReplayNoRecording =>
+      'Questo dispositivo non ha potuto registrare la diretta.';
+
+  @override
+  String storyReplyTo(String name) {
+    return 'Rispondi a $name…';
+  }
+
+  @override
+  String liveReplayInfo(int minutes, int megabytes) {
+    return '$minutes min · $megabytes MB, con commenti e reazioni. Resta nella tua storia per 24 ore.';
+  }
+
+  @override
+  String liveReplayUploading(int done, int total) {
+    return 'Salvataggio nella storia… $done/$total';
+  }
+
+  @override
+  String liveReplayFailed(String error) {
+    return 'Impossibile salvare la diretta: $error';
+  }
+
+  @override
+  String liveReplayLimit(int minutes) {
+    return 'Vengono conservati solo i primi $minutes minuti.';
+  }
+
+  @override
+  String liveReplayPart(int part, int parts) {
+    return 'Replica della diretta · parte $part di $parts';
+  }
 }

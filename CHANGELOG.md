@@ -5,6 +5,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+- Reels tab: a full-screen vertical feed with snap scrolling, the next reel opened in advance, tap to mute, hold to pause, double tap to like with a heart burst, like/comment/share/mute/more actions, author with a follow button, expandable caption and a progress line. On desktop the reels stand in a 9:16 column and the arrow keys move between them.
+- Phone navigation: Home, Search, Reels, Chat, Account. The home bar has a create button (post, story, reel, live) and a heart with the unread count that opens the notifications. The old visual feed button and the compose button over the timeline are gone.
+- Stories: video stories last as long as the video, holding pauses the video too, the authors turn like a cube, and other people's stories have a like and a private reply field.
+- Lives saved to the story: on phones the broadcast is recorded in 20-second parts; when the live ends the broadcaster can share it to the story (up to 10 minutes) or discard it. Each part carries the comments, reactions and joins of its time, which the story player shows again at the same moment.
+
 ## [0.12.10] - 2026-12-21
 
 - Live from the screen: choose **Screen + camera** to stream the PC screen or the phone display with the camera as a bubble the broadcaster drags anywhere and makes round or square (or hides); viewers see the same layout. The SFU forwards a second video slot for the camera and the core relays the layout with the live heartbeat (`POST /_fedi3/live/layout`, `screen` in `/_fedi3/live/start`).

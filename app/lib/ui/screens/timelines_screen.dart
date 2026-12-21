@@ -15,10 +15,9 @@ import '../../model/core_config.dart';
 import '../../services/actor_repository.dart';
 import '../../services/core_event_stream.dart';
 import '../../state/app_state.dart';
-import 'compose_screen.dart';
 import 'search_screen.dart';
 import 'story_viewer_screen.dart';
-import 'visual_feed_screen.dart';
+import '../widgets/create_sheet.dart';
 import '../widgets/fedi3_ui.dart';
 import '../widgets/network_error_card.dart';
 import '../widgets/status_avatar.dart';
@@ -27,9 +26,13 @@ import '../theme/ui_tokens.dart';
 import '../utils/visible_polling.dart';
 
 class TimelinesScreen extends StatefulWidget {
-  const TimelinesScreen({super.key, required this.appState});
+  const TimelinesScreen(
+      {super.key, required this.appState, this.onOpenNotifications});
 
   final AppState appState;
+
+  /// Opens the notifications (the heart on the phone layout).
+  final VoidCallback? onOpenNotifications;
 
   @override
   State<TimelinesScreen> createState() => _TimelinesScreenState();
@@ -45,6 +48,20 @@ class _TimelinesScreenState extends State<TimelinesScreen>
   Timer? _streamRetry;
   CoreConfig? _streamConfig;
   final ScrollController _columnsScroll = ScrollController();
+
+  /// Bumped after creating something, so the stories tray reloads.
+  int _storiesGeneration = 0;
+
+  Future<void> _create() async {
+    final kind = await showCreateSheet(context, widget.appState);
+    if (!mounted || kind == null) return;
+    setState(() => _storiesGeneration++);
+  }
+
+  Widget _storiesBar() => StoriesBar(
+        key: ValueKey('stories-$_storiesGeneration'),
+        appState: widget.appState,
+      );
 
   @override
   void dispose() {
@@ -118,20 +135,6 @@ class _TimelinesScreenState extends State<TimelinesScreen>
         final useColumns = isWide && widget.appState.prefs.desktopUseColumns;
 
         return Scaffold(
-          floatingActionButton: isWide
-              ? null
-              : FloatingActionButton(
-                  tooltip: context.l10n.composeTitle,
-                  onPressed: () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) =>
-                            ComposeScreen(appState: widget.appState),
-                      ),
-                    );
-                  },
-                  child: const Icon(Icons.edit_rounded),
-                ),
           appBar: AppBar(
             title: InkWell(
               borderRadius: BorderRadius.circular(10),
@@ -158,24 +161,35 @@ class _TimelinesScreenState extends State<TimelinesScreen>
                         48 * MediaQuery.textScalerOf(context).scale(1) + 4),
                     child: _timelineTabs(context)),
             actions: [
+              // Create (post, story, reel, live) and the activity heart;
+              // search has its own tab on phones.
               IconButton(
-                tooltip: context.l10n.visualTitle,
-                onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => VisualFeedScreen(appState: widget.appState),
+                tooltip: context.l10n.createTitle,
+                onPressed: _create,
+                icon: const Icon(Icons.add_box_outlined, size: 26),
+              ),
+              if (!isWide && widget.onOpenNotifications != null)
+                IconButton(
+                  tooltip: context.l10n.navNotifications,
+                  onPressed: widget.onOpenNotifications,
+                  icon: Badge(
+                    isLabelVisible: widget.appState.unreadNotifications > 0,
+                    label: Text(widget.appState.unreadNotifications > 99
+                        ? '99+'
+                        : '${widget.appState.unreadNotifications}'),
+                    child: const Icon(Icons.favorite_border_rounded, size: 26),
                   ),
                 ),
-                icon: const Icon(Icons.video_collection_outlined),
-              ),
-              IconButton(
-                tooltip: context.l10n.searchTitle,
-                onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => SearchScreen(appState: widget.appState),
+              if (isWide)
+                IconButton(
+                  tooltip: context.l10n.searchTitle,
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => SearchScreen(appState: widget.appState),
+                    ),
                   ),
+                  icon: const Icon(Icons.search_rounded),
                 ),
-                icon: const Icon(Icons.search_rounded),
-              ),
               if (isWide)
                 IconButton(
                   tooltip: useColumns
@@ -213,7 +227,7 @@ class _TimelinesScreenState extends State<TimelinesScreen>
                               headerTitle: context.l10n.timelineTabHome,
                               headerTooltip: context.l10n.timelineHomeTooltip,
                               constrainWidth: false,
-                              header: StoriesBar(appState: widget.appState),
+                              header: _storiesBar(),
                             ),
                             const SizedBox(width: 16),
                             _TimelineList(
@@ -280,7 +294,7 @@ class _TimelinesScreenState extends State<TimelinesScreen>
             headerTitle: context.l10n.timelineTabHome,
             headerTooltip: context.l10n.timelineHomeTooltip,
             constrainWidth: true,
-            header: StoriesBar(appState: widget.appState),
+            header: _storiesBar(),
           ),
         ),
         tab(

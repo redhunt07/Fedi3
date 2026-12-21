@@ -5503,6 +5503,252 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Could not open the live: {error}'**
   String liveWatchFailed(String error);
+
+  /// No description provided for @navReels.
+  ///
+  /// In en, this message translates to:
+  /// **'Reels'**
+  String get navReels;
+
+  /// No description provided for @reelsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Reels'**
+  String get reelsTitle;
+
+  /// No description provided for @reelsEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No reels yet'**
+  String get reelsEmpty;
+
+  /// No description provided for @reelsEmptyHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Reels from the people you follow and from the network show up here.'**
+  String get reelsEmptyHint;
+
+  /// No description provided for @reelsCreate.
+  ///
+  /// In en, this message translates to:
+  /// **'Create a reel'**
+  String get reelsCreate;
+
+  /// No description provided for @reelsLike.
+  ///
+  /// In en, this message translates to:
+  /// **'Like'**
+  String get reelsLike;
+
+  /// No description provided for @reelsComments.
+  ///
+  /// In en, this message translates to:
+  /// **'Comments'**
+  String get reelsComments;
+
+  /// No description provided for @reelsShare.
+  ///
+  /// In en, this message translates to:
+  /// **'Share'**
+  String get reelsShare;
+
+  /// No description provided for @reelsMore.
+  ///
+  /// In en, this message translates to:
+  /// **'More'**
+  String get reelsMore;
+
+  /// No description provided for @reelsMute.
+  ///
+  /// In en, this message translates to:
+  /// **'Mute'**
+  String get reelsMute;
+
+  /// No description provided for @reelsUnmute.
+  ///
+  /// In en, this message translates to:
+  /// **'Unmute'**
+  String get reelsUnmute;
+
+  /// No description provided for @reelsFollow.
+  ///
+  /// In en, this message translates to:
+  /// **'Follow'**
+  String get reelsFollow;
+
+  /// No description provided for @reelsCopyLink.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy link'**
+  String get reelsCopyLink;
+
+  /// No description provided for @reelsViewProfile.
+  ///
+  /// In en, this message translates to:
+  /// **'View profile'**
+  String get reelsViewProfile;
+
+  /// No description provided for @reelsShowSensitive.
+  ///
+  /// In en, this message translates to:
+  /// **'Show'**
+  String get reelsShowSensitive;
+
+  /// No description provided for @createTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Create'**
+  String get createTitle;
+
+  /// No description provided for @createPost.
+  ///
+  /// In en, this message translates to:
+  /// **'Post'**
+  String get createPost;
+
+  /// No description provided for @createPostHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Text, photos and videos in the feed'**
+  String get createPostHint;
+
+  /// No description provided for @createStory.
+  ///
+  /// In en, this message translates to:
+  /// **'Story'**
+  String get createStory;
+
+  /// No description provided for @createStoryHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Visible for 24 hours'**
+  String get createStoryHint;
+
+  /// No description provided for @createReel.
+  ///
+  /// In en, this message translates to:
+  /// **'Reel'**
+  String get createReel;
+
+  /// No description provided for @createReelHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Vertical video for the Reels feed'**
+  String get createReelHint;
+
+  /// No description provided for @createLive.
+  ///
+  /// In en, this message translates to:
+  /// **'Live'**
+  String get createLive;
+
+  /// No description provided for @createLiveHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Broadcast now to your followers'**
+  String get createLiveHint;
+
+  /// No description provided for @createMobileOnly.
+  ///
+  /// In en, this message translates to:
+  /// **'Stories and reels are published from the phone app.'**
+  String get createMobileOnly;
+
+  /// No description provided for @storyReplyHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Send a message…'**
+  String get storyReplyHint;
+
+  /// No description provided for @storyReplySent.
+  ///
+  /// In en, this message translates to:
+  /// **'Message sent'**
+  String get storyReplySent;
+
+  /// No description provided for @storyLike.
+  ///
+  /// In en, this message translates to:
+  /// **'Like'**
+  String get storyLike;
+
+  /// No description provided for @liveReplayBadge.
+  ///
+  /// In en, this message translates to:
+  /// **'REPLAY'**
+  String get liveReplayBadge;
+
+  /// No description provided for @liveEndedTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Your live has ended'**
+  String get liveEndedTitle;
+
+  /// No description provided for @liveReplayShare.
+  ///
+  /// In en, this message translates to:
+  /// **'Share to story'**
+  String get liveReplayShare;
+
+  /// No description provided for @liveReplayDiscard.
+  ///
+  /// In en, this message translates to:
+  /// **'Discard'**
+  String get liveReplayDiscard;
+
+  /// No description provided for @liveReplayDone.
+  ///
+  /// In en, this message translates to:
+  /// **'Done'**
+  String get liveReplayDone;
+
+  /// No description provided for @liveReplaySaved.
+  ///
+  /// In en, this message translates to:
+  /// **'The live is in your story'**
+  String get liveReplaySaved;
+
+  /// No description provided for @liveReplayNoRecording.
+  ///
+  /// In en, this message translates to:
+  /// **'This device could not record the live.'**
+  String get liveReplayNoRecording;
+
+  /// No description provided for @storyReplyTo.
+  ///
+  /// In en, this message translates to:
+  /// **'Reply to {name}…'**
+  String storyReplyTo(String name);
+
+  /// No description provided for @liveReplayInfo.
+  ///
+  /// In en, this message translates to:
+  /// **'{minutes} min · {megabytes} MB, with comments and reactions. It stays in your story for 24 hours.'**
+  String liveReplayInfo(int minutes, int megabytes);
+
+  /// No description provided for @liveReplayUploading.
+  ///
+  /// In en, this message translates to:
+  /// **'Saving to your story… {done}/{total}'**
+  String liveReplayUploading(int done, int total);
+
+  /// No description provided for @liveReplayFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not save the live: {error}'**
+  String liveReplayFailed(String error);
+
+  /// No description provided for @liveReplayLimit.
+  ///
+  /// In en, this message translates to:
+  /// **'Only the first {minutes} minutes are kept.'**
+  String liveReplayLimit(int minutes);
+
+  /// No description provided for @liveReplayPart.
+  ///
+  /// In en, this message translates to:
+  /// **'Live replay · part {part} of {parts}'**
+  String liveReplayPart(int part, int parts);
 }
 
 class _AppLocalizationsDelegate
