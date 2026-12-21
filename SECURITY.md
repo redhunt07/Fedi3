@@ -99,7 +99,11 @@ Out of scope:
   signature must be bound to the activity `actor`.
 - Private keys live in the core data directory with restrictive permissions; the
   relay never sees them.
-- Chat v1 derives per-message AES-256-GCM keys with HKDF-SHA256 from Kyber768
+- Chat, account state, device history and P2P requests use **hybrid post-quantum**
+  encryption (X25519 + ML-KEM-768). See [docs/post_quantum.md](docs/post_quantum.md) for
+  what it covers and what it does not.
+- Chat v1, still used while a contact or a linked device is not updated, derives
+  per-message AES-256-GCM keys with HKDF-SHA256 from Kyber768
   shared secrets and authenticates envelopes with RSA-SHA256 signatures. There
   is no full ratcheting or forward-secrecy guarantee. RSA-OAEP wraps keys for
   compatibility HTTP envelopes and offline relay spool, not the chat KEM.

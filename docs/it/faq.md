@@ -48,7 +48,8 @@ directory se vuoi poter migrare l'account.
 
 ## La chat è cifrata?
 
-Sì. Chat v1 usa AES-256-GCM con chiavi per messaggio derivate tramite HKDF-SHA256
+Sì, con crittografia ibrida post-quantum (X25519 + ML-KEM-768, vedere
+[post_quantum.md](post_quantum.md)). Con contatti o dispositivi non aggiornati, chat v1 usa AES-256-GCM con chiavi per messaggio derivate tramite HKDF-SHA256
 da segreti condivisi Kyber768, e firme RSA-SHA256. Le chiavi e i formati del
 ciphertext esistenti sono preservati. Non c'è una garanzia completa di
 ratcheting/forward secrecy. RSA-OAEP è usato per gli envelope HTTP di

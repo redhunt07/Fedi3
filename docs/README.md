@@ -36,6 +36,7 @@ may retain only their original language.
 ## Architecture and protocol
 
 - [Multi-device identity and account synchronization](multi_device_sync.md)
+- [Post-quantum encryption and compression](post_quantum.md)
 - [Decentralization model](decentralization.md)
 - [P2P network](p2p_network.md)
 - [Network resilience](network_resilience.md)

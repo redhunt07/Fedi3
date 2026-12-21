@@ -1238,6 +1238,18 @@ paths:
         - name: limit
           in: query
           schema: {type: integer, minimum: 1, maximum: 500, default: 100}
+        - name: wait
+          in: query
+          description: Secondi di attesa se non c'è nulla di nuovo
+          schema: {type: integer, minimum: 0, maximum: 55, default: 0}
+        - name: account
+          in: query
+          description: Ultimo account_cursor noto; la richiesta termina quando cambia
+          schema: {type: integer, minimum: 0}
+        - name: pq
+          in: query
+          description: Identificatore delle chiavi ibride del client
+          schema: {type: string, maxLength: 64}
       responses:
         '200':
           description: Envelope e ultimo id
@@ -1256,6 +1268,11 @@ paths:
                         id: {type: integer}
                         envelope: {type: object, additionalProperties: true}
                   latest_id: {type: integer}
+                  account_cursor: {type: integer, description: Revisione più recente dello stato account}
+                  pq:
+                    type: object
+                    properties:
+                      ready: {type: boolean, description: Tutti i client dell'account leggono gli envelope ibridi}
                   notifications_cursor: {type: integer, description: Authenticated opaque personal-notification revision}
   /_fedi3/reactions:
     get:

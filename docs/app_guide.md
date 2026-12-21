@@ -119,7 +119,7 @@ The configuration is saved atomically in the app data directory, with `600` perm
 ## Chat
 
 - Chats are 1:1 or group. Delivery prefers the P2P circuit; when that is unavailable the envelope is posted over HTTPS to the peer's relay path (`/users/<name>/_fedi3/chat/inbox`), so chat works in relay-only deployments too. The message body stays end-to-end encrypted either way.
-- Chat messages use AES-256-GCM with per-message keys derived from Kyber768 through HKDF-SHA256 and RSA-SHA256 signatures. The relay does not see the chat content. RSA-OAEP is used separately for compatibility/spool envelopes.
+- Chat messages use AES-256-GCM with per-message keys derived from a hybrid X25519 + ML-KEM-768 exchange ([details](post_quantum.md)), or from Kyber768 with contacts that are not updated, through HKDF-SHA256 and RSA-SHA256 signatures. The relay does not see the chat content. RSA-OAEP is used separately for compatibility/spool envelopes.
 - Chat attachment files are uploaded separately to the configured media backend without end-to-end encryption. The encrypted chat payload protects their URLs and metadata, not the file bytes. Anyone who obtains a media URL can fetch it; the storage operator can read the file.
 - It supports reactions, files, GIFs and read status.
 - The notification service declares `remoteMessaging` on Android 14+ (falling back to

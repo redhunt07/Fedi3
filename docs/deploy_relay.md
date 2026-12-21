@@ -175,6 +175,13 @@ WebSocket forwarding rule and then enable advertisement. Leave the flag false
 until the route is operational. Raw TCP/QUIC 4001 remains available for existing
 clients and installations that do not enable WSS.
 
+## Post-quantum chat
+
+Update the relay before the clients. `FEDI3_RELAY_PQ_GRACE_SECS` (default 120) is the time
+after a restart in which the relay learns which clients an account has. Clients hold a
+request for up to 55 seconds: a proxy in front of the relay must allow 60 seconds
+without data. See [post_quantum.md](post_quantum.md).
+
 ## Durable inbox delivery
 
 The relay retains accepted `inbox_spool` requests, including their opaque encrypted

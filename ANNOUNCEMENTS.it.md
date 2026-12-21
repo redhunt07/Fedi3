@@ -4,6 +4,10 @@ Aggiornamenti ufficiali dai maintainer. Questa pagina è letta direttamente dal
 repository Git e il client la controlla periodicamente. La controparte inglese è
 [ANNOUNCEMENTS.md](ANNOUNCEMENTS.md).
 
+## 2026-12-21 — La crittografia post-quantum è pronta per le prove
+
+Chat, stato dell'account e richieste P2P passano a una crittografia ibrida post-quantum (X25519 + ML-KEM-768), e i dispositivi collegati ricevono più in fretta messaggi e cronologia. È una modifica in sviluppo e non una release pubblicata. Quando uscirà, aggiornare prima il relay e poi tutti i dispositivi; in seguito creare e conservare una nuova chiave di recupero dell'identità nelle impostazioni Sicurezza. I dispositivi non aggiornati continuano a ricevere le chat nel formato precedente, ma la loro sincronizzazione dell'account si ferma fino all'aggiornamento. [Che cosa è protetto e che cosa no](docs/it/post_quantum.md).
+
 ## 2026-12-21 — Fedi3 0.12.10
 
 Fedi3 0.12.10 è disponibile per Linux, Windows e Android. Porta la nuova sezione Reel, il pulsante Crea per post, storie, reel e dirette, storie più ricche, le dirette (beta) salvabili nella storia, dalla fotocamera o dallo schermo con la fotocamera in un riquadro trascinabile, rotondo o quadrato, la modalità occupato che nasconde i banner durante chiamate, dirette, storie e reel, spunte di lettura condivise tra i dispositivi, note vocali riproducibili su PC e un editor più pulito per storie, reel e post. Le dirette ora terminano e la condivisione dello schermo su Android 14+ non chiude più l’app. Nelle sessioni Linux Wayland la cattura dello schermo in diretta resta nera. Gli APK mantengono il certificato debug del canale esistente. [Release e download](https://github.com/redhunt07/Fedi3/releases/tag/v0.12.10) · [Note e limiti](docs/releases/v0.12.10.md).

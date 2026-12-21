@@ -16,6 +16,9 @@ ActivityPub as its baseline and treats every extension as optional.
 ## Extensions
 
 - P2P transport, mailbox routing and direct sync are optional and documented.
+- Hybrid post-quantum formats (chat envelope 2, account state 2, identity package 3,
+  sealed P2P requests) are negotiated. A relay or a contact that does not know them
+  keeps receiving the previous formats; see [docs/post_quantum.md](docs/post_quantum.md).
 - A peer that does not implement an extension must still be reachable through
   the standard relay path.
 - Extensions must be negotiated or safely ignored, never assumed.
