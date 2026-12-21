@@ -430,7 +430,9 @@ class _NoteCardState extends State<NoteCard> {
                         return UrlPolicy.handleTap(url);
                       },
                     )
-                  else if (widget.showRawFallback)
+                  // A media-only post (a reel or a photo without caption) is
+                  // supported: the attachments below are its content.
+                  else if (widget.showRawFallback && note.attachments.isEmpty)
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [

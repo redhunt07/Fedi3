@@ -106,6 +106,41 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
     expect(opened, contains('https://external.example/article'));
   });
+  testWidgets('a media-only post is not shown as unsupported', (tester) async {
+    await setUpPumpEnv(tester);
+    CoreHttp.useTestClient(FakeHttpClient(defaultResponse: FakeHttpResponse()));
+    addTearDown(CoreHttp.reset);
+    final app = await _runningApp();
+    final note = Note.tryParse({
+      'id': 'https://other.test/notes/2',
+      'type': 'Note',
+      'attributedTo': 'https://other.test/users/bob',
+      'content': '',
+      'published': '2026-10-31T10:00:00Z',
+      'attachment': [
+        {
+          'type': 'Document',
+          'mediaType': 'image/jpeg',
+          'url': 'https://other.test/media/1.jpg',
+        }
+      ],
+    })!;
+    expect(note.attachments, isNotEmpty);
+    final item = TimelineItem(
+      activityId: 'https://other.test/activities/2',
+      activityType: 'Create',
+      actor: 'https://other.test/users/bob',
+      note: note,
+      boostedBy: '',
+      inReplyToPreview: null,
+      quotePreview: null,
+    );
+    await pumpScreen(
+        tester, NoteCard(appState: app, item: item, showRawFallback: true));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('Unsupported item'), findsNothing);
+  });
+
   testWidgets('timeline reply exposes the media attachment composer',
       (tester) async {
     await setUpPumpEnv(tester);
