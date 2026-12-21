@@ -636,7 +636,47 @@ fn encryption_key(pem: &str) -> [u8; 32] {
     )
     .into()
 }
+/// Sealed envelopes keyed by a digest of the signer and the record. A linked device pulls the
+/// whole account page on every sync round, and sealing signs each record with RSA-2048: without
+/// the cache a phone spent about a third of a CPU core re-signing unchanged records.
+const SEAL_CACHE_MAX: usize = 8192;
+
+fn seal_cache() -> &'static std::sync::Mutex<std::collections::HashMap<String, AccountEnvelope>> {
+    static CACHE: std::sync::OnceLock<
+        std::sync::Mutex<std::collections::HashMap<String, AccountEnvelope>>,
+    > = std::sync::OnceLock::new();
+    CACHE.get_or_init(Default::default)
+}
+
+fn seal_cache_key(actor: &str, pem: &str, record: &Record) -> Result<String> {
+    let mut material = Vec::new();
+    material.extend_from_slice(sha256(pem.as_bytes()).as_bytes());
+    material.extend_from_slice(actor.as_bytes());
+    material.push(0);
+    material.extend_from_slice(&serde_json::to_vec(record)?);
+    Ok(sha256(&material))
+}
+
 pub fn seal(actor: &str, pem: &str, record: &Record) -> Result<AccountEnvelope> {
+    let key = seal_cache_key(actor, pem, record)?;
+    if let Some(env) = seal_cache()
+        .lock()
+        .ok()
+        .and_then(|cache| cache.get(&key).cloned())
+    {
+        return Ok(env);
+    }
+    let env = seal_uncached(actor, pem, record)?;
+    if let Ok(mut cache) = seal_cache().lock() {
+        if cache.len() >= SEAL_CACHE_MAX {
+            cache.clear();
+        }
+        cache.insert(key, env.clone());
+    }
+    Ok(env)
+}
+
+fn seal_uncached(actor: &str, pem: &str, record: &Record) -> Result<AccountEnvelope> {
     use rand::RngCore;
     let mut nonce = [0; 12];
     rand::rngs::OsRng.fill_bytes(&mut nonce);
@@ -660,13 +700,34 @@ pub fn seal(actor: &str, pem: &str, record: &Record) -> Result<AccountEnvelope> 
     env.signature_b64 = Some(B64.encode(crypto::rsa_sign_sha256(pem, &env.signing_bytes()?)?));
     Ok(env)
 }
+/// The public half of the account key, derived once: parsing the RSA private key for every
+/// record of every page was a measurable share of each device sync round.
+fn public_pem_for(pem: &str) -> Result<String> {
+    static CACHE: std::sync::OnceLock<std::sync::Mutex<Option<(String, String)>>> =
+        std::sync::OnceLock::new();
+    let cache = CACHE.get_or_init(Default::default);
+    let digest = sha256(pem.as_bytes());
+    if let Ok(guard) = cache.lock() {
+        if let Some((key, public)) = guard.as_ref() {
+            if *key == digest {
+                return Ok(public.clone());
+            }
+        }
+    }
+    let public = crypto::rsa_public_pem(pem)?;
+    if let Ok(mut guard) = cache.lock() {
+        *guard = Some((digest, public.clone()));
+    }
+    Ok(public)
+}
+
 pub fn open(actor: &str, pem: &str, env: &AccountEnvelope) -> Result<Record> {
     ensure!(
         env.actor == actor && env.valid_kind(),
         "account binding mismatch"
     );
     crypto::rsa_verify_sha256(
-        &crypto::rsa_public_pem(pem)?,
+        &public_pem_for(pem)?,
         &env.signing_bytes()?,
         &B64.decode(env.signature_b64.as_ref().context("signature")?)?,
     )?;
@@ -1176,6 +1237,34 @@ mod tests {
         modified.clock += 1;
         assert!(open(actor, pem, &modified).is_err());
         assert_eq!(open(actor, pem, &envelope).unwrap().key, deleted.key);
+    }
+    #[test]
+    fn seal_reuses_the_signed_envelope_for_an_unchanged_record() {
+        let pem = include_str!("../../fedi3_protocol/tests/fixtures/legacy_rsa/private.pem");
+        let actor = "https://self.example/users/alice";
+        let mut record = Record {
+            kind: "following".into(),
+            key: "https://peer.example/users/bob".into(),
+            clock: 42,
+            device: "device-a".into(),
+            deleted: false,
+            data: BTreeMap::new(),
+        };
+        let first = seal(actor, pem, &record).unwrap();
+        let again = seal(actor, pem, &record).unwrap();
+        assert_eq!(first.nonce_b64, again.nonce_b64);
+        assert_eq!(first.signature_b64, again.signature_b64);
+        assert_eq!(open(actor, pem, &again).unwrap().clock, 42);
+        record.clock = 43;
+        let changed = seal(actor, pem, &record).unwrap();
+        assert_ne!(first.signature_b64, changed.signature_b64);
+        assert_eq!(open(actor, pem, &changed).unwrap().clock, 43);
+        assert!(
+            seal("https://other.example/users/alice", pem, &record)
+                .unwrap()
+                .actor
+                == "https://other.example/users/alice"
+        );
     }
     #[test]
     fn changing_one_local_config_field_preserves_newer_remote_fields_on_restart() {

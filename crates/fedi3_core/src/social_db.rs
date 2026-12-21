@@ -11,8 +11,48 @@ use std::path::{Path, PathBuf};
 #[derive(Clone)]
 pub struct SocialDb {
     path: PathBuf,
+    pool: std::sync::Arc<ConnPool>,
     pub(crate) account_notify: std::sync::Arc<tokio::sync::Notify>,
     pub(crate) chat_notify: std::sync::Arc<tokio::sync::Notify>,
+}
+
+#[cfg(test)]
+mod pool_tests {
+    use super::*;
+
+    #[test]
+    fn connections_are_reused_and_bounded() {
+        let dir = crate::test_support::TempDir::new("pool-reuse");
+        let db = SocialDb::open(dir.path().join("social.db")).unwrap();
+        {
+            let held: Vec<_> = (0..POOL_MAX_IDLE + 2)
+                .map(|_| db.connect().unwrap())
+                .collect();
+            assert_eq!(held.len(), POOL_MAX_IDLE + 2);
+        }
+        assert_eq!(db.pool.idle.lock().unwrap().len(), POOL_MAX_IDLE);
+        let conn = db.connect().unwrap();
+        conn.query_row("SELECT 1", [], |_| Ok(())).unwrap();
+        assert_eq!(db.pool.idle.lock().unwrap().len(), POOL_MAX_IDLE - 1);
+    }
+
+    #[test]
+    fn connection_left_in_a_transaction_is_not_reused() {
+        let dir = crate::test_support::TempDir::new("pool-tx");
+        let db = SocialDb::open(dir.path().join("social.db")).unwrap();
+        let idle_before = db.pool.idle.lock().unwrap().len();
+        {
+            let conn = db.connect().unwrap();
+            conn.execute_batch("BEGIN IMMEDIATE;").unwrap();
+        }
+        assert_eq!(db.pool.idle.lock().unwrap().len(), idle_before - 1);
+        // The dropped connection rolled back, so the write lock is free again.
+        let mut conn = db.connect().unwrap();
+        let tx = conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .unwrap();
+        tx.commit().unwrap();
+    }
 }
 
 #[cfg(test)]
@@ -632,15 +672,30 @@ impl SocialDb {
         ensure_columns(&conn, "outbox_items", &[("visibility", "TEXT NULL")])?;
         migrate(&mut conn)?;
         secure_db_permissions(&path);
+        let pool = std::sync::Arc::new(ConnPool::default());
+        pool.put(conn);
         Ok(Self {
             path,
+            pool,
             chat_notify: std::sync::Arc::new(tokio::sync::Notify::new()),
             account_notify: std::sync::Arc::new(tokio::sync::Notify::new()),
         })
     }
 
-    pub(crate) fn connect(&self) -> Result<Connection> {
-        open_with_pragmas(&self.path)
+    /// Borrows a connection from the pool, opening one only when none is idle.
+    ///
+    /// Opening a SQLite connection re-reads the whole schema on its first statement and resets
+    /// file permissions; doing that for every query kept the core busy at roughly a quarter of
+    /// a phone core while the client merely polled timelines and notifications.
+    pub(crate) fn connect(&self) -> Result<PooledConnection> {
+        let conn = match self.pool.take() {
+            Some(conn) => conn,
+            None => open_pooled(&self.path)?,
+        };
+        Ok(PooledConnection {
+            conn: Some(conn),
+            pool: self.pool.clone(),
+        })
     }
 
     pub fn health_check(&self) -> Result<()> {
@@ -992,7 +1047,7 @@ impl SocialDb {
     }
 
     pub(crate) fn cached_chat_actor(&self, actor_id: &str) -> Result<Option<(Vec<u8>, i64)>> {
-        let conn = open_with_pragmas(&self.path)?;
+        let conn = self.connect()?;
         let result = conn.query_row("SELECT actor_json, fetched_at_ms FROM chat_actor_cache WHERE actor_id=?1 AND fetched_at_ms>=?2",
             params![actor_id, now_ms() - 7 * 24 * 3600 * 1000], |row| Ok((row.get(0)?, row.get(1)?))).optional()?;
         Ok(result)
@@ -1003,7 +1058,7 @@ impl SocialDb {
             actor_json.len() <= crate::net_policy::MAX_ACTOR_DOC_BYTES,
             "actor document too large"
         );
-        let mut conn = open_with_pragmas(&self.path)?;
+        let mut conn = self.connect()?;
         let tx = conn.transaction()?;
         tx.execute("INSERT INTO chat_actor_cache(actor_id, fetched_at_ms, actor_json) VALUES(?1, ?2, ?3) ON CONFLICT(actor_id) DO UPDATE SET fetched_at_ms=excluded.fetched_at_ms, actor_json=excluded.actor_json", params![actor_id, now_ms(), actor_json])?;
         tx.execute("DELETE FROM chat_actor_cache WHERE actor_id IN (SELECT actor_id FROM chat_actor_cache ORDER BY fetched_at_ms DESC, actor_id LIMIT -1 OFFSET 256)", [])?;
@@ -5778,6 +5833,72 @@ fn parse_url_field(
 ///
 /// Social storage migration version, independent of delivery queue migrations.
 pub const SCHEMA_VERSION: u32 = 2;
+
+/// Idle connections kept for reuse; enough for the HTTP handlers and sync workers that run at
+/// the same time without holding descriptors for a burst that has passed.
+const POOL_MAX_IDLE: usize = 4;
+
+#[derive(Default)]
+struct ConnPool {
+    idle: std::sync::Mutex<Vec<Connection>>,
+}
+
+impl ConnPool {
+    fn take(&self) -> Option<Connection> {
+        self.idle.lock().ok().and_then(|mut idle| idle.pop())
+    }
+
+    fn put(&self, conn: Connection) {
+        // A connection left inside a transaction (an early return or a panic) must not leak that
+        // state to the next borrower; drop it instead and let SQLite roll back.
+        if !conn.is_autocommit() {
+            return;
+        }
+        if let Ok(mut idle) = self.idle.lock() {
+            if idle.len() < POOL_MAX_IDLE {
+                idle.push(conn);
+            }
+        }
+    }
+}
+
+/// A pooled SQLite connection that returns to its pool when dropped.
+pub(crate) struct PooledConnection {
+    conn: Option<Connection>,
+    pool: std::sync::Arc<ConnPool>,
+}
+
+impl std::ops::Deref for PooledConnection {
+    type Target = Connection;
+    fn deref(&self) -> &Connection {
+        self.conn
+            .as_ref()
+            .expect("pooled connection present until drop")
+    }
+}
+
+impl std::ops::DerefMut for PooledConnection {
+    fn deref_mut(&mut self) -> &mut Connection {
+        self.conn
+            .as_mut()
+            .expect("pooled connection present until drop")
+    }
+}
+
+impl Drop for PooledConnection {
+    fn drop(&mut self) {
+        if let Some(conn) = self.conn.take() {
+            self.pool.put(conn);
+        }
+    }
+}
+
+fn open_pooled(path: &Path) -> Result<Connection> {
+    let conn = Connection::open(path).with_context(|| format!("open db: {}", path.display()))?;
+    conn.busy_timeout(std::time::Duration::from_secs(5))?;
+    conn.execute_batch("PRAGMA synchronous=NORMAL;")?;
+    Ok(conn)
+}
 
 fn open_with_pragmas(path: &Path) -> Result<Connection> {
     let conn = Connection::open(path).with_context(|| format!("open db: {}", path.display()))?;

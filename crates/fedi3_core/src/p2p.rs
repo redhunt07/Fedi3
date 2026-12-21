@@ -51,6 +51,15 @@ fn relay_peer_of(addr: &Multiaddr) -> Option<PeerId> {
         .last()
 }
 
+/// Below this many connected peers the public DHT is queried on every public tick.
+const PUBLIC_FEW_PEERS: usize = 4;
+/// Public ticks (five minutes each) between IPFS routing-table bootstraps.
+const PUBLIC_BOOTSTRAP_EVERY: u64 = 6;
+/// Public ticks between announcements of this node as a Fedi3 provider.
+const PUBLIC_PROVIDE_EVERY: u64 = 12;
+/// Public ticks between lookups of other Fedi3 providers.
+const PUBLIC_PROVIDERS_EVERY: u64 = 3;
+
 /// Exponential retry delay for a relay reservation that keeps closing.
 fn relay_retry_delay(attempts: u32) -> Duration {
     Duration::from_secs(5u64.saturating_mul(1u64 << attempts.min(5))).min(Duration::from_secs(120))
@@ -806,7 +815,15 @@ where
     kad.set_mode(Some(kad::Mode::Server));
     let public_dht = public_enabled
         .then(|| {
-            let mut kad = kad::Behaviour::new(peer_id, kad::store::MemoryStore::new(peer_id));
+            let mut cfg = kad::Config::new(kad::PROTOCOL_NAME);
+            // The public tick below decides when the IPFS routing table needs a
+            // refresh. Kademlia's own five-minute bootstrap ran on top of it, and
+            // each bootstrap of the public DHT dials dozens of IPFS peers with a
+            // full TLS/QUIC handshake: on a phone that kept the core near a fifth
+            // of a CPU core while the app sat idle.
+            cfg.set_periodic_bootstrap_interval(None);
+            let mut kad =
+                kad::Behaviour::with_config(peer_id, kad::store::MemoryStore::new(peer_id), cfg);
             // This node is a public-DHT client, not an IPFS storage/record server.
             kad.set_mode(Some(kad::Mode::Client));
             PublicDht { kad }
@@ -1113,6 +1130,9 @@ where
             .collect()
     });
     let mut public_tick = tokio::time::interval(Duration::from_secs(300));
+    // Counts public ticks so the expensive public-DHT queries run on a slower
+    // cadence than the cheap seed reconnect check (see the public tick arm).
+    let mut public_round: u64 = 0;
     public_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut peers_tick = tokio::time::interval(Duration::from_secs(30));
     peers_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -1232,10 +1252,26 @@ where
                     }
                 }
                     if public_ready {
+                        let round = public_round;
+                        public_round = public_round.wrapping_add(1);
+                        let few_peers = connected_peers.len() < PUBLIC_FEW_PEERS;
                         if let Some(public) = swarm.behaviour_mut().public_dht.as_mut() {
-                            let _ = public.kad.bootstrap();
-                            let _ = public.kad.start_providing(discovery::public_provider_key());
-                            public.kad.get_providers(discovery::public_provider_key());
+                            // Bootstrap refreshes every bucket of the IPFS routing
+                            // table; once it is filled, every 30 minutes is plenty.
+                            if few_peers || round.is_multiple_of(PUBLIC_BOOTSTRAP_EVERY) {
+                                let _ = public.kad.bootstrap();
+                            }
+                            // Provider records live for a day and a half on IPFS and
+                            // Kademlia republishes the local one on its own; announce
+                            // once per hour instead of every five minutes.
+                            if round.is_multiple_of(PUBLIC_PROVIDE_EVERY) {
+                                let _ = public.kad.start_providing(discovery::public_provider_key());
+                            }
+                            // Looking for other Fedi3 nodes matters while the mesh is
+                            // small; with enough peers, every 15 minutes keeps it fresh.
+                            if few_peers || round.is_multiple_of(PUBLIC_PROVIDERS_EVERY) {
+                                public.kad.get_providers(discovery::public_provider_key());
+                            }
                         }
                     }
                 }

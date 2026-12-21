@@ -91,6 +91,30 @@ pub fn start_device_sync_worker(
     }))
 }
 
+/// Minimum time between two full account-state pulls from the same linked device.
+///
+/// The device outbox below stays on the fast cadence because it carries chat; the account
+/// state (settings, bookmarks, read markers) pages through every record each time, and doing
+/// that every five seconds kept both devices busy decrypting and verifying unchanged data.
+const ACCOUNT_PULL_MIN_INTERVAL: std::time::Duration = std::time::Duration::from_secs(30);
+
+fn account_pull_due(peer_id: &str) -> bool {
+    static LAST: std::sync::OnceLock<
+        std::sync::Mutex<std::collections::HashMap<String, std::time::Instant>>,
+    > = std::sync::OnceLock::new();
+    let Ok(mut last) = LAST.get_or_init(Default::default).lock() else {
+        return true;
+    };
+    let now = std::time::Instant::now();
+    match last.get(peer_id) {
+        Some(at) if now.duration_since(*at) < ACCOUNT_PULL_MIN_INTERVAL => false,
+        _ => {
+            last.insert(peer_id.to_string(), now);
+            true
+        }
+    }
+}
+
 async fn sync_with_did_record(
     state: &ApState,
     did: &str,
@@ -113,7 +137,9 @@ async fn sync_with_did_record(
                 .await;
         }
 
-        let _ = crate::account_sync::pull_peer(state, &p.peer_id, did).await;
+        if account_pull_due(&p.peer_id) {
+            let _ = crate::account_sync::pull_peer(state, &p.peer_id, did).await;
+        }
 
         let since_key = format!("device_sync_since:{}", p.peer_id);
         let since = state
