@@ -2127,7 +2127,7 @@ class _QuotedPreview extends StatelessWidget {
               if (inReplyTo.isNotEmpty) ...[
                 const SizedBox(height: 6),
                 Text(
-                  inReplyTo,
+                  replyTargetLabel(inReplyTo),
                   style: TextStyle(
                       color: Theme.of(context)
                           .colorScheme
@@ -2365,13 +2365,19 @@ class _InlineThread extends StatelessWidget {
       children: [
         Row(
           children: [
+            Icon(Icons.reply_rounded,
+                size: 16,
+                color: Theme.of(context).colorScheme.onSurfaceVariant),
+            const SizedBox(width: 6),
             Expanded(
+              // "In reply to @bob@host" instead of the raw object URL.
               child: Text(
-                context.l10n.noteInReplyTo,
+                '${context.l10n.noteInReplyTo} ${replyTargetLabel(note.inReplyTo)}',
                 style: TextStyle(
-                    color:
-                        Theme.of(context).colorScheme.onSurface.withAlpha(179),
-                    fontSize: 12),
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    fontWeight: FontWeight.w500,
+                    fontSize: 12.5),
+                maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
             ),
@@ -2383,17 +2389,6 @@ class _InlineThread extends StatelessWidget {
             ),
           ],
         ),
-        if (!show)
-          Padding(
-            padding: const EdgeInsets.only(left: 10),
-            child: Text(
-              note.inReplyTo,
-              style: TextStyle(
-                  color: Theme.of(context).colorScheme.onSurface.withAlpha(128),
-                  fontSize: 12),
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
         if (show) ...[
           if (loading)
             Padding(
@@ -2702,4 +2697,23 @@ class _HashtagLink extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Short, human label for the target of a reply: `@user@host` when the object
+/// URL names its author (Mastodon, Misskey, Fedi3 layouts), else the host.
+@visibleForTesting
+String replyTargetLabel(String url) {
+  final uri = Uri.tryParse(url.trim());
+  if (uri == null || uri.host.isEmpty) return url;
+  final segments = uri.pathSegments.where((s) => s.isNotEmpty).toList();
+  for (var i = 0; i < segments.length; i++) {
+    final seg = segments[i];
+    if (seg.startsWith('@') && seg.length > 1) {
+      return '@${seg.substring(1)}@${uri.host}';
+    }
+    if ((seg == 'users' || seg == 'u') && i + 1 < segments.length) {
+      return '@${segments[i + 1]}@${uri.host}';
+    }
+  }
+  return uri.host;
 }

@@ -3,7 +3,6 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/l10n_ext.dart';
@@ -127,23 +126,11 @@ class _InlineMediaTileState extends State<InlineMediaTile> {
 
   /// Poster for a video without a server thumbnail.
   ///
-  /// On phones a full media player per timeline tile (opened only to decode
-  /// one frame) costs memory, decoder time and battery while scrolling, so a
-  /// lightweight placeholder is shown until the user taps play. Desktop keeps
-  /// the decoded first frame.
+  /// A full media player per tile (opened only to decode one frame) costs
+  /// memory, decoder time and battery while scrolling, and on Linux a libmpv
+  /// instance created during the first timeline frames crashed the flatpak
+  /// build. A lightweight placeholder is shown until the user taps play.
   Widget _posterFallback(String url) {
-    final mobile = defaultTargetPlatform == TargetPlatform.android ||
-        defaultTargetPlatform == TargetPlatform.iOS;
-    if (!mobile) {
-      return FediMediaPlayer(
-        url: url,
-        autoplay: false,
-        fit: BoxFit.cover,
-        showControls: false,
-        muted: true,
-        posterUrl: thumbUrl(url),
-      );
-    }
     return const DecoratedBox(
       decoration: BoxDecoration(
         gradient: LinearGradient(

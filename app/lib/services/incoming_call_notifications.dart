@@ -37,12 +37,22 @@ class IncomingCallNotifications {
   Timer? _timer;
   bool _polling = false;
   bool _stopped = false;
+  int _failures = 0;
+  int _skip = 0;
 
   void start() {
     // Loopback polling is cheap, but every tick still wakes this isolate.
     // 5 s keeps an invite ringing promptly without a constant 2 s heartbeat;
     // the core event stream also triggers an immediate poll on call signals.
-    _timer ??= Timer.periodic(const Duration(seconds: 5), (_) => poll());
+    _timer ??= Timer.periodic(const Duration(seconds: 5), (_) {
+      // Back off while the local core is unreachable (for example after the
+      // UI stopped it on backgrounding) instead of failing every tick.
+      if (_skip > 0) {
+        _skip--;
+        return;
+      }
+      poll();
+    });
     unawaited(poll());
   }
 
@@ -57,6 +67,7 @@ class IncomingCallNotifications {
     try {
       final signals = await api.fetchGlobalChatCallSignals(
           afterId: _afterId, afterMs: _afterMs, limit: 200);
+      _failures = 0;
       if (_stopped) return;
       final ended = signals
           .where((s) => const ['leave', 'reject', 'decline'].contains(s.action))
@@ -86,7 +97,9 @@ class IncomingCallNotifications {
         await onInvite(newest);
       }
     } catch (e) {
-      debugPrint('[bg] call poll failed: $e');
+      _failures++;
+      _skip = (1 << (_failures - 1).clamp(0, 2)) - 1;
+      if (_failures == 1) debugPrint('[bg] call poll failed: $e');
       /* Retry transient local-core failures on the next tick. */
     } finally {
       _polling = false;

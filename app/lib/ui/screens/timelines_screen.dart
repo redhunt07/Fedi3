@@ -992,7 +992,8 @@ class _TimelineListState extends State<_TimelineList>
         key: PageStorageKey('timeline-${widget.kind}'),
         controller: _scroll,
         padding:
-            EdgeInsets.fromLTRB(16, widget.constrainWidth ? 4 : 16, 16, 20),
+            // Room for the compose button so it never covers the last post.
+            EdgeInsets.fromLTRB(16, widget.constrainWidth ? 4 : 16, 16, 96),
         scrollCacheExtent: const ScrollCacheExtent.pixels(1200),
         addAutomaticKeepAlives: false,
         itemCount: filtered.length + 3,
