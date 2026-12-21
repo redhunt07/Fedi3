@@ -42,9 +42,14 @@ reactions are. On Android, screen capture asks for the system permission and
 runs a screen-sharing notification while the live lasts. On Linux Wayland
 sessions the screen capture is black; the camera works.
 
-On a phone the live is recorded in 20-second parts. When you end it, choose
-**Share to story** to publish up to the first 10 minutes as story parts, which
-replay the comments and reactions at the same moment, or **Discard**.
+The core records the live in parts of about 30 seconds, on phones and on PC.
+When you end it, choose **Share to story** to publish up to the first 30
+minutes as story parts, which replay the comments and reactions at the same
+moment, or **Discard**. A screen live is recorded without the camera bubble.
+
+The story and reel composer opens on the camera: tap the shutter for a photo,
+hold it to record up to 60 seconds, double tap to switch camera, and use the
+flash, the gallery and the Story/Reel switch.
 
 While you are in a call, a live, a story or a reel, Fedi3 is in busy mode: new
 chat messages, announcements and updates play their sound without a banner,

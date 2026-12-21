@@ -47,10 +47,15 @@ sistema e mostra una notifica di condivisione per tutta la durata della diretta.
 Nelle sessioni Linux Wayland la cattura dello schermo è nera; la fotocamera
 funziona.
 
-Sul telefono la diretta viene registrata in parti da 20 secondi. Quando la
-termini, scegli **Condividi nella storia** per pubblicare fino ai primi 10
-minuti come parti di storia, che ripropongono commenti e reazioni nello stesso
-momento, oppure **Elimina**.
+Il core registra la diretta in parti da circa 30 secondi, da telefono e da PC.
+Quando la termini, scegli **Condividi nella storia** per pubblicare fino ai
+primi 30 minuti come parti di storia, che ripropongono commenti e reazioni nello
+stesso momento, oppure **Elimina**. La diretta dello schermo viene registrata
+senza il riquadro della fotocamera.
+
+L'editor di storie e reel si apre sulla fotocamera: tocca il pulsante di scatto
+per una foto, tienilo premuto per registrare fino a 60 secondi, doppio tocco per
+cambiare fotocamera, e usa flash, galleria e la scelta Storia/Reel.
 
 Durante una chiamata, una diretta, una storia o un reel Fedi3 è in modalità
 occupato: nuovi messaggi in chat, annunci e aggiornamenti suonano senza banner
