@@ -1,0 +1,3883 @@
+openapi: 3.1.0
+info:
+  title: Fedi3 Core and Relay API
+  version: 1.1.0
+  description: |
+    API HTTP del core Fedi3 (identità e dati locali) e del relay pubblico.
+    Il core espone sia endpoint ActivityPub (webfinger, actor, outbox, inbox)
+    sia endpoint interni per il client (`/_fedi3/*`), protetti dal token interno.
+    Il relay espone registrazione, tunnel WebSocket, discovery, ricerca e admin.
+
+    ## Autenticazione e accesso remoto
+
+    - `internalToken` (`X-Fedi3-Internal`): autorità completa sul core, condivisa solo
+      tra l'app locale e il suo core. Non deve lasciare il dispositivo.
+    - `clientToken` (`Authorization: Bearer f3c_<id>_<segreto>`): token per client remoti
+      (web, altri dispositivi, script), creato dal proprietario con
+      `POST /_fedi3/client/tokens`. Ha scope `read` (GET/HEAD) oppure `read` + `write`
+      (tutti gli altri metodi), può scadere e si revoca o ruota in qualsiasi momento.
+      Vale solo sulle operazioni marcate `x-fedi3-client-scope`; tutte le altre
+      `/_fedi3/*` rispondono 403 `insufficient_scope` a un token client. Sulle route
+      pubbliche il token viene ignorato.
+    - Gli errori dei token client seguono RFC 6750: `401 invalid_token` (token
+      sconosciuto, revocato o scaduto) e `403 insufficient_scope`, con header
+      `WWW-Authenticate: Bearer` e corpo `BearerError`.
+    - Trasporto: i token client sono accettati da loopback, dal tunnel del relay
+      (`/users/{username}/_fedi3/...`, TLS sul relay), dai trasporti P2P cifrati o dietro
+      un proxy TLS che imposta `X-Forwarded-Proto: https`; altrimenti 403.
+    - CORS: i browser accedono solo dalle origini dell'allowlist
+      (`/_fedi3/client/cors`) e solo alle operazioni con `x-fedi3-client-scope`.
+      Il preflight ammette `Authorization`, `Content-Type`, `Accept` e `Last-Event-ID`;
+      `X-Fedi3-Internal` non è mai ammesso. Nessun cookie: `Allow-Credentials` è assente.
+    - `/_fedi3/stream` (SSE) richiede l'header Authorization: dai browser usare
+      `fetch()` con lettura in streaming, non `EventSource`.
+  license:
+    name: AGPL-3.0-only
+servers:
+  - url: http://127.0.0.1:8788
+    description: Core locale (identità)
+  - url: https://relay.example.org
+    description: Relay pubblico
+security:
+  - internalToken: []
+tags:
+  - name: core
+  - name: activitypub
+  - name: relay
+  - name: admin
+  - name: client
+    description: Accesso remoto all'API client (token client, CORS, sessione)
+paths:
+  /healthz:
+    get:
+      tags: [core, relay]
+      summary: Liveness probe
+      security: []
+      responses:
+        '200':
+          description: Servizio attivo
+          content:
+            text/plain:
+              schema:
+                type: string
+                example: ok
+  /readyz:
+    get:
+      tags: [core, relay]
+      summary: Readiness probe (DB raggiungibile)
+      security: []
+      responses:
+        '200':
+          description: Pronto
+        '503':
+          description: Database non pronto
+  /.well-known/webfinger:
+    get:
+      tags: [activitypub]
+      summary: WebFinger (acct:user@domain)
+      security: []
+      parameters:
+        - name: resource
+          in: query
+          required: true
+          schema:
+            type: string
+            example: acct:alice@fedi3.test
+      responses:
+        '200':
+          description: Documento WebFinger
+          content:
+            application/jrd+json:
+              schema:
+                $ref: '#/components/schemas/WebFinger'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /.well-known/nodeinfo:
+    get:
+      tags: [activitypub]
+      summary: Link NodeInfo
+      security: []
+      responses:
+        '200':
+          description: Link a NodeInfo 2.0
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /nodeinfo/2.0:
+    get:
+      tags: [activitypub]
+      summary: Documento NodeInfo 2.0
+      security: []
+      responses:
+        '200':
+          description: NodeInfo
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /.well-known/host-meta:
+    get:
+      tags: [activitypub]
+      summary: Host-meta XML
+      security: []
+      responses:
+        '200':
+          description: XML host-meta
+          content:
+            application/xrd+xml:
+              schema:
+                type: string
+  /.well-known/host-meta.json:
+    get:
+      tags: [activitypub]
+      summary: Host-meta JSON
+      security: []
+      responses:
+        '200':
+          description: JSON host-meta
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /users/{username}:
+    get:
+      tags: [activitypub]
+      summary: Documento actor ActivityPub
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/Username'
+      responses:
+        '200':
+          description: Actor
+          content:
+            application/activity+json:
+              schema:
+                $ref: '#/components/schemas/Actor'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /users/{username}/outbox:
+    get:
+      tags: [activitypub]
+      summary: Outbox ActivityPub paginata
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/Username'
+        - name: page
+          in: query
+          schema:
+            type: boolean
+        - name: cursor
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Collezione outbox
+          content:
+            application/activity+json:
+              schema:
+                $ref: '#/components/schemas/OutboxCollection'
+    post:
+      security: [{internalToken: []}, {clientToken: []}]
+      x-fedi3-client-scope: write
+      tags: [core]
+      summary: Pubblica una nota nell'outbox
+      parameters:
+        - $ref: '#/components/parameters/Username'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateNoteRequest'
+      responses:
+        '201':
+          description: Nota creata
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Note'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /users/{username}/followers:
+    get:
+      tags: [activitypub]
+      summary: Collezione follower
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/Username'
+      responses:
+        '200':
+          description: Collezione follower
+          content:
+            application/activity+json:
+              schema:
+                $ref: '#/components/schemas/Collection'
+  /users/{username}/following:
+    get:
+      tags: [activitypub]
+      summary: Collezione following
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/Username'
+      responses:
+        '200':
+          description: Collezione following
+          content:
+            application/activity+json:
+              schema:
+                $ref: '#/components/schemas/Collection'
+  /users/{username}/inbox:
+    post:
+      tags: [activitypub]
+      summary: Inbox personale (HTTP Signature richiesta)
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/Username'
+      requestBody:
+        required: true
+        content:
+          application/activity+json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '202':
+          description: Attività accettata
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /inbox:
+    post:
+      tags: [activitypub]
+      summary: Shared inbox (HTTP Signature richiesta)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/activity+json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '202':
+          description: Attività accettata
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /users/{username}/media:
+    post:
+      x-fedi3-client-scope: write
+      tags: [core, relay]
+      summary: Carica byte media (non multipart)
+      description: |
+        Core: token interno. Relay: Bearer dell'utente; quota prenotata
+        atomicamente prima dello storage. Content-Type deve corrispondere
+        al contenuto; SVG non è accettato. X-Filename fornisce l'estensione.
+        Le immagini passano dal codec condiviso: WebP lossless per PNG/GIF/WebP
+        statiche, JPEG qualità 92 se più piccolo, ridimensionamento oltre 4096
+        px, blurhash e anteprima derivata. Audio/video mantengono il codec
+        efficiente originale. La risposta può includere `width`, `height` e
+        `blurhash`.
+      security:
+        - internalToken: []
+        - clientToken: []
+        - relayToken: []
+      parameters:
+        - $ref: '#/components/parameters/Username'
+        - name: X-Filename
+          in: header
+          schema: {type: string, default: upload.bin}
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: {type: string, format: binary}
+          image/png:
+            schema: {type: string, format: binary}
+      responses:
+        '201':
+          description: Media caricato
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Media'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '413':
+          description: Limite del corpo o quota utente superati
+        '415':
+          description: MIME non supportato o firma del file non corrispondente
+        '502':
+          description: Storage non disponibile; prenotazione conservata se la pulizia non riesce
+  /users/{username}/media/{mediaId}/poster:
+    post:
+      x-fedi3-client-scope: write
+      tags: [core, relay]
+      summary: Carica il poster (primo frame) di un video
+      description: |
+        Core: token interno; salva `<stem>.thumb` accanto alla copia locale e
+        inoltra il poster al relay quando l'account rispecchia i media lì.
+        Relay: Bearer dell'utente; salva il poster nello storage come anteprima
+        derivata, senza modificare quota o metadati. Il corpo è un'immagine
+        JPEG/PNG/WebP generata dal client con il player. Il poster è poi servito
+        da `GET /users/{username}/media/{mediaId}?thumb=1`.
+      security:
+        - internalToken: []
+        - clientToken: []
+        - relayToken: []
+      parameters:
+        - $ref: '#/components/parameters/Username'
+        - name: mediaId
+          in: path
+          required: true
+          schema: {type: string}
+      requestBody:
+        required: true
+        content:
+          image/jpeg:
+            schema: {type: string, format: binary}
+          image/png:
+            schema: {type: string, format: binary}
+          image/webp:
+            schema: {type: string, format: binary}
+      responses:
+        '201':
+          description: Poster salvato come anteprima derivata
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: {type: string}
+                  thumb: {type: boolean}
+        '400':
+          description: Corpo vuoto o media id non valido
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '415':
+          description: Il corpo non è un'immagine riconosciuta
+        '502':
+          description: Storage del poster non disponibile
+
+  /users/{username}/media/{mediaId}:
+    get:
+      tags: [core, relay]
+      summary: Scarica un media
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/Username'
+        - name: mediaId
+          in: path
+          required: true
+          schema: {type: string}
+        - name: thumb
+          in: query
+          description: |
+            Restituisce l'anteprima derivata (`<stem>.thumb`) se disponibile,
+            con Content-Type rilevato dai magic bytes. Se manca risponde 404
+            senza trasmettere l'originale: per un video eviterebbe di scaricare
+            l'intero file solo per un poster. Il client ricade sull'originale
+            (immagini) o sul primo frame del player (video). I server non Fedi3
+            ignorano il parametro.
+          schema: {type: boolean, default: false}
+        - name: Range
+          in: header
+          description: "Relay: un singolo intervallo bytes, anche suffisso"
+          schema: {type: string}
+        - name: If-None-Match
+          in: header
+          schema: {type: string}
+        - name: If-Range
+          in: header
+          schema: {type: string}
+      responses:
+        '200':
+          description: Contenuto binario; relay trasmette in streaming
+        '206':
+          description: Intervallo parziale (relay)
+        '304':
+          description: ETag invariato (relay)
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '416':
+          description: Intervallo non soddisfacibile (relay)
+    delete:
+      tags: [relay]
+      summary: Elimina blob e metadati del media dal relay
+      servers:
+        - url: https://relay.example.org
+      security:
+        - relayToken: []
+      parameters:
+        - $ref: '#/components/parameters/Username'
+        - name: mediaId
+          in: path
+          required: true
+          schema: {type: string}
+      responses:
+        '200':
+          description: Eliminato
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /_fedi3/timeline/stories:
+    get:
+      security: [{internalToken: []}, {clientToken: []}]
+      x-fedi3-client-scope: read
+      tags: [core]
+      summary: Feed delle storie Fedi3 non scadute
+      description: Richiede X-Fedi3-Internal. Usa le sorgenti della timeline unificata e il normale trasporto Fedi3.
+      parameters:
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 100, default: 30}
+        - name: cursor
+          in: query
+          schema: {type: string}
+          description: Cursore opaco restituito da next.
+      responses:
+        '200':
+          $ref: '#/components/responses/Timeline'
+        '400':
+          description: Cursore non valido
+  /_fedi3/timeline/reels:
+    get:
+      security: [{internalToken: []}, {clientToken: []}]
+      x-fedi3-client-scope: read
+      tags: [core]
+      summary: Feed dei reel Fedi3
+      description: Richiede X-Fedi3-Internal. Usa le sorgenti della timeline unificata e il normale trasporto Fedi3.
+      parameters:
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 100, default: 30}
+        - name: cursor
+          in: query
+          schema: {type: string}
+          description: Cursore opaco restituito da next.
+      responses:
+        '200':
+          $ref: '#/components/responses/Timeline'
+        '400':
+          description: Cursore non valido
+  /_fedi3/timeline/home:
+    get:
+      security: [{internalToken: []}, {clientToken: []}]
+      x-fedi3-client-scope: read
+      tags: [core]
+      summary: Timeline home locale
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          $ref: '#/components/responses/Timeline'
+  /_fedi3/timeline/unified:
+    get:
+      security: [{internalToken: []}, {clientToken: []}]
+      x-fedi3-client-scope: read
+      tags: [core]
+      summary: Timeline unificata (locale + federata)
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          $ref: '#/components/responses/Timeline'
+  /_fedi3/timeline/federated:
+    get:
+      security: [{internalToken: []}, {clientToken: []}]
+      x-fedi3-client-scope: read
+      tags: [core]
+      summary: Timeline federata
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          $ref: '#/components/responses/Timeline'
+  /_fedi3/timeline/dht:
+    get:
+      security: [{internalToken: []}, {clientToken: []}]
+      x-fedi3-client-scope: read
+      tags: [core]
+      summary: Timeline globale P2P
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          $ref: '#/components/responses/Timeline'
+  /_fedi3/timeline/discover:
+    get:
+      security: [{internalToken: []}, {clientToken: []}]
+      x-fedi3-client-scope: read
+      tags: [core]
+      summary: Scopri dai feed pubblici P2P e federati, deduplicati
+      description: Richiede X-Fedi3-Internal. Esclude la cronologia privata inbox/outbox.
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - name: cursor
+          in: query
+          description: Cursore opaco restituito da next; distingue gli elementi con lo stesso timestamp.
+          schema:
+            type: string
+      responses:
+        '200':
+          $ref: '#/components/responses/Timeline'
+        '400':
+          description: Cursore non valido
+  /_fedi3/note/replies:
+    get:
+      security: [{internalToken: []}, {clientToken: []}]
+      x-fedi3-client-scope: read
+      tags: [core]
+      summary: Risposte a una nota
+      parameters:
+        - name: url
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uri
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          $ref: '#/components/responses/Timeline'
+  /_fedi3/search/notes:
+    get:
+      security: [{internalToken: []}, {clientToken: []}]
+      x-fedi3-client-scope: read
+      tags: [core]
+      summary: Ricerca note
+      parameters:
+        - $ref: '#/components/parameters/Query'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          $ref: '#/components/responses/Search'
+  /_fedi3/search/users:
+    get:
+      security: [{internalToken: []}, {clientToken: []}]
+      x-fedi3-client-scope: read
+      tags: [core]
+      summary: Ricerca utenti
+      parameters:
+        - $ref: '#/components/parameters/Query'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          $ref: '#/components/responses/Search'
+  /_fedi3/search/hashtags:
+    get:
+      security: [{internalToken: []}, {clientToken: []}]
+      x-fedi3-client-scope: read
+      tags: [core]
+      summary: Ricerca hashtag
+      parameters:
+        - $ref: '#/components/parameters/Query'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          $ref: '#/components/responses/Search'
+  /_fedi3/profile/activities:
+    get:
+      x-fedi3-client-scope: read
+      tags: [core]
+      summary: Cronologia persistente di un profilo per la UI locale
+      description: Unisce inbox, outbox locale e feed P2P e federato; applica modifiche e cancellazioni.
+      security: [{internalToken: []}, {clientToken: []}]
+      parameters:
+        - name: actor
+          in: query
+          required: true
+          schema: {type: string, format: uri}
+        - name: cursor
+          in: query
+          description: Offset restituito dalla pagina precedente (200 righe per pagina).
+          schema: {type: string}
+      responses:
+        '200':
+          description: Attività disponibili localmente, con oggetti idratati
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next]
+                properties:
+                  items:
+                    type: array
+                    items: {type: object}
+                  next:
+                    type: [string, 'null']
+        '400': {description: Actor mancante}
+        '403': {description: Invalid internal token}
+  /_fedi3/suggested/actors:
+    get:
+      security: [{internalToken: []}, {clientToken: []}]
+      x-fedi3-client-scope: read
+      tags: [core]
+      summary: Account suggeriti
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: URL attore suggeriti
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: {type: string}
+  /_fedi3/trending/hashtags:
+    get:
+      security: [{internalToken: []}, {clientToken: []}]
+      x-fedi3-client-scope: read
+      tags: [core]
+      summary: Hashtag in tendenza
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Hashtag più usati
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [name, count]
+                      properties:
+                        name: {type: string}
+                        count: {type: integer}
+  /_fedi3/notifications/claim:
+    post:
+      tags: [core]
+      summary: Atomically claim pending device-local social alerts without marking notifications read
+      security: [{internalToken: []}]
+      responses:
+        '200': {description: 'items containing activity_id, ts and type; retries do not reclaim the same alert'}
+        '403': {description: Invalid internal token}
+  /_fedi3/account/refresh:
+    post:
+      tags: [core]
+      summary: Wake the serialized account-sync worker
+      security: [{internalToken: []}]
+      responses:
+        '202': {description: Scheduled; account/profile exposes the applied relay cursor}
+        '403': {description: Invalid internal token}
+  /_fedi3/notifications:
+    get:
+      security: [{internalToken: []}, {clientToken: []}]
+      x-fedi3-client-scope: read
+      tags: [core]
+      summary: Notifiche locali
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+        - name: filter
+          in: query
+          schema:
+            type: string
+            enum: [all, mentions, reactions, follows, boosts, likes]
+      responses:
+        '200':
+          description: Notifiche
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Notification'
+                  next:
+                    type: string
+                    nullable: true
+  /_fedi3/chat/threads:
+    get:
+      security: [{internalToken: []}, {clientToken: []}]
+      x-fedi3-client-scope: read
+      tags: [core]
+      summary: Elenco thread di chat
+      responses:
+        '200':
+          description: Thread
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [threads]
+                properties:
+                  threads:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ChatThread'
+  /_fedi3/chat/threads/{threadId}:
+    get:
+      security: [{internalToken: []}, {clientToken: []}]
+      x-fedi3-client-scope: read
+      tags: [core]
+      summary: Messaggi di un thread
+      parameters:
+        - $ref: '#/components/parameters/ThreadId'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Messaggi
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [messages]
+                properties:
+                  messages:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ChatMessage'
+  /_fedi3/chat/send:
+    post:
+      x-fedi3-client-scope: write
+      tags: [core]
+      summary: Accetta e accoda un messaggio cifrato senza attendere destinatari lenti
+      security: [{internalToken: []}, {clientToken: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChatSendRequest'
+      responses:
+        '200':
+          description: Messaggio e consegne salvati atomicamente; conteggi aggiornati entro due secondi
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, accepted, thread_id, message_id, sent, queued]
+                properties:
+                  ok: {type: boolean}
+                  accepted: {type: boolean}
+                  thread_id: {type: string}
+                  message_id: {type: string}
+                  sent: {type: integer}
+                  queued: {type: integer}
+        '400': {description: Richiesta non valida}
+        '409': {description: Identificativo riutilizzato con contenuto diverso o salvataggio fallito; mantenere la bozza}
+  /_fedi3/chat/react:
+    post:
+      security: [{internalToken: []}, {clientToken: []}]
+      x-fedi3-client-scope: write
+      tags: [core]
+      summary: Reazione a un messaggio
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [thread_id, message_id, reaction]
+              properties:
+                thread_id:
+                  type: string
+                message_id:
+                  type: string
+                reaction:
+                  type: string
+      responses:
+        '200':
+          description: Reazione registrata
+  /_fedi3/chat/seen:
+    post:
+      security: [{internalToken: []}, {clientToken: []}]
+      x-fedi3-client-scope: write
+      tags: [core]
+      summary: Segna un thread come letto
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [thread_id]
+              properties:
+                thread_id:
+                  type: string
+      responses:
+        '200':
+          description: Stato aggiornato
+  /_fedi3/chat/thread/create:
+    post:
+      security: [{internalToken: []}, {clientToken: []}]
+      x-fedi3-client-scope: write
+      tags: [chat]
+      summary: Crea una chat senza inviare messaggi
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [recipients]
+              properties:
+                recipients:
+                  type: array
+                  items: {type: string}
+                title: {type: string}
+                kind: {type: string, enum: [dm, group]}
+      responses:
+        '200':
+          description: Thread creato
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [thread_id, kind]
+                properties:
+                  thread_id: {type: string}
+                  kind: {type: string}
+                  title: {type: string, nullable: true}
+  /_fedi3/chat/thread/members:
+    get:
+      security: [{internalToken: []}, {clientToken: []}]
+      x-fedi3-client-scope: read
+      tags: [core]
+      summary: Membri di un thread
+      parameters:
+        - $ref: '#/components/parameters/ThreadIdQuery'
+      responses:
+        '200':
+          description: Membri
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+    post:
+      security: [{internalToken: []}, {clientToken: []}]
+      x-fedi3-client-scope: write
+      tags: [core]
+      summary: Aggiorna i membri di un thread
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: Membri aggiornati
+  /_fedi3/chat/call/signal:
+    post:
+      security: [{internalToken: []}, {clientToken: []}]
+      x-fedi3-client-scope: write
+      tags: [chat]
+      summary: Invia un segnale di chiamata cifrato ai membri del thread
+      description: Il relay trasporta solo la segnalazione; audio e video viaggiano P2P in WebRTC.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [thread_id, call_id, action]
+              properties:
+                thread_id: {type: string}
+                call_id: {type: string}
+                action: {type: string}
+                to: {type: string, nullable: true}
+                data: {type: object, additionalProperties: true, nullable: true}
+      responses:
+        '200':
+          description: Segnale inviato
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: {type: boolean}
+                  sent: {type: integer}
+  /_fedi3/chat/call/signals:
+    get:
+      security: [{internalToken: []}, {clientToken: []}]
+      x-fedi3-client-scope: read
+      tags: [chat]
+      summary: Segnali di chiamata del thread oppure globali
+      description: |
+        Omettendo thread_id, restituisce segnali globali dei thread di cui
+        l'utente locale è membro, filtrati per destinatario e ordinati per ID.
+        Usare after_id come cursore: due eventi nello stesso millisecondo
+        non vengono persi. Con thread_id resta disponibile il polling per data.
+      parameters:
+        - name: thread_id
+          in: query
+          required: false
+          schema: {type: string}
+        - name: after_id
+          in: query
+          schema: {type: integer, minimum: 0, default: 0}
+        - name: after_ms
+          in: query
+          schema: {type: integer, default: 0}
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 200, default: 100}
+      responses:
+        '200':
+          description: Segnali indirizzati all'utente locale
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: {type: object, additionalProperties: true}
+  /_fedi3/chat/search:
+    get:
+      security: [{internalToken: []}, {clientToken: []}]
+      x-fedi3-client-scope: read
+      tags: [chat]
+      summary: Cerca in tutte le chat dell'utente locale
+      description: Ricerca locale, limitata ai thread di cui l'utente è membro; nessuna chiamata di rete.
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema: {type: string}
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 100, default: 50}
+      responses:
+        '200':
+          description: Risultati con thread e testo del messaggio
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: true
+  /_fedi3/chat/thread/search:
+    get:
+      security: [{internalToken: []}, {clientToken: []}]
+      x-fedi3-client-scope: read
+      tags: [chat]
+      summary: Cerca nei messaggi di un thread
+      parameters:
+        - $ref: '#/components/parameters/ThreadIdQuery'
+        - name: q
+          in: query
+          required: true
+          schema: {type: string}
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 100, default: 50}
+      responses:
+        '200':
+          description: Messaggi corrispondenti
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: {type: object, additionalProperties: true}
+  /_fedi3/chat/thread/pin:
+    get:
+      security: [{internalToken: []}, {clientToken: []}]
+      x-fedi3-client-scope: read
+      tags: [chat]
+      summary: Messaggio fissato del thread
+      parameters:
+        - $ref: '#/components/parameters/ThreadIdQuery'
+      responses:
+        '200':
+          description: Pin corrente o null
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  pin: {type: object, nullable: true, additionalProperties: true}
+    post:
+      security: [{internalToken: []}, {clientToken: []}]
+      x-fedi3-client-scope: write
+      tags: [chat]
+      summary: Fissa o rimuove un messaggio
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [thread_id, message_id]
+              properties:
+                thread_id: {type: string}
+                message_id: {type: string}
+                pinned: {type: boolean, default: true}
+      responses:
+        '200':
+          description: Pin aggiornato
+  /_fedi3/chat/thread/join:
+    post:
+      security: [{internalToken: []}, {clientToken: []}]
+      x-fedi3-client-scope: write
+      tags: [chat]
+      summary: Unisciti a un gruppo tramite link invito
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [thread_id]
+              properties:
+                thread_id: {type: string}
+                title: {type: string}
+      responses:
+        '200':
+          description: Iscrizione completata
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /_fedi3/identity/export:
+    get:
+      tags: [core]
+      summary: Esporta il pacchetto di identità dell'account
+      description: |
+        Restituisce la chiave privata RSA dell'attore e la coppia di chiavi di
+        identità chat Kyber768. Il client sigilla il pacchetto prima di
+        trasferirlo a un altro dispositivo.
+      responses:
+        '200':
+          description: Pacchetto di identità
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [public_key_pem, private_key_pem, chat_identity_public_b64, chat_identity_secret_b64]
+                properties:
+                  public_key_pem: {type: string}
+                  private_key_pem: {type: string}
+                  chat_identity_public_b64: {type: string}
+                  chat_identity_secret_b64: {type: string}
+  /_fedi3/chat/snapshot:
+    get:
+      tags: [core]
+      summary: Esporta lo stato delle chat per l'abbinamento QR
+      description: |
+        Thread, membri, messaggi, stati, reazioni, pin e segnali di chiamata.
+        I messaggi sono limitati ai 10.000 più recenti o a circa 8 MB di JSON;
+        truncated segnala quando i messaggi più vecchi sono stati esclusi.
+      responses:
+        '200':
+          description: Snapshot delle chat
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [v, threads, members, messages, statuses, reactions, pins, call_signals, truncated]
+                properties:
+                  v: {type: integer}
+                  threads: {type: array, items: {type: object, additionalProperties: true}}
+                  members: {type: array, items: {type: object, additionalProperties: true}}
+                  messages: {type: array, items: {type: object, additionalProperties: true}}
+                  statuses: {type: array, items: {type: object, additionalProperties: true}}
+                  reactions: {type: array, items: {type: object, additionalProperties: true}}
+                  pins: {type: array, items: {type: object, additionalProperties: true}}
+                  call_signals: {type: array, items: {type: object, additionalProperties: true}}
+                  truncated: {type: boolean}
+    post:
+      tags: [core]
+      summary: Importa uno snapshot delle chat
+      description: Importazione idempotente; i duplicati vengono ignorati. Non invia ricevute né repliche.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: Snapshot importato
+        '400':
+          description: JSON non valido o troppo grande
+  /_fedi3/users/{username}/identity:
+    get:
+      tags: [relay]
+      summary: Blob di identità sigillato dell'account
+      description: Il relay memorizza solo l'envelope sigillato e non può decifrarlo.
+      parameters:
+        - $ref: '#/components/parameters/Username'
+      responses:
+        '200':
+          description: Envelope sigillato
+          content:
+            application/json:
+              schema: {type: object, additionalProperties: true}
+        '404':
+          description: Nessun blob pubblicato
+    put:
+      tags: [relay]
+      summary: Pubblica il blob di identità sigillato
+      parameters:
+        - $ref: '#/components/parameters/Username'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: true}
+      responses:
+        '204':
+          description: Blob memorizzato
+        '400':
+          description: Envelope non valido
+  /_fedi3/pair/{code}:
+    get:
+      tags: [relay]
+      summary: Recupera il pacchetto di abbinamento QR
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema: {type: string, minLength: 8, maxLength: 128}
+      responses:
+        '200':
+          description: Envelope sigillato con identità, configurazione e snapshot chat
+          content:
+            application/json:
+              schema: {type: object, additionalProperties: true}
+        '404':
+          description: Codice sconosciuto
+        '410':
+          description: Codice scaduto
+    put:
+      tags: [relay]
+      summary: Pubblica il pacchetto di abbinamento QR
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema: {type: string, minLength: 8, maxLength: 128}
+        - name: user
+          in: query
+          required: true
+          schema: {type: string}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: true}
+      responses:
+        '204':
+          description: Pacchetto memorizzato per dieci minuti
+        '400':
+          description: Codice o envelope non valido
+  /_fedi3/chat/spool:
+    get:
+      tags: [relay]
+      summary: Envelope chat accumulati per l'account
+      description: |
+        Restituisce gli envelope dopo il cursore indicato, dal più vecchio al
+        più recente. Lo spool conserva solo testo cifrato per 90 giorni.
+      parameters:
+        - name: user
+          in: query
+          required: true
+          schema: {type: string}
+        - name: after
+          in: query
+          schema: {type: integer, minimum: 0, default: 0}
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 500, default: 100}
+      responses:
+        '200':
+          description: Envelope e ultimo id
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, latest_id]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, envelope]
+                      properties:
+                        id: {type: integer}
+                        envelope: {type: object, additionalProperties: true}
+                  latest_id: {type: integer}
+                  notifications_cursor: {type: integer, description: Authenticated opaque personal-notification revision}
+  /_fedi3/reactions:
+    get:
+      security: [{internalToken: []}, {clientToken: []}]
+      x-fedi3-client-scope: read
+      tags: [core]
+      summary: Reazioni a una nota
+      parameters:
+        - name: url
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uri
+      responses:
+        '200':
+          description: Reazioni
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /_fedi3/follow_requests:
+    get:
+      security: [{internalToken: []}, {clientToken: []}]
+      x-fedi3-client-scope: read
+      tags: [core]
+      summary: Richieste di follow in attesa
+      responses:
+        '200':
+          description: Richieste
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: true
+  /_fedi3/follow_requests/{actor}/approve:
+    post:
+      security: [{internalToken: []}, {clientToken: []}]
+      x-fedi3-client-scope: write
+      tags: [core]
+      summary: Approva una richiesta di follow
+      parameters:
+        - $ref: '#/components/parameters/Actor'
+      responses:
+        '200':
+          description: Approvata
+  /_fedi3/follow_requests/{actor}/reject:
+    post:
+      security: [{internalToken: []}, {clientToken: []}]
+      x-fedi3-client-scope: write
+      tags: [core]
+      summary: Rifiuta una richiesta di follow
+      parameters:
+        - $ref: '#/components/parameters/Actor'
+      responses:
+        '200':
+          description: Rifiutata
+  /_fedi3/blocks:
+    get:
+      security: [{internalToken: []}, {clientToken: []}]
+      x-fedi3-client-scope: read
+      tags: [core]
+      summary: Elenco domini/attori bloccati
+      responses:
+        '200':
+          description: Blocchi
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+    post:
+      security: [{internalToken: []}, {clientToken: []}]
+      x-fedi3-client-scope: write
+      tags: [core]
+      summary: Aggiorna blocchi
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: Blocchi aggiornati
+  /_fedi3/social/follow:
+    post:
+      security: [{internalToken: []}, {clientToken: []}]
+      x-fedi3-client-scope: write
+      tags: [core]
+      summary: Segui un attore
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [actor]
+              properties:
+                actor:
+                  type: string
+                  format: uri
+      responses:
+        '200':
+          description: Follow inviato
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /_fedi3/social/unfollow:
+    post:
+      security: [{internalToken: []}, {clientToken: []}]
+      x-fedi3-client-scope: write
+      tags: [core]
+      summary: Smetti di seguire un attore
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [actor]
+              properties:
+                actor:
+                  type: string
+                  format: uri
+      responses:
+        '200':
+          description: Unfollow inviato
+  /_fedi3/social/status:
+    get:
+      security: [{internalToken: []}, {clientToken: []}]
+      x-fedi3-client-scope: read
+      tags: [core]
+      summary: Stato follow verso un attore
+      parameters:
+        - $ref: '#/components/parameters/ActorQuery'
+      responses:
+        '200':
+          description: Stato
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /_fedi3/object:
+    get:
+      security: [{internalToken: []}, {clientToken: []}]
+      x-fedi3-client-scope: read
+      tags: [core]
+      summary: Recupera un oggetto ActivityPub in cache
+      parameters:
+        - name: url
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uri
+      responses:
+        '200':
+          description: Oggetto
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /_fedi3/anchor:
+    get:
+      tags: [core]
+      summary: Documento anchor dell'identità
+      security: []
+      responses:
+        '200':
+          description: Anchor
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /_fedi3/spool/envelope:
+    post:
+      tags: [core]
+      summary: Bustina cifrata dal relay (spool cieco)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '202':
+          description: Accettata
+  /_fedi3/health:
+    get:
+      tags: [core]
+      summary: Stato interno del core
+      responses:
+        '200':
+          description: Stato
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+  /_fedi3/stream:
+    get:
+      security: [{internalToken: []}, {clientToken: []}]
+      x-fedi3-client-scope: read
+      tags: [core]
+      summary: Event stream per la UI (SSE)
+      responses:
+        '200':
+          description: Stream di eventi
+          content:
+            text/event-stream:
+              schema:
+                type: string
+  /_fedi3/net/metrics:
+    get:
+      tags: [core]
+      summary: Metriche di rete JSON
+      responses:
+        '200':
+          description: Metriche
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /_fedi3/audit/recent:
+    get:
+      tags: [core]
+      summary: Eventi di audit recenti
+      responses:
+        '200':
+          description: Audit
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /_fedi3/relays:
+    get:
+      security: [{internalToken: []}, {clientToken: []}]
+      x-fedi3-client-scope: read
+      tags: [core]
+      summary: Relay configurati
+      responses:
+        '200':
+          description: Relay
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+    post:
+      tags: [core]
+      summary: Aggiorna i relay configurati
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: Aggiornati
+  /register:
+    post:
+      tags: [relay]
+      summary: Registra un'identità sul relay
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, token]
+              properties:
+                username:
+                  type: string
+                token:
+                  type: string
+      responses:
+        '201':
+          description: Registrato
+        '409':
+          description: Utente già esistente
+  /tunnel/{user}:
+    get:
+      tags: [relay]
+      summary: Tunnel WebSocket per il core
+      description: |
+        Authorization: Bearer è il metodo preferito. Il token nella query è
+        compatibilità per vecchi client, da non inserire in log o link condivisi.
+      security:
+        - relayToken: []
+      parameters:
+        - name: user
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: token
+          in: query
+          required: false
+          deprecated: true
+          schema:
+            type: string
+      responses:
+        '101':
+          description: Upgrade WebSocket
+  /_fedi3/relay/users:
+    get:
+      tags: [relay]
+      summary: Directory utenti del relay
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Utenti
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/RelayUser'
+  /_fedi3/relay/relays:
+    get:
+      tags: [relay]
+      summary: Relay conosciuti nella mesh
+      security: []
+      responses:
+        '200':
+          description: Relay
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [relays]
+                properties:
+                  relays:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: true
+  /_fedi3/relay/peers:
+    get:
+      tags: [relay]
+      summary: Peer della mesh
+      security: []
+      responses:
+        '200':
+          description: Peer
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /_fedi3/relay/stats:
+    get:
+      tags: [relay]
+      summary: Statistiche del relay
+      security: []
+      responses:
+        '200':
+          description: Statistiche
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /_fedi3/relay/search/notes:
+    get:
+      tags: [relay]
+      summary: Ricerca note sul relay
+      security: [{relayToken: []}]
+      parameters:
+        - $ref: '#/components/parameters/Query'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          $ref: '#/components/responses/Search'
+        '503':
+          description: Indice non pronto
+  /_fedi3/relay/search/users:
+    get:
+      tags: [relay]
+      summary: Ricerca utenti sul relay
+      security: [{relayToken: []}]
+      parameters:
+        - $ref: '#/components/parameters/Query'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          $ref: '#/components/responses/Search'
+  /_fedi3/relay/search/hashtags:
+    get:
+      tags: [relay]
+      summary: Ricerca hashtag sul relay
+      security: [{relayToken: []}]
+      parameters:
+        - $ref: '#/components/parameters/Query'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          $ref: '#/components/responses/Search'
+  /_fedi3/relay/search/coverage:
+    get:
+      tags: [relay]
+      summary: Copertura dell'indice di ricerca
+      security: [{relayToken: []}, {adminBearer: []}]
+      responses:
+        '200':
+          description: Copertura
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /_fedi3/relay/sync/notes:
+    get:
+      tags: [relay]
+      summary: Sincronizzazione note per peer
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Note sincronizzate
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /_fedi3/relay/p2p_infra:
+    get:
+      tags: [relay]
+      summary: Infrastruttura P2P annunciata
+      security: []
+      responses:
+        '200':
+          description: Multiaddr e peer id
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /_fedi3/relay/telemetry:
+    post:
+      tags: [relay]
+      summary: Telemetria firmata dei peer
+      description: |
+        Richiede una firma Ed25519 valida e una prova recuperata dall'origine
+        dichiarata via stats; una firma autogenerata da sola non autorizza il pin.
+        X-Fedi3-Telemetry-Token richiesto se configurato sul server.
+      security: [{telemetryToken: []}, {}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: Telemetria accettata; risposta firmata del relay
+        '401':
+          description: Firma, pin o prova dell'origine non validi
+  /_fedi3/relay/metrics:
+    get:
+      tags: [relay]
+      summary: Metriche relay JSON (admin)
+      security: [{adminBearer: []}]
+      responses:
+        '200':
+          description: Metriche
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /_fedi3/webrtc/send:
+    post:
+      tags: [relay]
+      summary: Invia un segnale WebRTC
+      security: [{httpSignature: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '202':
+          description: Accettato
+  /_fedi3/webrtc/poll:
+    get:
+      tags: [relay]
+      summary: Ricevi segnali WebRTC
+      security: [{httpSignature: []}]
+      parameters:
+        - name: peer
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Segnali
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /admin/users:
+    get:
+      tags: [admin]
+      summary: Elenco utenti (admin)
+      security:
+        - adminBearer: []
+      responses:
+        '200':
+          description: Utenti
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/RelayUser'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /admin/users/{user}:
+    get:
+      tags: [admin]
+      summary: Dettaglio di un utente (stato, token, online)
+      security: [{adminBearer: []}]
+      parameters:
+        - name: user
+          in: path
+          required: true
+          schema: {type: string}
+      responses:
+        '200':
+          description: Utente
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RelayUser'
+        '400': {description: Nome utente non valido}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      tags: [admin]
+      summary: Elimina account, blob media e metadati associati
+      description: |
+        L'account viene prima disabilitato. I blob vengono eliminati prima dei
+        metadati; se lo storage fallisce, account e riferimenti restano per
+        consentire di ripetere DELETE. Gli upload concorrenti non possono
+        ricreare metadati dopo la cancellazione.
+      security: [{adminBearer: []}]
+      parameters:
+        - name: user
+          in: path
+          required: true
+          schema: {type: string}
+      responses:
+        '200': {description: Eliminazione completata}
+        '404': {description: Account non presente}
+        '409': {description: Ripristinare il backend originale dei media prima di ritentare}
+        '502': {description: Pulizia incompleta; account disabilitato e metadati conservati per retry}
+  /admin/users/{user}/disable:
+    post:
+      tags: [admin]
+      summary: Disabilita un utente
+      security:
+        - adminBearer: []
+      parameters:
+        - name: user
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Disabilitato
+  /admin/users/{user}/enable:
+    post:
+      tags: [admin]
+      summary: Abilita un utente
+      security:
+        - adminBearer: []
+      parameters:
+        - name: user
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Abilitato
+  /_fedi3/relay/directory:
+    get:
+      tags: [relay]
+      summary: Copia pubblica della directory inclusa nel relay
+      security: []
+      responses:
+        '200':
+          description: Directory fedi3-relay-directory/v1
+  /transparency:
+    get:
+      tags: [relay]
+      summary: Pagina pubblica della politica del relay
+      security: []
+      responses:
+        '200':
+          description: HTML senza dati personali
+  /_fedi3/relay/transparency:
+    get:
+      tags: [relay]
+      summary: Politica e testa del registro dei forward firmate Ed25519
+      security: []
+      responses:
+        '200':
+          description: payload_b64, public_key_b64, signature_b64 e algorithm
+        '503':
+          description: Firma non disponibile
+  /_fedi3/relay/push/{username}:
+    parameters:
+      - in: path
+        name: username
+        required: true
+        schema:
+          type: string
+    get:
+      tags: [relay]
+      summary: Dimensione della coda per la sincronizzazione dopo un push
+      security:
+        - relayToken: []
+      responses:
+        '200':
+          description: pending_items, senza token o contenuti
+        '401':
+          description: Account non autorizzato
+        '503':
+          description: Database non disponibile
+    put:
+      tags: [relay]
+      summary: Registrazione push indipendente per installazione tramite gateway configurato
+      security:
+        - relayToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [provider, token]
+              additionalProperties: false
+              properties:
+                installation_id:
+                  type: string
+                  minLength: 16
+                  maxLength: 128
+                  pattern: "^[A-Za-z0-9_-]+$"
+                  description: Identificatore locale stabile; assente significa slot legacy
+                provider:
+                  type: string
+                  enum: [unifiedpush, apns]
+                token:
+                  type: string
+                  maxLength: 2048
+                webpush_keys:
+                  type: object
+                  required: [pub_key, auth]
+                  additionalProperties: false
+                  properties:
+                    pub_key:
+                      type: string
+                      minLength: 87
+                      maxLength: 87
+                    auth:
+                      type: string
+                      minLength: 22
+                      maxLength: 22
+      responses:
+        '200':
+          description: Registrazione sostituita, expires_at_ms a 30 giorni
+        '400':
+          description: Registrazione non valida
+        '401':
+          description: Token non valido o account disabilitato
+        '503':
+          description: Gateway non configurato o database non disponibile
+    delete:
+      tags: [relay]
+      summary: Revoca soltanto la registrazione push di questa installazione
+      parameters:
+        - in: header
+          name: X-Fedi3-Push-Installation
+          required: false
+          schema:
+            type: string
+          description: Identificatore da revocare; assente revoca solo lo slot legacy
+      security:
+        - relayToken: []
+      responses:
+        '204':
+          description: Registrazione rimossa
+        '401':
+          description: Token non valido o account disabilitato
+        '503':
+          description: Database non disponibile
+  /_fedi3/relay/turn/{username}:
+    parameters:
+      - in: path
+        name: username
+        required: true
+        schema:
+          type: string
+    get:
+      tags: [relay]
+      summary: Pool ICE privato di operatori TURN configurati
+      security:
+        - relayToken: []
+      responses:
+        '200':
+          description: Lista di server con urls, username e credential distinti; no-store
+        '204':
+          description: Pool non configurato
+        '401':
+          description: Token non valido o account disabilitato
+        '503':
+          description: File del pool non valido o non disponibile
+  /_fedi3/relay/push-config:
+    get:
+      tags: [relay]
+      summary: Disponibilità provider e chiave VAPID pubblica
+      security: []
+      responses:
+        '200':
+          description: enabled, providers e vapid_public_key; nessun segreto gateway
+  /_fedi3/relay/forward-log:
+    get:
+      tags: [relay]
+      summary: Pagina di commitment pubblici con checkpoint Ed25519
+      security: []
+      parameters:
+        - in: query
+          name: after
+          schema:
+            type: integer
+            minimum: 0
+        - in: query
+          name: limit
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+      responses:
+        '200':
+          description: head, checkpoint firmato e items con sequence, previous_hash, commitment e hash
+        '503':
+          description: Registro o firma non disponibili
+  /_fedi3/relay/receipts/{username}:
+    parameters:
+      - in: path
+        name: username
+        required: true
+        schema:
+          type: string
+    get:
+      tags: [relay]
+      summary: Ricevute private dei forward per il proprio account
+      security:
+        - relayToken: []
+      parameters:
+        - in: query
+          name: after
+          schema:
+            type: integer
+            minimum: 0
+        - in: query
+          name: limit
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 10
+      responses:
+        '200':
+          description: items con buste firmate, no-store; scope core_acknowledged o core_rejected solo dopo firma core verificata
+        '401':
+          description: Account non autorizzato
+        '503':
+          description: Registro non disponibile
+  /_fedi3/account/{user}/state:
+    parameters:
+      - {in: path, name: user, required: true, schema: {type: string}}
+    get:
+      summary: Read an encrypted account-state page (relay)
+      security: [{relayToken: []}]
+      parameters:
+        - {in: query, name: after, schema: {type: integer, format: int64, default: 0}}
+        - {in: query, name: notifications, description: Opt into personal-notification envelopes; omitted for older clients, schema: {type: integer, enum: [0, 1], default: 0}}
+      responses:
+        '200':
+          description: Ordered sequence/envelope pairs and continuation cursor; opaque AES-GCM records
+        '401': {description: Invalid account token}
+    put:
+      summary: Merge signed encrypted account revisions (relay)
+      security: [{relayToken: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [public_key_pem, records]
+              properties:
+                public_key_pem: {type: string}
+                records: {type: array, maxItems: 64, items: {type: object}}
+      responses:
+        '204': {description: Accepted; exact uploaded revisions may be acknowledged}
+        '400': {description: Invalid envelope or signature}
+        '401': {description: Invalid account token}
+        '409': {description: Identity mismatch or per-account capacity exceeded}
+  /_fedi3/account/profile:
+    get:
+      summary: Current replicated profile and last sync result (core)
+      parameters:
+        - {in: header, name: X-Fedi3-Internal, required: true, schema: {type: string}}
+      responses:
+        '200': {description: 'Profile fields with last_ok, error and applied account-state cursor'}
+        '401': {description: Invalid internal token}
+  /.fedi3/device/account:
+    get:
+      summary: Encrypted account-state page for a signed same-account peer request (core)
+      parameters:
+        - {in: query, name: after, schema: {type: integer, default: 0}}
+      responses:
+        '200': {description: Encrypted records; device signature authentication required}
+        '401': {description: Invalid device signature}
+
+  /_fedi3/client/session:
+    get:
+      tags: [core, client]
+      summary: Sessione corrente (accesso remoto)
+      description: |
+        Restituisce l'attore servito dal core e, con un token client, i metadati del
+        token in uso (mai il segreto). Accetta qualunque token client valido.
+      security: [{internalToken: []}, {clientToken: []}]
+      x-fedi3-client-scope: any
+      responses:
+        '200':
+          description: Sessione
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClientSession'
+        '401':
+          $ref: '#/components/responses/BearerUnauthorized'
+  /_fedi3/client/session/revoke:
+    post:
+      tags: [core, client]
+      summary: Logout - revoca il token client in uso
+      security: [{clientToken: []}]
+      x-fedi3-client-scope: any
+      responses:
+        '200':
+          description: Token revocato
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClientToken'
+        '401':
+          $ref: '#/components/responses/BearerUnauthorized'
+  /_fedi3/client/tokens:
+    get:
+      tags: [core, client]
+      summary: Elenco dei token client (solo proprietario)
+      description: Richiede X-Fedi3-Internal. Include i token revocati e scaduti; i segreti non vengono mai restituiti.
+      security: [{internalToken: []}]
+      responses:
+        '200':
+          description: Token
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ClientToken'
+        '403':
+          description: Token interno mancante o non valido
+    post:
+      tags: [core, client]
+      summary: Crea un token client
+      description: |
+        Richiede X-Fedi3-Internal. Il token completo (`f3c_<id>_<segreto>`) è restituito
+        solo in questa risposta (`Cache-Control: no-store`); il core conserva l'hash SHA-256
+        del segreto. Al massimo 32 token attivi.
+      security: [{internalToken: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClientTokenCreate'
+      responses:
+        '201':
+          description: Token emesso
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClientTokenIssued'
+        '400':
+          description: Nome, scope o scadenza non validi, oppure limite di token attivi raggiunto
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Token interno mancante o non valido
+  /_fedi3/client/tokens/{tokenId}/revoke:
+    post:
+      tags: [core, client]
+      summary: Revoca un token client
+      description: Richiede X-Fedi3-Internal. Idempotente; l'effetto è immediato.
+      security: [{internalToken: []}]
+      parameters:
+        - $ref: '#/components/parameters/TokenId'
+      responses:
+        '200':
+          description: Token revocato
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClientToken'
+        '403':
+          description: Token interno mancante o non valido
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /_fedi3/client/tokens/{tokenId}/rotate:
+    post:
+      tags: [core, client]
+      summary: Ruota il segreto di un token client
+      description: |
+        Richiede X-Fedi3-Internal. Emette un nuovo segreto per lo stesso id, nome, scope e
+        scadenza; il segreto precedente smette di funzionare subito.
+      security: [{internalToken: []}]
+      parameters:
+        - $ref: '#/components/parameters/TokenId'
+      responses:
+        '200':
+          description: Nuovo token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClientTokenIssued'
+        '403':
+          description: Token interno mancante o non valido
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Token revocato o scaduto
+  /_fedi3/client/cors:
+    get:
+      tags: [core, client]
+      summary: Origini CORS ammesse per l'API client
+      security: [{internalToken: []}]
+      responses:
+        '200':
+          description: Allowlist
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClientCors'
+    post:
+      tags: [core, client]
+      summary: Sostituisce l'allowlist CORS
+      description: |
+        Richiede X-Fedi3-Internal. Origini esatte `https://host[:porta]` (al massimo 32);
+        `http` solo per localhost/127.0.0.1/[::1]. Caratteri jolly, percorsi e `null` sono
+        rifiutati. Una lista vuota disattiva l'accesso dai browser.
+      security: [{internalToken: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClientCors'
+      responses:
+        '200':
+          description: Allowlist normalizzata salvata
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClientCors'
+        '400':
+          description: Origine non valida
+  /_fedi3/hello:
+    get:
+      security: [{internalToken: []}, {clientToken: []}]
+      x-fedi3-client-scope: read
+      tags: [core]
+      summary: Informazioni minime del nodo (attore, versione, DID, peer P2P)
+      responses:
+        '200':
+          description: Nodo
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  username: {type: string}
+                  actor: {type: string, format: uri}
+                  core_version: {type: string}
+                  did: {type: string, nullable: true}
+                  p2p:
+                    type: object
+                    properties:
+                      peer_id: {type: string, nullable: true}
+                      addrs: {type: array, items: {type: string}}
+  /_fedi3/relays/refresh:
+    post:
+      tags: [core]
+      summary: Sincronizza subito la directory dei relay
+      description: Richiede X-Fedi3-Internal.
+      responses:
+        '200': {description: Sincronizzazione eseguita}
+  /_fedi3/profile/refresh:
+    post:
+      security: [{internalToken: []}, {clientToken: []}]
+      x-fedi3-client-scope: write
+      tags: [core]
+      summary: Ripubblica il profilo (Update dell'attore ai follower)
+      responses:
+        '200':
+          description: Update accodato
+          content:
+            application/json:
+              schema: {type: object, additionalProperties: true}
+  /_fedi3/power:
+    post:
+      tags: [core]
+      summary: Imposta il profilo di polling in background
+      description: Richiede X-Fedi3-Internal. Su mobile l'app usa la chiamata FFI equivalente.
+      parameters:
+        - name: mode
+          in: query
+          required: true
+          schema: {type: string, enum: [foreground, background, doze]}
+      responses:
+        '200': {description: Modalità applicata}
+        '400': {description: Modalità non valida}
+  /_fedi3/migration/status:
+    get:
+      tags: [core]
+      summary: Stato della migrazione da relay o istanze legacy
+      responses:
+        '200':
+          description: Stato, alias e guide per le istanze legacy
+          content:
+            application/json:
+              schema: {type: object, additionalProperties: true}
+  /_fedi3/migration/legacy_aliases:
+    post:
+      tags: [core]
+      summary: Imposta gli alias legacy (alsoKnownAs)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [aliases]
+              properties:
+                aliases:
+                  type: array
+                  items: {type: string, format: uri}
+      responses:
+        '200':
+          description: Alias salvati
+          content:
+            application/json:
+              schema: {type: object, additionalProperties: true}
+  /_fedi3/sync/legacy:
+    post:
+      tags: [core]
+      summary: Avvia l'import dagli outbox degli attori legacy seguiti
+      parameters:
+        - name: pages
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 40, default: 6}
+        - name: items
+          in: query
+          description: Elementi massimi per attore
+          schema: {type: integer, minimum: 20, maximum: 2000, default: 200}
+      responses:
+        '202': {description: Import avviato in background}
+  /_fedi3/global/ingest:
+    post:
+      tags: [core]
+      summary: Ingest di un'attività pubblica dal gossip P2P
+      description: |
+        Usato dal livello P2P del core (X-Fedi3-Internal). Accetta solo Create di
+        Note/Article e Announce pubblici, con controllo dell'origine e limiti per attore.
+      requestBody:
+        required: true
+        content:
+          application/activity+json:
+            schema: {type: object, additionalProperties: true}
+      responses:
+        '202': {description: Accettata o ignorata (il corpo spiega il motivo)}
+        '400': {description: Corpo non valido}
+        '403': {description: Token interno non valido}
+        '429': {description: Limite per attore superato}
+  /_fedi3/global/timeline:
+    get:
+      security: [{internalToken: []}, {clientToken: []}]
+      x-fedi3-client-scope: read
+      tags: [core]
+      summary: Timeline globale P2P (alias di /_fedi3/timeline/dht)
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          $ref: '#/components/responses/Timeline'
+  /_fedi3/p2p/resolve:
+    get:
+      security: [{internalToken: []}, {clientToken: []}]
+      x-fedi3-client-scope: read
+      tags: [core]
+      summary: Risolve un peer P2P nella cache di discovery
+      parameters:
+        - name: peer_id
+          in: query
+          required: true
+          schema: {type: string}
+      responses:
+        '200':
+          description: Record del peer
+          content:
+            application/json:
+              schema: {type: object, additionalProperties: true}
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /_fedi3/p2p/resolve_did:
+    get:
+      security: [{internalToken: []}, {clientToken: []}]
+      x-fedi3-client-scope: read
+      tags: [core]
+      summary: Risolve un DID did:fedi3 nella cache di discovery
+      parameters:
+        - name: did
+          in: query
+          required: true
+          schema: {type: string}
+      responses:
+        '200':
+          description: Record del DID
+          content:
+            application/json:
+              schema: {type: object, additionalProperties: true}
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /_fedi3/p2p/follow:
+    post:
+      security: [{internalToken: []}, {clientToken: []}]
+      x-fedi3-client-scope: write
+      tags: [core]
+      summary: Segui un attore (alias di /_fedi3/social/follow)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FollowRequest'
+      responses:
+        '200': {description: Follow inviato}
+        '400': {description: Richiesta non valida}
+  /_fedi3/p2p/unfollow:
+    post:
+      security: [{internalToken: []}, {clientToken: []}]
+      x-fedi3-client-scope: write
+      tags: [core]
+      summary: Smetti di seguire (alias di /_fedi3/social/unfollow)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FollowRequest'
+      responses:
+        '200': {description: Undo inviato}
+        '400': {description: Richiesta non valida}
+  /_fedi3/net/metrics.prom:
+    get:
+      tags: [core]
+      summary: Metriche di rete in formato Prometheus
+      responses:
+        '200':
+          description: Metriche
+          content:
+            text/plain:
+              schema: {type: string}
+        '401': {description: Token interno richiesto}
+  /_fedi3/reactions/me:
+    get:
+      security: [{internalToken: []}, {clientToken: []}]
+      x-fedi3-client-scope: read
+      tags: [core]
+      summary: Reazioni dell'utente locale a un oggetto
+      parameters:
+        - name: object
+          in: query
+          required: true
+          schema: {type: string, format: uri}
+      responses:
+        '200':
+          description: Reazioni
+          content:
+            application/json:
+              schema: {type: object, additionalProperties: true}
+  /_fedi3/reactions/actors:
+    get:
+      security: [{internalToken: []}, {clientToken: []}]
+      x-fedi3-client-scope: read
+      tags: [core]
+      summary: Attori che hanno reagito a un oggetto
+      parameters:
+        - name: object
+          in: query
+          required: true
+          schema: {type: string, format: uri}
+        - name: type
+          in: query
+          description: Tipo di attività (Like, EmojiReact, Announce)
+          schema: {type: string}
+        - name: content
+          in: query
+          description: Emoji specifica per EmojiReact
+          schema: {type: string}
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Attori
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SearchResponse'
+  /_fedi3/presence:
+    get:
+      security: [{internalToken: []}, {clientToken: []}]
+      x-fedi3-client-scope: read
+      tags: [core]
+      summary: Presenza nota degli attori in chat
+      responses:
+        '200':
+          description: Presenze
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  self_actor: {type: string, format: uri}
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        actor_id: {type: string}
+                        status: {type: string, enum: [online, busy, afk, offline]}
+                        updated_at_ms: {type: integer}
+    post:
+      security: [{internalToken: []}, {clientToken: []}]
+      x-fedi3-client-scope: write
+      tags: [core]
+      summary: Imposta e diffonde la propria presenza
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status: {type: string, enum: [online, busy, afk, offline]}
+      responses:
+        '200':
+          description: Presenza aggiornata
+          content:
+            application/json:
+              schema: {type: object, additionalProperties: true}
+        '400': {description: Stato non valido}
+  /_fedi3/chat/bundle:
+    get:
+      tags: [core]
+      summary: Bundle pubblico delle chiavi di chat (Kyber768)
+      description: Pubblico; usato dai peer per cifrare i messaggi verso questo account.
+      security: []
+      responses:
+        '200':
+          description: Bundle
+          content:
+            application/json:
+              schema: {type: object, additionalProperties: true}
+  /_fedi3/chat/inbox:
+    post:
+      tags: [core]
+      summary: Ricezione di una busta di chat cifrata e firmata
+      description: Pubblico ma autenticato dalla firma della busta; il relay la conserva nello spool prima dell'inoltro.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: true}
+      responses:
+        '200': {description: Busta accettata}
+        '400': {description: Busta non valida}
+  /_fedi3/chat/reactions:
+    post:
+      security: [{internalToken: []}, {clientToken: []}]
+      x-fedi3-client-scope: write
+      tags: [core]
+      summary: Reazioni aggregate per più messaggi
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [message_ids]
+              properties:
+                message_ids: {type: array, items: {type: string}}
+      responses:
+        '200':
+          description: Reazioni per messaggio
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        message_id: {type: string}
+                        reactions:
+                          type: array
+                          items:
+                            type: object
+                            properties:
+                              reaction: {type: string}
+                              count: {type: integer}
+                              me: {type: boolean}
+  /_fedi3/chat/edit:
+    post:
+      security: [{internalToken: []}, {clientToken: []}]
+      x-fedi3-client-scope: write
+      tags: [core]
+      summary: Modifica un proprio messaggio
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [message_id, text]
+              properties:
+                message_id: {type: string}
+                text: {type: string}
+      responses:
+        '200': {description: Messaggio modificato e propagato}
+        '400': {description: Richiesta non valida}
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /_fedi3/chat/delete:
+    post:
+      security: [{internalToken: []}, {clientToken: []}]
+      x-fedi3-client-scope: write
+      tags: [core]
+      summary: Elimina un proprio messaggio
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [message_id]
+              properties:
+                message_id: {type: string}
+      responses:
+        '200': {description: Messaggio eliminato e propagato}
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /_fedi3/chat/status:
+    post:
+      security: [{internalToken: []}, {clientToken: []}]
+      x-fedi3-client-scope: write
+      tags: [core]
+      summary: Stato di consegna e lettura di più messaggi
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [message_ids]
+              properties:
+                message_ids: {type: array, items: {type: string}}
+      responses:
+        '200':
+          description: Stati per messaggio e destinatario
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        message_id: {type: string}
+                        actor_id: {type: string}
+                        status: {type: string}
+                        updated_at_ms: {type: integer}
+  /_fedi3/chat/thread/update:
+    post:
+      security: [{internalToken: []}, {clientToken: []}]
+      x-fedi3-client-scope: write
+      tags: [core]
+      summary: Rinomina un thread di chat
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [thread_id, title]
+              properties:
+                thread_id: {type: string}
+                title: {type: string}
+      responses:
+        '200': {description: Thread aggiornato}
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /_fedi3/chat/thread/delete:
+    post:
+      security: [{internalToken: []}, {clientToken: []}]
+      x-fedi3-client-scope: write
+      tags: [core]
+      summary: Elimina localmente un thread di chat
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChatThreadRef'
+      responses:
+        '200': {description: Thread eliminato}
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /_fedi3/chat/thread/leave:
+    post:
+      security: [{internalToken: []}, {clientToken: []}]
+      x-fedi3-client-scope: write
+      tags: [core]
+      summary: Esci da un thread di gruppo
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChatThreadRef'
+      responses:
+        '200': {description: Uscita notificata ai membri}
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /_fedi3/conference/state:
+    get:
+      security: [{internalToken: []}, {clientToken: []}]
+      x-fedi3-client-scope: read
+      tags: [core]
+      summary: Stato della conferenza (SFU) corrente
+      responses:
+        '200':
+          description: Stato
+          content:
+            application/json:
+              schema: {type: object, additionalProperties: true}
+  /_fedi3/conference/poll:
+    get:
+      security: [{internalToken: []}, {clientToken: []}]
+      x-fedi3-client-scope: write
+      tags: [core]
+      summary: Avanza la conferenza e restituisce i candidati ICE locali
+      description: Invia i segnali in attesa ai partecipanti, quindi con un token client richiede lo scope write.
+      responses:
+        '200':
+          description: Stato e candidati
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: {type: boolean}
+                  state: {type: object, additionalProperties: true}
+                  candidates: {type: array, items: {type: object, additionalProperties: true}}
+  /_fedi3/conference/start:
+    post:
+      security: [{internalToken: []}, {clientToken: []}]
+      x-fedi3-client-scope: write
+      tags: [core]
+      summary: Avvia una conferenza su un thread (host)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [thread_id]
+              properties:
+                thread_id: {type: string}
+                room_id: {type: string}
+                host_peer_id: {type: string}
+                members: {type: array, items: {type: string}}
+      responses:
+        '200':
+          description: Conferenza avviata
+          content:
+            application/json:
+              schema: {type: object, additionalProperties: true}
+        '409': {description: Conferenza disattivata o già attiva}
+  /_fedi3/conference/join:
+    post:
+      security: [{internalToken: []}, {clientToken: []}]
+      x-fedi3-client-scope: write
+      tags: [core]
+      summary: Entra in una conferenza
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [thread_id, room_id, host_actor]
+              properties:
+                thread_id: {type: string}
+                room_id: {type: string}
+                host_actor: {type: string, format: uri}
+                host_peer_id: {type: string}
+      responses:
+        '200':
+          description: Join inviato
+          content:
+            application/json:
+              schema: {type: object, additionalProperties: true}
+  /_fedi3/conference/answer:
+    post:
+      security: [{internalToken: []}, {clientToken: []}]
+      x-fedi3-client-scope: write
+      tags: [core]
+      summary: Invia la risposta SDP del client locale
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sdp]
+              properties:
+                thread_id: {type: string}
+                sdp: {type: string}
+      responses:
+        '200': {description: SDP applicata}
+  /_fedi3/conference/candidate:
+    post:
+      security: [{internalToken: []}, {clientToken: []}]
+      x-fedi3-client-scope: write
+      tags: [core]
+      summary: Invia un candidato ICE del client locale
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [candidate]
+              properties:
+                thread_id: {type: string}
+                candidate: {type: object, additionalProperties: true}
+      responses:
+        '200': {description: Candidato applicato}
+  /_fedi3/conference/leave:
+    post:
+      security: [{internalToken: []}, {clientToken: []}]
+      x-fedi3-client-scope: write
+      tags: [core]
+      summary: Esci dalla conferenza corrente
+      responses:
+        '200': {description: Uscita notificata}
+  /_fedi3/account/proof:
+    post:
+      tags: [core]
+      summary: Prova firmata di possesso dell'identità (solo via tunnel del relay)
+      description: Raggiungibile solo dal tunnel autenticato del relay; firma la nonce di sfida con la chiave dell'attore.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [nonce]
+              properties:
+                nonce: {type: string}
+      responses:
+        '200':
+          description: TunnelProof firmata
+          content:
+            application/json:
+              schema: {type: object, additionalProperties: true}
+        '403': {description: Non proveniente dal tunnel}
+  /users/{username}/objects/{objectId}:
+    get:
+      tags: [activitypub]
+      summary: Dereferenzia un oggetto pubblicato dall'attore
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/Username'
+        - name: objectId
+          in: path
+          required: true
+          schema: {type: string}
+      responses:
+        '200':
+          description: Oggetto ActivityPub
+          content:
+            application/activity+json:
+              schema: {type: object, additionalProperties: true}
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /users/{username}/collections/featured:
+    get:
+      tags: [activitypub]
+      summary: Collezione featured (vuota, per compatibilità)
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/Username'
+      responses:
+        '200':
+          description: OrderedCollection vuota
+          content:
+            application/activity+json:
+              schema:
+                $ref: '#/components/schemas/Collection'
+  /users/{username}/collections/featuredTags:
+    get:
+      tags: [activitypub]
+      summary: Collezione featuredTags (vuota, per compatibilità)
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/Username'
+      responses:
+        '200':
+          description: OrderedCollection vuota
+          content:
+            application/activity+json:
+              schema:
+                $ref: '#/components/schemas/Collection'
+  /.well-known/links:
+    get:
+      tags: [activitypub]
+      summary: Link di discovery del nodo
+      security: []
+      responses:
+        '200':
+          description: Link
+          content:
+            application/json:
+              schema: {type: object, additionalProperties: true}
+  /.fedi3/relays:
+    get:
+      tags: [core]
+      summary: Relay noti al core (pubblico, per PEX)
+      security: []
+      responses:
+        '200':
+          description: Relay
+          content:
+            application/json:
+              schema: {type: object, additionalProperties: true}
+  /.fedi3/media:
+    get:
+      tags: [core]
+      summary: Media servito ai peer P2P
+      security: []
+      parameters:
+        - name: id
+          in: query
+          required: true
+          schema: {type: string}
+      responses:
+        '200':
+          description: Contenuto del media
+          content:
+            application/octet-stream:
+              schema: {type: string, format: binary}
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /.fedi3/sync/outbox:
+    get:
+      tags: [core]
+      summary: Sincronizzazione P2P dell'outbox pubblico
+      security: []
+      parameters:
+        - name: since
+          in: query
+          description: Timestamp epoch ms da cui riprendere
+          schema: {type: integer}
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Pagina di attività pubbliche
+          content:
+            application/json:
+              schema: {type: object, additionalProperties: true}
+  /.fedi3/receipt:
+    post:
+      tags: [core]
+      summary: Ricevuta di consegna firmata tra peer
+      security: [{httpSignature: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: true}
+      responses:
+        '200': {description: Ricevuta registrata}
+        '401': {description: Firma non valida}
+  /.fedi3/device/outbox:
+    get:
+      tags: [core]
+      summary: Outbox per un altro dispositivo dello stesso account
+      description: Richiede la firma del dispositivo con la chiave d'identità condivisa.
+      security: []
+      parameters:
+        - name: since
+          in: query
+          description: Timestamp epoch ms da cui riprendere
+          schema: {type: integer}
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Pagina
+          content:
+            application/json:
+              schema: {type: object, additionalProperties: true}
+        '401': {description: Firma del dispositivo non valida}
+  /.fedi3/device/inbox:
+    get:
+      tags: [core]
+      summary: Inbox per un altro dispositivo dello stesso account
+      description: Richiede la firma del dispositivo con la chiave d'identità condivisa.
+      security: []
+      parameters:
+        - name: since
+          in: query
+          description: Timestamp epoch ms da cui riprendere
+          schema: {type: integer}
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Pagina
+          content:
+            application/json:
+              schema: {type: object, additionalProperties: true}
+        '401': {description: Firma del dispositivo non valida}
+  /users/{username}/_fedi3/{rest}:
+    get:
+      tags: [relay, client]
+      summary: Inoltro dell'API client attraverso il relay
+      description: |
+        Il relay inoltra `/users/<user>/_fedi3/...` al core dell'utente nel tunnel,
+        riscrivendo il percorso in `/_fedi3/...`. È il percorso di accesso remoto quando il
+        core non è raggiungibile direttamente: il client usa un token client (`clientToken`)
+        e la TLS termina sul relay. Header, metodo e corpo sono inoltrati invariati; vale
+        anche per POST e OPTIONS (preflight CORS). Il relay vede il token in transito:
+        preferire token a scope ridotto e con scadenza.
+      servers:
+        - url: https://relay.example.org
+      security: [{clientToken: []}]
+      parameters:
+        - $ref: '#/components/parameters/Username'
+        - name: rest
+          in: path
+          required: true
+          description: Percorso dell'API client senza il prefisso `/_fedi3/`
+          schema: {type: string}
+      responses:
+        '200': {description: Risposta del core}
+        '502': {description: Core non connesso}
+        '504': {description: Timeout del tunnel}
+  /_fedi3/relay/user_blocks/{user}:
+    put:
+      tags: [relay]
+      summary: Pubblica la blocklist dell'utente sul relay
+      description: Il relay applica i blocchi sul percorso inbox prima di inoltrare al core.
+      security: [{relayToken: []}]
+      parameters:
+        - name: user
+          in: path
+          required: true
+          schema: {type: string}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                blocked_actors: {type: array, items: {type: string}}
+                blocked_domains: {type: array, items: {type: string}}
+      responses:
+        '200': {description: Blocklist salvata}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /_fedi3/relay/live:
+    get:
+      tags: [relay]
+      summary: Statistiche live pubbliche (in cache, rate-limited)
+      security: []
+      responses:
+        '200':
+          description: Statistiche
+          content:
+            application/json:
+              schema: {type: object, additionalProperties: true}
+        '429': {description: Rate limit}
+  /_fedi3/relay/me:
+    get:
+      tags: [relay]
+      summary: Stato dell'utente sul relay (token, online)
+      security: [{relayToken: []}]
+      parameters:
+        - name: username
+          in: query
+          required: true
+          schema: {type: string}
+      responses:
+        '200':
+          description: Stato
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  username: {type: string}
+                  known: {type: boolean}
+                  enabled: {type: boolean}
+                  online: {type: boolean}
+                  token_ok: {type: boolean}
+  /_fedi3/relay/metrics.prom:
+    get:
+      tags: [relay, admin]
+      summary: Metriche del relay in formato Prometheus
+      security: [{adminBearer: []}]
+      responses:
+        '200':
+          description: Metriche
+          content:
+            text/plain:
+              schema: {type: string}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /_fedi3/relay/reindex:
+    post:
+      tags: [relay, admin]
+      summary: Avvia la reindicizzazione degli outbox
+      security: [{adminBearer: []}]
+      responses:
+        '202': {description: Reindicizzazione avviata}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /_fedi3/relay/move:
+    post:
+      tags: [relay]
+      summary: Registra il trasferimento dell'utente verso un nuovo attore
+      description: Accetta il token dell'utente oppure il token admin.
+      security: [{relayToken: []}, {adminBearer: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, moved_to_actor]
+              properties:
+                username: {type: string}
+                moved_to_actor: {type: string, format: uri}
+      responses:
+        '200': {description: Trasferimento registrato}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /_fedi3/relay/move/{user}:
+    delete:
+      tags: [relay]
+      summary: Annulla il trasferimento registrato
+      security: [{relayToken: []}, {adminBearer: []}]
+      parameters:
+        - name: user
+          in: path
+          required: true
+          schema: {type: string}
+      responses:
+        '200': {description: Trasferimento rimosso}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429': {description: Rate limit}
+  /_fedi3/relay/move_notice:
+    post:
+      tags: [relay]
+      summary: Avviso firmato di trasferimento da un altro relay
+      description: Il corpo è firmato con la chiave dell'attore; nessun token.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: true}
+      responses:
+        '200': {description: Avviso applicato}
+        '400': {description: Avviso o firma non validi}
+        '429': {description: Rate limit}
+  /_fedi3/webrtc/ack:
+    post:
+      tags: [relay]
+      summary: Conferma la ricezione dei segnali WebRTC
+      security: [{httpSignature: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: true}
+      responses:
+        '200': {description: Segnali rimossi dalla coda}
+        '401': {description: Firma non valida}
+  /admin/peers:
+    get:
+      tags: [admin]
+      summary: Relay peer configurati per il peering HTTP
+      security: [{adminBearer: []}]
+      responses:
+        '200':
+          description: Peer
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  peers:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        url: {type: string, format: uri}
+                        last_seen_ms: {type: integer, nullable: true}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      tags: [admin]
+      summary: Aggiungi un relay peer
+      security: [{adminBearer: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PeerRef'
+      responses:
+        '200': {description: Peer aggiunto}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    delete:
+      tags: [admin]
+      summary: Rimuovi un relay peer
+      security: [{adminBearer: []}]
+      parameters:
+        - name: url
+          in: query
+          required: true
+          schema: {type: string, format: uri}
+      responses:
+        '200': {description: Peer rimosso}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /admin/blocks:
+    get:
+      tags: [admin]
+      summary: Blocchi del relay (domini, attori, IP)
+      security: [{adminBearer: []}]
+      responses:
+        '200':
+          description: Blocchi
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  blocks:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/RelayBlock'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      tags: [admin]
+      summary: Aggiungi un blocco
+      security: [{adminBearer: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RelayBlock'
+      responses:
+        '200': {description: Blocco aggiunto}
+        '400': {description: Tipo o valore non validi}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    delete:
+      tags: [admin]
+      summary: Rimuovi un blocco
+      security: [{adminBearer: []}]
+      parameters:
+        - name: kind
+          in: query
+          required: true
+          schema: {type: string, enum: [actor, domain]}
+        - name: value
+          in: query
+          required: true
+          schema: {type: string}
+      responses:
+        '200': {description: Blocco rimosso}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /admin/users/{user}/rotate_token:
+    post:
+      tags: [admin]
+      summary: Ruota il token relay di un utente
+      description: Genera un nuovo token, chiude i tunnel aperti e restituisce il token una sola volta.
+      security: [{adminBearer: []}]
+      parameters:
+        - name: user
+          in: path
+          required: true
+          schema: {type: string}
+      responses:
+        '200':
+          description: Nuovo token
+          content:
+            application/json:
+              schema: {type: object, additionalProperties: true}
+        '400': {description: Nome utente non valido}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /admin/audit:
+    get:
+      tags: [admin]
+      summary: Registro di audit delle operazioni admin
+      security: [{adminBearer: []}]
+      parameters:
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 500, default: 200}
+        - name: offset
+          in: query
+          schema: {type: integer, minimum: 0, default: 0}
+      responses:
+        '200':
+          description: Voci di audit
+          content:
+            application/json:
+              schema: {type: object, additionalProperties: true}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+components:
+  securitySchemes:
+    telemetryToken:
+      type: apiKey
+      in: header
+      name: X-Fedi3-Telemetry-Token
+      description: Richiesto soltanto se configurato dal relay; firma e prova origine restano obbligatorie.
+    httpSignature:
+      type: apiKey
+      in: header
+      name: Signature
+      description: Firma HTTP associata all'attore verificato; comprende target, host, date e digest quando previsto.
+    internalToken:
+      type: apiKey
+      in: header
+      name: X-Fedi3-Internal
+      description: Token interno UI ↔ core.
+    clientToken:
+      type: http
+      scheme: bearer
+      bearerFormat: f3c_<id>_<secret>
+      description: |
+        Token client per l'accesso remoto. Lo scope richiesto da ogni operazione è in
+        `x-fedi3-client-scope` (`read`, `write` o `any`).
+    relayToken:
+      type: http
+      scheme: bearer
+      description: Token dell'identità verso il relay.
+    adminBearer:
+      type: http
+      scheme: bearer
+      description: Token admin del relay.
+  parameters:
+    Username:
+      name: username
+      in: path
+      required: true
+      schema:
+        type: string
+        pattern: '^[A-Za-z0-9_]{1,64}$'
+    Actor:
+      name: actor
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uri
+    ThreadIdQuery:
+      name: thread_id
+      in: query
+      required: true
+      schema:
+        type: string
+    ActorQuery:
+      name: actor
+      in: query
+      required: true
+      schema:
+        type: string
+        format: uri
+    TokenId:
+      name: tokenId
+      in: path
+      required: true
+      schema:
+        type: string
+        pattern: '^[0-9a-f]{16}$'
+    ThreadId:
+      name: threadId
+      in: path
+      required: true
+      schema:
+        type: string
+    Limit:
+      name: limit
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 200
+        default: 20
+    Cursor:
+      name: cursor
+      in: query
+      schema:
+        type: string
+    Query:
+      name: q
+      in: query
+      required: true
+      schema:
+        type: string
+        minLength: 1
+  responses:
+    BearerUnauthorized:
+      description: Token client mancante, sconosciuto, revocato o scaduto
+      headers:
+        WWW-Authenticate:
+          schema: {type: string}
+          example: Bearer realm="fedi3", error="invalid_token", error_description="client token revoked"
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/BearerError'
+    InsufficientScope:
+      description: Il token client non ha lo scope richiesto o l'endpoint è riservato al token interno
+      headers:
+        WWW-Authenticate:
+          schema: {type: string}
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/BearerError'
+    NotFound:
+      description: Risorsa non trovata
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unauthorized:
+      description: Token mancante o non valido
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Timeline:
+      description: Timeline di note
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/TimelineResponse'
+    Search:
+      description: Risultati di ricerca
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/SearchResponse'
+  schemas:
+    BearerError:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+          enum: [invalid_token, insufficient_scope, invalid_request]
+        error_description:
+          type: string
+    ClientScope:
+      type: string
+      enum: [read, write]
+    ClientToken:
+      type: object
+      required: [id, name, scopes, created_at_ms]
+      properties:
+        id: {type: string, pattern: '^[0-9a-f]{16}$'}
+        name: {type: string, maxLength: 64}
+        scopes:
+          type: array
+          items:
+            $ref: '#/components/schemas/ClientScope'
+        created_at_ms: {type: integer}
+        last_used_at_ms: {type: integer, nullable: true, description: Aggiornato al massimo una volta al minuto}
+        expires_at_ms: {type: integer, nullable: true}
+        revoked_at_ms: {type: integer, nullable: true}
+        rotated_at_ms: {type: integer, nullable: true}
+    ClientTokenCreate:
+      type: object
+      required: [name]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 64}
+        scopes:
+          type: array
+          description: Predefinito `[read]`; `write` implica `read`.
+          items:
+            $ref: '#/components/schemas/ClientScope'
+        expires_in_secs:
+          type: integer
+          minimum: 1
+          maximum: 31622400
+          description: Assente = nessuna scadenza
+    ClientTokenIssued:
+      allOf:
+        - $ref: '#/components/schemas/ClientToken'
+        - type: object
+          required: [token]
+          properties:
+            token:
+              type: string
+              description: Token completo, mostrato una sola volta
+              example: f3c_0123456789abcdef_Zm9vYmFyYmF6cXV4cXV1eGNvcmdlZ3JhdWx0
+    ClientSession:
+      type: object
+      required: [auth, actor, username]
+      properties:
+        auth: {type: string, enum: [internal, client_token]}
+        actor: {type: string, format: uri}
+        username: {type: string}
+        token:
+          oneOf:
+            - $ref: '#/components/schemas/ClientToken'
+            - type: 'null'
+    ClientCors:
+      type: object
+      required: [origins]
+      properties:
+        origins:
+          type: array
+          maxItems: 32
+          items: {type: string, example: 'https://web.example'}
+    FollowRequest:
+      type: object
+      properties:
+        actor: {type: string, format: uri}
+        peer_id: {type: string, description: Peer P2P alternativo all'attore}
+    ChatThreadRef:
+      type: object
+      required: [thread_id]
+      properties:
+        thread_id: {type: string}
+    PeerRef:
+      type: object
+      required: [url]
+      properties:
+        url: {type: string, format: uri}
+    RelayBlock:
+      type: object
+      required: [kind, value]
+      properties:
+        kind: {type: string, enum: [actor, domain]}
+        value: {type: string}
+        reason: {type: string}
+        expires_at_ms: {type: integer, nullable: true}
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+    Health:
+      type: object
+      additionalProperties: true
+      properties:
+        status:
+          type: string
+        version:
+          type: string
+        db:
+          type: string
+    WebFinger:
+      type: object
+      required: [subject, links]
+      properties:
+        subject:
+          type: string
+        aliases:
+          type: array
+          items:
+            type: string
+        links:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+    Actor:
+      type: object
+      required: [id, type, preferredUsername, inbox, outbox]
+      properties:
+        id:
+          type: string
+          format: uri
+        type:
+          type: string
+          example: Person
+        preferredUsername:
+          type: string
+        name:
+          type: string
+        summary:
+          type: string
+        url:
+          type: string
+          format: uri
+        inbox:
+          type: string
+          format: uri
+        outbox:
+          type: string
+          format: uri
+        followers:
+          type: string
+          format: uri
+        following:
+          type: string
+          format: uri
+        icon:
+          $ref: '#/components/schemas/Media'
+        image:
+          $ref: '#/components/schemas/Media'
+    Media:
+      type: object
+      properties:
+        type:
+          type: string
+          example: Image
+        id:
+          type: string
+        mediaType:
+          type: string
+        url:
+          type: string
+          format: uri
+        name:
+          type: string
+        size:
+          type: integer
+          format: int64
+        width:
+          type: integer
+          minimum: 1
+        height:
+          type: integer
+          minimum: 1
+        blurhash:
+          type: string
+          description: Placeholder compatto per il caricamento progressivo
+    Note:
+      type: object
+      required: [type, id, attributedTo, content, published]
+      properties:
+        type:
+          type: string
+          example: Note
+        id:
+          type: string
+          format: uri
+        attributedTo:
+          type: string
+          format: uri
+        content:
+          type: string
+        published:
+          type: string
+          format: date-time
+        inReplyTo:
+          type: string
+          format: uri
+          nullable: true
+        to:
+          type: array
+          items:
+            type: string
+        cc:
+          type: array
+          items:
+            type: string
+        attachment:
+          type: array
+          items:
+            $ref: '#/components/schemas/Media'
+        tag:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+    OutboxCollection:
+      type: object
+      required: [type, orderedItems]
+      properties:
+        type:
+          type: string
+          example: OrderedCollectionPage
+        totalItems:
+          type: integer
+        orderedItems:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        next:
+          type: string
+          format: uri
+          nullable: true
+    Collection:
+      type: object
+      required: [type]
+      properties:
+        type:
+          type: string
+        totalItems:
+          type: integer
+        orderedItems:
+          type: array
+          items:
+            type: string
+        first:
+          type: string
+          format: uri
+    CreateNoteRequest:
+      type: object
+      required: [content]
+      properties:
+        content:
+          type: string
+          maxLength: 5000
+        inReplyTo:
+          type: string
+          format: uri
+        visibility:
+          type: string
+          enum: [public, unlisted, followers, direct]
+        mediaIds:
+          type: array
+          items:
+            type: string
+        language:
+          type: string
+    TimelineResponse:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        next:
+          type: string
+          nullable: true
+    SearchResponse:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        next:
+          type: string
+          nullable: true
+        total:
+          type: integer
+    Notification:
+      type: object
+      required: [ts, activity]
+      properties:
+        ts:
+          type: integer
+          description: Timestamp epoch in millisecondi
+        activity:
+          type: object
+          additionalProperties: true
+    ChatThread:
+      type: object
+      required: [id]
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        participants:
+          type: array
+          items:
+            type: string
+        lastMessage:
+          type: string
+        unread:
+          type: integer
+        updatedAt:
+          type: integer
+    ChatMessage:
+      type: object
+      required: [id, threadId, sender, content, ts]
+      properties:
+        id:
+          type: string
+        threadId:
+          type: string
+        sender:
+          type: string
+        content:
+          type: string
+        ts:
+          type: integer
+        attachments:
+          type: array
+          items:
+            $ref: '#/components/schemas/Media'
+        reactions:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: string
+    ChatSendRequest:
+      type: object
+      required: [recipients, text]
+      properties:
+        thread_id: {type: string}
+        client_message_id:
+          type: string
+          maxLength: 128
+          pattern: '^[A-Za-z0-9_-]+$'
+          description: Identificativo stabile da riutilizzare nel retry della stessa bozza
+        recipients: {type: array, items: {type: string}}
+        text: {type: string}
+        reply_to: {type: string}
+        title: {type: string}
+        attachments:
+          type: array
+          items: {type: object, additionalProperties: true}
+    RelayUser:
+      type: object
+      required: [username]
+      properties:
+        username:
+          type: string
+        domain:
+          type: string
+        actor_url:
+          type: string
+          format: uri
+        created_at:
+          type: integer
+        disabled:
+          type: boolean
