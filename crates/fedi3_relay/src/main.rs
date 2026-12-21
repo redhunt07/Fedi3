@@ -61,6 +61,8 @@ mod media_store;
 mod operations;
 mod receipt_db;
 mod receipts;
+mod spool_db;
+mod spool_delivery;
 use db_dispatch::DbDispatch;
 
 static REQ_ID: AtomicU64 = AtomicU64::new(1);
@@ -226,6 +228,7 @@ struct RelayBlockRow {
 
 struct SpoolItem {
     id: i64,
+    attempts: i64,
     method: String,
     path: String,
     query: String,
@@ -283,6 +286,8 @@ struct AppState {
     db: Arc<DbDispatch>,
     limiter: Arc<RateLimiter>,
     push_tasks: Arc<Semaphore>,
+    spool_flush_locks: Arc<Mutex<HashMap<String, std::sync::Weak<Semaphore>>>>,
+    spool_worker_limit: Arc<Semaphore>,
     http: reqwest::Client,
     search: Option<Arc<MeiliSearch>>,
     meili_indexer: Option<Arc<MeiliIndexer>>,
@@ -1307,6 +1312,8 @@ async fn main() {
         db: Arc::new(DbDispatch::new(db)),
         limiter,
         push_tasks: Arc::new(Semaphore::new(8)),
+        spool_flush_locks: Arc::new(Mutex::new(HashMap::new())),
+        spool_worker_limit: Arc::new(Semaphore::new(4)),
         http,
         search,
         meili_indexer,
@@ -1364,6 +1371,7 @@ async fn main() {
     }
 
     tokio::spawn(operations::retry_push_worker(state.clone()));
+    tokio::spawn(spool_delivery::retry_worker(state.clone()));
     let cleanup_state = state.clone();
     let spool_ttl_secs = cleanup_state.cfg.spool_ttl_secs;
     let webrtc_ttl_secs = cleanup_state.cfg.webrtc_signal_ttl_secs;
@@ -4651,9 +4659,10 @@ async fn forward_to_user(
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    receipts::forward(state, user, method, path, query, headers, body).await
+    receipts::forward(state, user, method, path, query, headers, body, true).await
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn forward_to_user_inner(
     state: AppState,
     user: String,
@@ -4662,6 +4671,7 @@ async fn forward_to_user_inner(
     query: String,
     headers: HeaderMap,
     body: Bytes,
+    allow_spool: bool,
 ) -> Response {
     if !is_valid_username(&user) {
         return (StatusCode::BAD_REQUEST, "invalid user").into_response();
@@ -4765,6 +4775,7 @@ async fn forward_to_user_inner(
             &body,
             StatusCode::TOO_MANY_REQUESTS,
             "user inflight limit",
+            allow_spool,
         )
         .await;
     };
@@ -4780,6 +4791,7 @@ async fn forward_to_user_inner(
             &body,
             StatusCode::SERVICE_UNAVAILABLE,
             "relay shutting down",
+            allow_spool,
         )
         .await;
     }
@@ -4801,6 +4813,7 @@ async fn forward_to_user_inner(
                 &body,
                 StatusCode::SERVICE_UNAVAILABLE,
                 "user offline",
+                allow_spool,
             )
             .await;
         };
@@ -4846,6 +4859,7 @@ async fn forward_to_user_inner(
                 &body,
                 StatusCode::SERVICE_UNAVAILABLE,
                 "tunnel send timeout",
+                allow_spool,
             )
             .await;
         }
@@ -4861,6 +4875,7 @@ async fn forward_to_user_inner(
                 &body,
                 StatusCode::SERVICE_UNAVAILABLE,
                 "tunnel send failed",
+                allow_spool,
             )
             .await;
         }
@@ -4888,6 +4903,7 @@ async fn forward_to_user_inner(
                     &body,
                     StatusCode::GATEWAY_TIMEOUT,
                     "tunnel timeout",
+                    allow_spool,
                 )
                 .await;
             }
@@ -4903,6 +4919,7 @@ async fn forward_to_user_inner(
                     &body,
                     StatusCode::BAD_GATEWAY,
                     "tunnel response dropped",
+                    allow_spool,
                 )
                 .await;
             }
@@ -4914,7 +4931,7 @@ async fn forward_to_user_inner(
     // Any retryable failure is queued for the next reconnect instead of being
     // lost (H-11 / C4). GETs are cache/fetch probes and are not spooled, so a
     // slow client cannot flood the spool with background cache reads.
-    if method != Method::GET && (resp.status == 429 || resp.status >= 500) {
+    if allow_spool && method != Method::GET && (resp.status == 429 || resp.status >= 500) {
         let _ = spool_request(&state, &user, &method, path, &query, &headers, &body).await;
     }
 
@@ -5074,8 +5091,9 @@ async fn forward_failure(
     body: &Bytes,
     status: StatusCode,
     reason: &'static str,
+    allow_spool: bool,
 ) -> Response {
-    if *method != Method::GET {
+    if allow_spool && *method != Method::GET {
         let _ = spool_request(state, user, method, path, query, headers, body).await;
     }
     (status, reason).into_response()
@@ -5620,123 +5638,7 @@ fn user_base_template(cfg: &RelayConfig) -> String {
 }
 
 async fn flush_spool_for_user(state: AppState, user: String) {
-    if !is_valid_username(&user) {
-        return;
-    }
-    let batch = state.cfg.spool_flush_batch.clamp(1, 500);
-    loop {
-        if !state.tunnels.read().await.contains_key(&user) {
-            break;
-        }
-
-        let items = {
-            let db = state.db.clone();
-            match db.list_spool(&user, batch).await {
-                Ok(v) => v,
-                Err(e) => {
-                    error!(%user, "spool list failed: {e}");
-                    break;
-                }
-            }
-        };
-
-        if items.is_empty() {
-            break;
-        }
-
-        let mut delivered_ids: Vec<i64> = Vec::new();
-        for item in &items {
-            let cutoff =
-                now_ms().saturating_sub((state.cfg.spool_ttl_secs.min(30 * 86400) as i64) * 1000);
-            if item.created_at_ms < cutoff {
-                delivered_ids.push(item.id); // Expired: remove without delivering.
-                continue;
-            }
-            let headers_vec: Vec<(String, String)> =
-                serde_json::from_str(&item.headers_json).unwrap_or_default();
-            let encrypted = headers_vec
-                .iter()
-                .any(|(k, v)| k.eq_ignore_ascii_case(SPOOL_ENC_HEADER) && v == SPOOL_ENC_ALG);
-
-            let resp = if encrypted {
-                let value_of = |name: &str| -> String {
-                    headers_vec
-                        .iter()
-                        .find(|(k, _)| k.eq_ignore_ascii_case(name))
-                        .map(|(_, v)| v.clone())
-                        .unwrap_or_default()
-                };
-                let original_headers: Vec<(String, String)> = headers_vec
-                    .iter()
-                    .filter(|(k, _)| !k.to_ascii_lowercase().starts_with("x-fedi3-spool-"))
-                    .cloned()
-                    .collect();
-                let envelope = serde_json::json!({
-                    "method": item.method,
-                    "path": item.path,
-                    "query": item.query,
-                    "headers": original_headers,
-                    "body_b64": item.body_b64,
-                    "key_b64": value_of(SPOOL_ENC_KEY),
-                    "nonce_b64": value_of(SPOOL_ENC_NONCE),
-                    "spooled_at_ms": item.created_at_ms,
-                });
-                let mut headers = HeaderMap::new();
-                headers.insert(
-                    header::CONTENT_TYPE,
-                    HeaderValue::from_static("application/json"),
-                );
-                forward_to_user(
-                    state.clone(),
-                    user.clone(),
-                    Method::POST,
-                    "/_fedi3/spool/envelope",
-                    String::new(),
-                    headers,
-                    Bytes::from(envelope.to_string()),
-                )
-                .await
-            } else {
-                let headers = vec_to_headers(&headers_vec);
-                let body_bytes = B64.decode(item.body_b64.as_bytes()).unwrap_or_default();
-                let method = item.method.parse::<Method>().unwrap_or(Method::POST);
-                forward_to_user(
-                    state.clone(),
-                    user.clone(),
-                    method,
-                    &item.path,
-                    item.query.clone(),
-                    headers,
-                    Bytes::from(body_bytes),
-                )
-                .await
-            };
-
-            if resp.status().is_success() || resp.status().as_u16() == 202 {
-                delivered_ids.push(item.id);
-                continue;
-            }
-            if resp.status() == StatusCode::SERVICE_UNAVAILABLE {
-                // User went offline mid-flush.
-                break;
-            }
-            // Any other error: keep remaining items for later to avoid a hot loop.
-            break;
-        }
-
-        if !delivered_ids.is_empty() {
-            let db = state.db.clone();
-            if let Err(e) = db.delete_spool_ids(&delivered_ids).await {
-                error!(%user, "spool delete failed: {e}");
-                break;
-            }
-        }
-
-        // If we couldn't deliver a full batch, stop.
-        if delivered_ids.len() < items.len() {
-            break;
-        }
-    }
+    spool_delivery::flush(state, user).await;
 }
 
 fn extract_users_from_activity(body: &Bytes) -> anyhow::Result<Vec<String>> {
@@ -5906,19 +5808,6 @@ fn headers_to_vec(headers: &HeaderMap) -> Vec<(String, String)> {
         .iter()
         .filter_map(|(k, v)| v.to_str().ok().map(|vs| (k.to_string(), vs.to_string())))
         .collect()
-}
-
-fn vec_to_headers(v: &[(String, String)]) -> HeaderMap {
-    let mut headers = HeaderMap::new();
-    for (k, val) in v {
-        if let (Ok(name), Ok(value)) = (
-            HeaderName::from_bytes(k.as_bytes()),
-            HeaderValue::from_str(val),
-        ) {
-            headers.append(name, value);
-        }
-    }
-    headers
 }
 
 // (intentionally left out; was used for forward-webfinger)
@@ -6967,6 +6856,7 @@ async fn admin_get_user(
         return (StatusCode::NOT_FOUND, "not found").into_response();
     };
     let (spool_count, spool_bytes) = db.spool_stats(&user).await.unwrap_or((0, 0));
+    let spool_delivery = db.spool_delivery_stats(&user).await.ok();
     let _ = db
         .insert_admin_audit(
             "admin_get_user",
@@ -6984,7 +6874,7 @@ async fn admin_get_user(
       "created_at_ms": created_at_ms,
       "disabled": disabled != 0,
       "online": online,
-      "spool": { "count": spool_count, "bytes": spool_bytes }
+      "spool": { "count": spool_count, "bytes": spool_bytes, "delivery": spool_delivery }
     }))
     .into_response()
 }
@@ -10296,6 +10186,7 @@ async fn verify_move_notice_signature(
 
 #[cfg(test)]
 mod tests {
+    include!("spool_tests.rs");
     use super::*;
     use std::sync::atomic::{AtomicU64, Ordering as AtomicOrdering};
     use std::sync::Mutex as StdMutex;
@@ -10668,10 +10559,17 @@ mod tests {
             async move {
                 db.enqueue_spool(&cfg, "quota-test", "POST", "/inbox", "", &[], "e30=", 8)
                     .await
-                    .unwrap();
+                    .is_ok()
             }
         });
-        futures_util::future::join_all(jobs).await;
+        assert_eq!(
+            futures_util::future::join_all(jobs)
+                .await
+                .into_iter()
+                .filter(|ok| *ok)
+                .count(),
+            1
+        );
         assert_eq!(db.spool_stats("quota-test").await.unwrap(), (1, 8));
         // Real PostgreSQL serialization and key creation for the receipt journal.
         let keys = futures_util::future::join_all((0..8).map(|_| {
@@ -11198,6 +11096,8 @@ mod tests {
             db: Arc::new(DbDispatch::new(db)),
             limiter,
             push_tasks: Arc::new(Semaphore::new(8)),
+            spool_flush_locks: Arc::new(Mutex::new(HashMap::new())),
+            spool_worker_limit: Arc::new(Semaphore::new(4)),
             http,
             search: None,
             meili_indexer: None,
@@ -11695,36 +11595,6 @@ mod tests {
         assert!(!state.tunnels.read().await.contains_key("alice"));
     }
 
-    #[tokio::test]
-    async fn expired_spool_is_deleted_without_contacting_the_core() {
-        let (state, dir) = test_state(test_cfg()).await;
-        state
-            .db
-            .create_user("alice", "spool-test-token")
-            .await
-            .unwrap();
-        state
-            .db
-            .enqueue_spool(&state.cfg, "alice", "POST", "/inbox", "", &[], "e30=", 2)
-            .await
-            .unwrap();
-        let conn = Connection::open(dir.join("state.db")).unwrap();
-        conn.execute("UPDATE inbox_spool SET created_at_ms=0", [])
-            .unwrap();
-        let (tx, mut rx) = mpsc::channel(1);
-        state.tunnels.write().await.insert(
-            "alice".into(),
-            TunnelHandle {
-                tx,
-                conn_id: 1,
-                inflight: Arc::new(RwLock::new(HashMap::new())),
-            },
-        );
-        flush_spool_for_user(state.clone(), "alice".into()).await;
-        assert!(rx.try_recv().is_err());
-        assert!(state.db.list_spool("alice", 10).await.unwrap().is_empty());
-    }
-
     #[test]
     fn concurrent_spool_writers_respect_atomic_quota() {
         let (db, _dir) = test_db();
@@ -11742,20 +11612,24 @@ mod tests {
                 std::thread::spawn(move || {
                     gate.wait();
                     db.enqueue_spool(&cfg, "alice", "POST", "/inbox", "", &[], "b64", 8)
-                        .unwrap();
+                        .is_ok()
                 })
             })
             .collect();
-        for task in tasks {
-            task.join().unwrap();
-        }
+        assert_eq!(
+            tasks
+                .into_iter()
+                .filter_map(|task| task.join().unwrap().then_some(()))
+                .count(),
+            1
+        );
         let (rows, bytes) = db.spool_stats("alice").unwrap();
         assert_eq!(rows, 1);
         assert_eq!(bytes, 8);
     }
 
     #[test]
-    fn spool_byte_cap_drops_oldest() {
+    fn spool_byte_cap_rejects_new_without_evicting_oldest() {
         let (db, _dir) = test_db();
         db.create_user("alice", "test-token-for-spool").unwrap();
         let mut cfg = test_cfg();
@@ -11763,8 +11637,9 @@ mod tests {
         cfg.spool_max_rows_per_user = 100;
         db.enqueue_spool(&cfg, "alice", "POST", "/inbox", "", &[], "b64", 8)
             .unwrap();
-        db.enqueue_spool(&cfg, "alice", "POST", "/inbox", "", &[], "b64", 8)
-            .unwrap();
+        assert!(db
+            .enqueue_spool(&cfg, "alice", "POST", "/inbox", "", &[], "b64", 8)
+            .is_err());
         let items = db.list_spool("alice", 10).unwrap();
         assert_eq!(items.len(), 1);
         // A body larger than the whole cap is rejected instead of evicting all.

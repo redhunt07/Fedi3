@@ -168,12 +168,33 @@ pub(super) async fn forward(
     query: String,
     mut headers: HeaderMap,
     body: Bytes,
+    allow_spool: bool,
 ) -> Response {
     if matches!(method, Method::GET | Method::HEAD | Method::OPTIONS) {
-        return super::forward_to_user_inner(state, user, method, path, query, headers, body).await;
+        return super::forward_to_user_inner(
+            state,
+            user,
+            method,
+            path,
+            query,
+            headers,
+            body,
+            allow_spool,
+        )
+        .await;
     }
     if !is_valid_username(&user) || !state.db.user_exists(&user).await.unwrap_or(false) {
-        return super::forward_to_user_inner(state, user, method, path, query, headers, body).await;
+        return super::forward_to_user_inner(
+            state,
+            user,
+            method,
+            path,
+            query,
+            headers,
+            body,
+            allow_spool,
+        )
+        .await;
     }
     if !state.db.is_user_enabled(&user).await.unwrap_or(false) {
         return (StatusCode::FORBIDDEN, "account unavailable").into_response();
@@ -189,6 +210,7 @@ pub(super) async fn forward(
         query,
         headers,
         body,
+        allow_spool,
     )
     .await;
     let mut status = response.status().as_u16();

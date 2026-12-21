@@ -174,3 +174,35 @@ With external TLS termination (including YunoHost), add the equivalent
 WebSocket forwarding rule and then enable advertisement. Leave the flag false
 until the route is operational. Raw TCP/QUIC 4001 remains available for existing
 clients and installations that do not enable WSS.
+
+## Durable inbox delivery
+
+The relay retains accepted `inbox_spool` requests, including their opaque encrypted
+payloads, across TTL cleanup, quota pressure, restart and delivery attempts. The
+row/byte limits apply to **pending admissions**: a full queue rejects new requests
+with a retryable failure instead of evicting accepted messages. Existing queues
+above the configured limit are retained. `FEDI3_RELAY_SPOOL_TTL_SECS` remains a
+legacy configuration key; it does not expire accepted inbox messages.
+
+Each connected user gets bounded replay batches on reconnect and every 15 seconds.
+A rejection defers that item with exponential backoff (15 seconds for transient
+failures, 5 minutes for other 4xx responses, up to 1 hour) while subsequent items
+can proceed. Replay never enqueues another copy of itself. Stored bytes, original
+signatures and timestamps are preserved; the relay does not decrypt old envelopes
+or bypass recipient validation. Only a recipient 2xx marks delivery completed.
+Unavailable or rejecting recipients keep their pending messages.
+
+The additive `inbox_spool_ledger` retains original requests and
+`inbox_spool_delivery` stores attempts, status, next retry and completion time.
+Even completed requests remain stored. Monitor database disk usage and back it up;
+there is no automatic archive deletion. Explicit account erasure still removes
+that account's copies. Admin `GET /admin/users/{user}` reports pending `spool.count`
+and `spool.bytes`, plus `spool.delivery.{retained,pending,delivered,due}` counts.
+
+Schema version remains compatible with the previous binary. Preservation triggers
+retain rows deleted by a rolled-back binary, and a later upgraded startup restores
+missing originals. A rollback cannot reconstruct acknowledgments that the old
+binary did not record: delivery is **at least once**, with stable activity/message
+IDs for recipient deduplication. Never restore an old database over the live queue
+to roll back a binary. This mechanism cannot recover messages deleted before a
+backup or the preservation guard existed.

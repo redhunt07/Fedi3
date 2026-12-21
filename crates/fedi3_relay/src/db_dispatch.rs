@@ -64,19 +64,19 @@ impl DbDispatch {
     pub(super) async fn pending_push_users(
         &self,
         after: String,
-        cutoff: i64,
+        _cutoff: i64,
     ) -> Result<Vec<String>> {
         self.run(move |db| {
-            let sql="SELECT DISTINCT s.username FROM inbox_spool s JOIN users u ON u.username=s.username WHERE s.username>?1 AND s.created_at_ms>=?2 AND u.disabled=0 ORDER BY s.username LIMIT 64";
+            let sql="SELECT DISTINCT s.username FROM inbox_spool s JOIN users u ON u.username=s.username LEFT JOIN inbox_spool_delivery d ON d.id=s.id WHERE s.username>?1 AND d.delivered_at_ms IS NULL AND u.disabled=0 ORDER BY s.username LIMIT 64";
             match db.driver {
                 DbDriver::Sqlite=>{
                     let conn=db.open_sqlite_conn()?;let mut stmt=conn.prepare(sql)?;
-                    let rows=stmt.query_map(params![after,cutoff],|r|r.get(0))?.collect::<rusqlite::Result<Vec<String>>>()?;
+                    let rows=stmt.query_map(params![after],|r|r.get(0))?.collect::<rusqlite::Result<Vec<String>>>()?;
                     Ok(rows)
                 }
                 DbDriver::Postgres=>{
                     let mut conn=db.open_pg_conn()?;
-                    Ok(conn.query(&sql.replace("?1","$1").replace("?2","$2").replace("disabled=0","disabled=false"),&[&after,&cutoff])?.iter().map(|r|r.get(0)).collect())
+                    Ok(conn.query(&sql.replace("?1","$1").replace("?2","$2").replace("disabled=0","disabled=false"),&[&after])?.iter().map(|r|r.get(0)).collect())
                 }
             }
         }).await
@@ -476,9 +476,24 @@ impl DbDispatch {
         let username = username.to_owned();
         self.run(move |db| db.list_spool(&username, limit)).await
     }
-    pub(super) async fn delete_spool_ids(&self, ids: &[i64]) -> Result<()> {
-        let ids = ids.to_vec();
-        self.run(move |db| db.delete_spool_ids(&ids)).await
+    pub(super) async fn record_spool_attempt(
+        &self,
+        id: i64,
+        status: Option<i64>,
+        error: Option<&str>,
+        next: i64,
+        delivered: bool,
+    ) -> Result<()> {
+        let error = error.map(str::to_owned);
+        self.run(move |db| db.record_spool_attempt(id, status, error.as_deref(), next, delivered))
+            .await
+    }
+    pub(super) async fn spool_delivery_stats(
+        &self,
+        username: &str,
+    ) -> Result<super::spool_db::SpoolDeliveryStats> {
+        let username = username.to_owned();
+        self.run(move |db| db.spool_delivery_stats(&username)).await
     }
     pub(super) async fn cleanup_spool(&self, ttl_secs: u64) -> Result<u64> {
         self.run(move |db| db.cleanup_spool(ttl_secs)).await

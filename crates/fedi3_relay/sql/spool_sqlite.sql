@@ -1,0 +1,32 @@
+BEGIN IMMEDIATE;
+-- Additive, opaque-message preservation. No payload is decrypted or rewritten.
+CREATE TABLE IF NOT EXISTS inbox_spool_ledger (
+ id INTEGER PRIMARY KEY, username TEXT NOT NULL, created_at_ms INTEGER NOT NULL,
+ method TEXT NOT NULL, path TEXT NOT NULL, query TEXT NOT NULL,
+ headers_json TEXT NOT NULL, body_b64 TEXT NOT NULL, body_len INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS spool_ledger_user ON inbox_spool_ledger(username);
+CREATE TABLE IF NOT EXISTS inbox_spool_delivery (
+ id INTEGER PRIMARY KEY, attempts INTEGER NOT NULL DEFAULT 0,
+ next_attempt_ms INTEGER NOT NULL DEFAULT 0, last_attempt_ms INTEGER NULL,
+ last_status INTEGER NULL, last_error TEXT NULL, delivered_at_ms INTEGER NULL
+);
+CREATE INDEX IF NOT EXISTS spool_delivery_due ON inbox_spool_delivery(delivered_at_ms,next_attempt_ms,id);
+CREATE TRIGGER IF NOT EXISTS spool_preserve_insert AFTER INSERT ON inbox_spool BEGIN
+ INSERT OR IGNORE INTO inbox_spool_ledger VALUES(NEW.id,NEW.username,NEW.created_at_ms,NEW.method,NEW.path,NEW.query,NEW.headers_json,NEW.body_b64,NEW.body_len);
+ INSERT OR IGNORE INTO inbox_spool_delivery(id,next_attempt_ms) VALUES(NEW.id,NEW.created_at_ms);
+END;
+-- Protect original bytes even during a binary rollback to the old eviction policy.
+CREATE TRIGGER IF NOT EXISTS spool_preserve_delete BEFORE DELETE ON inbox_spool BEGIN
+ INSERT OR IGNORE INTO inbox_spool_ledger VALUES(OLD.id,OLD.username,OLD.created_at_ms,OLD.method,OLD.path,OLD.query,OLD.headers_json,OLD.body_b64,OLD.body_len);
+END;
+-- An explicit account erasure still erases that owner's data, including copies.
+CREATE TRIGGER IF NOT EXISTS spool_owner_erasure BEFORE DELETE ON users BEGIN
+ DELETE FROM inbox_spool_delivery WHERE id IN (SELECT id FROM inbox_spool_ledger WHERE username=OLD.username);
+ DELETE FROM inbox_spool WHERE username=OLD.username;
+ DELETE FROM inbox_spool_ledger WHERE username=OLD.username;
+END;
+INSERT OR IGNORE INTO inbox_spool_ledger SELECT * FROM inbox_spool;
+INSERT OR IGNORE INTO inbox_spool SELECT l.* FROM inbox_spool_ledger l JOIN users u ON u.username=l.username;
+INSERT OR IGNORE INTO inbox_spool_delivery(id,next_attempt_ms) SELECT id,created_at_ms FROM inbox_spool;
+COMMIT;

@@ -173,3 +173,37 @@ Con TLS terminato da un proxy esterno, incluso YunoHost, aggiungere prima la
 regola equivalente per WebSocket e poi abilitare l'annuncio. Lasciare il flag
 false finché l'inoltro non funziona. TCP/QUIC 4001 rimane disponibile per i
 client esistenti e per le installazioni senza WSS.
+
+## Consegna persistente delle inbox
+
+Il relay conserva le richieste accettate in `inbox_spool`, inclusi i contenuti
+cifrati opachi, durante pulizia TTL, pressione sulle quote, riavvio e tentativi di
+consegna. I limiti di righe e byte valgono per le **nuove ammissioni in attesa**:
+una coda piena rifiuta nuove richieste con un errore ripetibile, senza eliminare
+quelle già accettate. Le code già oltre quota restano conservate.
+`FEDI3_RELAY_SPOOL_TTL_SECS` resta compatibile come opzione storica e non provoca
+la scadenza dei messaggi accettati nelle inbox.
+
+Ogni utente collegato riceve lotti limitati al ricollegamento e ogni 15 secondi.
+Un rifiuto rinvia solo quell'elemento con attesa esponenziale (15 secondi per
+errori transitori, 5 minuti per altri 4xx, fino a un'ora), permettendo di proseguire
+con i successivi. Un tentativo non accoda copie di se stesso. Byte, firme e date
+originali restano conservati: il relay non decifra vecchie buste e non aggira la
+validazione del destinatario. Solo una risposta 2xx del destinatario completa la
+consegna. I destinatari assenti o che rifiutano mantengono i messaggi in attesa.
+
+La tabella aggiuntiva `inbox_spool_ledger` conserva gli originali;
+`inbox_spool_delivery` registra tentativi, stato, prossimo tentativo e completamento.
+Anche le richieste completate restano archiviate. Monitorare lo spazio del database
+e includerlo nei backup: non esiste cancellazione automatica dell'archivio.
+La cancellazione esplicita di un account continua a rimuovere le sue copie.
+`GET /admin/users/{user}` espone `spool.count` e `spool.bytes` dei soli elementi
+in attesa, più i conteggi `spool.delivery.{retained,pending,delivered,due}`.
+
+La versione dello schema resta compatibile con il binario precedente. I trigger
+conservano anche le righe eliminate durante un rollback e un successivo avvio
+aggiornato ripristina gli originali mancanti. Non è possibile ricostruire gli
+esiti che il vecchio binario non registrava: la consegna avviene **almeno una volta**,
+con ID stabili per la deduplicazione del destinatario. Per tornare al vecchio binario
+non sovrascrivere la coda corrente con un vecchio database. Non vengono recuperati
+messaggi eliminati prima dell'esistenza di un backup o della protezione.

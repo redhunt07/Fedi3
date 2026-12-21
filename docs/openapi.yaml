@@ -4175,3 +4175,19 @@ components:
           type: integer
         disabled:
           type: boolean
+        online:
+          type: boolean
+        spool:
+          type: object
+          description: Pending delivery usage and retained original request counts.
+          properties:
+            count: {type: integer, format: int64, minimum: 0}
+            bytes: {type: integer, format: int64, minimum: 0}
+            delivery:
+              type: object
+              nullable: true
+              properties:
+                retained: {type: integer, format: int64, minimum: 0}
+                pending: {type: integer, format: int64, minimum: 0}
+                delivered: {type: integer, format: int64, minimum: 0}
+                due: {type: integer, format: int64, minimum: 0}
