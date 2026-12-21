@@ -1111,6 +1111,7 @@
   "notePin": "Pin",
   "noteUnpin": "Unpin",
   "noteMute": "Mute thread",
+  "noteCopyLink": "Copy link",
   "noteLinkCopied": "Link copied",
   "noteUsers": "Users",
   "noteReactionsTitle": "Reactions {label}",
@@ -1273,5 +1274,70 @@
   "settingsLinkDeviceHint": "Add this account to another phone or computer.",
   "networkingDeviceSync": "Sync activity across devices",
   "networkingDeviceSyncHint": "Replicate chats, receipts and call signalling to every linked client of this account.",
-  "pairingAuthenticationRejected": "The relay rejected this device’s account token. This screen creates a QR; to scan the QR shown on your PC, use Login → Log in with QR on the phone. Keep existing account data and use a device that is already connected to generate the code."
+  "pairingAuthenticationRejected": "The relay rejected this device’s account token. This screen creates a QR; to scan the QR shown on your PC, use Login → Log in with QR on the phone. Keep existing account data and use a device that is already connected to generate the code.",
+  "statsTitle": "Stats for nerds",
+  "statsCodec": "Codec",
+  "statsResolution": "Resolution",
+  "statsFps": "Frame rate",
+  "statsBitrate": "Bitrate",
+  "statsBuffer": "Buffer",
+  "statsLatency": "Latency",
+  "statsJitter": "Jitter",
+  "statsLoss": "Packet loss",
+  "statsRoute": "Route",
+  "statsRouteDirect": "Direct P2P",
+  "statsRouteNat": "P2P through NAT",
+  "statsRouteRelay": "TURN relay",
+  "statsPeers": "Peers",
+  "statsWaiting": "Waiting for data…",
+  "liveNoViewers": "Nobody is watching yet.",
+  "liveChatHint": "Add a comment…",
+  "liveViewersTitle": "{count,plural,=1{1 viewer}other{{count} viewers}}",
+  "@liveViewersTitle": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "liveGoLive": "Go live",
+  "liveBadge": "LIVE",
+  "liveTitleHint": "Add a title (optional)",
+  "liveFollowersOnly": "Only my followers can watch",
+  "liveStart": "Start live",
+  "liveEnd": "End",
+  "liveEndConfirm": "End the live for everyone?",
+  "liveJoined": "joined",
+  "liveConnecting": "Connecting…",
+  "liveEnded": "The live has ended.",
+  "liveFull": "This live is full.",
+  "liveForbidden": "Only followers can watch this live.",
+  "liveHostLost": "The connection with the broadcaster was lost.",
+  "liveCameraError": "Camera or microphone not available.",
+  "liveSwitchCamera": "Switch camera",
+  "liveStartFailed": "Could not start the live: {error}",
+  "@liveStartFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "liveIsLive": "{name} is live",
+  "@liveIsLive": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "liveSend": "Send",
+  "liveWatchFailed": "Could not open the live: {error}",
+  "@liveWatchFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  }
 }

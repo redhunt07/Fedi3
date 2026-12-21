@@ -16,6 +16,7 @@ import '../../services/core_event_stream.dart';
 import '../../state/app_state.dart';
 import 'compose_screen.dart';
 import 'search_screen.dart';
+import 'story_viewer_screen.dart';
 import 'visual_feed_screen.dart';
 import '../widgets/fedi3_ui.dart';
 import '../widgets/network_error_card.dart';
@@ -211,6 +212,7 @@ class _TimelinesScreenState extends State<TimelinesScreen>
                               headerTitle: context.l10n.timelineTabHome,
                               headerTooltip: context.l10n.timelineHomeTooltip,
                               constrainWidth: false,
+                              header: StoriesBar(appState: widget.appState),
                             ),
                             const SizedBox(width: 16),
                             _TimelineList(
@@ -277,6 +279,7 @@ class _TimelinesScreenState extends State<TimelinesScreen>
             headerTitle: context.l10n.timelineTabHome,
             headerTooltip: context.l10n.timelineHomeTooltip,
             constrainWidth: true,
+            header: StoriesBar(appState: widget.appState),
           ),
         ),
         tab(

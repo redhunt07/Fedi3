@@ -8,6 +8,7 @@ import 'dart:io';
 
 import 'package:file_selector/file_selector.dart';
 import 'package:html/parser.dart' as html;
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mime/mime.dart';
 
@@ -18,6 +19,7 @@ import '../../services/media_upload_service.dart';
 import '../../state/app_state.dart';
 import '../../utils/mfm_codec.dart';
 import '../utils/media_url.dart';
+import 'story_viewer_screen.dart';
 import '../widgets/fedi_media_player.dart';
 import '../widgets/media_note_recorder.dart';
 import 'note_detail_screen.dart';
@@ -122,7 +124,7 @@ class _VisualFeedScreenState extends State<VisualFeedScreen> {
     if (!_canPublishVisual) return;
     final posted = await Navigator.of(context).push<bool>(
       MaterialPageRoute(
-          builder: (_) => _VisualComposer(
+          builder: (_) => VisualComposer(
                 appState: widget.appState,
                 kind: _kind,
               )),
@@ -206,6 +208,26 @@ class _VisualFeedScreenState extends State<VisualFeedScreen> {
                         clipBehavior: Clip.antiAlias,
                         child: InkWell(
                           onTap: () async {
+                            if (_kind == 'story') {
+                              // Stories play grouped by author, full screen.
+                              final groups = StoryGroup.fromActivities(items);
+                              final start = groups.indexWhere(
+                                  (g) => g.actor == item.note.attributedTo);
+                              final changed =
+                                  await Navigator.of(context).push<bool>(
+                                MaterialPageRoute(
+                                  builder: (_) => StoryViewerScreen(
+                                    appState: widget.appState,
+                                    groups: groups,
+                                    initialGroup: start < 0 ? 0 : start,
+                                  ),
+                                ),
+                              );
+                              if (mounted && changed == true) {
+                                await _load(reset: true);
+                              }
+                              return;
+                            }
                             final deleted =
                                 await Navigator.of(context).push<bool>(
                               MaterialPageRoute(
@@ -226,9 +248,8 @@ class _VisualFeedScreenState extends State<VisualFeedScreen> {
                             children: [
                               if (!item.note.sensitive)
                                 Image.network(
-                                  a.mediaType.startsWith('video/')
-                                      ? thumbUrl(url)
-                                      : url,
+                                  // The server preview is enough for a tile.
+                                  thumbUrl(url),
                                   cacheWidth: 600,
                                   fit: BoxFit.cover,
                                   errorBuilder: (_, __, ___) => const Center(
@@ -297,6 +318,22 @@ class _VisualViewerState extends State<_VisualViewer> {
   Timer? _timer;
   bool _revealed = false;
   bool _deleting = false;
+  final Set<String> _liked = <String>{};
+
+  Future<void> _like(Note note) async {
+    final cfg = widget.appState.config;
+    if (cfg == null || _liked.contains(note.id)) return;
+    setState(() => _liked.add(note.id));
+    try {
+      await CoreApi(config: cfg)
+          .like(objectId: note.id, objectActor: note.attributedTo);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _liked.remove(note.id));
+      ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(context.l10n.settingsErr(e.toString()))));
+    }
+  }
 
   bool _owns(Note note) {
     final cfg = widget.appState.config;
@@ -370,9 +407,12 @@ class _VisualViewerState extends State<_VisualViewer> {
     final current = TimelineItem.tryFromActivity(widget.items[_index])!.note;
     return Scaffold(
       backgroundColor: Colors.black,
+      // Reels fill the screen edge to edge, with the bar floating on top.
+      extendBodyBehindAppBar: !story,
       appBar: AppBar(
-        backgroundColor: Colors.black,
+        backgroundColor: story ? Colors.black : Colors.transparent,
         foregroundColor: Colors.white,
+        elevation: 0,
         title:
             Text(story ? context.l10n.visualStories : context.l10n.visualReels),
         actions: [
@@ -381,15 +421,6 @@ class _VisualViewerState extends State<_VisualViewer> {
               tooltip: context.l10n.noteDelete,
               onPressed: _deleting ? null : () => _delete(current),
               icon: const Icon(Icons.delete_outline),
-            ),
-          if (!story && !current.isExpired)
-            IconButton(
-              tooltip: context.l10n.visualDiscussion,
-              icon: const Icon(Icons.chat_bubble_outline),
-              onPressed: () => Navigator.of(context).push(MaterialPageRoute(
-                builder: (_) => NoteDetailScreen(
-                    appState: widget.appState, activity: widget.items[_index]),
-              )),
             ),
         ],
       ),
@@ -475,53 +506,76 @@ class _VisualViewerState extends State<_VisualViewer> {
                       ),
                     ),
                   ),
+                  if (!story)
+                    Positioned(
+                      right: 8,
+                      bottom: 84,
+                      child: _ReelActions(
+                        liked: _liked.contains(note.id),
+                        onLike: () => _like(note),
+                        onDiscussion: () =>
+                            Navigator.of(context).push(MaterialPageRoute(
+                          builder: (_) => NoteDetailScreen(
+                              appState: widget.appState,
+                              activity: widget.items[index]),
+                        )),
+                        onCopyLink: () async {
+                          await Clipboard.setData(ClipboardData(text: note.id));
+                          if (!context.mounted) return;
+                          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                              content: Text(context.l10n.noteLinkCopied)));
+                        },
+                      ),
+                    ),
                 ],
               ),
             ),
           );
         },
       ),
-      bottomNavigationBar: SafeArea(
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            IconButton(
-              color: Colors.white,
-              onPressed: _index > 0
-                  ? () => _controller.previousPage(
-                      duration: const Duration(milliseconds: 220),
-                      curve: Curves.easeOut)
-                  : null,
-              icon: const Icon(Icons.chevron_left),
+      bottomNavigationBar: !story
+          ? null
+          : SafeArea(
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  IconButton(
+                    color: Colors.white,
+                    onPressed: _index > 0
+                        ? () => _controller.previousPage(
+                            duration: const Duration(milliseconds: 220),
+                            curve: Curves.easeOut)
+                        : null,
+                    icon: const Icon(Icons.chevron_left),
+                  ),
+                  Text('${_index + 1} / ${widget.items.length}',
+                      style: const TextStyle(color: Colors.white)),
+                  IconButton(
+                    color: Colors.white,
+                    onPressed: _index + 1 < widget.items.length
+                        ? () => _controller.nextPage(
+                            duration: const Duration(milliseconds: 220),
+                            curve: Curves.easeOut)
+                        : null,
+                    icon: const Icon(Icons.chevron_right),
+                  ),
+                ],
+              ),
             ),
-            Text('${_index + 1} / ${widget.items.length}',
-                style: const TextStyle(color: Colors.white)),
-            IconButton(
-              color: Colors.white,
-              onPressed: _index + 1 < widget.items.length
-                  ? () => _controller.nextPage(
-                      duration: const Duration(milliseconds: 220),
-                      curve: Curves.easeOut)
-                  : null,
-              icon: const Icon(Icons.chevron_right),
-            ),
-          ],
-        ),
-      ),
     );
   }
 }
 
-class _VisualComposer extends StatefulWidget {
-  const _VisualComposer({required this.appState, required this.kind});
+class VisualComposer extends StatefulWidget {
+  const VisualComposer({super.key, required this.appState, required this.kind});
   final AppState appState;
   final String kind;
 
   @override
-  State<_VisualComposer> createState() => _VisualComposerState();
+  State<VisualComposer> createState() => _VisualComposerState();
 }
 
-class _VisualComposerState extends State<_VisualComposer> {
+class _VisualComposerState extends State<VisualComposer> {
   final _caption = TextEditingController();
   XFile? _file;
   bool _busy = false;
@@ -686,6 +740,54 @@ class _VisualComposerState extends State<_VisualComposer> {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Vertical action rail of a reel (like, discussion, link).
+class _ReelActions extends StatelessWidget {
+  const _ReelActions({
+    required this.liked,
+    required this.onLike,
+    required this.onDiscussion,
+    required this.onCopyLink,
+  });
+
+  final bool liked;
+  final VoidCallback onLike;
+  final VoidCallback onDiscussion;
+  final VoidCallback onCopyLink;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget action(IconData icon, String tooltip, VoidCallback onTap,
+            {Color color = Colors.white}) =>
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: IconButton(
+            tooltip: tooltip,
+            iconSize: 32,
+            color: color,
+            style: IconButton.styleFrom(backgroundColor: Colors.black26),
+            onPressed: onTap,
+            icon: Icon(icon, shadows: const [
+              Shadow(blurRadius: 8, color: Colors.black54),
+            ]),
+          ),
+        );
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        action(
+          liked ? Icons.favorite : Icons.favorite_border,
+          context.l10n.activityLike,
+          onLike,
+          color: liked ? const Color(0xFFFF3B5C) : Colors.white,
+        ),
+        action(Icons.mode_comment_outlined, context.l10n.visualDiscussion,
+            onDiscussion),
+        action(Icons.link_rounded, context.l10n.noteCopyLink, onCopyLink),
+      ],
     );
   }
 }

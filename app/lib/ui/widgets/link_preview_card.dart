@@ -356,7 +356,7 @@ class _VideoPreviewCardState extends State<_VideoPreviewCard> {
                                     tapTargetSize:
                                         MaterialTapTargetSize.shrinkWrap,
                                   ),
-                                  child: const Text('Apri nel browser'),
+                                  child: Text(context.l10n.mediaOpenInBrowser),
                                 ),
                             ],
                           ),
@@ -366,7 +366,7 @@ class _VideoPreviewCardState extends State<_VideoPreviewCard> {
                         top: 4,
                         right: 4,
                         child: IconButton(
-                          tooltip: 'Open in browser',
+                          tooltip: context.l10n.mediaOpenInBrowser,
                           onPressed: () => openUrlExternal(preview.url),
                           icon: const Icon(
                             Icons.open_in_new,

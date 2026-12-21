@@ -2452,6 +2452,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get noteMute => 'Mute thread';
 
   @override
+  String get noteCopyLink => 'Copy link';
+
+  @override
   String get noteLinkCopied => 'Link copied';
 
   @override
@@ -2803,4 +2806,129 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get pairingAuthenticationRejected =>
       'The relay rejected this device’s account token. This screen creates a QR; to scan the QR shown on your PC, use Login → Log in with QR on the phone. Keep existing account data and use a device that is already connected to generate the code.';
+
+  @override
+  String get statsTitle => 'Stats for nerds';
+
+  @override
+  String get statsCodec => 'Codec';
+
+  @override
+  String get statsResolution => 'Resolution';
+
+  @override
+  String get statsFps => 'Frame rate';
+
+  @override
+  String get statsBitrate => 'Bitrate';
+
+  @override
+  String get statsBuffer => 'Buffer';
+
+  @override
+  String get statsLatency => 'Latency';
+
+  @override
+  String get statsJitter => 'Jitter';
+
+  @override
+  String get statsLoss => 'Packet loss';
+
+  @override
+  String get statsRoute => 'Route';
+
+  @override
+  String get statsRouteDirect => 'Direct P2P';
+
+  @override
+  String get statsRouteNat => 'P2P through NAT';
+
+  @override
+  String get statsRouteRelay => 'TURN relay';
+
+  @override
+  String get statsPeers => 'Peers';
+
+  @override
+  String get statsWaiting => 'Waiting for data…';
+
+  @override
+  String get liveNoViewers => 'Nobody is watching yet.';
+
+  @override
+  String get liveChatHint => 'Add a comment…';
+
+  @override
+  String liveViewersTitle(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count viewers',
+      one: '1 viewer',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get liveGoLive => 'Go live';
+
+  @override
+  String get liveBadge => 'LIVE';
+
+  @override
+  String get liveTitleHint => 'Add a title (optional)';
+
+  @override
+  String get liveFollowersOnly => 'Only my followers can watch';
+
+  @override
+  String get liveStart => 'Start live';
+
+  @override
+  String get liveEnd => 'End';
+
+  @override
+  String get liveEndConfirm => 'End the live for everyone?';
+
+  @override
+  String get liveJoined => 'joined';
+
+  @override
+  String get liveConnecting => 'Connecting…';
+
+  @override
+  String get liveEnded => 'The live has ended.';
+
+  @override
+  String get liveFull => 'This live is full.';
+
+  @override
+  String get liveForbidden => 'Only followers can watch this live.';
+
+  @override
+  String get liveHostLost => 'The connection with the broadcaster was lost.';
+
+  @override
+  String get liveCameraError => 'Camera or microphone not available.';
+
+  @override
+  String get liveSwitchCamera => 'Switch camera';
+
+  @override
+  String liveStartFailed(String error) {
+    return 'Could not start the live: $error';
+  }
+
+  @override
+  String liveIsLive(String name) {
+    return '$name is live';
+  }
+
+  @override
+  String get liveSend => 'Send';
+
+  @override
+  String liveWatchFailed(String error) {
+    return 'Could not open the live: $error';
+  }
 }

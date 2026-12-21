@@ -64,11 +64,23 @@ class ConfigStore {
     _baseDirectory = dir;
   }
 
-  static const _vault = FlutterSecureStorage(
-    iOptions: IOSOptions(
-      accessibility: KeychainAccessibility.first_unlock_this_device,
-    ),
+  static const _iosOptions = IOSOptions(
+    accessibility: KeychainAccessibility.first_unlock_this_device,
   );
+
+  /// Android keeps Fedi3 secrets in their own namespace. The default
+  /// namespace shares one SharedPreferences file with the deprecated
+  /// EncryptedSharedPreferences format of plugin 9.x: an interrupted or failed
+  /// migration left both formats in the same file and every later read failed
+  /// with `Could not decrypt key`. A dedicated namespace never holds old data.
+  static const androidVaultNamespace = 'fedi3_vault_v2';
+  static const _vault = FlutterSecureStorage(
+    aOptions: AndroidOptions(storageNamespace: androidVaultNamespace),
+    iOptions: _iosOptions,
+  );
+
+  /// Storage written by clients up to 0.12.9; read once to migrate.
+  static const _legacyVault = FlutterSecureStorage(iOptions: _iosOptions);
   static const _secretFields = [
     'relayToken',
     'internalToken',
@@ -80,9 +92,74 @@ class ConfigStore {
     'chatIdentitySecretB64',
   ];
   static final Map<String, String> _testVault = {};
+  static final Map<String, String> _testLegacyVault = {};
+  static bool _testVaultBroken = false;
 
-  static Future<String?> _readSecret(String key) async =>
-      _dirOverride != null ? _testVault[key] : await _vault.read(key: key);
+  /// Tests simulate the pre-namespace store and a broken keystore.
+  @visibleForTesting
+  static Map<String, String> get legacyVaultForTesting => _testLegacyVault;
+  @visibleForTesting
+  static Map<String, String> get vaultForTesting => _testVault;
+  @visibleForTesting
+  static set vaultBrokenForTesting(bool value) => _testVaultBroken = value;
+  @visibleForTesting
+  static bool? androidOverrideForTesting;
+  static bool get _android => androidOverrideForTesting ?? Platform.isAndroid;
+
+  static Future<String?> _vaultRead(String key) async {
+    if (_dirOverride == null) return _vault.read(key: key);
+    if (_testVaultBroken) {
+      throw StateError('Could not decrypt key. (test)');
+    }
+    return _testVault[key];
+  }
+
+  static Future<void> _vaultWrite(String key, String value) async {
+    if (_dirOverride == null) return _vault.write(key: key, value: value);
+    if (_testVaultBroken) {
+      throw StateError('Could not decrypt key. (test)');
+    }
+    _testVault[key] = value;
+  }
+
+  static Future<void> _vaultDelete(String key) async {
+    try {
+      if (_dirOverride == null) {
+        await _vault.delete(key: key);
+      } else if (!_testVaultBroken) {
+        _testVault.remove(key);
+      }
+    } catch (_) {
+      // An orphaned entry only wastes space; it never blocks the profile.
+    }
+  }
+
+  static Future<String?> _legacyRead(String key) async {
+    if (!_android) return null;
+    try {
+      return _dirOverride == null
+          ? await _legacyVault.read(key: key)
+          : _testLegacyVault[key];
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Reads a sealed secret. Returns the value and whether it still lives in
+  /// the pre-namespace Android store (so the caller reseals it).
+  static Future<(String?, bool)> _readSecretWithSource(String key) async {
+    Object? failure;
+    try {
+      final value = await _vaultRead(key);
+      if (value != null) return (value, false);
+    } catch (error) {
+      failure = error;
+    }
+    final legacy = await _legacyRead(key);
+    if (legacy != null) return (legacy, true);
+    if (failure != null) throw failure;
+    return (null, false);
+  }
 
   static Future<Map<String, dynamic>> _seal(Map<String, dynamic> cfg) async {
     final public = Map<String, dynamic>.of(cfg);
@@ -93,28 +170,26 @@ class ConfigStore {
     final key =
         'fedi3.config.${base64UrlEncode(List<int>.generate(24, (_) => Random.secure().nextInt(256)))}';
     final value = jsonEncode(secrets);
-    if (_dirOverride != null) {
-      _testVault[key] = value;
-    } else {
-      await _vault.write(key: key, value: value);
-    }
-    if (await _readSecret(key) != value) {
+    await _vaultWrite(key, value);
+    if (await _vaultRead(key) != value) {
       throw StateError('Secure storage verification failed');
     }
     public['_secretRef'] = key;
     return public;
   }
 
-  static Future<Map<String, dynamic>> _open(Map<String, dynamic> cfg) async {
+  static Future<(Map<String, dynamic>, bool)> _open(
+    Map<String, dynamic> cfg,
+  ) async {
     final ref = cfg['_secretRef'];
-    if (ref == null) return cfg;
-    final raw = await _readSecret(ref.toString());
+    if (ref == null) return (cfg, true);
+    final (raw, legacy) = await _readSecretWithSource(ref.toString());
     if (raw == null) {
       throw StateError('Unlock the system keyring to load Fedi3 credentials');
     }
     final public = Map<String, dynamic>.of(cfg)..remove('_secretRef');
     public.addAll((jsonDecode(raw) as Map).cast<String, dynamic>());
-    return public;
+    return (public, legacy);
   }
 
   /// Migrate only after verified keyring writes. Never fall back to plaintext.
@@ -122,8 +197,10 @@ class ConfigStore {
     final result = load();
     if (result.data == null) return result;
     try {
-      final opened = await _open(result.data!);
-      if (!result.data!.containsKey('_secretRef')) {
+      final (opened, needsReseal) = await _open(result.data!);
+      if (needsReseal) {
+        // Plaintext legacy config, or secrets still in the pre-namespace
+        // Android store: move them into the current vault.
         await writeSecure(opened);
       } else {
         await _migrateBackup();
@@ -132,10 +209,16 @@ class ConfigStore {
       return ConfigLoadResult(status: result.status, data: opened);
     } catch (_) {
       // The headless Android service runs a second Flutter engine and can lose
-      // access to the Keystore while the UI engine owns it. The app-private
-      // cache keeps notifications alive without touching the keyring.
+      // access to the Keystore while the UI engine owns it, and a corrupted
+      // keystore entry fails with `Could not decrypt key`. The app-private
+      // cache keeps the profile alive without touching the keyring.
       final cached = readBackgroundCache();
       if (cached != null) {
+        // Self-heal: reseal the cached secrets into a fresh vault entry so the
+        // next start no longer depends on the cache. Failure keeps the cache.
+        try {
+          await writeSecure(cached);
+        } catch (_) {}
         return ConfigLoadResult(status: result.status, data: cached);
       }
       return const ConfigLoadResult(
@@ -157,6 +240,13 @@ class ConfigStore {
   }
 
   static Future<void> writeSecure(Map<String, dynamic> cfg) async {
+    // Each write seals a fresh entry. Entries referenced by neither the new
+    // config nor its backup are deleted afterwards, so the vault stays at
+    // two entries instead of growing with every settings change.
+    final before = {
+      _readJsonFile(configFile())?['_secretRef'],
+      _readJsonFile(backupFile())?['_secretRef'],
+    }.whereType<String>().toSet();
     final sealed = await _seal(cfg);
     // Seal legacy backup before the normal atomic write could copy plaintext.
     final previous = _readJsonFile(configFile());
@@ -167,6 +257,13 @@ class ConfigStore {
     await _migrateBackup();
     _writeAtomically(sealed, keepBackup: true);
     await writeBackgroundCache(cfg);
+    final live = {
+      _readJsonFile(configFile())?['_secretRef'],
+      _readJsonFile(backupFile())?['_secretRef'],
+    };
+    for (final ref in before.difference(live)) {
+      await _vaultDelete(ref);
+    }
   }
 
   /// Plaintext, app-private copy of the configuration for the Android
@@ -179,7 +276,7 @@ class ConfigStore {
   static Future<void> writeBackgroundCache(Map<String, dynamic> cfg) async {
     try {
       final target = backgroundCacheFile();
-      if (!Platform.isAndroid) {
+      if (!_android) {
         // Older clients also wrote this Android-only cache on desktop. Remove
         // it only after the caller has successfully opened/written the vault.
         for (final file in [target, File('${target.path}.tmp')]) {
@@ -199,7 +296,7 @@ class ConfigStore {
   }
 
   static Map<String, dynamic>? readBackgroundCache() =>
-      Platform.isAndroid ? _readJsonFile(backgroundCacheFile()) : null;
+      _android ? _readJsonFile(backgroundCacheFile()) : null;
 
   static File configFile() {
     final dir = _configDir();

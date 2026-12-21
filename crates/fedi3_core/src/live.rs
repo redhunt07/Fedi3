@@ -1,0 +1,906 @@
+/*
+ * SPDX-FileCopyrightText: 2026 RedHunt07 - FEDI3 Project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+//! Live broadcasts on top of the SFU.
+//!
+//! The broadcaster's core runs an [`SfuHost`] in which the local client is the
+//! only sender and every follower who opens the live is a receive-only viewer.
+//! Signals travel as `live_*` actions in the signed chat envelope, sent
+//! straight to one actor (no thread membership is needed and nothing is stored
+//! in the chat history). Chat lines and reactions go from a viewer to the
+//! broadcaster, which relays them to the audience in batches together with the
+//! viewer count, so each viewer gets at most one envelope per poll.
+
+use std::collections::{HashMap, VecDeque};
+use std::time::{Duration, Instant};
+
+use anyhow::{anyhow, Result};
+use serde::{Deserialize, Serialize};
+use tokio::sync::Mutex as AsyncMutex;
+use tracing::debug;
+
+use crate::sfu::{SfuConfig, SfuHost};
+
+/// Viewers one broadcaster serves: every viewer costs a full copy of the
+/// stream on the broadcaster's uplink.
+pub const MAX_LIVE_VIEWERS: usize = 20;
+/// Events kept for the app (chat lines, reactions, joins).
+const EVENT_HISTORY: usize = 300;
+/// Longest chat line, in characters.
+pub const MAX_CHAT_CHARS: usize = 280;
+/// The broadcaster announces itself this often, with the viewer count.
+const HEARTBEAT: Duration = Duration::from_secs(5);
+/// A viewer gives up on a broadcaster silent for this long.
+const HOST_TIMEOUT: Duration = Duration::from_secs(20);
+/// Minimum spacing of chat lines and reactions from one viewer.
+const CHAT_SPACING: Duration = Duration::from_millis(400);
+const REACTION_SPACING: Duration = Duration::from_millis(120);
+/// Reactions relayed per batch; bursts above this are dropped.
+const MAX_REACTIONS_PER_BATCH: usize = 40;
+
+pub const ACTION_JOIN: &str = "live_join";
+pub const ACTION_OFFER: &str = "live_offer";
+pub const ACTION_ANSWER: &str = "live_answer";
+pub const ACTION_CANDIDATE: &str = "live_candidate";
+pub const ACTION_CHAT: &str = "live_chat";
+pub const ACTION_REACTION: &str = "live_reaction";
+pub const ACTION_EVENTS: &str = "live_events";
+pub const ACTION_LEAVE: &str = "live_leave";
+pub const ACTION_END: &str = "live_end";
+pub const ACTION_DENY: &str = "live_deny";
+
+/// One thing that happened during a live, shown in the overlay.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct LiveEvent {
+    pub id: String,
+    /// `chat`, `reaction`, `join` or `leave`.
+    pub kind: String,
+    pub actor: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    pub at_ms: i64,
+}
+
+/// Live signal body, carried as the data of a call signal.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct LiveWire {
+    pub action: String,
+    pub live_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sdp: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub candidate: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub events: Vec<LiveEvent>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub viewers: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+
+impl LiveWire {
+    /// True when a call-signal action belongs to the live state machine.
+    pub fn is_live(action: &str) -> bool {
+        action.starts_with("live_")
+    }
+
+    fn new(action: &str, live_id: &str) -> Self {
+        Self {
+            action: action.to_string(),
+            live_id: live_id.to_string(),
+            ..Default::default()
+        }
+    }
+}
+
+/// A signal the caller must deliver to `to_actor`.
+#[derive(Debug, Clone)]
+pub struct LiveOutbound {
+    pub to_actor: String,
+    pub wire: LiveWire,
+}
+
+/// Ordered event log with a cursor, deduplicated by event id.
+#[derive(Default)]
+struct EventLog {
+    next: u64,
+    items: VecDeque<(u64, LiveEvent)>,
+}
+
+impl EventLog {
+    fn push(&mut self, event: LiveEvent) -> bool {
+        if self.items.iter().any(|(_, e)| e.id == event.id) {
+            return false;
+        }
+        self.next += 1;
+        self.items.push_back((self.next, event));
+        while self.items.len() > EVENT_HISTORY {
+            self.items.pop_front();
+        }
+        true
+    }
+
+    fn since(&self, cursor: u64) -> Vec<&LiveEvent> {
+        self.items
+            .iter()
+            .filter(|(seq, _)| *seq > cursor)
+            .map(|(_, e)| e)
+            .collect()
+    }
+}
+
+struct Viewer {
+    last_chat: Option<Instant>,
+    last_reaction: Option<Instant>,
+}
+
+struct Hosting {
+    live_id: String,
+    title: String,
+    public: bool,
+    sfu: SfuHost,
+    viewers: HashMap<String, Viewer>,
+    log: EventLog,
+    /// Events not yet relayed to the audience.
+    pending: Vec<LiveEvent>,
+    app_candidates: Vec<serde_json::Value>,
+    last_heartbeat: Option<Instant>,
+    started: Instant,
+    peak_viewers: usize,
+}
+
+struct Watching {
+    live_id: String,
+    host_actor: String,
+    app_offer: Option<String>,
+    app_candidates: Vec<serde_json::Value>,
+    log: EventLog,
+    viewers: u32,
+    ended: Option<String>,
+    last_host_seen: Instant,
+}
+
+/// Live broadcasts of the local account: the one it hosts and the one it
+/// watches (a broadcaster can not watch somebody else at the same time).
+pub struct LiveManager {
+    local_actor: String,
+    sfu_cfg: SfuConfig,
+    max_viewers: usize,
+    host_timeout: Duration,
+    hosting: AsyncMutex<Option<Hosting>>,
+    watching: AsyncMutex<Option<Watching>>,
+}
+
+fn same_actor(a: &str, b: &str) -> bool {
+    a.trim_end_matches('/') == b.trim_end_matches('/')
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+/// Trims a chat line, drops control characters and caps its length.
+pub fn clean_chat(text: &str) -> Option<String> {
+    let cleaned: String = text
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .take(MAX_CHAT_CHARS)
+        .collect();
+    (!cleaned.is_empty()).then_some(cleaned)
+}
+
+/// A reaction is one short token without spaces (an emoji or a shortcode).
+pub fn clean_reaction(text: &str) -> Option<String> {
+    let text = text.trim();
+    let ok = !text.is_empty()
+        && text.len() <= 32
+        && text.chars().count() <= 8
+        && !text.chars().any(|c| c.is_whitespace() || c.is_control());
+    ok.then(|| text.to_string())
+}
+
+fn event(kind: &str, actor: &str, text: Option<String>) -> LiveEvent {
+    LiveEvent {
+        id: format!("live-ev-{}", crate::chat::random_id()),
+        kind: kind.to_string(),
+        actor: actor.trim_end_matches('/').to_string(),
+        text,
+        at_ms: now_ms(),
+    }
+}
+
+impl LiveManager {
+    pub fn new(local_actor: String, sfu_cfg: SfuConfig) -> Self {
+        Self {
+            local_actor: local_actor.trim_end_matches('/').to_string(),
+            sfu_cfg,
+            max_viewers: MAX_LIVE_VIEWERS,
+            host_timeout: HOST_TIMEOUT,
+            hosting: AsyncMutex::new(None),
+            watching: AsyncMutex::new(None),
+        }
+    }
+
+    /// Overrides the viewer cap (tests, small devices).
+    pub fn with_max_viewers(mut self, max: usize) -> Self {
+        self.max_viewers = max;
+        self
+    }
+
+    /// Overrides how long a viewer waits for a silent broadcaster.
+    pub fn with_host_timeout(mut self, timeout: Duration) -> Self {
+        self.host_timeout = timeout;
+        self
+    }
+
+    pub fn local_actor(&self) -> &str {
+        &self.local_actor
+    }
+
+    /// Starts broadcasting. Returns the live id and the offer the local client
+    /// answers with its camera and microphone.
+    pub async fn start(&self, title: &str, public: bool) -> Result<(String, String)> {
+        let mut guard = self.hosting.lock().await;
+        if guard.is_some() {
+            return Err(anyhow!("a live is already running"));
+        }
+        let live_id = format!("urn:fedi3:live:{}", crate::chat::random_id());
+        let sfu = SfuHost::new(self.sfu_cfg.clone());
+        let joined = sfu.join(&self.local_actor).await?;
+        *guard = Some(Hosting {
+            live_id: live_id.clone(),
+            title: clean_chat(title).unwrap_or_default(),
+            public,
+            sfu,
+            viewers: HashMap::new(),
+            log: EventLog::default(),
+            pending: Vec::new(),
+            app_candidates: Vec::new(),
+            last_heartbeat: None,
+            started: Instant::now(),
+            peak_viewers: 0,
+        });
+        drop(guard);
+        // Watching and broadcasting share the camera and the overlay.
+        let _ = self.watching.lock().await.take();
+        debug!(live = %live_id, "live started");
+        Ok((live_id, joined.offer))
+    }
+
+    /// Ends the broadcast and tells every viewer.
+    pub async fn stop(&self) -> Vec<LiveOutbound> {
+        let Some(hosting) = self.hosting.lock().await.take() else {
+            return Vec::new();
+        };
+        let mut end = LiveWire::new(ACTION_END, &hosting.live_id);
+        end.reason = Some("ended".to_string());
+        let mut out = Vec::new();
+        for viewer in hosting.viewers.keys() {
+            hosting.sfu.leave(viewer).await;
+            out.push(LiveOutbound {
+                to_actor: viewer.clone(),
+                wire: end.clone(),
+            });
+        }
+        hosting.sfu.leave(&self.local_actor).await;
+        debug!(live = %hosting.live_id, peak = hosting.peak_viewers, "live ended");
+        out
+    }
+
+    /// Starts watching `live_id` hosted by `host_actor`.
+    pub async fn watch(&self, host_actor: &str, live_id: &str) -> Result<Vec<LiveOutbound>> {
+        if same_actor(host_actor, &self.local_actor) {
+            return Err(anyhow!("can not watch your own live"));
+        }
+        if self.hosting.lock().await.is_some() {
+            return Err(anyhow!("stop your live before watching another one"));
+        }
+        let mut out = Vec::new();
+        let mut guard = self.watching.lock().await;
+        if let Some(old) = guard.take() {
+            if old.live_id != live_id && old.ended.is_none() {
+                out.push(LiveOutbound {
+                    to_actor: old.host_actor,
+                    wire: LiveWire::new(ACTION_LEAVE, &old.live_id),
+                });
+            }
+        }
+        *guard = Some(Watching {
+            live_id: live_id.to_string(),
+            host_actor: host_actor.trim_end_matches('/').to_string(),
+            app_offer: None,
+            app_candidates: Vec::new(),
+            log: EventLog::default(),
+            viewers: 0,
+            ended: None,
+            last_host_seen: Instant::now(),
+        });
+        out.push(LiveOutbound {
+            to_actor: host_actor.trim_end_matches('/').to_string(),
+            wire: LiveWire::new(ACTION_JOIN, live_id),
+        });
+        Ok(out)
+    }
+
+    /// Stops watching and tells the broadcaster.
+    pub async fn leave(&self) -> Vec<LiveOutbound> {
+        let Some(watching) = self.watching.lock().await.take() else {
+            return Vec::new();
+        };
+        if watching.ended.is_some() {
+            return Vec::new();
+        }
+        vec![LiveOutbound {
+            to_actor: watching.host_actor,
+            wire: LiveWire::new(ACTION_LEAVE, &watching.live_id),
+        }]
+    }
+
+    /// Handles a live signal from `from_actor`, whose identity the signed
+    /// envelope proved. `allowed` says whether the sender may watch a
+    /// followers-only live (it follows the local account).
+    pub async fn on_inbound(
+        &self,
+        from_actor: &str,
+        wire: &LiveWire,
+        allowed: bool,
+    ) -> Result<Vec<LiveOutbound>> {
+        let from = from_actor.trim_end_matches('/').to_string();
+        if same_actor(&from, &self.local_actor) {
+            return Ok(Vec::new());
+        }
+        match wire.action.as_str() {
+            ACTION_JOIN | ACTION_ANSWER | ACTION_CANDIDATE | ACTION_CHAT | ACTION_REACTION
+            | ACTION_LEAVE => self.on_viewer_signal(&from, wire, allowed).await,
+            ACTION_OFFER | ACTION_EVENTS | ACTION_END | ACTION_DENY => {
+                self.on_host_signal(&from, wire).await;
+                Ok(Vec::new())
+            }
+            other => {
+                debug!(action = %other, "unknown live action");
+                Ok(Vec::new())
+            }
+        }
+    }
+
+    async fn on_viewer_signal(
+        &self,
+        from: &str,
+        wire: &LiveWire,
+        allowed: bool,
+    ) -> Result<Vec<LiveOutbound>> {
+        let mut guard = self.hosting.lock().await;
+        let Some(hosting) = guard.as_mut() else {
+            if wire.action == ACTION_JOIN {
+                let mut deny = LiveWire::new(ACTION_DENY, &wire.live_id);
+                deny.reason = Some("ended".to_string());
+                return Ok(vec![LiveOutbound {
+                    to_actor: from.to_string(),
+                    wire: deny,
+                }]);
+            }
+            return Ok(Vec::new());
+        };
+        if wire.live_id != hosting.live_id {
+            return Ok(Vec::new());
+        }
+        let deny = |reason: &str| {
+            let mut deny = LiveWire::new(ACTION_DENY, &wire.live_id);
+            deny.reason = Some(reason.to_string());
+            Ok(vec![LiveOutbound {
+                to_actor: from.to_string(),
+                wire: deny,
+            }])
+        };
+        if wire.action == ACTION_JOIN {
+            if !allowed && !hosting.public {
+                return deny("forbidden");
+            }
+            // A viewer that reconnects gets a fresh connection.
+            if hosting.viewers.remove(from).is_some() {
+                hosting.sfu.leave(from).await;
+            }
+            let offer = match hosting.sfu.join_viewer(from, self.max_viewers).await {
+                Ok(offer) => offer,
+                Err(e) => {
+                    debug!(viewer = %from, error = %e, "live join refused");
+                    return deny("full");
+                }
+            };
+            hosting.viewers.insert(
+                from.to_string(),
+                Viewer {
+                    last_chat: None,
+                    last_reaction: None,
+                },
+            );
+            hosting.peak_viewers = hosting.peak_viewers.max(hosting.viewers.len());
+            let joined = event("join", from, None);
+            hosting.log.push(joined.clone());
+            hosting.pending.push(joined);
+            let mut offer_wire = LiveWire::new(ACTION_OFFER, &hosting.live_id);
+            offer_wire.sdp = Some(offer);
+            offer_wire.viewers = Some(hosting.viewers.len() as u32);
+            // Recent chat, so the newcomer does not land in an empty room.
+            let recent: Vec<LiveEvent> = hosting
+                .log
+                .since(0)
+                .into_iter()
+                .filter(|e| e.kind == "chat")
+                .cloned()
+                .collect();
+            offer_wire.events = recent[recent.len().saturating_sub(20)..].to_vec();
+            return Ok(vec![LiveOutbound {
+                to_actor: from.to_string(),
+                wire: offer_wire,
+            }]);
+        }
+        let Some(viewer) = hosting.viewers.get_mut(from) else {
+            return Ok(Vec::new());
+        };
+        match wire.action.as_str() {
+            ACTION_ANSWER => {
+                if let Some(sdp) = wire.sdp.clone() {
+                    hosting.sfu.apply_answer(from, sdp).await?;
+                }
+            }
+            ACTION_CANDIDATE => {
+                if let Some(candidate) = wire.candidate.clone() {
+                    if let Ok(init) = serde_json::from_value(normalize_candidate(candidate)) {
+                        hosting.sfu.add_ice_candidate(from, init).await?;
+                    }
+                }
+            }
+            ACTION_CHAT => {
+                if viewer
+                    .last_chat
+                    .is_some_and(|last| last.elapsed() < CHAT_SPACING)
+                {
+                    return Ok(Vec::new());
+                }
+                viewer.last_chat = Some(Instant::now());
+                let text = wire.events.first().and_then(|e| e.text.as_deref());
+                if let Some(text) = text.and_then(clean_chat) {
+                    let mut line = event("chat", from, Some(text));
+                    if let Some(id) = wire.events.first().map(|e| e.id.clone()) {
+                        if !id.is_empty() && id.len() <= 80 {
+                            line.id = id;
+                        }
+                    }
+                    if hosting.log.push(line.clone()) {
+                        hosting.pending.push(line);
+                    }
+                }
+            }
+            ACTION_REACTION => {
+                if viewer
+                    .last_reaction
+                    .is_some_and(|last| last.elapsed() < REACTION_SPACING)
+                {
+                    return Ok(Vec::new());
+                }
+                viewer.last_reaction = Some(Instant::now());
+                let text = wire.events.first().and_then(|e| e.text.as_deref());
+                if let Some(emoji) = text.and_then(clean_reaction) {
+                    let reaction = event("reaction", from, Some(emoji));
+                    hosting.log.push(reaction.clone());
+                    hosting.pending.push(reaction);
+                }
+            }
+            ACTION_LEAVE => {
+                hosting.viewers.remove(from);
+                hosting.sfu.leave(from).await;
+                let left = event("leave", from, None);
+                hosting.log.push(left.clone());
+                hosting.pending.push(left);
+            }
+            _ => {}
+        }
+        Ok(Vec::new())
+    }
+
+    async fn on_host_signal(&self, from: &str, wire: &LiveWire) {
+        let mut guard = self.watching.lock().await;
+        let Some(watching) = guard.as_mut() else {
+            return;
+        };
+        // Only the broadcaster speaks for its live.
+        if wire.live_id != watching.live_id || !same_actor(from, &watching.host_actor) {
+            return;
+        }
+        watching.last_host_seen = Instant::now();
+        if let Some(viewers) = wire.viewers {
+            watching.viewers = viewers;
+        }
+        for e in &wire.events {
+            watching.log.push(e.clone());
+        }
+        match wire.action.as_str() {
+            ACTION_OFFER => watching.app_offer = wire.sdp.clone(),
+            ACTION_END | ACTION_DENY => {
+                watching.ended = Some(wire.reason.clone().unwrap_or_else(|| "ended".into()));
+            }
+            _ => {}
+        }
+    }
+
+    /// Host-side candidate relay for the local client.
+    pub async fn app_answer(&self, sdp: &str) -> Result<Vec<LiveOutbound>> {
+        if let Some(hosting) = self.hosting.lock().await.as_ref() {
+            hosting
+                .sfu
+                .apply_answer(&self.local_actor, sdp.to_string())
+                .await?;
+            return Ok(Vec::new());
+        }
+        let mut guard = self.watching.lock().await;
+        let Some(watching) = guard.as_mut() else {
+            return Err(anyhow!("no live"));
+        };
+        watching.app_offer = None;
+        let mut answer = LiveWire::new(ACTION_ANSWER, &watching.live_id);
+        answer.sdp = Some(sdp.to_string());
+        Ok(vec![LiveOutbound {
+            to_actor: watching.host_actor.clone(),
+            wire: answer,
+        }])
+    }
+
+    /// Forwards an ICE candidate of the local client.
+    pub async fn app_candidate(&self, candidate: serde_json::Value) -> Result<Vec<LiveOutbound>> {
+        let candidate = normalize_candidate(candidate);
+        if let Some(hosting) = self.hosting.lock().await.as_ref() {
+            let init = serde_json::from_value(candidate)?;
+            hosting
+                .sfu
+                .add_ice_candidate(&self.local_actor, init)
+                .await?;
+            return Ok(Vec::new());
+        }
+        let guard = self.watching.lock().await;
+        let Some(watching) = guard.as_ref() else {
+            return Err(anyhow!("no live"));
+        };
+        let mut wire = LiveWire::new(ACTION_CANDIDATE, &watching.live_id);
+        wire.candidate = Some(candidate);
+        Ok(vec![LiveOutbound {
+            to_actor: watching.host_actor.clone(),
+            wire,
+        }])
+    }
+
+    /// Sends a chat line (`reaction == false`) or a reaction from the local
+    /// account. The broadcaster's own lines go straight to the audience.
+    pub async fn send(&self, text: &str, reaction: bool) -> Result<Vec<LiveOutbound>> {
+        let kind = if reaction { "reaction" } else { "chat" };
+        let text = if reaction {
+            clean_reaction(text)
+        } else {
+            clean_chat(text)
+        }
+        .ok_or_else(|| anyhow!("empty {kind}"))?;
+        let line = event(kind, &self.local_actor, Some(text));
+        if let Some(hosting) = self.hosting.lock().await.as_mut() {
+            hosting.log.push(line.clone());
+            hosting.pending.push(line);
+            return Ok(Vec::new());
+        }
+        let mut guard = self.watching.lock().await;
+        let Some(watching) = guard.as_mut() else {
+            return Err(anyhow!("no live"));
+        };
+        if watching.ended.is_some() {
+            return Err(anyhow!("the live has ended"));
+        }
+        // Shown at once; the broadcaster echoes the same id back and the log
+        // drops the duplicate.
+        watching.log.push(line.clone());
+        let action = if reaction {
+            ACTION_REACTION
+        } else {
+            ACTION_CHAT
+        };
+        let mut wire = LiveWire::new(action, &watching.live_id);
+        wire.events = vec![line];
+        Ok(vec![LiveOutbound {
+            to_actor: watching.host_actor.clone(),
+            wire,
+        }])
+    }
+
+    /// Periodic work, driven by the app's poll: relays ICE candidates, sends
+    /// the batched events and the heartbeat, and notices a vanished host.
+    pub async fn tick(&self) -> Vec<LiveOutbound> {
+        let mut out = Vec::new();
+        if let Some(hosting) = self.hosting.lock().await.as_mut() {
+            let local = hosting.sfu.take_candidates(&self.local_actor);
+            hosting.app_candidates.extend(
+                local
+                    .into_iter()
+                    .filter_map(|c| serde_json::to_value(c).ok()),
+            );
+            // Viewers whose connection died without a leave are dropped once
+            // the SFU no longer lists them.
+            let listed = hosting.sfu.participants();
+            hosting.viewers.retain(|v, _| listed.contains(v));
+            for viewer in hosting.viewers.keys() {
+                for candidate in hosting.sfu.take_candidates(viewer) {
+                    let Ok(value) = serde_json::to_value(&candidate) else {
+                        continue;
+                    };
+                    let mut wire = LiveWire::new(ACTION_CANDIDATE, &hosting.live_id);
+                    wire.candidate = Some(value);
+                    out.push(LiveOutbound {
+                        to_actor: viewer.clone(),
+                        wire,
+                    });
+                }
+            }
+            let heartbeat_due = hosting
+                .last_heartbeat
+                .is_none_or(|last| last.elapsed() >= HEARTBEAT);
+            if !hosting.pending.is_empty() || heartbeat_due {
+                let mut batch = std::mem::take(&mut hosting.pending);
+                let mut reactions = 0;
+                batch.retain(|e| {
+                    if e.kind != "reaction" {
+                        return true;
+                    }
+                    reactions += 1;
+                    reactions <= MAX_REACTIONS_PER_BATCH
+                });
+                hosting.last_heartbeat = Some(Instant::now());
+                let viewers = hosting.viewers.len() as u32;
+                for viewer in hosting.viewers.keys() {
+                    let mut wire = LiveWire::new(ACTION_EVENTS, &hosting.live_id);
+                    wire.viewers = Some(viewers);
+                    // A viewer already shows its own lines.
+                    wire.events = batch
+                        .iter()
+                        .filter(|e| !same_actor(&e.actor, viewer))
+                        .cloned()
+                        .collect();
+                    out.push(LiveOutbound {
+                        to_actor: viewer.clone(),
+                        wire,
+                    });
+                }
+            }
+        }
+        if let Some(watching) = self.watching.lock().await.as_mut() {
+            if watching.ended.is_none() && watching.last_host_seen.elapsed() >= self.host_timeout {
+                watching.ended = Some("host_lost".to_string());
+            }
+        }
+        out
+    }
+
+    /// State for the app, with the events after `cursor`. Drains the ICE
+    /// candidates the local client must add.
+    pub async fn poll_json(&self, cursor: u64) -> serde_json::Value {
+        if let Some(hosting) = self.hosting.lock().await.as_mut() {
+            let viewers: Vec<&String> = hosting.viewers.keys().collect();
+            let (packets, bytes) = hosting.sfu.stats().snapshot();
+            return serde_json::json!({
+                "active": true,
+                "role": "host",
+                "live_id": hosting.live_id,
+                "host_actor": self.local_actor,
+                "title": hosting.title,
+                "public": hosting.public,
+                "viewers": viewers.len(),
+                "viewer_list": viewers,
+                "max_viewers": self.max_viewers,
+                "peak_viewers": hosting.peak_viewers,
+                "elapsed_ms": hosting.started.elapsed().as_millis() as u64,
+                "connected": hosting.sfu.connected(&self.local_actor),
+                "events": hosting.log.since(cursor),
+                "cursor": hosting.log.next,
+                "candidates": std::mem::take(&mut hosting.app_candidates),
+                "forwarded": {"packets": packets, "bytes": bytes},
+            });
+        }
+        if let Some(watching) = self.watching.lock().await.as_mut() {
+            return serde_json::json!({
+                "active": watching.ended.is_none(),
+                "role": "viewer",
+                "live_id": watching.live_id,
+                "host_actor": watching.host_actor,
+                "viewers": watching.viewers,
+                "ended": watching.ended,
+                "offer": watching.app_offer,
+                "events": watching.log.since(cursor),
+                "cursor": watching.log.next,
+                "candidates": std::mem::take(&mut watching.app_candidates),
+            });
+        }
+        serde_json::json!({ "active": false })
+    }
+
+    /// True while the local account broadcasts `live_id`.
+    pub async fn is_hosting(&self, live_id: &str) -> bool {
+        self.hosting
+            .lock()
+            .await
+            .as_ref()
+            .is_some_and(|h| h.live_id == live_id)
+    }
+}
+
+/// Normalizes an ICE candidate to the camelCase field names of
+/// `RTCIceCandidateInit` (the app may send snake_case).
+fn normalize_candidate(mut value: serde_json::Value) -> serde_json::Value {
+    if let Some(object) = value.as_object_mut() {
+        for (from, to) in [("sdp_mid", "sdpMid"), ("sdp_mline_index", "sdpMLineIndex")] {
+            if let Some(v) = object.remove(from) {
+                object.entry(to).or_insert(v);
+            }
+        }
+    }
+    value
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const HOST: &str = "https://phone.example/users/host";
+    const FAN: &str = "https://pc.example/users/fan";
+    const STRANGER: &str = "https://other.example/users/stranger";
+
+    fn manager(actor: &str) -> LiveManager {
+        LiveManager::new(
+            actor.to_string(),
+            SfuConfig {
+                ice_servers: Vec::new(),
+                bind_addrs: vec!["127.0.0.1:0".to_string()],
+            },
+        )
+    }
+
+    async fn deliver(to: &LiveManager, from: &str, out: Vec<LiveOutbound>) -> Vec<LiveOutbound> {
+        let mut replies = Vec::new();
+        for signal in out {
+            if same_actor(&signal.to_actor, to.local_actor()) {
+                replies.extend(to.on_inbound(from, &signal.wire, true).await.unwrap());
+            }
+        }
+        replies
+    }
+
+    #[test]
+    fn chat_and_reactions_are_sanitized() {
+        assert_eq!(
+            clean_chat("  ciao\n\tmondo \u{7}"),
+            Some("ciao mondo".into())
+        );
+        assert_eq!(clean_chat("   "), None);
+        assert_eq!(
+            clean_chat(&"x".repeat(1000)).unwrap().chars().count(),
+            MAX_CHAT_CHARS
+        );
+        assert_eq!(clean_reaction(" ❤️ "), Some("❤️".into()));
+        assert_eq!(clean_reaction("two words"), None);
+        assert_eq!(clean_reaction(&"🔥".repeat(20)), None);
+    }
+
+    #[tokio::test]
+    async fn viewer_joins_chats_and_sees_the_end() -> Result<()> {
+        let host = manager(HOST);
+        let fan = manager(FAN);
+        let (live_id, offer) = host.start("prova", false).await?;
+        assert!(offer.contains("m=video"));
+
+        // The viewer asks to join and gets a receive-only offer.
+        let join = fan.watch(HOST, &live_id).await?;
+        let replies = deliver(&host, FAN, join).await;
+        assert_eq!(replies.len(), 1);
+        assert_eq!(replies[0].wire.action, ACTION_OFFER);
+        assert_eq!(replies[0].wire.viewers, Some(1));
+        deliver(&fan, HOST, replies).await;
+        let state = fan.poll_json(0).await;
+        assert!(state["offer"]
+            .as_str()
+            .is_some_and(|sdp| sdp.contains("m=video")));
+        assert_eq!(state["viewers"], 1);
+
+        // Chat goes to the host and comes back once, with the same id.
+        let chat = fan.send("ciao a tutti", false).await?;
+        deliver(&host, FAN, chat).await;
+        host.send("🔥", true).await?;
+        let batch = host.tick().await;
+        let events: Vec<_> = batch
+            .iter()
+            .filter(|o| o.wire.action == ACTION_EVENTS)
+            .collect();
+        assert_eq!(events.len(), 1);
+        // The fan's own line is not echoed back to it.
+        assert!(events[0].wire.events.iter().all(|e| e.actor != FAN));
+        assert!(events[0]
+            .wire
+            .events
+            .iter()
+            .any(|e| e.kind == "reaction" && e.text.as_deref() == Some("🔥")));
+        deliver(&fan, HOST, batch).await;
+        let state = fan.poll_json(0).await;
+        let kinds: Vec<_> = state["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| e["kind"].as_str().unwrap().to_string())
+            .collect();
+        assert_eq!(kinds.iter().filter(|k| *k == "chat").count(), 1);
+        assert!(kinds.contains(&"reaction".to_string()));
+        let host_state = host.poll_json(0).await;
+        assert_eq!(host_state["viewers"], 1);
+        assert!(host_state["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|e| e["text"] == "ciao a tutti"));
+
+        // The end reaches the viewer.
+        let end = host.stop().await;
+        assert_eq!(end.len(), 1);
+        deliver(&fan, HOST, end).await;
+        let state = fan.poll_json(0).await;
+        assert_eq!(state["active"], false);
+        assert_eq!(state["ended"], "ended");
+        assert!(fan.send("ancora?", false).await.is_err());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn followers_only_live_refuses_strangers_and_caps_viewers() -> Result<()> {
+        let host = manager(HOST).with_max_viewers(1);
+        let (live_id, _) = host.start("", false).await?;
+        let join = LiveWire::new(ACTION_JOIN, &live_id);
+
+        let denied = host.on_inbound(STRANGER, &join, false).await?;
+        assert_eq!(denied[0].wire.action, ACTION_DENY);
+        assert_eq!(denied[0].wire.reason.as_deref(), Some("forbidden"));
+
+        let ok = host.on_inbound(FAN, &join, true).await?;
+        assert_eq!(ok[0].wire.action, ACTION_OFFER);
+        let full = host.on_inbound(STRANGER, &join, true).await?;
+        assert_eq!(full[0].wire.reason.as_deref(), Some("full"));
+
+        // A stranger can not chat into the live without joining.
+        let mut chat = LiveWire::new(ACTION_CHAT, &live_id);
+        chat.events = vec![event("chat", STRANGER, Some("spam".into()))];
+        host.on_inbound(STRANGER, &chat, true).await?;
+        let state = host.poll_json(0).await;
+        assert!(state["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|e| e["text"] != "spam"));
+        host.stop().await;
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn only_the_broadcaster_can_end_a_watched_live() -> Result<()> {
+        let fan = manager(FAN).with_host_timeout(Duration::from_millis(50));
+        fan.watch(HOST, "urn:fedi3:live:x").await?;
+        let mut end = LiveWire::new(ACTION_END, "urn:fedi3:live:x");
+        end.reason = Some("ended".into());
+        fan.on_inbound(STRANGER, &end, true).await?;
+        assert_eq!(fan.poll_json(0).await["active"], true);
+
+        tokio::time::sleep(Duration::from_millis(80)).await;
+        fan.tick().await;
+        assert_eq!(fan.poll_json(0).await["ended"], "host_lost");
+        Ok(())
+    }
+}

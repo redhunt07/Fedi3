@@ -79,6 +79,17 @@ async fn main() -> anyhow::Result<()> {
         build_media_backend(MediaConfig::default(), data_dir.clone(), http.clone())?;
 
     let state = ApState {
+        live: Arc::new(fedi3_core::live::LiveManager::new(
+            format!(
+                "{}/users/{}",
+                cfg.public_base_url.trim_end_matches('/'),
+                cfg.username
+            ),
+            fedi3_core::sfu::SfuConfig {
+                ice_servers: Vec::new(),
+                bind_addrs: vec!["127.0.0.1:0".to_string()],
+            },
+        )),
         conference: Arc::new(fedi3_core::conference::ConferenceManager::new(
             format!(
                 "{}/users/{}",

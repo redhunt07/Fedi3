@@ -689,11 +689,17 @@ class _NoteCardState extends State<NoteCard> {
                                       ? () => _toggleBoost(context, api,
                                           note.id, note.attributedTo)
                                       : null,
-                                  icon: Icon(
-                                    Icons.repeat,
+                                  icon: _CountedIcon(
+                                    count: stats?.boostCount ?? 0,
                                     color: _myAnnounceId != null
                                         ? const Color(UiTokens.boost)
                                         : null,
+                                    child: Icon(
+                                      Icons.repeat,
+                                      color: _myAnnounceId != null
+                                          ? const Color(UiTokens.boost)
+                                          : null,
+                                    ),
                                   ),
                                 ),
                               ),
@@ -705,13 +711,34 @@ class _NoteCardState extends State<NoteCard> {
                                           ? () => _toggleLike(context, api,
                                               note.id, note.attributedTo)
                                           : null,
-                                  icon: Icon(
-                                    _myLikeId != null
-                                        ? Icons.favorite
-                                        : Icons.favorite_border,
+                                  icon: _CountedIcon(
+                                    count: stats?.likeCount ?? 0,
                                     color: _myLikeId != null
                                         ? const Color(UiTokens.like)
                                         : null,
+                                    // A short "pop" when the heart fills,
+                                    // the feedback people expect from a like.
+                                    child: AnimatedSwitcher(
+                                      duration:
+                                          const Duration(milliseconds: 220),
+                                      transitionBuilder: (child, animation) =>
+                                          ScaleTransition(
+                                        scale: Tween<double>(begin: 0.6, end: 1)
+                                            .chain(CurveTween(
+                                                curve: Curves.easeOutBack))
+                                            .animate(animation),
+                                        child: child,
+                                      ),
+                                      child: Icon(
+                                        _myLikeId != null
+                                            ? Icons.favorite
+                                            : Icons.favorite_border,
+                                        key: ValueKey(_myLikeId != null),
+                                        color: _myLikeId != null
+                                            ? const Color(UiTokens.like)
+                                            : null,
+                                      ),
+                                    ),
                                   ),
                                 ),
                               ),
@@ -790,7 +817,7 @@ class _NoteCardState extends State<NoteCard> {
                                 ],
                               ),
                               Tooltip(
-                                message: 'Copy link',
+                                message: context.l10n.noteCopyLink,
                                 child: IconButton(
                                   onPressed: () async {
                                     await Clipboard.setData(
@@ -1871,21 +1898,10 @@ class _StatsRow extends StatelessWidget {
     final theme = Theme.of(context);
     final fg = theme.colorScheme.onSurface.withAlpha(179);
 
-    Widget counter(IconData icon, int count) {
-      if (count <= 0) return const SizedBox.shrink();
-      return Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 16, color: fg),
-          const SizedBox(width: 4),
-          Text('$count',
-              style: TextStyle(
-                  color: fg, fontSize: 12, fontWeight: FontWeight.w700)),
-        ],
-      );
-    }
-
     final emojiChips = stats.emojis.take(6).toList(growable: false);
+    // Like and boost counts sit next to their buttons; this row only shows
+    // emoji reactions.
+    if (emojiChips.isEmpty) return const SizedBox.shrink();
     final emojiMap = <String, String>{
       for (final e in noteEmojis) e.name.trim(): e.iconUrl.trim(),
     };
@@ -1894,8 +1910,6 @@ class _StatsRow extends StatelessWidget {
       spacing: 10,
       runSpacing: 8,
       children: [
-        counter(Icons.repeat, stats.boostCount),
-        counter(Icons.favorite, stats.likeCount),
         for (final e in emojiChips)
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
@@ -2007,6 +2021,9 @@ class _AttachmentsGrid extends StatelessWidget {
       return InlineMediaTile(
         url: resolveUrl(a.url),
         mediaType: a.mediaType,
+        aspectRatio: a.aspectRatio,
+        blurhash: a.blurhash,
+        description: a.description,
         cacheWidth: (700 * dpr).round(),
         borderRadius: 12,
         onOpen: () => onOpen(attachments.indexOf(a)),
@@ -2030,6 +2047,8 @@ class _AttachmentsGrid extends StatelessWidget {
               InlineMediaTile(
                 url: resolveUrl(display[i].url),
                 mediaType: display[i].mediaType,
+                blurhash: display[i].blurhash,
+                description: display[i].description,
                 cacheWidth: (350 * dpr).round(),
                 borderRadius: 12,
                 onOpen: () => onOpen(attachments.indexOf(display[i])),
@@ -2716,4 +2735,45 @@ String replyTargetLabel(String url) {
     }
   }
   return uri.host;
+}
+
+/// Action icon with its count beside it, as in the big social apps.
+class _CountedIcon extends StatelessWidget {
+  const _CountedIcon({required this.count, required this.child, this.color});
+
+  final int count;
+  final Widget child;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    if (count <= 0) return child;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        child,
+        const SizedBox(width: 4),
+        Text(
+          compactCount(count),
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+            color: color ?? Theme.of(context).colorScheme.onSurfaceVariant,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// 999 -> "999", 1234 -> "1.2K", 2500000 -> "2.5M".
+String compactCount(int n) {
+  String trim(double v) {
+    final s = v.toStringAsFixed(1);
+    return s.endsWith('.0') ? s.substring(0, s.length - 2) : s;
+  }
+
+  if (n < 1000) return '$n';
+  if (n < 1000000) return '${trim(n / 1000)}K';
+  return '${trim(n / 1000000)}M';
 }

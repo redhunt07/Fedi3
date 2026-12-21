@@ -270,6 +270,17 @@ pub async fn store_incoming_payload(
     );
     if payload.op == "call" {
         if let Some(action) = payload.action.as_deref() {
+            if crate::live::LiveWire::is_live(action) {
+                // Live signals are ephemeral and come from people outside any
+                // chat thread: handle them and keep them out of the history.
+                if now_ms().saturating_sub(env.created_at_ms) > 60_000 {
+                    return Ok(());
+                }
+                if let Err(e) = handle_inbound_live(state, env, payload).await {
+                    warn!(action=%action, "live signal failed: {e}");
+                }
+                return Ok(());
+            }
             if crate::conference::ConferenceWire::is_conference(action) {
                 if let Err(e) = handle_inbound_conference(state, env, payload).await {
                     warn!(thread=%env.thread_id, action=%action, "conference signal failed: {e}");
@@ -278,6 +289,24 @@ pub async fn store_incoming_payload(
         }
     }
     store_incoming_payload_db(&state.social, &local_actor, env, payload)
+}
+
+/// Routes a live signal to the live state machine. Followers may watch a
+/// followers-only live; the sender identity comes from the signed envelope.
+async fn handle_inbound_live(
+    state: &ApState,
+    env: &ChatEnvelope,
+    payload: &ChatPayload,
+) -> Result<()> {
+    let raw: serde_json::Value = serde_json::from_str(payload.text.as_deref().unwrap_or("{}"))?;
+    let data = raw.get("data").unwrap_or(&raw);
+    let wire: crate::live::LiveWire = serde_json::from_value(data.clone())?;
+    let sender = env.sender_actor.trim();
+    let allowed = wire.action != crate::live::ACTION_JOIN
+        || state.social.is_follower(sender).unwrap_or(false);
+    let outbound = state.live.on_inbound(sender, &wire, allowed).await?;
+    crate::ap::send_live_signals(state, outbound).await;
+    Ok(())
 }
 
 /// Routes a conference signal to the local conference state machine and sends

@@ -4610,6 +4610,12 @@ abstract class AppLocalizations {
   /// **'Mute thread'**
   String get noteMute;
 
+  /// No description provided for @noteCopyLink.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy link'**
+  String get noteCopyLink;
+
   /// No description provided for @noteLinkCopied.
   ///
   /// In en, this message translates to:
@@ -5209,6 +5215,228 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The relay rejected this device’s account token. This screen creates a QR; to scan the QR shown on your PC, use Login → Log in with QR on the phone. Keep existing account data and use a device that is already connected to generate the code.'**
   String get pairingAuthenticationRejected;
+
+  /// No description provided for @statsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Stats for nerds'**
+  String get statsTitle;
+
+  /// No description provided for @statsCodec.
+  ///
+  /// In en, this message translates to:
+  /// **'Codec'**
+  String get statsCodec;
+
+  /// No description provided for @statsResolution.
+  ///
+  /// In en, this message translates to:
+  /// **'Resolution'**
+  String get statsResolution;
+
+  /// No description provided for @statsFps.
+  ///
+  /// In en, this message translates to:
+  /// **'Frame rate'**
+  String get statsFps;
+
+  /// No description provided for @statsBitrate.
+  ///
+  /// In en, this message translates to:
+  /// **'Bitrate'**
+  String get statsBitrate;
+
+  /// No description provided for @statsBuffer.
+  ///
+  /// In en, this message translates to:
+  /// **'Buffer'**
+  String get statsBuffer;
+
+  /// No description provided for @statsLatency.
+  ///
+  /// In en, this message translates to:
+  /// **'Latency'**
+  String get statsLatency;
+
+  /// No description provided for @statsJitter.
+  ///
+  /// In en, this message translates to:
+  /// **'Jitter'**
+  String get statsJitter;
+
+  /// No description provided for @statsLoss.
+  ///
+  /// In en, this message translates to:
+  /// **'Packet loss'**
+  String get statsLoss;
+
+  /// No description provided for @statsRoute.
+  ///
+  /// In en, this message translates to:
+  /// **'Route'**
+  String get statsRoute;
+
+  /// No description provided for @statsRouteDirect.
+  ///
+  /// In en, this message translates to:
+  /// **'Direct P2P'**
+  String get statsRouteDirect;
+
+  /// No description provided for @statsRouteNat.
+  ///
+  /// In en, this message translates to:
+  /// **'P2P through NAT'**
+  String get statsRouteNat;
+
+  /// No description provided for @statsRouteRelay.
+  ///
+  /// In en, this message translates to:
+  /// **'TURN relay'**
+  String get statsRouteRelay;
+
+  /// No description provided for @statsPeers.
+  ///
+  /// In en, this message translates to:
+  /// **'Peers'**
+  String get statsPeers;
+
+  /// No description provided for @statsWaiting.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for data…'**
+  String get statsWaiting;
+
+  /// No description provided for @liveNoViewers.
+  ///
+  /// In en, this message translates to:
+  /// **'Nobody is watching yet.'**
+  String get liveNoViewers;
+
+  /// No description provided for @liveChatHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Add a comment…'**
+  String get liveChatHint;
+
+  /// No description provided for @liveViewersTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'{count,plural,=1{1 viewer}other{{count} viewers}}'**
+  String liveViewersTitle(int count);
+
+  /// No description provided for @liveGoLive.
+  ///
+  /// In en, this message translates to:
+  /// **'Go live'**
+  String get liveGoLive;
+
+  /// No description provided for @liveBadge.
+  ///
+  /// In en, this message translates to:
+  /// **'LIVE'**
+  String get liveBadge;
+
+  /// No description provided for @liveTitleHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Add a title (optional)'**
+  String get liveTitleHint;
+
+  /// No description provided for @liveFollowersOnly.
+  ///
+  /// In en, this message translates to:
+  /// **'Only my followers can watch'**
+  String get liveFollowersOnly;
+
+  /// No description provided for @liveStart.
+  ///
+  /// In en, this message translates to:
+  /// **'Start live'**
+  String get liveStart;
+
+  /// No description provided for @liveEnd.
+  ///
+  /// In en, this message translates to:
+  /// **'End'**
+  String get liveEnd;
+
+  /// No description provided for @liveEndConfirm.
+  ///
+  /// In en, this message translates to:
+  /// **'End the live for everyone?'**
+  String get liveEndConfirm;
+
+  /// No description provided for @liveJoined.
+  ///
+  /// In en, this message translates to:
+  /// **'joined'**
+  String get liveJoined;
+
+  /// No description provided for @liveConnecting.
+  ///
+  /// In en, this message translates to:
+  /// **'Connecting…'**
+  String get liveConnecting;
+
+  /// No description provided for @liveEnded.
+  ///
+  /// In en, this message translates to:
+  /// **'The live has ended.'**
+  String get liveEnded;
+
+  /// No description provided for @liveFull.
+  ///
+  /// In en, this message translates to:
+  /// **'This live is full.'**
+  String get liveFull;
+
+  /// No description provided for @liveForbidden.
+  ///
+  /// In en, this message translates to:
+  /// **'Only followers can watch this live.'**
+  String get liveForbidden;
+
+  /// No description provided for @liveHostLost.
+  ///
+  /// In en, this message translates to:
+  /// **'The connection with the broadcaster was lost.'**
+  String get liveHostLost;
+
+  /// No description provided for @liveCameraError.
+  ///
+  /// In en, this message translates to:
+  /// **'Camera or microphone not available.'**
+  String get liveCameraError;
+
+  /// No description provided for @liveSwitchCamera.
+  ///
+  /// In en, this message translates to:
+  /// **'Switch camera'**
+  String get liveSwitchCamera;
+
+  /// No description provided for @liveStartFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not start the live: {error}'**
+  String liveStartFailed(String error);
+
+  /// No description provided for @liveIsLive.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} is live'**
+  String liveIsLive(String name);
+
+  /// No description provided for @liveSend.
+  ///
+  /// In en, this message translates to:
+  /// **'Send'**
+  String get liveSend;
+
+  /// No description provided for @liveWatchFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not open the live: {error}'**
+  String liveWatchFailed(String error);
 }
 
 class _AppLocalizationsDelegate

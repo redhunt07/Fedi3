@@ -1753,6 +1753,114 @@ class CoreApi {
     );
   }
 
+  /// Starts a live broadcast: the core runs the SFU and returns the offer
+  /// this client answers with its camera and microphone.
+  Future<LiveStart> startLive({String title = '', bool public = false}) async {
+    final resp = await _request(
+      method: 'POST',
+      uri: _internal('/_fedi3/live/start'),
+      headers: _jsonHeaders,
+      body: jsonEncode({'title': title, 'public': public}),
+      anySuccess: false,
+      okStatus: const {200},
+    );
+    final map = _decodeMap(resp, 'live start');
+    return LiveStart(
+      liveId: map['live_id']?.toString() ?? '',
+      hostActor: map['host_actor']?.toString() ?? _me,
+      offer: map['offer']?.toString() ?? '',
+    );
+  }
+
+  Future<void> _livePost(String path, Map<String, dynamic> body) async {
+    await _request(
+      method: 'POST',
+      uri: _internal('/_fedi3/live/$path'),
+      headers: _jsonHeaders,
+      body: jsonEncode(body),
+      anySuccess: false,
+      okStatus: const {200},
+    );
+  }
+
+  /// Ends the broadcast; every viewer is told.
+  Future<void> stopLive() => _livePost('stop', const {});
+
+  /// Asks [hostActor] to let this account watch [liveId].
+  Future<void> watchLive({required String hostActor, required String liveId}) =>
+      _livePost('watch', {'host_actor': hostActor, 'live_id': liveId});
+
+  /// Stops watching the current live.
+  Future<void> leaveLive() => _livePost('leave', const {});
+
+  Future<void> answerLive(String sdp) => _livePost('answer', {'sdp': sdp});
+
+  Future<void> addLiveCandidate(Map<String, dynamic> candidate) =>
+      _livePost('candidate', {'candidate': candidate});
+
+  /// Sends a chat line, or a reaction when [reaction] is true.
+  Future<void> sendLive(String text, {bool reaction = false}) =>
+      _livePost('send', {'text': text, 'reaction': reaction});
+
+  /// Advances the live and returns its state with the events after [cursor].
+  Future<LivePoll> pollLive({int cursor = 0}) async {
+    final resp = await _request(
+      method: 'POST',
+      uri: _internal('/_fedi3/live/poll'),
+      headers: _jsonHeaders,
+      body: jsonEncode({'cursor': cursor}),
+      okStatus: const {200},
+    );
+    return LivePoll.fromJson(_decodeMap(resp, 'live poll'));
+  }
+
+  /// Announces a live to followers (or to everyone when [public]). The
+  /// announcement expires on its own after four hours.
+  Future<void> announceLive({
+    required String liveId,
+    required String title,
+    bool public = false,
+  }) async {
+    final followers = '$_me/followers';
+    await _postOutbox({
+      '@context': 'https://www.w3.org/ns/activitystreams',
+      'type': 'Create',
+      'actor': _me,
+      'to': public
+          ? ['https://www.w3.org/ns/activitystreams#Public']
+          : [followers],
+      if (public) 'cc': [followers],
+      'object': {
+        'type': 'Note',
+        'fedi3MediaKind': 'live',
+        'fedi3LiveId': liveId,
+        'content': title,
+      },
+    });
+  }
+
+  /// Removes the announcement of [liveId] once the live is over.
+  Future<void> retractLiveAnnouncement(String liveId,
+      {bool public = false}) async {
+    final resp = await fetchTimeline('lives', limit: 50);
+    final items = resp['items'];
+    if (items is! List) return;
+    for (final item in items.whereType<Map>()) {
+      final object = item['object'];
+      if (object is! Map || object['fedi3LiveId'] != liveId) continue;
+      final id = object['id']?.toString() ?? '';
+      if (id.isEmpty) continue;
+      final followers = '$_me/followers';
+      await deleteNote(
+        objectId: id,
+        to: public
+            ? const ['https://www.w3.org/ns/activitystreams#Public']
+            : [followers],
+        cc: public ? [followers] : null,
+      );
+    }
+  }
+
   Future<void> like({
     required String objectId,
     required String objectActor,
@@ -1771,6 +1879,98 @@ class CoreApi {
       'object': objectId,
     });
   }
+}
+
+/// Result of starting a live broadcast.
+class LiveStart {
+  const LiveStart(
+      {required this.liveId, required this.hostActor, required this.offer});
+
+  final String liveId;
+  final String hostActor;
+  final String offer;
+}
+
+/// One thing that happened during a live: a chat line, a reaction, a join or
+/// a leave.
+class LiveEvent {
+  const LiveEvent({
+    required this.id,
+    required this.kind,
+    required this.actor,
+    this.text,
+  });
+
+  factory LiveEvent.fromJson(Map<String, dynamic> json) => LiveEvent(
+        id: json['id']?.toString() ?? '',
+        kind: json['kind']?.toString() ?? '',
+        actor: json['actor']?.toString() ?? '',
+        text: json['text']?.toString(),
+      );
+
+  final String id;
+  final String kind;
+  final String actor;
+  final String? text;
+}
+
+/// State of the live this account hosts or watches.
+class LivePoll {
+  const LivePoll({
+    this.active = false,
+    this.role = '',
+    this.liveId = '',
+    this.hostActor = '',
+    this.viewers = 0,
+    this.viewerList = const [],
+    this.ended,
+    this.offer,
+    this.events = const [],
+    this.cursor = 0,
+    this.candidates = const [],
+    this.connected = false,
+  });
+
+  factory LivePoll.fromJson(Map<String, dynamic> json) {
+    List<T> list<T>(Object? raw, T? Function(Object?) map) => raw is List
+        ? raw.map(map).whereType<T>().toList(growable: false)
+        : const [];
+    return LivePoll(
+      active: json['active'] == true,
+      role: json['role']?.toString() ?? '',
+      liveId: json['live_id']?.toString() ?? '',
+      hostActor: json['host_actor']?.toString() ?? '',
+      viewers: (json['viewers'] as num?)?.toInt() ?? 0,
+      viewerList: list(json['viewer_list'], (v) => v?.toString()),
+      ended: json['ended']?.toString(),
+      offer: json['offer']?.toString(),
+      events: list(
+          json['events'],
+          (e) =>
+              e is Map ? LiveEvent.fromJson(e.cast<String, dynamic>()) : null),
+      cursor: (json['cursor'] as num?)?.toInt() ?? 0,
+      candidates: list(json['candidates'],
+          (c) => c is Map ? c.cast<String, dynamic>() : null),
+      connected: json['connected'] == true,
+    );
+  }
+
+  final bool active;
+
+  /// `host` or `viewer`.
+  final String role;
+  final String liveId;
+  final String hostActor;
+  final int viewers;
+  final List<String> viewerList;
+
+  /// Why a watched live is over: `ended`, `full`, `forbidden`, `host_lost`.
+  final String? ended;
+  final String? offer;
+  final List<LiveEvent> events;
+  final int cursor;
+  final List<Map<String, dynamic>> candidates;
+  final bool connected;
 }
 
 /// Result of starting a conference as host.

@@ -5,6 +5,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+- Fix "Could not decrypt key" on Android: keep secrets in a dedicated flutter_secure_storage namespace, migrate them from the old store, reseal from the app-private cache when the keystore fails, and delete vault entries no longer referenced (each save used to leak one).
+- QR pairing packages expire one minute after their first read instead of staying on the relay for ten minutes.
+- Readable nested threads: thin thread rails, indentation capped at 3 levels on phones and 6 on desktop, replies loaded level by level in parallel.
+- Video posters are taken a tenth into the clip and scaled to 960 px JPEG by the core and relay.
+- Feed media keep their real proportions (4:5 to 1.91:1), show the blurhash colour while loading and use alt text; images are no longer decoded twice.
+- Chat read receipts are cumulative (one per sender), and older messages load when scrolling to the top.
+- Live broadcasts, in the style of Instapub: "Go live" from the stories tray, followers-only by default, up to 20 viewers per live. The broadcaster's core forwards its camera to every viewer through the SFU in broadcast mode (viewers receive only and a new viewer renegotiates nobody). Live chat and reactions travel encrypted in the chat envelope, the chat floats over the video and fades, reactions drift up the side, the viewer count lists who is watching, and the stats button shows codec, resolution, bitrate, loss, round trip and route. Lives of followed accounts appear first in the tray with a red ring; the announcement is removed when the live ends and expires on its own after four hours.
+- Network stats panel on every video player and in calls.
+- Stories tray on top of Home with a full-screen story player; immersive reels with a like/discussion/link rail; like and boost counts beside their buttons.
 - Cut idle CPU of the core on phones from about a quarter of a core to under 5% (measured on a Xiaomi 2201123G, app idle on the timeline): reuse pooled SQLite connections instead of reopening the database (and re-reading its schema) for every query, cache sealed account-state envelopes so a linked device pulling the account page no longer triggers one RSA-2048 signature per record every five seconds, pull the full account state from a linked device at most every 30 seconds (chat still replicates on the fast cadence), cache the derived account public key, and query the public IPFS DHT on a slower cadence (no Kademlia auto-bootstrap on top of the five-minute tick; bootstrap every 30 min, provider announcement hourly, provider lookup every 15 min unless the mesh has fewer than four peers).
 - Flatpak: build libmpv without Lua. LuaJIT crashed the Flutter process with SIGSEGV as soon as a video player was created; media_kit does not use mpv scripts.
 

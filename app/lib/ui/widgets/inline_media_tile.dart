@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../l10n/l10n_ext.dart';
 import '../utils/media_url.dart';
 import '../utils/open_url.dart';
+import '../utils/blurhash_color.dart';
 import 'fedi_media_player.dart';
 
 class InlineMediaTile extends StatefulWidget {
@@ -22,7 +23,20 @@ class InlineMediaTile extends StatefulWidget {
     this.autoplay = false,
     this.muted = false,
     this.poster = false,
+    this.aspectRatio,
+    this.blurhash,
+    this.description,
   });
+
+  /// Sender-announced width / height. When set, the tile reserves its final
+  /// size before the bytes arrive, so the feed does not jump while scrolling.
+  final double? aspectRatio;
+
+  /// Blurhash of the media; its average colour fills the tile while loading.
+  final String? blurhash;
+
+  /// Alt text, read by screen readers instead of a generic label.
+  final String? description;
 
   final String url;
   final String mediaType;
@@ -46,19 +60,14 @@ class InlineMediaTile extends StatefulWidget {
 }
 
 class _InlineMediaTileState extends State<InlineMediaTile> {
-  bool _precached = false;
+  // No precacheImage here: it decoded the full-size image under a different
+  // cache key than the resized Image.network below, doubling memory and
+  // decode work for every tile.
   bool _showPlayer = false;
 
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (_precached) return;
-    final url = widget.url.trim();
-    if (url.isNotEmpty && !_isVideoOrAudio) {
-      precacheImage(NetworkImage(thumbUrl(url)), context);
-      _precached = true;
-    }
-  }
+  Color _placeholder(BuildContext context) =>
+      blurhashAverageColor(widget.blurhash) ??
+      Theme.of(context).colorScheme.surfaceContainerHighest;
 
   bool get _isVideoOrAudio => _isAudio || _isVideo;
 
@@ -151,25 +160,33 @@ class _InlineMediaTileState extends State<InlineMediaTile> {
     if (url.isEmpty) return const SizedBox.shrink();
 
     if (!_isVideoOrAudio) {
-      return ClipRRect(
+      final ratio = widget.aspectRatio;
+      final image = ClipRRect(
         borderRadius: BorderRadius.circular(widget.borderRadius),
         child: InkWell(
           onTap: widget.onOpen,
           child: Image.network(
             thumbUrl(url),
-            semanticLabel: context.l10n.semanticsMedia,
+            semanticLabel: widget.description ?? context.l10n.semanticsMedia,
             fit: BoxFit.cover,
             cacheWidth: widget.cacheWidth,
             filterQuality: FilterQuality.low,
+            frameBuilder: (context, child, frame, wasSync) {
+              if (wasSync) return child;
+              // Fade in over the placeholder colour, as the big apps do.
+              return AnimatedOpacity(
+                opacity: frame == null ? 0 : 1,
+                duration: const Duration(milliseconds: 180),
+                child: child,
+              );
+            },
             loadingBuilder: (context, child, progress) {
               if (progress == null) return child;
-              return Container(
-                color: Theme.of(context).colorScheme.surfaceContainerHighest,
-                alignment: Alignment.center,
-                child: const SizedBox(
-                    width: 26,
-                    height: 26,
-                    child: CircularProgressIndicator(strokeWidth: 2)),
+              return ColoredBox(
+                color: _placeholder(context),
+                child: ratio == null
+                    ? const SizedBox(height: 180, width: double.infinity)
+                    : const SizedBox.expand(),
               );
             },
             errorBuilder: (_, __, ___) {
@@ -198,13 +215,19 @@ class _InlineMediaTileState extends State<InlineMediaTile> {
           ),
         ),
       );
+      if (ratio == null) return image;
+      // Keep extreme shapes readable: very tall images are cropped to 4:5 and
+      // panoramas to 1.91:1, like the big photo apps do.
+      return AspectRatio(aspectRatio: ratio.clamp(0.8, 1.91), child: image);
     }
 
     final isAudio = _isAudio;
     return ClipRRect(
       borderRadius: BorderRadius.circular(widget.borderRadius),
       child: AspectRatio(
-        aspectRatio: 16 / 9,
+        // Vertical clips keep a 4:5 frame instead of a squashed 16:9 strip.
+        aspectRatio:
+            isAudio ? 16 / 9 : (widget.aspectRatio ?? 16 / 9).clamp(0.8, 1.91),
         child: Stack(
           fit: StackFit.expand,
           children: [
@@ -251,7 +274,7 @@ class _InlineMediaTileState extends State<InlineMediaTile> {
               child: Padding(
                 padding: const EdgeInsets.all(6),
                 child: IconButton(
-                  tooltip: 'Open',
+                  tooltip: context.l10n.chatOpen,
                   onPressed: widget.onOpen,
                   icon: const Icon(Icons.open_in_full, color: Colors.white),
                 ),
@@ -262,7 +285,7 @@ class _InlineMediaTileState extends State<InlineMediaTile> {
               child: Padding(
                 padding: const EdgeInsets.all(6),
                 child: IconButton(
-                  tooltip: 'Open in browser',
+                  tooltip: context.l10n.mediaOpenInBrowser,
                   onPressed: () => openUrlExternal(url),
                   icon: const Icon(Icons.open_in_new, color: Colors.white),
                 ),

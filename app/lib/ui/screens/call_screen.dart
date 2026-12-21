@@ -24,6 +24,7 @@ import '../../services/relay_capabilities.dart';
 import '../../services/screen_share_service.dart';
 import '../../state/app_state.dart';
 import '../theme/ui_tokens.dart';
+import '../widgets/live/media_stats.dart';
 
 /// WebRTC audio/video: ICE tries direct paths and configured TURN operators.
 /// Chat carries encrypted signaling; group calls use a mesh of peer connections.
@@ -104,6 +105,9 @@ class _CallScreenState extends State<CallScreen> {
   StreamSubscription<CoreEvent>? _streamSub;
   Timer? _durationTimer;
   Timer? _mediaStatsTimer;
+  bool _statsVisible = false;
+  final WebRtcStatsCollector _statsCollector =
+      WebRtcStatsCollector(sending: false);
   bool _collectingMediaStats = false;
   DateTime? _startedAt;
   bool _fetching = false;
@@ -1642,6 +1646,12 @@ class _CallScreenState extends State<CallScreen> {
         ),
         actions: [
           IconButton(
+            tooltip: context.l10n.statsTitle,
+            isSelected: _statsVisible,
+            onPressed: () => setState(() => _statsVisible = !_statsVisible),
+            icon: const Icon(Icons.query_stats_rounded),
+          ),
+          IconButton(
             tooltip: context.l10n.callEnd,
             onPressed: _end,
             icon: const Icon(Icons.call_end_rounded),
@@ -1650,6 +1660,18 @@ class _CallScreenState extends State<CallScreen> {
       ),
       body: Column(
         children: [
+          if (_statsVisible)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                // Same panel as the video player and the live: what this
+                // device receives, the route (direct, NAT or TURN) and RTT.
+                child: MediaStatsPanel(
+                  read: () => _statsCollector.collect(_pcs.values.toList()),
+                ),
+              ),
+            ),
           if (_error != null)
             Padding(
               padding: const EdgeInsets.all(12),

@@ -105,6 +105,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
   String? _sendFingerprint;
   bool _sending = false;
   Map<String, _StatusSummary> _statusMap = const {};
+  bool _olderRequested = false;
   final Set<String> _seenMessageIds = <String>{};
   Map<String, List<_ReactionItem>> _reactions = const {};
   ChatMessageItem? _replyTo;
@@ -888,7 +889,22 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
                 !_seenMessageIds.contains(m.messageId))
             .toList();
         if (pendingSeen.isNotEmpty) {
-          await Future.wait(pendingSeen.map((m) async {
+          // A receipt costs a signed, encrypted envelope per recipient device.
+          // Receipts are cumulative (see _seenCutoffMs), so only the newest
+          // unseen message of each sender needs one; opening a chat with 60
+          // unread messages used to send 60 receipts to every member.
+          final newestBySender = <String, ChatMessageItem>{};
+          for (final m in pendingSeen) {
+            final best = newestBySender[m.senderActor];
+            if (best == null || m.createdAtMs > best.createdAtMs) {
+              newestBySender[m.senderActor] = m;
+            }
+          }
+          final receipts = newestBySender.values.toSet();
+          for (final m in pendingSeen) {
+            if (!receipts.contains(m)) _seenMessageIds.add(m.messageId);
+          }
+          await Future.wait(receipts.map((m) async {
             _seenMessageIds.add(m.messageId);
             try {
               await api.markChatSeen(
@@ -944,6 +960,21 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
       if (!widget.appState.isRunning) return;
       _loadMessages(reset: true);
     });
+  }
+
+  /// Newest own message that every recipient has seen. Receipts are
+  /// cumulative: reading a message means having read everything before it.
+  int _seenCutoffMs(String selfActor) {
+    if (_recipients.isEmpty) return 0;
+    var cutoff = 0;
+    for (final m in _messages) {
+      if (m.senderActor != selfActor || m.createdAtMs <= cutoff) continue;
+      final summary = _statusMap[m.messageId];
+      if (summary != null && summary.seen >= _recipients.length) {
+        cutoff = m.createdAtMs;
+      }
+    }
+    return cutoff;
   }
 
   Future<void> _loadStatuses(List<String> messageIds) async {
@@ -2143,11 +2174,25 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
     if (visible.isEmpty && query.isNotEmpty && !_searching) {
       return Center(child: Text(context.l10n.chatSearchNoResults));
     }
+    final seenCutoffMs = _seenCutoffMs(selfActor);
     return ListView.builder(
       reverse: true,
       itemCount: visible.length + (_next != null && query.isEmpty ? 1 : 0),
       itemBuilder: (context, index) {
         if (index >= visible.length) {
+          // Scrolling up to the oldest loaded message fetches the next page,
+          // like every messenger; the button stays as a manual retry.
+          if (!_loading && !_olderRequested && _error == null) {
+            _olderRequested = true;
+            WidgetsBinding.instance.addPostFrameCallback((_) async {
+              if (!mounted) return;
+              try {
+                await _loadMessages(reset: false);
+              } finally {
+                _olderRequested = false;
+              }
+            });
+          }
           return Padding(
             padding: const EdgeInsets.all(12),
             child: Center(
@@ -2175,9 +2220,10 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
             : null;
         final when = DateTime.fromMillisecondsSinceEpoch(message.createdAtMs);
         final summary = isSelf ? _statusMap[message.messageId] : null;
-        final allSeen = summary != null &&
-            _recipients.isNotEmpty &&
-            summary.seen >= _recipients.length;
+        final allSeen = (summary != null &&
+                _recipients.isNotEmpty &&
+                summary.seen >= _recipients.length) ||
+            (isSelf && message.createdAtMs <= seenCutoffMs);
         final align =
             isSelf ? CrossAxisAlignment.end : CrossAxisAlignment.start;
         final radius = BorderRadius.only(

@@ -35,10 +35,35 @@ class NoteEmoji {
 }
 
 class NoteAttachment {
-  NoteAttachment({required this.url, required this.mediaType});
+  NoteAttachment({
+    required this.url,
+    required this.mediaType,
+    this.width,
+    this.height,
+    this.blurhash,
+    this.description,
+  });
 
   final String url;
   final String mediaType;
+
+  /// Pixel size announced by the sender (ActivityPub `width`/`height`).
+  final int? width;
+  final int? height;
+
+  /// Compact placeholder (`blurhash`), used for its average colour while
+  /// the image loads.
+  final String? blurhash;
+
+  /// Alt text (ActivityPub `name`).
+  final String? description;
+
+  /// Width / height when both are known and positive.
+  double? get aspectRatio {
+    final w = width, h = height;
+    if (w == null || h == null || w <= 0 || h <= 0) return null;
+    return w / h;
+  }
 
   static List<NoteAttachment> parseList(dynamic raw) {
     final items = raw is List
@@ -67,7 +92,26 @@ class NoteAttachment {
         }
       }
       final mt = (m['mediaType'] as String?)?.trim() ?? '';
-      if (url.isNotEmpty) out.add(NoteAttachment(url: url, mediaType: mt));
+      int? dim(Object? v) => v is num
+          ? v.toInt()
+          : v is String
+              ? int.tryParse(v)
+              : null;
+      String? text(Object? v) {
+        final t = v is String ? v.trim() : '';
+        return t.isEmpty ? null : t;
+      }
+
+      if (url.isNotEmpty) {
+        out.add(NoteAttachment(
+          url: url,
+          mediaType: mt,
+          width: dim(m['width']),
+          height: dim(m['height']),
+          blurhash: text(m['blurhash']),
+          description: text(m['name']),
+        ));
+      }
     }
     return out;
   }

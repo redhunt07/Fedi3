@@ -64,6 +64,7 @@ class _NoteDetailScreenState extends State<NoteDetailScreen> {
     try {
       final api = CoreApi(config: widget.appState.config!);
       _addNote(current);
+      var top = current;
       var cur = current.inReplyTo.trim();
       for (var i = 0; i < 10; i++) {
         if (cur.isEmpty) break;
@@ -73,35 +74,51 @@ class _NoteDetailScreenState extends State<NoteDetailScreen> {
         final note = Note.tryParse(obj);
         if (note == null) break;
         _addNote(note);
+        top = note;
         cur = note.inReplyTo.trim();
       }
 
-      _rootId = _notes.values
-          .where((n) => n.inReplyTo.trim().isEmpty)
-          .map((n) => n.id)
-          .firstWhere((_) => true, orElse: () => current.id);
+      // The highest ancestor we could resolve is the visible root, even when
+      // the real root is further up (more than ten levels or unreachable).
+      _rootId = top.id;
 
-      final queue = <String>[_rootId!];
+      // Breadth-first, one level at a time with a few requests in flight:
+      // a reply tree of 50 notes used to cost 50 sequential round trips.
       final seen = <String>{_rootId!};
+      var frontier = <String>[_rootId!];
       const maxNodes = 200;
-
-      while (queue.isNotEmpty && _notes.length < maxNodes) {
-        final id = queue.removeAt(0);
-        final resp = await api.fetchNoteReplies(id, limit: 50);
-        final items = (resp['items'] as List<dynamic>? ?? const [])
-            .whereType<Map>()
-            .map((m) => m.cast<String, dynamic>())
-            .toList();
-        for (final a in items) {
-          final note = _noteFromActivity(a);
-          if (note == null) continue;
-          _addNote(note);
-          final nid = note.id;
-          if (nid.isEmpty || seen.contains(nid)) continue;
-          seen.add(nid);
-          queue.add(nid);
+      const parallel = 6;
+      while (frontier.isNotEmpty && _notes.length < maxNodes) {
+        final next = <String>[];
+        for (var i = 0; i < frontier.length; i += parallel) {
+          final batch = frontier.skip(i).take(parallel);
+          final pages = await Future.wait(batch.map((id) async {
+            try {
+              return await api.fetchNoteReplies(id, limit: 50);
+            } catch (_) {
+              return const <String, dynamic>{};
+            }
+          }));
+          for (final resp in pages) {
+            final items = (resp['items'] as List<dynamic>? ?? const [])
+                .whereType<Map>()
+                .map((m) => m.cast<String, dynamic>());
+            for (final a in items) {
+              final note = _noteFromActivity(a);
+              if (note == null) continue;
+              final nid = note.id.trim();
+              if (nid.isEmpty || seen.contains(nid)) continue;
+              _addNote(note);
+              seen.add(nid);
+              next.add(nid);
+              if (_notes.length >= maxNodes) break;
+            }
+          }
           if (_notes.length >= maxNodes) break;
+          // Show what arrived so far instead of a spinner for the whole tree.
+          if (mounted) setState(_rebuildChildren);
         }
+        frontier = next;
       }
 
       _rebuildChildren();
@@ -168,7 +185,7 @@ class _NoteDetailScreenState extends State<NoteDetailScreen> {
                 depth: entry.depth,
                 isRoot: entry.note.id == rootId,
                 isCurrent: entry.note.id == _currentId,
-                hasChildren: _children[entry.note.id]?.isNotEmpty == true,
+                replyCount: _children[entry.note.id]?.length ?? 0,
                 collapsed: _collapsed.contains(entry.note.id),
                 onToggleCollapse: () {
                   setState(() {
@@ -276,7 +293,7 @@ class _ThreadNodeRow extends StatelessWidget {
     required this.depth,
     required this.isRoot,
     required this.isCurrent,
-    required this.hasChildren,
+    required this.replyCount,
     required this.collapsed,
     required this.onToggleCollapse,
     required this.onJumpToParent,
@@ -287,63 +304,105 @@ class _ThreadNodeRow extends StatelessWidget {
   final int depth;
   final bool isRoot;
   final bool isCurrent;
-  final bool hasChildren;
+  final int replyCount;
   final bool collapsed;
   final VoidCallback onToggleCollapse;
   final VoidCallback onJumpToParent;
 
   @override
   Widget build(BuildContext context) {
-    final pad = (depth * 16).toDouble();
-    return Padding(
-      padding: EdgeInsets.only(left: pad),
-      child: Card(
-        color:
-            isRoot ? Theme.of(context).colorScheme.primary.withAlpha(20) : null,
-        child: Column(
-          children: [
-            Row(
-              children: [
-                if (hasChildren)
-                  IconButton(
-                    tooltip: collapsed ? 'Expand' : 'Collapse',
-                    onPressed: onToggleCollapse,
-                    icon: Icon(
-                        collapsed ? Icons.chevron_right : Icons.expand_more),
-                  )
-                else
-                  const SizedBox(width: 40),
-                if (note.inReplyTo.isNotEmpty)
-                  IconButton(
-                    tooltip: 'Jump to parent',
-                    onPressed: onJumpToParent,
-                    icon: const Icon(Icons.keyboard_arrow_up),
-                  )
-                else
-                  const SizedBox(width: 40),
-                Expanded(
-                  child: NoteCard(
-                    appState: appState,
-                    item: TimelineItem(
-                      activityId: note.id,
-                      activityType: 'Create',
-                      actor: note.attributedTo,
-                      note: note,
-                      boostedBy: '',
-                      inReplyToPreview: null,
-                      quotePreview: null,
-                    ),
-                    elevated: isCurrent,
-                    showRawFallback: false,
-                    autoExpandThread: false,
-                    autoExpandReplies: false,
-                  ),
-                ),
-              ],
+    final scheme = Theme.of(context).colorScheme;
+    final narrow = MediaQuery.sizeOf(context).width < 600;
+    // Indentation stops growing past a few levels so deep replies keep a
+    // readable width on phones; the "In reply to" link keeps the relation.
+    final maxRails = narrow ? 3 : 6;
+    final rails = depth.clamp(0, maxRails);
+    final flattened = depth > maxRails;
+
+    Widget body = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (flattened)
+          Padding(
+            padding: const EdgeInsets.only(left: 8, top: 4),
+            child: TextButton.icon(
+              style: TextButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+              ),
+              onPressed: onJumpToParent,
+              icon: const Icon(Icons.subdirectory_arrow_right, size: 16),
+              label: Text(context.l10n.noteThreadUp),
             ),
-          ],
+          ),
+        NoteCard(
+          appState: appState,
+          item: TimelineItem(
+            activityId: note.id,
+            activityType: 'Create',
+            actor: note.attributedTo,
+            note: note,
+            boostedBy: '',
+            inReplyToPreview: null,
+            quotePreview: null,
+          ),
+          elevated: isCurrent,
+          showRawFallback: false,
+          autoExpandThread: false,
+          autoExpandReplies: false,
         ),
-      ),
+        if (replyCount > 0)
+          Padding(
+            padding: const EdgeInsets.only(left: 8, bottom: 4),
+            child: TextButton.icon(
+              style: TextButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+              ),
+              onPressed: onToggleCollapse,
+              icon: Icon(
+                collapsed ? Icons.expand_more : Icons.expand_less,
+                size: 18,
+              ),
+              label: Text(
+                '${collapsed ? context.l10n.noteShowReplies : context.l10n.noteHideReplies} ($replyCount)',
+              ),
+            ),
+          ),
+      ],
+    );
+    if (isCurrent || isRoot) {
+      body = DecoratedBox(
+        decoration: BoxDecoration(
+          color: scheme.primary.withAlpha(isCurrent ? 18 : 10),
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: body,
+      );
+    }
+    // Thread rails: one thin line per level, drawn as a left border so it
+    // stretches with the content.
+    for (var level = rails; level >= 1; level--) {
+      final innermost = level == rails;
+      body = Container(
+        margin: const EdgeInsets.only(left: 10),
+        padding: const EdgeInsets.only(left: 8),
+        decoration: BoxDecoration(
+          border: Border(
+            left: BorderSide(
+              color: innermost
+                  ? scheme.primary.withAlpha(110)
+                  : scheme.outlineVariant.withAlpha(140),
+              width: 2,
+            ),
+          ),
+        ),
+        child: body,
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: body,
     );
   }
 }

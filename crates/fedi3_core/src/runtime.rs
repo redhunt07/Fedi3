@@ -991,17 +991,23 @@ fn run_core(
             ap_cfg.public_base_url.trim_end_matches('/'),
             ap_cfg.username
         );
+        let sfu_cfg = crate::sfu::SfuConfig {
+            ice_servers: conference_ice,
+            bind_addrs: vec!["0.0.0.0:0".to_string()],
+        };
+        let live = Arc::new(crate::live::LiveManager::new(
+            conference_actor.clone(),
+            sfu_cfg.clone(),
+        ));
         let conference = Arc::new(crate::conference::ConferenceManager::new(
             conference_actor,
-            crate::sfu::SfuConfig {
-                ice_servers: conference_ice,
-                bind_addrs: vec!["0.0.0.0:0".to_string()],
-            },
+            sfu_cfg,
             conference_p2p_cfg.conference_enable.unwrap_or(false),
         ));
 
         let state = ApState {
             conference,
+            live,
             max_body_bytes,
             cfg: {
                 let mut c = ap_cfg;
