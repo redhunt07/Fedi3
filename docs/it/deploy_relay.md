@@ -229,3 +229,6 @@ I veri errori di autenticazione restano tali: il relay non riscrive firme o date
 Categorie sicure distinguono i 401 relativi a digest, date e firme senza registrare
 il corpo delle risposte. Per recuperare le chat cifrate serve il core corretto:
 aggiornare il relay non cambia il software già installato sui dispositivi.
+
+Le richieste successive del client usano l’attesa già sensibile al risparmio
+energetico: almeno 60 secondi in background e 120 in doze; la prima resta immediata.

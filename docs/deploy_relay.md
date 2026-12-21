@@ -227,3 +227,6 @@ failures remain failures; the relay never rewrites dates or signatures to clear 
 Safe error categories distinguish digest, date and signature-related 401 without
 storing raw response bodies. This protocol needs the corrected core for encrypted
 chat recovery; a relay update cannot change software already installed on devices.
+
+Subsequent client pulls use the existing power-aware wait: at least 60 seconds
+in background and 120 seconds in doze, while the initial request stays immediate.
