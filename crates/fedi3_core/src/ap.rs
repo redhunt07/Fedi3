@@ -12348,7 +12348,9 @@ async fn current_conference_thread(state: &ApState) -> String {
 /// nothing is copied to the account's other clients.
 pub async fn send_live_signals(state: &ApState, outbound: Vec<crate::live::LiveOutbound>) {
     let self_actor = local_actor(state);
-    for signal in outbound {
+    // Side by side: one unreachable viewer must not delay the others.
+    let self_actor = self_actor.as_str();
+    let sends = outbound.into_iter().map(|signal| async move {
         let mut pair = vec![
             self_actor.trim_end_matches('/').to_string(),
             signal.to_actor.trim_end_matches('/').to_string(),
@@ -12379,7 +12381,8 @@ pub async fn send_live_signals(state: &ApState, outbound: Vec<crate::live::LiveO
         if let Err(e) = send_ephemeral_chat_payload(state, &thread_id, &signal, &payload).await {
             debug!(to=%signal.to_actor, action=%signal.wire.action, error=%e, "live signal not delivered");
         }
-    }
+    });
+    futures_util::future::join_all(sends).await;
 }
 
 /// Sends one envelope to the device taking part in the live. Until that
