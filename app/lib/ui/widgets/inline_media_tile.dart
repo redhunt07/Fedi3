@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/l10n_ext.dart';
@@ -124,6 +125,39 @@ class _InlineMediaTileState extends State<InlineMediaTile> {
         _hasExtension(widget.name, _videoExtensions);
   }
 
+  /// Poster for a video without a server thumbnail.
+  ///
+  /// On phones a full media player per timeline tile (opened only to decode
+  /// one frame) costs memory, decoder time and battery while scrolling, so a
+  /// lightweight placeholder is shown until the user taps play. Desktop keeps
+  /// the decoded first frame.
+  Widget _posterFallback(String url) {
+    final mobile = defaultTargetPlatform == TargetPlatform.android ||
+        defaultTargetPlatform == TargetPlatform.iOS;
+    if (!mobile) {
+      return FediMediaPlayer(
+        url: url,
+        autoplay: false,
+        fit: BoxFit.cover,
+        showControls: false,
+        muted: true,
+        posterUrl: thumbUrl(url),
+      );
+    }
+    return const DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFF1C1F28), Color(0xFF0B0C11)],
+        ),
+      ),
+      child: Center(
+        child: Icon(Icons.movie_outlined, color: Colors.white38, size: 40),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final url = widget.url.trim();
@@ -206,23 +240,10 @@ class _InlineMediaTileState extends State<InlineMediaTile> {
                       Image.network(
                         thumbUrl(url),
                         fit: BoxFit.cover,
-                        errorBuilder: (_, __, ___) => FediMediaPlayer(
-                          url: url,
-                          autoplay: false,
-                          fit: BoxFit.cover,
-                          showControls: false,
-                          muted: true,
-                          posterUrl: thumbUrl(url),
-                        ),
+                        errorBuilder: (_, __, ___) => _posterFallback(url),
                       )
                     else
-                      FediMediaPlayer(
-                        url: url,
-                        autoplay: false,
-                        fit: BoxFit.cover,
-                        showControls: false,
-                        muted: true,
-                      ),
+                      _posterFallback(url),
                   InkWell(
                     onTap: () => setState(() => _showPlayer = true),
                     child: Container(

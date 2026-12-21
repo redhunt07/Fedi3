@@ -313,7 +313,10 @@ class MisskeyTheme {
         backgroundColor: scheme.error,
         textColor: Colors.white,
         textStyle: const TextStyle(
-            fontSize: 10, fontWeight: FontWeight.w700, height: 1.1),
+            fontFamily: UiTokens.fontFamily,
+            fontSize: 10,
+            fontWeight: FontWeight.w700,
+            height: 1.1),
       ),
       snackBarTheme: SnackBarThemeData(
         backgroundColor: scheme.inverseSurface,

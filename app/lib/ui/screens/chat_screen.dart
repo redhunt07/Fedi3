@@ -4,6 +4,7 @@
  */
 
 import 'dart:async';
+import 'dart:math' as math;
 import '../utils/visible_polling.dart';
 import '../../services/app_activity.dart';
 
@@ -422,8 +423,10 @@ class _ChatScreenState extends State<ChatScreen> with VisiblePolling {
       }
     }
     final all = [...pinned, ...rest];
+    final hPad = math.max(
+        4.0, (MediaQuery.sizeOf(context).width - UiTokens.contentMaxWidth) / 2);
     return ListView.builder(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
+      padding: EdgeInsets.fromLTRB(hPad, 8, hPad, 96),
       itemCount: all.length + (_next != null ? 1 : 0),
       itemBuilder: (context, index) {
         if (index >= all.length) {
@@ -461,162 +464,132 @@ class _ChatScreenState extends State<ChatScreen> with VisiblePolling {
             widget.appState.prefs.chatThreadSeenMs[thread.threadId] ?? 0;
         final isUnread = thread.lastMessageMs != null && ts > seenMs;
         final isPinned = pinnedIds.contains(thread.threadId);
-        return Padding(
-          padding: const EdgeInsets.only(bottom: 10),
-          child: GlassPanel(
-            padding: const EdgeInsets.all(14),
+        final scheme = Theme.of(context).colorScheme;
+        final wide =
+            MediaQuery.sizeOf(context).width >= UiTokens.desktopBreakpoint;
+        Future<void> open() async {
+          await _markThreadSeen(thread, ts);
+          if (!context.mounted) return;
+          await Navigator.of(context).push(
+            MaterialPageRoute(
+              builder: (_) => ChatThreadScreen(
+                appState: widget.appState,
+                threadId: thread.threadId,
+                title: name,
+                isGroup: thread.kind == 'group',
+              ),
+            ),
+          );
+          if (mounted) {
+            await _loadThreads(reset: true);
+          }
+        }
+
+        // Messenger-style row: big avatar, name and time on the first line,
+        // one line of preview, an unread marker people spot at a glance.
+        return Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(UiTokens.radiusCardSm),
+            onTap: open,
             onLongPress: () => _showThreadMenu(thread, isPinned),
-            onTap: () async {
-              await _markThreadSeen(thread, ts);
-              if (!context.mounted) return;
-              await Navigator.of(context).push(
-                MaterialPageRoute(
-                  builder: (_) => ChatThreadScreen(
-                    appState: widget.appState,
-                    threadId: thread.threadId,
-                    title: name,
-                    isGroup: thread.kind == 'group',
-                  ),
-                ),
-              );
-              if (mounted) {
-                await _loadThreads(reset: true);
-              }
-            },
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (thread.kind == 'dm')
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              child: Row(
+                children: [
                   _ChatListAvatar(
-                    imageUrl: peerProfile?.iconUrl ?? '',
+                    imageUrl:
+                        thread.kind == 'dm' ? (peerProfile?.iconUrl ?? '') : '',
                     fallbackLabel: name,
-                  )
-                else
-                  Container(
-                    width: 46,
-                    height: 46,
-                    decoration: const BoxDecoration(
-                      shape: BoxShape.circle,
-                      gradient: LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: [
-                          Color(UiTokens.brandViolet),
-                          Color(UiTokens.brandCyan),
-                        ],
-                      ),
-                    ),
-                    alignment: Alignment.center,
-                    child: Text(
-                      name.characters.first.toUpperCase(),
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w800,
-                        fontSize: 18,
-                      ),
-                    ),
+                    group: thread.kind == 'group',
                   ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          if (isPinned) ...[
-                            const Icon(Icons.push_pin_rounded, size: 14),
-                            const SizedBox(width: 5),
-                          ],
-                          Expanded(
-                            child: Text(
-                              name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style:
-                                  const TextStyle(fontWeight: FontWeight.w800),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Text(
-                            formatTimeAgo(context, when),
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: Theme.of(context)
-                                  .colorScheme
-                                  .onSurfaceVariant,
-                            ),
-                          ),
-                          IconButton(
-                            tooltip: context.l10n.chatMoreActions,
-                            onPressed: () => _showThreadMenu(thread, isPinned),
-                            visualDensity: VisualDensity.compact,
-                            padding: EdgeInsets.zero,
-                            constraints: const BoxConstraints(
-                              minWidth: 28,
-                              minHeight: 28,
-                            ),
-                            icon: Icon(
-                              Icons.more_horiz_rounded,
-                              size: 18,
-                              color: Theme.of(context)
-                                  .colorScheme
-                                  .onSurfaceVariant,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 4),
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                            child: Text(
-                              preview,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 12.5,
-                                height: 1.35,
-                                color: isUnread
-                                    ? Theme.of(context).colorScheme.onSurface
-                                    : Theme.of(context)
-                                        .colorScheme
-                                        .onSurfaceVariant,
-                                fontWeight: isUnread
-                                    ? FontWeight.w600
-                                    : FontWeight.w400,
-                              ),
-                            ),
-                          ),
-                          if (isUnread)
-                            Padding(
-                              padding: const EdgeInsets.only(left: 8, top: 4),
-                              child: Container(
-                                width: 9,
-                                height: 9,
-                                decoration: const BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  gradient: LinearGradient(
-                                    colors: [
-                                      Color(UiTokens.brandViolet),
-                                      Color(UiTokens.brandCyan),
-                                    ],
-                                  ),
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: Color(0x667C6CF6),
-                                      blurRadius: 8,
-                                    ),
-                                  ],
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            if (isPinned) ...[
+                              Icon(Icons.push_pin_rounded,
+                                  size: 14, color: scheme.onSurfaceVariant),
+                              const SizedBox(width: 5),
+                            ],
+                            Expanded(
+                              child: Text(
+                                name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 16,
+                                  letterSpacing: -0.2,
+                                  fontWeight: isUnread
+                                      ? FontWeight.w700
+                                      : FontWeight.w600,
                                 ),
                               ),
                             ),
-                        ],
-                      ),
-                    ],
+                            const SizedBox(width: 8),
+                            Text(
+                              formatTimeAgo(context, when),
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: isUnread
+                                    ? FontWeight.w600
+                                    : FontWeight.w400,
+                                color: isUnread
+                                    ? scheme.primary
+                                    : scheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 3),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                preview,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  height: 1.35,
+                                  color: isUnread
+                                      ? scheme.onSurface
+                                      : scheme.onSurfaceVariant,
+                                  fontWeight: isUnread
+                                      ? FontWeight.w500
+                                      : FontWeight.w400,
+                                ),
+                              ),
+                            ),
+                            if (isUnread)
+                              Container(
+                                margin: const EdgeInsets.only(left: 8),
+                                width: 10,
+                                height: 10,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: scheme.primary,
+                                ),
+                              ),
+                            if (wide)
+                              IconButton(
+                                tooltip: context.l10n.chatMoreActions,
+                                onPressed: () =>
+                                    _showThreadMenu(thread, isPinned),
+                                visualDensity: VisualDensity.compact,
+                                icon: const Icon(Icons.more_horiz_rounded,
+                                    size: 18),
+                              ),
+                          ],
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         );
@@ -737,10 +710,24 @@ class _ChatListAvatar extends StatelessWidget {
   const _ChatListAvatar({
     required this.imageUrl,
     required this.fallbackLabel,
+    this.group = false,
   });
 
   final String imageUrl;
   final String fallbackLabel;
+  final bool group;
+
+  static const double _size = 52;
+
+  /// Stable, pleasant colour per conversation so the list is easy to scan.
+  static const _palettes = <List<Color>>[
+    [Color(0xFF7C6CF6), Color(0xFF22D3EE)],
+    [Color(0xFFF472B6), Color(0xFFFB923C)],
+    [Color(0xFF34D399), Color(0xFF22D3EE)],
+    [Color(0xFFF59E0B), Color(0xFFEF4444)],
+    [Color(0xFF60A5FA), Color(0xFF818CF8)],
+    [Color(0xFFA78BFA), Color(0xFFF472B6)],
+  ];
 
   @override
   Widget build(BuildContext context) {
@@ -751,10 +738,10 @@ class _ChatListAvatar extends StatelessWidget {
     return ClipOval(
       child: Image.network(
         url,
-        width: 46,
-        height: 46,
+        width: _size,
+        height: _size,
         fit: BoxFit.cover,
-        cacheWidth: (46 * dpr).round(),
+        cacheWidth: (_size * dpr).round(),
         filterQuality: FilterQuality.low,
         errorBuilder: (_, __, ___) => fallback,
       ),
@@ -764,29 +751,30 @@ class _ChatListAvatar extends StatelessWidget {
   Widget _fallbackAvatar() {
     final label = fallbackLabel.trim();
     final initial = label.isEmpty ? '?' : label.characters.first.toUpperCase();
+    final colors = _palettes[
+        label.codeUnits.fold<int>(0, (a, b) => a + b) % _palettes.length];
     return Container(
-      width: 46,
-      height: 46,
-      decoration: const BoxDecoration(
+      width: _size,
+      height: _size,
+      decoration: BoxDecoration(
         shape: BoxShape.circle,
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [
-            Color(UiTokens.brandViolet),
-            Color(UiTokens.brandCyan),
-          ],
+          colors: colors,
         ),
       ),
       alignment: Alignment.center,
-      child: Text(
-        initial,
-        style: const TextStyle(
-          color: Colors.white,
-          fontWeight: FontWeight.w800,
-          fontSize: 18,
-        ),
-      ),
+      child: group
+          ? const Icon(Icons.group_rounded, color: Colors.white, size: 24)
+          : Text(
+              initial,
+              style: const TextStyle(
+                color: Colors.white,
+                fontWeight: FontWeight.w700,
+                fontSize: 20,
+              ),
+            ),
     );
   }
 }
