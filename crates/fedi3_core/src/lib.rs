@@ -42,6 +42,7 @@ pub mod conference;
 pub mod crypto_envelope;
 pub mod delivery;
 pub mod delivery_queue;
+pub mod device_activity;
 pub mod device_sync;
 pub mod ffi;
 pub mod http_retry;

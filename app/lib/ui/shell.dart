@@ -82,6 +82,7 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
   int _lastCallSignalId = 0;
   bool _pollingCalls = false;
   String? _incomingCallId;
+  String? _incomingCallFrom;
   Timer? _incomingCallTimer;
   bool _callPromptOpen = false;
   bool _callAnsweredElsewhere = false;
@@ -454,10 +455,7 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
   }
 
   Future<void> _pollIncomingCall() async {
-    if (!mounted ||
-        !widget.appState.isRunning ||
-        _callPromptOpen ||
-        _pollingCalls) {
+    if (!mounted || !widget.appState.isRunning || _pollingCalls) {
       return;
     }
     // Calls for other chats must still ring while a pushed route is visible.
@@ -473,21 +471,11 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
     try {
       final signals = await api.fetchGlobalChatCallSignals(
           afterId: _lastCallSignalId, afterMs: _lastCallSignalMs, limit: 200);
-      final ended = signals
-          .where((s) =>
-              s.action == 'leave' ||
-              s.action == 'reject' ||
-              s.action == 'decline')
-          .map((s) => s.callId)
-          .toSet();
+      final ended = signals.where(endsCall).map((s) => s.callId).toSet();
       // A call answered on another client of the same account is owned there:
       // stop ringing here and never send a busy decline.
       final accepted = signals
           .where((s) => s.action == 'accept')
-          .map((s) => s.callId)
-          .toSet();
-      final answeredByThisAccount = signals
-          .where((s) => s.action == 'accept' && s.fromActor == self)
           .map((s) => s.callId)
           .toSet();
       // Advance in ID order: two events in the same millisecond are distinct.
@@ -498,16 +486,24 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
         }
       }
       // Close a prompt that is already open when the caller hangs up or when
-      // another linked client answers.
-      if (_callPromptOpen &&
-          _incomingCallId != null &&
-          (ended.contains(_incomingCallId) ||
-              answeredByThisAccount.contains(_incomingCallId)) &&
-          mounted) {
-        if (answeredByThisAccount.contains(_incomingCallId)) {
+      // another linked client answers or declines.
+      if (_callPromptOpen) {
+        if (mounted &&
+            signals.any((s) => stopsRinging(s,
+                callId: _incomingCallId,
+                caller: _incomingCallFrom,
+                self: self))) {
           _callAnsweredElsewhere = true;
+          Navigator.of(context, rootNavigator: true).pop(false);
         }
-        Navigator.of(context, rootNavigator: true).pop(false);
+        return;
+      }
+      final pending = _pendingCallSignal;
+      if (pending != null &&
+          signals.any((s) => stopsRinging(s,
+              callId: pending.callId, caller: pending.fromActor, self: self))) {
+        _pendingCallSignal = null;
+        unawaited(NotificationService.cancelCallNotification());
       }
       // Several calls can be ringing at once (a group where members invite each
       // other); the newest one wins, otherwise a stale invite steals the prompt.
@@ -545,11 +541,13 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
           ));
           return;
         }
-        await _showGlobalIncomingCall(
+        // Not awaited: polling goes on while the prompt rings, or it would
+        // never learn that the call was answered on another device.
+        unawaited(_showGlobalIncomingCall(
             threadId: signal.threadId,
             title: title,
             media: media,
-            signal: signal);
+            signal: signal));
         return;
       }
     } catch (_) {
@@ -570,6 +568,8 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
     }
     _callPromptOpen = true;
     _callAnsweredElsewhere = false;
+    _incomingCallId = signal.callId;
+    _incomingCallFrom = signal.fromActor;
     // Loop the dedicated ringtone while the incoming-call prompt is open.
     unawaited(SoundService.playCallLoop());
     _incomingCallTimer?.cancel();
@@ -632,7 +632,7 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
     _callAnsweredElsewhere = false;
     if (accepted != true) {
       _incomingCallId = null;
-      // The call was answered on another linked client: no busy decline.
+      // The caller left or another linked client replied: nothing to decline.
       if (!answeredElsewhere) {
         try {
           await CoreApi(config: widget.appState.config!).sendChatCallSignal(

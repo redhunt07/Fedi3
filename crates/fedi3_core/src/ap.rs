@@ -80,6 +80,8 @@ pub struct ProfileField {
 
 #[derive(Clone)]
 pub struct ApState {
+    /// What the account is doing on this and on its other devices.
+    pub devices: Arc<crate::device_activity::DeviceActivities>,
     pub cfg: ApConfig,
     pub private_key_pem: String,
     pub key_resolver: Arc<KeyResolver>,
@@ -668,6 +670,8 @@ async fn route_request(state: &ApState, req: Request<Body>) -> Response<Body> {
         ("POST", "/_fedi3/conference/answer") => conference_answer_post(state, req).await,
         ("POST", "/_fedi3/conference/candidate") => conference_candidate_post(state, req).await,
         ("POST", "/_fedi3/conference/leave") => conference_leave_post(state, req).await,
+        ("GET", "/_fedi3/devices/activity") => device_activity_get(state, req).await,
+        ("POST", "/_fedi3/devices/activity") => device_activity_post(state, req).await,
         ("POST", "/_fedi3/live/start") => live_start_post(state, req).await,
         ("POST", "/_fedi3/live/stop") => live_stop_post(state, req).await,
         ("POST", "/_fedi3/live/watch") => live_watch_post(state, req).await,
@@ -1703,6 +1707,7 @@ async fn media_get(state: &ApState, req: Request<Body>) -> Response<Body> {
     // Feed and chat tiles request the derived preview instead of the full
     // original. A missing preview (remote media, WebDAV backend) falls through
     // to the normal media path.
+    let local_client = is_local_client(&req);
     if wants_thumbnail(req.uri().query()) {
         let thumb_name = fedi3_media::thumbnail_key(stored_name);
         if media_store::is_valid_media_id(&thumb_name) {
@@ -1717,6 +1722,21 @@ async fn media_get(state: &ApState, req: Request<Body>) -> Response<Body> {
                 )
                     .into_response();
             }
+            // Media uploaded by another device of this account: the preview
+            // was made there, and the relay has a copy.
+            if let Some(url) = own_media_relay_url(state, &req, stored_name) {
+                if let Some(bytes) = fetch_and_cache_thumbnail(state, &url, &thumb_name).await {
+                    return (
+                        StatusCode::OK,
+                        [
+                            ("Content-Type", fedi3_media::thumbnail_mime(&bytes)),
+                            ("Cache-Control", "public, max-age=31536000, immutable"),
+                        ],
+                        bytes,
+                    )
+                        .into_response();
+                }
+            }
         }
         // A preview request must not stream the full video: clients fall back
         // to the original URL when the preview is genuinely absent.
@@ -1729,7 +1749,7 @@ async fn media_get(state: &ApState, req: Request<Body>) -> Response<Body> {
         {
             return media_bytes_response(range.as_deref(), bytes, mime);
         }
-        if let Ok(Some((bytes, mime))) = fetch_and_cache_media(state, &item).await {
+        if let Ok(Some((bytes, mime))) = fetch_and_cache_media(state, &item, local_client).await {
             return media_bytes_response(range.as_deref(), bytes, mime);
         }
         if state.post_delivery_mode == PostDeliveryMode::P2pOnly {
@@ -1755,28 +1775,7 @@ async fn media_get(state: &ApState, req: Request<Body>) -> Response<Body> {
             // Another device may have uploaded this account's attachment before this
             // core had a media row. Only a local client may restore it from the relay:
             // tunnel/P2P requests must not recurse through the public media route.
-            let local_client = req
-                .extensions()
-                .get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()
-                .is_some_and(|peer| peer.0.ip().is_loopback())
-                && req
-                    .extensions()
-                    .get::<AuthenticatedRelayForward>()
-                    .is_none();
-            let url = format!(
-                "{}/users/{}/media/{stored_name}",
-                state.cfg.public_base_url.trim_end_matches('/'),
-                state.cfg.username
-            );
-            let same_server = url.parse::<Uri>().ok().is_some_and(|target| {
-                target.authority().map(|a| a.as_str())
-                    == req
-                        .headers()
-                        .get(header::HOST)
-                        .and_then(|h| h.to_str().ok())
-            });
-            if local_client && !same_server && state.post_delivery_mode != PostDeliveryMode::P2pOnly
-            {
+            if let Some(url) = own_media_relay_url(state, &req, stored_name) {
                 let item = crate::social_db::MediaItem {
                     id: stored_name.into(),
                     url,
@@ -1790,13 +1789,77 @@ async fn media_get(state: &ApState, req: Request<Body>) -> Response<Body> {
                     height: None,
                     blurhash: None,
                 };
-                if let Ok(Some((bytes, mime))) = fetch_and_cache_media(state, &item).await {
+                if let Ok(Some((bytes, mime))) = fetch_and_cache_media(state, &item, true).await {
                     return media_bytes_response(range.as_deref(), bytes, mime);
                 }
             }
             simple(StatusCode::NOT_FOUND, "not found")
         }
     }
+}
+
+/// True for the app on this device; false for requests forwarded by the relay
+/// tunnel or a P2P peer, which must not travel back to where they came from.
+fn is_local_client(req: &Request<Body>) -> bool {
+    req.extensions()
+        .get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()
+        .is_some_and(|peer| peer.0.ip().is_loopback())
+        && req
+            .extensions()
+            .get::<AuthenticatedRelayForward>()
+            .is_none()
+}
+
+/// Relay URL of this account's media, when the local app asks for it and the
+/// relay may be used.
+fn own_media_relay_url(state: &ApState, req: &Request<Body>, stored_name: &str) -> Option<String> {
+    if !is_local_client(req) || state.post_delivery_mode == PostDeliveryMode::P2pOnly {
+        return None;
+    }
+    let url = format!(
+        "{}/users/{}/media/{stored_name}",
+        state.cfg.public_base_url.trim_end_matches('/'),
+        state.cfg.username
+    );
+    let host = req
+        .headers()
+        .get(header::HOST)
+        .and_then(|h| h.to_str().ok());
+    let same_server = url
+        .parse::<Uri>()
+        .ok()
+        .is_some_and(|target| target.authority().map(|a| a.as_str()) == host);
+    (!same_server).then_some(url)
+}
+
+/// Largest preview accepted from the relay.
+const MAX_THUMBNAIL_BYTES: usize = 2 * 1024 * 1024;
+
+async fn fetch_and_cache_thumbnail(
+    state: &ApState,
+    media_url: &str,
+    thumb_name: &str,
+) -> Option<Vec<u8>> {
+    let resp = crate::net_policy::get_checked(&format!("{media_url}?thumb=1"), HeaderMap::new())
+        .await
+        .ok()?;
+    // A relay without previews may answer with the original instead.
+    let is_image = resp
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|mime| mime.starts_with("image/"));
+    if !resp.status().is_success() || !is_image {
+        return None;
+    }
+    let bytes = crate::net_policy::read_capped(resp, MAX_THUMBNAIL_BYTES)
+        .await
+        .ok()
+        .filter(|bytes| !bytes.is_empty())?;
+    let dir = media_store::media_dir(&state.data_dir);
+    let _ = std::fs::create_dir_all(&dir);
+    let _ = std::fs::write(dir.join(thumb_name), &bytes);
+    Some(bytes)
 }
 
 /// Parses a single `bytes=` range against a body of `len` bytes. Returns
@@ -1890,6 +1953,7 @@ mod media_range_tests {
 async fn fetch_and_cache_media(
     state: &ApState,
     item: &crate::social_db::MediaItem,
+    local_client: bool,
 ) -> Result<Option<(Vec<u8>, String)>, anyhow::Error> {
     let url = item.url.trim();
     if url.is_empty() {
@@ -1898,19 +1962,25 @@ async fn fetch_and_cache_media(
     let mut bytes = Vec::new();
     let mut mime = item.media_type.clone();
     let mut ok = false;
-    let p2p_attempted = true;
+    // The account's own media was uploaded to the relay by whichever device
+    // published it, and that device is often a phone that is asleep: waiting
+    // for it first left the picture blank for many seconds.
+    let own = item.actor_id.as_deref().is_some_and(|actor| {
+        actor == canonical_actor_url(&state.cfg) || actor == local_actor(state)
+    });
+    let relay_first = own && local_client;
 
-    if let Ok(Some((b, m))) = fetch_media_from_peer(state, item).await {
-        bytes = b;
-        mime = m;
-        ok = true;
+    if !relay_first {
+        if let Ok(Some((b, m))) = fetch_media_from_peer(state, item, own).await {
+            bytes = b;
+            mime = m;
+            ok = true;
+        }
     }
 
-    if !ok {
-        if state.post_delivery_mode == PostDeliveryMode::P2pOnly {
-            return Ok(None);
-        }
-        if p2p_attempted && state.p2p_relay_fallback.as_secs() > 0 {
+    // A forwarded request for our own media comes from that same relay.
+    if !ok && state.post_delivery_mode != PostDeliveryMode::P2pOnly && (local_client || !own) {
+        if !relay_first && state.p2p_relay_fallback.as_secs() > 0 {
             sleep(state.p2p_relay_fallback).await;
         }
         if let Ok(resp) = crate::net_policy::get_checked(url, HeaderMap::new()).await {
@@ -1928,6 +1998,14 @@ async fn fetch_and_cache_media(
                     ok = true;
                 }
             }
+        }
+    }
+
+    if !ok && relay_first {
+        if let Ok(Some((b, m))) = fetch_media_from_peer(state, item, own).await {
+            bytes = b;
+            mime = m;
+            ok = true;
         }
     }
 
@@ -1983,10 +2061,50 @@ async fn media_p2p_get(state: &ApState, req: Request<Body>) -> Response<Body> {
     simple(StatusCode::NOT_FOUND, "not found")
 }
 
+/// P2P peers of the account's other devices, with their addresses registered.
+async fn own_device_peers(state: &ApState) -> Vec<String> {
+    let Some(did) = state
+        .cfg
+        .also_known_as
+        .iter()
+        .find(|s| s.starts_with("did:fedi3:"))
+    else {
+        return Vec::new();
+    };
+    let lookup = state.delivery.p2p_resolve_did(did);
+    let Ok(Ok(Some(record))) = tokio::time::timeout(Duration::from_secs(2), lookup).await else {
+        return Vec::new();
+    };
+    let me = state.cfg.p2p_peer_id.as_deref().unwrap_or("");
+    let mut peers = Vec::new();
+    for peer in record.peers {
+        if peer.peer_id == me || peer.peer_id.trim().is_empty() || peers.contains(&peer.peer_id) {
+            continue;
+        }
+        let _ = state
+            .delivery
+            .p2p_add_peer_addrs(&peer.peer_id, peer.addrs)
+            .await;
+        peers.push(peer.peer_id);
+    }
+    peers
+}
+
+/// Asks the author's device for a media file; for the account's own media
+/// (`own`) every other linked device is asked.
 async fn fetch_media_from_peer(
     state: &ApState,
     item: &crate::social_db::MediaItem,
+    own: bool,
 ) -> Result<Option<(Vec<u8>, String)>, anyhow::Error> {
+    if own {
+        for peer_id in own_device_peers(state).await {
+            if let Some(found) = request_media_from_peer(state, item, &peer_id).await {
+                return Ok(Some(found));
+            }
+        }
+        return Ok(None);
+    }
     let actor = item.actor_id.as_deref().unwrap_or("").trim();
     if actor.is_empty() {
         return Ok(None);
@@ -2004,6 +2122,14 @@ async fn fetch_media_from_peer(
             .p2p_add_peer_addrs(&peer_id, info.p2p_peer_addrs)
             .await;
     }
+    Ok(request_media_from_peer(state, item, &peer_id).await)
+}
+
+async fn request_media_from_peer(
+    state: &ApState,
+    item: &crate::social_db::MediaItem,
+    peer_id: &str,
+) -> Option<(Vec<u8>, String)> {
     let query = format!("?id={}", urlencoding::encode(&item.id));
     let req = RelayHttpRequest {
         id: format!("media-{}", now_ms()),
@@ -2013,16 +2139,13 @@ async fn fetch_media_from_peer(
         headers: vec![("accept".to_string(), "*/*".to_string())],
         body_b64: "".to_string(),
     };
-    let resp = match state.delivery.p2p_request(&peer_id, req).await {
-        Ok(v) => v,
-        Err(_) => return Ok(None),
-    };
+    let resp = state.delivery.p2p_request(peer_id, req).await.ok()?;
     if !(200..300).contains(&resp.status) {
-        return Ok(None);
+        return None;
     }
     let bytes = B64.decode(resp.body_b64.as_bytes()).unwrap_or_default();
     if bytes.is_empty() {
-        return Ok(None);
+        return None;
     }
     let mut mime = item.media_type.clone();
     for (k, v) in resp.headers {
@@ -2031,7 +2154,7 @@ async fn fetch_media_from_peer(
             break;
         }
     }
-    Ok(Some((bytes, mime)))
+    Some((bytes, mime))
 }
 
 async fn object_get(state: &ApState, req: Request<Body>) -> Response<Body> {
@@ -3788,6 +3911,61 @@ fn visual_story_requires_a_future_expiry() {
     ));
 }
 
+/// Live id of an announcement made by this account.
+fn own_live_id(state: &ApState, activity: &Value) -> Option<String> {
+    let actor = activity.get("actor").and_then(Value::as_str)?;
+    if actor != canonical_actor_url(&state.cfg) && actor != local_actor(state) {
+        return None;
+    }
+    activity["object"]["fedi3LiveId"]
+        .as_str()
+        .map(str::to_string)
+}
+
+/// Deletes this account's announcement of `live_id`, for its followers and
+/// its other devices too.
+pub(crate) async fn retract_live_announcement(state: &ApState, live_id: &str) {
+    let Ok(page) = state.social.list_visual_feed("live", 100, None) else {
+        return;
+    };
+    for item in page.items {
+        let Ok(create) = serde_json::from_slice::<Value>(&item.activity_json) else {
+            continue;
+        };
+        if own_live_id(state, &create).as_deref() != Some(live_id) {
+            continue;
+        }
+        let object = &create["object"];
+        let audience = |key: &str| create.get(key).or_else(|| object.get(key)).cloned();
+        let mut delete = serde_json::json!({
+            "@context": "https://www.w3.org/ns/activitystreams",
+            "type": "Delete",
+            "object": {
+                "id": object["id"],
+                "type": "Tombstone",
+                "formerType": "Note",
+                "deleted": ms_to_rfc3339(now_ms()),
+            },
+        });
+        for key in ["to", "cc"] {
+            if let Some(value) = audience(key) {
+                delete[key] = value;
+            }
+        }
+        let request = Request::builder()
+            .method("POST")
+            .uri(format!("/users/{}/outbox", state.cfg.username))
+            .header("X-Fedi3-Internal", state.internal_token.as_str())
+            .header(header::CONTENT_TYPE, "application/activity+json")
+            .body(Body::from(delete.to_string()));
+        let Ok(request) = request else { continue };
+        let status = outbox_post(state, request).await.status();
+        if !status.is_success() {
+            tracing::warn!(live = %live_id, %status, "live announcement not removed");
+        }
+    }
+}
+
 async fn timeline_visual(state: &ApState, req: Request<Body>, kind: &str) -> Response<Body> {
     let (parts, _) = req.into_parts();
     if let Err(resp) = require_internal(state, &parts.headers) {
@@ -3819,7 +3997,7 @@ async fn timeline_visual(state: &ApState, req: Request<Body>, kind: &str) -> Res
         Ok(page) => page,
         Err(e) => return simple(StatusCode::BAD_GATEWAY, &format!("db error: {e}")),
     };
-    let items: Vec<_> = timeline_values(
+    let mut items: Vec<_> = timeline_values(
         state,
         page.items
             .into_iter()
@@ -3834,6 +4012,20 @@ async fn timeline_visual(state: &ApState, req: Request<Body>, kind: &str) -> Res
         })
     })
     .collect();
+    if kind == "live" {
+        // The account's own live is shown while one of its devices reports it
+        // running. An announcement whose broadcaster vanished is only hidden:
+        // the device that made it retracts it when it is back.
+        let hosting = state.live.hosting_id().await;
+        items.retain_mut(|activity| {
+            let Some(live_id) = own_live_id(state, activity) else {
+                return true;
+            };
+            let here = hosting.as_deref() == Some(live_id.as_str());
+            activity["object"]["fedi3LiveHere"] = here.into();
+            here || state.devices.remote_live(&live_id)
+        });
+    }
     axum::Json(serde_json::json!({"items": items, "next": page.next})).into_response()
 }
 
@@ -4664,6 +4856,11 @@ async fn chat_inbox_post(state: &ApState, req: Request<Body>) -> Response<Body> 
     }
     if let Err(e) = chat::store_incoming_payload(state, &env, &payload).await {
         return simple(StatusCode::BAD_GATEWAY, &format!("store failed: {e}"));
+    }
+
+    if chat::is_ephemeral(&payload) {
+        // Nothing was stored in a thread: open chats have nothing to reload.
+        return simple(StatusCode::OK, "ok");
     }
 
     if payload.op == "message" {
@@ -6365,7 +6562,7 @@ fn chat_query_value(query: &str, key: &str) -> String {
         .unwrap_or_default()
 }
 
-fn local_actor(state: &ApState) -> String {
+pub(crate) fn local_actor(state: &ApState) -> String {
     format!(
         "{}/users/{}",
         state.cfg.public_base_url.trim_end_matches('/'),
@@ -7993,6 +8190,17 @@ async fn outbox_post(state: &ApState, req: Request<Body>) -> Response<Body> {
 
                 // If the UI references uploaded media by id, expand to ActivityStreams attachments.
                 expand_media_attachments(state, obj_map);
+
+                // The announcement of a live that is not running here could
+                // never be retracted.
+                if obj_map.get("fedi3MediaKind").and_then(|v| v.as_str()) == Some("live") {
+                    let live_id = obj_map.get("fedi3LiveId").and_then(|v| v.as_str());
+                    if let Some(live_id) = live_id.map(str::to_string) {
+                        if !state.live.is_hosting(&live_id).await {
+                            return simple(StatusCode::CONFLICT, "the live is not running");
+                        }
+                    }
+                }
 
                 if let Err((status, message)) = prepare_visual_post(
                     obj_map,
@@ -12168,24 +12376,69 @@ pub async fn send_live_signals(state: &ApState, outbound: Vec<crate::live::LiveO
             title: None,
             reaction: None,
         };
-        if let Err(e) =
-            send_ephemeral_chat_payload(state, &thread_id, &signal.to_actor, &payload).await
-        {
+        if let Err(e) = send_ephemeral_chat_payload(state, &thread_id, &signal, &payload).await {
             debug!(to=%signal.to_actor, action=%signal.wire.action, error=%e, "live signal not delivered");
         }
     }
 }
 
-/// One delivery attempt of a chat payload to every peer of `actor`.
+/// Sends one envelope to the device taking part in the live. Until that
+/// device is known the envelope goes to all devices of the actor: only the
+/// right one reacts to it, and duplicates are recognized by its id.
 async fn send_ephemeral_chat_payload(
     state: &ApState,
     thread_id: &str,
-    actor: &str,
+    signal: &crate::live::LiveOutbound,
     payload: &chat::ChatPayload,
 ) -> anyhow::Result<()> {
     let envelope_id = format!("urn:fedi3:chat:msg:{}", chat::random_id());
-    let peers = resolve_actor_peers(state, actor).await?;
+    let actor = signal.to_actor.as_str();
+    if actor.trim_end_matches('/') == local_actor(state) {
+        // Linked devices share the chat identity, so our own bundle fits. The
+        // public actor URL can be a static domain without a chat endpoint.
+        let bundle = chat::build_chat_bundle(state)?;
+        let env =
+            chat::encrypt_payload_for_bundle(state, &bundle, thread_id, &envelope_id, payload)?;
+        let base = state
+            .cfg
+            .relay_base_url
+            .as_deref()
+            .map(str::trim)
+            .filter(|base| !base.is_empty())
+            .unwrap_or(&state.cfg.public_base_url);
+        let inbox = format!(
+            "{}/users/{}",
+            base.trim_end_matches('/'),
+            state.cfg.username
+        );
+        let peers = match &signal.to_peer {
+            Some(peer) => vec![peer.clone()],
+            None => own_device_peers(state).await,
+        };
+        return send_to_devices(state, peers, signal.to_peer.is_none(), &inbox, &env).await;
+    }
+    let mut peers = resolve_actor_peers(state, actor).await?;
+    if let Some(known) = signal.to_peer.as_ref().filter(|p| peers.contains(*p)) {
+        peers = vec![known.clone()];
+    }
+    let broadcast = peers.len() > 1;
     let mut last_error = anyhow::anyhow!("no peer for {actor}");
+    if broadcast {
+        // All devices of an account share its chat identity: one readable
+        // bundle is enough to address every one of them.
+        for peer_id in &peers {
+            let Ok(Some(bundle)) = fetch_chat_bundle(state, peer_id, actor).await else {
+                continue;
+            };
+            if chat::verify_bundle(state, &bundle).await.is_err() {
+                continue;
+            }
+            let env =
+                chat::encrypt_payload_for_bundle(state, &bundle, thread_id, &envelope_id, payload)?;
+            return send_to_devices(state, peers.clone(), true, actor, &env).await;
+        }
+        anyhow::bail!("no chat bundle for {actor}");
+    }
     for peer_id in peers {
         let bundle = match fetch_chat_bundle(state, &peer_id, actor).await {
             Ok(Some(bundle)) => bundle,
@@ -12207,6 +12460,87 @@ async fn send_ephemeral_chat_payload(
         }
     }
     Err(last_error)
+}
+
+/// Delivers `env` to every peer at once and, with `spool`, to the relay,
+/// which hands it to all devices of the account. One success is enough.
+async fn send_to_devices(
+    state: &ApState,
+    mut peers: Vec<String>,
+    spool: bool,
+    actor: &str,
+    env: &chat::ChatEnvelope,
+) -> anyhow::Result<()> {
+    if spool || peers.is_empty() {
+        // An empty peer uses the relay only.
+        peers.push(String::new());
+    }
+    let sends = peers
+        .iter()
+        .map(|peer| chat::send_envelope_to_peer(state, peer, actor, env));
+    let mut last_error = anyhow::anyhow!("no device reachable");
+    for result in futures_util::future::join_all(sends).await {
+        match result {
+            Ok(_) => return Ok(()),
+            Err(e) => last_error = e,
+        }
+    }
+    Err(last_error)
+}
+
+/// What the account is doing on its devices: a live or a call.
+async fn device_activity_get(state: &ApState, req: Request<Body>) -> Response<Body> {
+    if let Err(resp) = require_internal(state, req.headers()) {
+        return resp;
+    }
+    let remote: Vec<Value> = state
+        .devices
+        .remote()
+        .into_iter()
+        .map(|(device, activity)| serde_json::json!({"device": device, "activity": activity}))
+        .collect();
+    axum::Json(serde_json::json!({
+        "local": state.devices.local(),
+        "remote": remote,
+    }))
+    .into_response()
+}
+
+#[derive(serde::Deserialize)]
+struct DeviceActivityReq {
+    kind: String,
+    id: String,
+    #[serde(default)]
+    title: String,
+    active: bool,
+}
+
+/// The app reports its calls here; the core itself follows its lives.
+async fn device_activity_post(state: &ApState, req: Request<Body>) -> Response<Body> {
+    let input: DeviceActivityReq = match live_json_body(state, req, 4 * 1024).await {
+        Ok(v) => v,
+        Err(resp) => return resp,
+    };
+    let id = input.id.trim();
+    if input.kind != crate::device_activity::KIND_CALL || id.is_empty() || id.len() > 200 {
+        return simple(StatusCode::BAD_REQUEST, "invalid activity");
+    }
+    let title: String = input.title.trim().chars().take(120).collect();
+    let changed = if input.active {
+        let new = state.devices.refresh_local(&input.kind, id, &title);
+        state
+            .devices
+            .local()
+            .into_iter()
+            .find(|a| new && a.kind == input.kind)
+    } else {
+        state.devices.end_local(&input.kind, id)
+    };
+    if let Some(activity) = changed {
+        let state = state.clone();
+        tokio::spawn(async move { crate::device_activity::announce(&state, &activity).await });
+    }
+    axum::Json(serde_json::json!({"ok": true})).into_response()
 }
 
 async fn live_json_body<T: serde::de::DeserializeOwned>(
@@ -12249,13 +12583,20 @@ async fn live_start_post(state: &ApState, req: Request<Body>) -> Response<Body> 
         .start_with_screen(&input.title, input.public, input.screen)
         .await
     {
-        Ok((live_id, offer)) => axum::Json(serde_json::json!({
-            "ok": true,
-            "live_id": live_id,
-            "host_actor": local_actor(state),
-            "offer": offer,
-        }))
-        .into_response(),
+        Ok((live_id, offer)) => {
+            let announcer = state.clone();
+            let stale = crate::device_activity::live_started(state, &live_id, &input.title);
+            tokio::spawn(async move {
+                crate::device_activity::announce_live(&announcer, stale).await;
+            });
+            axum::Json(serde_json::json!({
+                "ok": true,
+                "live_id": live_id,
+                "host_actor": local_actor(state),
+                "offer": offer,
+            }))
+            .into_response()
+        }
         Err(e) => simple(StatusCode::CONFLICT, &e.to_string()),
     }
 }
@@ -12282,8 +12623,7 @@ async fn live_stop_post(state: &ApState, req: Request<Body>) -> Response<Body> {
     if let Err(resp) = require_internal(state, &parts.headers) {
         return resp;
     }
-    let outbound = state.live.stop().await;
-    send_live_signals(state, outbound).await;
+    crate::device_activity::end_live(state).await;
     axum::Json(serde_json::json!({"ok": true})).into_response()
 }
 
@@ -12303,6 +12643,10 @@ async fn live_watch_post(state: &ApState, req: Request<Body>) -> Response<Body> 
     if !(host.starts_with("https://") || host.starts_with("http://")) || live_id.is_empty() {
         return simple(StatusCode::BAD_REQUEST, "missing fields");
     }
+    // Announcements name the identity anchor; signals use the relay actor.
+    let own = canonical_actor_url(&state.cfg);
+    let local = local_actor(state);
+    let host = if host == own { local.as_str() } else { host };
     match state.live.watch(host, live_id).await {
         Ok(outbound) => {
             send_live_signals(state, outbound).await;
@@ -12455,6 +12799,7 @@ async fn live_poll_post(state: &ApState, req: Request<Body>) -> Response<Body> {
         Ok(v) => v,
         Err(resp) => return resp,
     };
+    state.devices.touch_local(crate::device_activity::KIND_LIVE);
     let outbound = state.live.tick().await;
     send_live_signals(state, outbound).await;
     axum::Json(state.live.poll_json(input.cursor).await).into_response()

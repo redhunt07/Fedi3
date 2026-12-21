@@ -268,6 +268,9 @@ pub async fn store_incoming_payload(
         state.cfg.public_base_url.trim_end_matches('/'),
         state.cfg.username
     );
+    if payload.op == crate::device_activity::OP {
+        return crate::device_activity::handle_inbound(state, env, payload);
+    }
     if payload.op == "call" {
         if let Some(action) = payload.action.as_deref() {
             if crate::live::LiveWire::is_live(action) {
@@ -301,10 +304,20 @@ async fn handle_inbound_live(
     let raw: serde_json::Value = serde_json::from_str(payload.text.as_deref().unwrap_or("{}"))?;
     let data = raw.get("data").unwrap_or(&raw);
     let wire: crate::live::LiveWire = serde_json::from_value(data.clone())?;
-    let sender = env.sender_actor.trim();
+    // The same envelope can arrive directly, through the tunnel and from the
+    // spool: a repeated join would replace a connection that is being set up.
+    if !state.live.first_delivery(&env.message_id) {
+        return Ok(());
+    }
+    let sender = crate::live::LiveSender {
+        actor: env.sender_actor.trim().to_string(),
+        device: env.sender_device.clone(),
+        peer: Some(env.sender_peer_id.clone()),
+    };
     let allowed = wire.action != crate::live::ACTION_JOIN
-        || state.social.is_follower(sender).unwrap_or(false);
-    let outbound = state.live.on_inbound(sender, &wire, allowed).await?;
+        || is_local_actor(state, &sender.actor)
+        || state.social.is_follower(&sender.actor).unwrap_or(false);
+    let outbound = state.live.on_inbound_from(&sender, &wire, allowed).await?;
     crate::ap::send_live_signals(state, outbound).await;
     Ok(())
 }
@@ -476,9 +489,22 @@ pub fn store_incoming_payload_db(
         }
         let to = payload.targets.as_ref().and_then(|t| t.first());
         // Calls, like messages, require an existing thread and a member sender.
-        if to.is_some_and(|to| to.trim_end_matches('/') != local_actor.trim_end_matches('/')) {
+        let sender_is_local = sender.trim_end_matches('/') == local_actor.trim_end_matches('/');
+        let to = if sender_is_local {
+            // Copy of a signal another device of this account sent to somebody
+            // else. The call state (answered, declined, left) matters here:
+            // it stops this device ringing. SDP and ICE belong to the device
+            // that owns the call.
+            if !matches!(action, "invite" | "accept" | "decline" | "reject" | "leave") {
+                return Ok(());
+            }
+            None
+        } else if to.is_some_and(|to| to.trim_end_matches('/') != local_actor.trim_end_matches('/'))
+        {
             return Ok(());
-        }
+        } else {
+            to
+        };
         let raw: serde_json::Value = serde_json::from_str(payload.text.as_deref().unwrap_or("{}"))?;
         // The wire payload wraps signaling data alongside call metadata. The UI
         // consumes the inner SDP/ICE/media object from the signals endpoint.
@@ -851,12 +877,23 @@ pub fn start_chat_spool_worker(
         // sees pending envelopes without waiting for the foreground cadence.
         poll_chat_spool_once(&state, &relay_base, &relay_token).await;
         loop {
+            // Setting up a live takes several round trips and its viewers give
+            // up on a silent broadcaster, so nothing may slow the poll then.
+            let live = state.live.active().await;
+            let pause = async {
+                if live {
+                    tokio::time::sleep(Duration::from_secs(1)).await;
+                } else {
+                    crate::power::sleep(
+                        CHAT_SPOOL_POLL_SECS,
+                        CHAT_SPOOL_BACKGROUND_SECS,
+                        CHAT_SPOOL_DOZE_SECS,
+                    )
+                    .await;
+                }
+            };
             tokio::select! {
-                _ = crate::power::sleep(
-                    CHAT_SPOOL_POLL_SECS,
-                    CHAT_SPOOL_BACKGROUND_SECS,
-                    CHAT_SPOOL_DOZE_SECS,
-                ) => {}
+                _ = pause => {}
                 changed = shutdown.changed() => {
                     if changed.is_err() || *shutdown.borrow() {
                         break;
@@ -870,6 +907,17 @@ pub fn start_chat_spool_worker(
             poll_chat_spool_once(&state, &relay_base, &relay_token).await;
         }
     })
+}
+
+/// Live signals and device activity travel as chat envelopes but never become
+/// part of a conversation.
+pub(crate) fn is_ephemeral(payload: &ChatPayload) -> bool {
+    payload.op == crate::device_activity::OP
+        || (payload.op == "call"
+            && payload
+                .action
+                .as_deref()
+                .is_some_and(crate::live::LiveWire::is_live))
 }
 
 async fn poll_chat_spool_once(state: &ApState, relay_base: &str, relay_token: &str) {
@@ -941,6 +989,10 @@ async fn poll_chat_spool_once(state: &ApState, relay_base: &str, relay_token: &s
             .is_some();
         if let Err(e) = store_incoming_payload(state, &env, &payload).await {
             warn!(spool_id=item.id, error=%e, "chat spool store failed");
+            continue;
+        }
+        if is_ephemeral(&payload) {
+            // Nothing was stored in a thread: open chats have nothing to reload.
             continue;
         }
         if payload.op == "message" && !already_stored {
@@ -1320,7 +1372,7 @@ fn local_actor(state: &ApState) -> String {
     )
 }
 
-fn is_local_actor(state: &ApState, actor: &str) -> bool {
+pub(crate) fn is_local_actor(state: &ApState, actor: &str) -> bool {
     actor.trim_end_matches('/') == local_actor(state).trim_end_matches('/')
 }
 
@@ -1356,13 +1408,18 @@ fn random_nonce() -> [u8; 12] {
 }
 
 fn get_or_create_device_id(state: &ApState) -> Result<String> {
-    if let Some(v) = state.social.get_local_meta("chat_device_id")? {
+    device_id(&state.social)
+}
+
+/// Stable id of this installation; the account's other devices have their own.
+pub fn device_id(social: &SocialDb) -> Result<String> {
+    if let Some(v) = social.get_local_meta("chat_device_id")? {
         if !v.trim().is_empty() {
             return Ok(v);
         }
     }
     let id = format!("dev-{}", random_id());
-    state.social.set_local_meta("chat_device_id", &id)?;
+    social.set_local_meta("chat_device_id", &id)?;
     Ok(id)
 }
 

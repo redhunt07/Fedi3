@@ -2929,8 +2929,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get liveYourLive => 'Your live';
 
   @override
-  String get liveOwnOtherDevice =>
-      'You\'re live from another device. To watch it, use another account that follows you.';
+  String get liveOwnThisDevice =>
+      'You\'re live from this device. Open Fedi3 on another device to watch it.';
+
+  @override
+  String callOnOtherDevice(String title) {
+    return 'On a call on another device: $title';
+  }
 
   @override
   String get liveTitleHint => 'Add a title (optional)';

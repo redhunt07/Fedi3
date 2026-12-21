@@ -997,7 +997,8 @@ fn run_core(
         };
         let live = Arc::new(
             crate::live::LiveManager::new(conference_actor.clone(), sfu_cfg.clone())
-                .with_replay_dir(data_dir.join("live-replay")),
+                .with_replay_dir(data_dir.join("live-replay"))
+                .with_device(crate::chat::device_id(&social)?),
         );
         let conference = Arc::new(crate::conference::ConferenceManager::new(
             conference_actor,
@@ -1007,6 +1008,7 @@ fn run_core(
 
         let state = ApState {
             conference,
+            devices: Arc::default(),
             live,
             max_body_bytes,
             cfg: {
@@ -1218,6 +1220,11 @@ fn run_core(
                 shutdown_rx.clone(),
             ));
         }
+
+        shutdown_handles.push(crate::device_activity::start_worker(
+            state.clone(),
+            shutdown_rx.clone(),
+        ));
 
         let key_id_for_queue = key_id.clone();
         shutdown_handles.push(queue.start_worker(

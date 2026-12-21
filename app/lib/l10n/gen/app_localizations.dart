@@ -5438,11 +5438,17 @@ abstract class AppLocalizations {
   /// **'Your live'**
   String get liveYourLive;
 
-  /// No description provided for @liveOwnOtherDevice.
+  /// No description provided for @liveOwnThisDevice.
   ///
   /// In en, this message translates to:
-  /// **'You\'re live from another device. To watch it, use another account that follows you.'**
-  String get liveOwnOtherDevice;
+  /// **'You\'re live from this device. Open Fedi3 on another device to watch it.'**
+  String get liveOwnThisDevice;
+
+  /// No description provided for @callOnOtherDevice.
+  ///
+  /// In en, this message translates to:
+  /// **'On a call on another device: {title}'**
+  String callOnOtherDevice(String title);
 
   /// No description provided for @liveTitleHint.
   ///

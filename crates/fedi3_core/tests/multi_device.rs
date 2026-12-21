@@ -870,3 +870,225 @@ async fn chat_snapshot_roundtrip_restores_threads_messages_statuses_reactions_pi
         "imported call signal missing: {signals}"
     );
 }
+
+async fn wait_json<F: Fn(&Value) -> bool>(core: &TestCore, path: &str, what: &str, ok: F) -> Value {
+    tokio::time::timeout(Duration::from_secs(25), async {
+        loop {
+            let value: Value = core.get(path).await.json().await.unwrap();
+            if ok(&value) {
+                return value;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("timed out: {what}"))
+}
+
+async fn start_live(core: &TestCore, relay: &MockRelay) -> String {
+    let (status, live) = post(core, "/_fedi3/live/start", json!({"title": "prova"})).await;
+    assert!(status.is_success(), "live start failed: {status}: {live}");
+    let live_id = live["live_id"].as_str().unwrap().to_string();
+    let (status, _) = announce_live(core, relay, &live_id).await;
+    assert!(status.is_success(), "live announcement failed: {status}");
+    live_id
+}
+
+async fn announce_live(
+    core: &TestCore,
+    relay: &MockRelay,
+    live_id: &str,
+) -> (reqwest::StatusCode, Value) {
+    let actor = account_actor(relay);
+    let to = json!([format!("{actor}/followers")]);
+    post(
+        core,
+        "/users/alice/outbox",
+        json!({
+            "type": "Create", "actor": actor, "to": to,
+            "object": {"type": "Note", "content": "prova", "to": to,
+                "fedi3MediaKind": "live", "fedi3LiveId": live_id},
+        }),
+    )
+    .await
+}
+
+/// Stands in for the account replica: copies the outbox to another device.
+fn copy_outbox(from: &TestCore, to: &TestCore) {
+    let from = fedi3_core::social_db::SocialDb::open(from.db_path()).unwrap();
+    let to = fedi3_core::social_db::SocialDb::open(to.db_path()).unwrap();
+    for item in from.list_visual_feed("live", 10, None).unwrap().items {
+        to.store_outbox(&item.activity_id, item.activity_json)
+            .unwrap();
+    }
+}
+
+fn lives(value: &Value) -> usize {
+    value["items"].as_array().map_or(0, Vec::len)
+}
+
+#[tokio::test]
+async fn a_live_is_visible_watchable_and_ends_on_the_other_device() {
+    let relay = MockRelay::new().await;
+    let export = export_identity(&fresh_account(&relay)).await;
+    let phone = start_linked_core(&relay, &export, Some(RELAY_TOKEN));
+    let pc = start_linked_core(&relay, &export, Some(RELAY_TOKEN));
+
+    let live_id = start_live(&phone, &relay).await;
+    copy_outbox(&phone, &pc);
+    let here: Value = phone
+        .get("/_fedi3/timeline/lives")
+        .await
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(here["items"][0]["object"]["fedi3LiveHere"], true);
+    let there = wait_json(&pc, "/_fedi3/timeline/lives", "live on the pc", |v| {
+        lives(v) == 1
+    })
+    .await;
+    assert_eq!(there["items"][0]["object"]["fedi3LiveHere"], false);
+    let activity: Value = pc
+        .get("/_fedi3/devices/activity")
+        .await
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(activity["remote"][0]["activity"]["id"], live_id.as_str());
+    assert_eq!(activity["local"], json!([]));
+
+    // The account watches its own live from the other device.
+    let (status, _) = post(
+        &pc,
+        "/_fedi3/live/watch",
+        json!({"host_actor": account_actor(&relay), "live_id": live_id}),
+    )
+    .await;
+    assert!(status.is_success(), "watch failed: {status}");
+    let mut offered = false;
+    for _ in 0..100 {
+        let host = post(&phone, "/_fedi3/live/poll", json!({})).await.1;
+        let viewer = post(&pc, "/_fedi3/live/poll", json!({})).await.1;
+        assert_eq!(viewer["ended"], Value::Null, "{viewer}");
+        if viewer["offer"].is_string() && host["viewers"] == 1 {
+            offered = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(offered, "the other device got no stream offer");
+
+    // Stopping is enough: the core itself removes the announcement.
+    let (status, _) = post(&phone, "/_fedi3/live/stop", json!({})).await;
+    assert!(status.is_success());
+    let here: Value = phone
+        .get("/_fedi3/timeline/lives")
+        .await
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(lives(&here), 0);
+    wait_json(&pc, "/_fedi3/timeline/lives", "live gone on the pc", |v| {
+        lives(v) == 0
+    })
+    .await;
+    let mut ended = Value::Null;
+    for _ in 0..100 {
+        ended = post(&pc, "/_fedi3/live/poll", json!({})).await.1["ended"].clone();
+        if !ended.is_null() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(ended, "ended");
+}
+
+#[tokio::test]
+async fn a_live_interrupted_by_a_crash_is_retracted_at_the_next_start() {
+    let relay = MockRelay::new().await;
+    let phone = fresh_account(&relay);
+    let export = export_identity(&phone).await;
+    let live_id = start_live(&phone, &relay).await;
+    let db = phone.db_path();
+    fedi3_core::runtime::stop(phone.handle).unwrap();
+    let count = || {
+        let db = fedi3_core::social_db::SocialDb::open(&db).unwrap();
+        db.list_visual_feed("live", 10, None).unwrap().items.len()
+    };
+    assert_eq!(count(), 1, "the crash left the announcement behind");
+
+    let dir = phone.data_dir.path().to_string_lossy().to_string();
+    let again = TestCore::with_config(|cfg| {
+        cfg.public_base_url = relay.base_url.clone();
+        cfg.relay_ws = relay.ws_url.clone();
+        cfg.data_dir = Some(dir.clone());
+        cfg.identity_private_key_pem = export["private_key_pem"].as_str().map(str::to_string);
+    })
+    .unwrap();
+    wait_json(&again, "/_fedi3/timeline/lives", "stale live hidden", |v| {
+        lives(v) == 0
+    })
+    .await;
+    tokio::time::timeout(Duration::from_secs(20), async {
+        while count() > 0 {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    })
+    .await
+    .expect("the stale announcement was not retracted");
+    // A late announcement of a live that is over is refused.
+    let (status, _) = announce_live(&again, &relay, &live_id).await;
+    assert_eq!(status, reqwest::StatusCode::CONFLICT);
+}
+
+#[tokio::test]
+async fn a_call_declined_on_one_device_is_known_to_the_other() {
+    let relay = MockRelay::new().await;
+    let export = export_identity(&fresh_account(&relay)).await;
+    let phone = start_linked_core(&relay, &export, None);
+    let pc = start_linked_core(&relay, &export, Some(RELAY_TOKEN));
+    let bob = MockActorServer::new("bob").await.unwrap();
+    let mut members = vec![account_actor(&relay), bob.actor_url.clone()];
+    members.sort();
+    let thread_id = fedi3_core::ap::chat_dm_thread_id(&members);
+    for core in [&phone, &pc] {
+        let members: Vec<&str> = members.iter().map(String::as_str).collect();
+        create_thread_for_device(core, &thread_id, "dm", &members);
+    }
+    // One-to-one signals name the other party; its SDP is not for our devices.
+    for action in ["offer", "decline"] {
+        post(
+            &phone,
+            "/_fedi3/chat/call/signal",
+            json!({"thread_id": thread_id, "call_id": "call-1", "action": action,
+                "to": bob.actor_url, "data": {}}),
+        )
+        .await;
+    }
+    let signals = wait_json(
+        &pc,
+        "/_fedi3/chat/call/signals?after_ms=0",
+        "decline on the other device",
+        |v| lives(v) > 0,
+    )
+    .await;
+    assert_eq!(lives(&signals), 1, "{signals}");
+    assert_eq!(signals["items"][0]["action"], "decline");
+    assert_eq!(signals["items"][0]["from_actor"], account_actor(&relay));
+
+    // A running call is shown on the other device until it ends.
+    let mut call = json!({"kind": "call", "id": "call-2", "title": "Bob", "active": true});
+    let (status, _) = post(&phone, "/_fedi3/devices/activity", call.clone()).await;
+    assert!(status.is_success());
+    let shown = wait_json(&pc, "/_fedi3/devices/activity", "call shown", |v| {
+        v["remote"].as_array().is_some_and(|r| !r.is_empty())
+    })
+    .await;
+    assert_eq!(shown["remote"][0]["activity"]["title"], "Bob");
+    call["active"] = false.into();
+    post(&phone, "/_fedi3/devices/activity", call).await;
+    wait_json(&pc, "/_fedi3/devices/activity", "call ended", |v| {
+        v["remote"] == json!([])
+    })
+    .await;
+}

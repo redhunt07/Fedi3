@@ -93,6 +93,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
   int _lastCallSignalMs = 0;
   int _lastCallSignalId = 0;
   String? _incomingCallId;
+  String? _incomingCallFrom;
   bool _callPromptOpen = false;
   bool _callAnsweredElsewhere = false;
   Timer? _incomingCallTimer;
@@ -492,38 +493,28 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
         afterMs: _lastCallSignalMs,
         afterId: _lastCallSignalId,
       );
-      final ended = items
-          .where((s) =>
-              s.action == 'leave' ||
-              s.action == 'reject' ||
-              s.action == 'decline')
-          .map((s) => s.callId)
-          .toSet();
+      final ended = items.where(endsCall).map((s) => s.callId).toSet();
       // Another client of the same account answered: stop ringing here and do
       // not send a busy decline for a call that is already owned elsewhere.
       final accepted =
           items.where((s) => s.action == 'accept').map((s) => s.callId).toSet();
-      final answeredByThisAccount = items
-          .where((s) => s.action == 'accept' && s.fromActor == _selfActor())
-          .map((s) => s.callId)
-          .toSet();
       for (final s in items) {
         if (s.id > _lastCallSignalId) _lastCallSignalId = s.id;
         if (s.createdAtMs > _lastCallSignalMs) {
           _lastCallSignalMs = s.createdAtMs;
         }
       }
-      if (_callPromptOpen &&
-          _incomingCallId != null &&
-          (ended.contains(_incomingCallId) ||
-              answeredByThisAccount.contains(_incomingCallId)) &&
-          mounted) {
-        if (answeredByThisAccount.contains(_incomingCallId)) {
+      if (_callPromptOpen) {
+        if (mounted &&
+            items.any((s) => stopsRinging(s,
+                callId: _incomingCallId,
+                caller: _incomingCallFrom,
+                self: _selfActor()))) {
           _callAnsweredElsewhere = true;
+          Navigator.of(context, rootNavigator: true).pop(false);
         }
-        Navigator.of(context, rootNavigator: true).pop(false);
+        return;
       }
-      if (_callPromptOpen) return;
       for (final s in items) {
         // Joining is open: the SFU flag gates hosting, not accepting an invite.
         if (s.action == 'conference_start') {
@@ -532,17 +523,17 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
           final roomId = s.data['room_id']?.toString() ?? '';
           if (roomId.isEmpty) continue;
           _incomingCallId = s.callId;
-          await _showIncomingConference(s, roomId);
+          unawaited(_showIncomingConference(s, roomId));
           break;
         }
         if (s.action != 'invite') continue;
-        // Skip invites whose call was already answered in this same batch.
-        if (accepted.contains(s.callId)) continue;
+        // Skip invites whose call was already settled in this same batch.
+        if (accepted.contains(s.callId) || ended.contains(s.callId)) continue;
         if (_incomingCallId == s.callId) continue;
         if (s.fromActor == _selfActor()) continue;
         final media = s.data['media']?.toString() ?? 'audio';
         _incomingCallId = s.callId;
-        await _showIncomingCall(s, media);
+        unawaited(_showIncomingCall(s, media));
         break;
       }
     } catch (_) {}
@@ -556,6 +547,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
       return;
     }
     _callPromptOpen = true;
+    _incomingCallFrom = signal.fromActor;
     unawaited(SoundService.playCallLoop());
     _incomingCallTimer?.cancel();
     _incomingCallTimer = Timer(const Duration(seconds: 60), () {
@@ -641,6 +633,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
     }
     _callPromptOpen = true;
     _callAnsweredElsewhere = false;
+    _incomingCallFrom = signal.fromActor;
     unawaited(SoundService.playCallLoop());
     _incomingCallTimer?.cancel();
     _incomingCallTimer = Timer(const Duration(seconds: 60), () {
@@ -702,8 +695,8 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
     _callAnsweredElsewhere = false;
     if (accepted != true) {
       _incomingCallId = null;
-      // The accept from another linked client already owns the call: closing
-      // the dialog here must not send a busy decline.
+      // The caller left or another linked client replied: closing the dialog
+      // here must not send a decline.
       if (!answeredElsewhere) {
         try {
           await CoreApi(config: widget.appState.config!).sendChatCallSignal(
