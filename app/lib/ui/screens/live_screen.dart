@@ -3,6 +3,7 @@
 
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:material_ui/material_ui.dart';
@@ -31,8 +32,15 @@ Future<void> showGoLiveSheet(BuildContext context, AppState appState) async {
     showDragHandle: true,
     builder: (context) => StatefulBuilder(
       builder: (context, setSheetState) => Padding(
+        // Keep the start button above the keyboard and the system
+        // navigation bar.
         padding: EdgeInsets.fromLTRB(
-            16, 0, 16, 16 + MediaQuery.viewInsetsOf(context).bottom),
+            16,
+            0,
+            16,
+            16 +
+                math.max(MediaQuery.viewInsetsOf(context).bottom,
+                    MediaQuery.viewPaddingOf(context).bottom)),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,

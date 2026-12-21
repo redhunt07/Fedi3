@@ -9,6 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 - Live from the screen: choose **Screen + camera** to stream the PC screen or the phone display with the camera as a bubble the broadcaster drags anywhere and makes round or square (or hides); viewers see the same layout. The SFU forwards a second video slot for the camera and the core relays the layout with the live heartbeat (`POST /_fedi3/live/layout`, `screen` in `/_fedi3/live/start`).
 - Fix lives that could not be ended: the "End" button and the back gesture asked for confirmation and then stayed on the live screen, so the broadcast and its announcement never stopped.
+- The "Go live" sheet keeps its start button above the Android navigation bar and the keyboard.
 - Busy mode: while a call, live, story, reel or the story/reel composer is open, chat, update and announcement banners are not shown (sounds still play and unread counters still grow), any banner already on screen is cleared, and an online user is published as busy until the screen closes.
 - Chat, update and announcement banners disappear on their own again: a SnackBar with an action button persisted until tapped.
 - Live announcements no longer appear in the feed as an unsupported item; they belong to the stories tray.
