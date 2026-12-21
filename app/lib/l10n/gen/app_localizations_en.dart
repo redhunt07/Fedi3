@@ -2868,4 +2868,67 @@ class AppLocalizationsEn extends AppLocalizations {
     );
     return '$_temp0';
   }
+
+  @override
+  String get liveGoLive => 'Go live';
+
+  @override
+  String get liveBadge => 'LIVE';
+
+  @override
+  String get liveTitleHint => 'Add a title (optional)';
+
+  @override
+  String get liveFollowersOnly => 'Only my followers can watch';
+
+  @override
+  String get liveStart => 'Start live';
+
+  @override
+  String get liveEnd => 'End';
+
+  @override
+  String get liveEndConfirm => 'End the live for everyone?';
+
+  @override
+  String get liveJoined => 'joined';
+
+  @override
+  String get liveConnecting => 'Connecting…';
+
+  @override
+  String get liveEnded => 'The live has ended.';
+
+  @override
+  String get liveFull => 'This live is full.';
+
+  @override
+  String get liveForbidden => 'Only followers can watch this live.';
+
+  @override
+  String get liveHostLost => 'The connection with the broadcaster was lost.';
+
+  @override
+  String get liveCameraError => 'Camera or microphone not available.';
+
+  @override
+  String get liveSwitchCamera => 'Switch camera';
+
+  @override
+  String liveStartFailed(String error) {
+    return 'Could not start the live: $error';
+  }
+
+  @override
+  String liveIsLive(String name) {
+    return '$name is live';
+  }
+
+  @override
+  String get liveSend => 'Send';
+
+  @override
+  String liveWatchFailed(String error) {
+    return 'Could not open the live: $error';
+  }
 }

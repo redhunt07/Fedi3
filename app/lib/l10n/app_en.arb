@@ -1299,5 +1299,45 @@
         "type": "int"
       }
     }
+  },
+  "liveGoLive": "Go live",
+  "liveBadge": "LIVE",
+  "liveTitleHint": "Add a title (optional)",
+  "liveFollowersOnly": "Only my followers can watch",
+  "liveStart": "Start live",
+  "liveEnd": "End",
+  "liveEndConfirm": "End the live for everyone?",
+  "liveJoined": "joined",
+  "liveConnecting": "Connecting…",
+  "liveEnded": "The live has ended.",
+  "liveFull": "This live is full.",
+  "liveForbidden": "Only followers can watch this live.",
+  "liveHostLost": "The connection with the broadcaster was lost.",
+  "liveCameraError": "Camera or microphone not available.",
+  "liveSwitchCamera": "Switch camera",
+  "liveStartFailed": "Could not start the live: {error}",
+  "@liveStartFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "liveIsLive": "{name} is live",
+  "@liveIsLive": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "liveSend": "Send",
+  "liveWatchFailed": "Could not open the live: {error}",
+  "@liveWatchFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
   }
 }

@@ -2883,4 +2883,70 @@ class AppLocalizationsIt extends AppLocalizations {
     );
     return '$_temp0';
   }
+
+  @override
+  String get liveGoLive => 'Vai in diretta';
+
+  @override
+  String get liveBadge => 'LIVE';
+
+  @override
+  String get liveTitleHint => 'Aggiungi un titolo (facoltativo)';
+
+  @override
+  String get liveFollowersOnly => 'Solo i miei follower possono guardare';
+
+  @override
+  String get liveStart => 'Inizia la diretta';
+
+  @override
+  String get liveEnd => 'Termina';
+
+  @override
+  String get liveEndConfirm => 'Terminare la diretta per tutti?';
+
+  @override
+  String get liveJoined => 'si è unito';
+
+  @override
+  String get liveConnecting => 'Connessione…';
+
+  @override
+  String get liveEnded => 'La diretta è terminata.';
+
+  @override
+  String get liveFull =>
+      'La diretta ha raggiunto il numero massimo di spettatori.';
+
+  @override
+  String get liveForbidden =>
+      'Solo i follower possono guardare questa diretta.';
+
+  @override
+  String get liveHostLost =>
+      'La connessione con chi trasmette si è interrotta.';
+
+  @override
+  String get liveCameraError => 'Fotocamera o microfono non disponibili.';
+
+  @override
+  String get liveSwitchCamera => 'Cambia fotocamera';
+
+  @override
+  String liveStartFailed(String error) {
+    return 'Impossibile avviare la diretta: $error';
+  }
+
+  @override
+  String liveIsLive(String name) {
+    return '$name è in diretta';
+  }
+
+  @override
+  String get liveSend => 'Invia';
+
+  @override
+  String liveWatchFailed(String error) {
+    return 'Impossibile aprire la diretta: $error';
+  }
 }

@@ -1,0 +1,706 @@
+// SPDX-FileCopyrightText: 2026 RedHunt07 - FEDI3 Project
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter_webrtc/flutter_webrtc.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/core_api.dart';
+import '../../l10n/l10n_ext.dart';
+import '../../services/actor_repository.dart';
+import '../../services/call_ice_config.dart';
+import '../../services/call_media_policy.dart';
+import '../../services/relay_capabilities.dart';
+import '../../state/app_state.dart';
+import '../widgets/live/live_overlay.dart';
+import '../widgets/live/media_stats.dart';
+
+/// Asks for the title and the audience, then opens the broadcast.
+Future<void> showGoLiveSheet(BuildContext context, AppState appState) async {
+  final title = TextEditingController();
+  var followersOnly = true;
+  final go = await showModalBottomSheet<bool>(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    builder: (context) => StatefulBuilder(
+      builder: (context, setSheetState) => Padding(
+        padding: EdgeInsets.fromLTRB(
+            16, 0, 16, 16 + MediaQuery.viewInsetsOf(context).bottom),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(context.l10n.liveGoLive,
+                style: Theme.of(context).textTheme.titleLarge),
+            const SizedBox(height: 12),
+            TextField(
+              controller: title,
+              maxLength: 120,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: InputDecoration(
+                hintText: context.l10n.liveTitleHint,
+                border: const OutlineInputBorder(),
+              ),
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              value: followersOnly,
+              title: Text(context.l10n.liveFollowersOnly),
+              onChanged: (v) => setSheetState(() => followersOnly = v),
+            ),
+            const SizedBox(height: 8),
+            FilledButton.icon(
+              style: FilledButton.styleFrom(
+                backgroundColor: liveRed,
+                foregroundColor: Colors.white,
+                minimumSize: const Size.fromHeight(48),
+              ),
+              icon: const Icon(Icons.sensors_rounded),
+              label: Text(context.l10n.liveStart),
+              onPressed: () => Navigator.of(context).pop(true),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+  final text = title.text.trim();
+  title.dispose();
+  if (go != true || !context.mounted) return;
+  await Navigator.of(context).push(MaterialPageRoute<void>(
+    fullscreenDialog: true,
+    builder: (_) => LiveScreen(
+      appState: appState,
+      title: text,
+      public: !followersOnly,
+    ),
+  ));
+}
+
+/// Red of the LIVE badge and ring.
+const liveRed = Color(0xFFE5245C);
+
+/// A live broadcast: the broadcaster's camera (when [hostActor] is null) or
+/// the stream of [hostActor], with the floating chat, reactions that drift
+/// up, the audience and the network stats, as in Instapub.
+class LiveScreen extends StatefulWidget {
+  const LiveScreen({
+    super.key,
+    required this.appState,
+    this.hostActor,
+    this.liveId,
+    this.title = '',
+    this.public = false,
+  });
+
+  final AppState appState;
+
+  /// Broadcaster to watch; null to broadcast from this device.
+  final String? hostActor;
+  final String? liveId;
+  final String title;
+  final bool public;
+
+  bool get broadcasting => hostActor == null;
+
+  @override
+  State<LiveScreen> createState() => _LiveScreenState();
+}
+
+class _LiveScreenState extends State<LiveScreen> {
+  final _chat = LiveChatController();
+  final _reactions = FloatingReactionsController();
+  final _input = TextEditingController();
+  final _renderer = RTCVideoRenderer();
+  late final _statsCollector =
+      WebRtcStatsCollector(sending: widget.broadcasting);
+  final Map<String, String> _names = {};
+
+  CoreApi? _api;
+  RTCPeerConnection? _pc;
+  MediaStream? _localStream;
+  Timer? _pollTimer;
+  bool _polling = false;
+  int _cursor = 0;
+  String? _appliedOffer;
+  String _liveId = '';
+  int _viewers = 0;
+  List<String> _viewerList = const [];
+  String? _ended;
+  String? _error;
+  bool _connected = false;
+  bool _statsVisible = false;
+  bool _closing = false;
+  bool _rendererReady = false;
+  final List<RTCIceCandidate> _pendingCandidates = [];
+
+  @override
+  void initState() {
+    super.initState();
+    final cfg = widget.appState.config;
+    if (cfg != null) _api = CoreApi(config: cfg);
+    unawaited(_begin());
+  }
+
+  Future<void> _begin() async {
+    await _renderer.initialize();
+    _rendererReady = true;
+    final api = _api;
+    if (api == null) return;
+    try {
+      if (widget.broadcasting) {
+        await _startBroadcast(api);
+      } else {
+        _liveId = widget.liveId ?? '';
+        await api.watchLive(hostActor: widget.hostActor!, liveId: _liveId);
+      }
+      if (!mounted) return;
+      _pollTimer =
+          Timer.periodic(const Duration(seconds: 1), (_) => unawaited(_poll()));
+      unawaited(_poll());
+    } catch (e) {
+      if (!mounted) return;
+      final reason = e is StateError ? e.message : e.toString();
+      setState(() => _error = widget.broadcasting
+          ? context.l10n.liveStartFailed(reason)
+          : context.l10n.liveWatchFailed(reason));
+    }
+  }
+
+  Future<void> _startBroadcast(CoreApi api) async {
+    final mobile = Platform.isAndroid || Platform.isIOS;
+    final cameraError = context.l10n.liveCameraError;
+    final MediaStream stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        'audio': CallMediaPolicy.audioConstraints(desktop: !mobile),
+        'video': CallMediaPolicy.videoConstraints(),
+      });
+    } catch (_) {
+      throw StateError(cameraError);
+    }
+    if (!mounted) {
+      await _stopStream(stream);
+      return;
+    }
+    _localStream = stream;
+    _renderer.srcObject = stream;
+    setState(() {});
+
+    final started =
+        await api.startLive(title: widget.title, public: widget.public);
+    _liveId = started.liveId;
+    final pc = await _peer();
+    for (final track in stream.getTracks()) {
+      final sender = await pc.addTrack(track, stream);
+      await CallMediaPolicy.tuneSender(sender,
+          video: track.kind == 'video', group: false);
+    }
+    await _applyOffer(started.offer);
+    // Followers learn about the live from the announcement; a failure here
+    // still leaves the live reachable by its link.
+    unawaited(api
+        .announceLive(
+            liveId: _liveId, title: widget.title, public: widget.public)
+        .catchError((Object e) => debugPrint('live announcement failed: $e')));
+  }
+
+  Future<List<Map<String, dynamic>>> _iceServers() async {
+    final cfg = widget.appState.config;
+    if (cfg == null) return const [];
+    final servers = [
+      ...buildCallIceServers(
+        cfg.webrtcIceUrls,
+        username: cfg.webrtcIceUsername,
+        credential: cfg.webrtcIceCredential,
+        relayHost: callRelayHost(cfg.relayWs, cfg.publicBaseUrl),
+      )
+    ];
+    try {
+      final known = servers.map((s) => s['urls']?.toString()).toSet();
+      for (final server in await RelayCapabilities.turnPool(cfg)) {
+        if (known.add(server['urls']?.toString())) servers.add(server);
+      }
+    } catch (_) {
+      // The community TURN pool is optional.
+    }
+    return servers;
+  }
+
+  Future<RTCPeerConnection> _peer() async {
+    final existing = _pc;
+    if (existing != null) return existing;
+    final pc = await createPeerConnection({
+      'iceServers': await _iceServers(),
+      'sdpSemantics': 'unified-plan',
+    });
+    _pc = pc;
+    pc.onIceCandidate = (candidate) {
+      if (candidate.candidate == null) return;
+      unawaited(_api?.addLiveCandidate({
+        'candidate': candidate.candidate,
+        'sdpMid': candidate.sdpMid,
+        'sdpMLineIndex': candidate.sdpMLineIndex,
+      }).catchError((_) {}));
+    };
+    pc.onConnectionState = (state) {
+      final connected =
+          state == RTCPeerConnectionState.RTCPeerConnectionStateConnected;
+      if (mounted && connected != _connected) {
+        setState(() => _connected = connected);
+      }
+    };
+    if (!widget.broadcasting) {
+      pc.onTrack = (event) async {
+        if (event.track.kind != 'video') return;
+        MediaStream remote;
+        if (event.streams.isNotEmpty) {
+          remote = event.streams.first;
+        } else {
+          remote = await createLocalMediaStream('live-remote');
+          await remote.addTrack(event.track);
+        }
+        if (!mounted || !_rendererReady) return;
+        setState(() => _renderer.srcObject = remote);
+      };
+    }
+    for (final candidate in _pendingCandidates) {
+      await pc.addCandidate(candidate).catchError((_) {});
+    }
+    _pendingCandidates.clear();
+    return pc;
+  }
+
+  Future<void> _applyOffer(String offer) async {
+    _appliedOffer = offer;
+    final pc = await _peer();
+    await pc.setRemoteDescription(RTCSessionDescription(offer, 'offer'));
+    final answer = await pc.createAnswer();
+    await pc.setLocalDescription(answer);
+    await _api?.answerLive(answer.sdp ?? '');
+  }
+
+  Future<void> _poll() async {
+    final api = _api;
+    if (api == null || _polling || _closing || !mounted) return;
+    _polling = true;
+    try {
+      final state = await api.pollLive(cursor: _cursor);
+      if (!mounted || _closing) return;
+      if (state.liveId.isNotEmpty &&
+          _liveId.isNotEmpty &&
+          state.liveId != _liveId) {
+        return;
+      }
+      for (final c in state.candidates) {
+        final value = c['candidate']?.toString() ?? '';
+        final index = (c['sdpMLineIndex'] as num?)?.toInt() ??
+            (c['sdp_mline_index'] as num?)?.toInt();
+        // libwebrtc aborts on a candidate without an m-line index.
+        if (value.isEmpty || index == null) continue;
+        final mid = c['sdpMid']?.toString() ?? c['sdp_mid']?.toString();
+        final candidate = RTCIceCandidate(value, mid, index);
+        final pc = _pc;
+        if (pc == null) {
+          _pendingCandidates.add(candidate);
+        } else {
+          await pc.addCandidate(candidate).catchError((_) {});
+        }
+      }
+      final offer = state.offer;
+      if (!widget.broadcasting && offer != null && offer != _appliedOffer) {
+        await _applyOffer(offer);
+      }
+      _cursor = state.cursor;
+      for (final e in state.events) {
+        _onEvent(e);
+      }
+      final ended =
+          !widget.broadcasting && state.role == 'viewer' ? state.ended : null;
+      setState(() {
+        _viewers = state.viewers;
+        _viewerList = state.viewerList;
+        if (widget.broadcasting) _connected = _connected || state.connected;
+        _ended = ended;
+      });
+      if (ended != null) _pollTimer?.cancel();
+    } catch (_) {
+      // The next poll retries transient failures.
+    } finally {
+      _polling = false;
+    }
+  }
+
+  void _onEvent(LiveEvent e) {
+    final name = _name(e.actor);
+    switch (e.kind) {
+      case 'chat':
+        _chat.add(LiveChatLine(
+            author: name, text: e.text ?? '', self: e.actor == _selfActor));
+      case 'reaction':
+        _reactions.add(e.text ?? '❤️');
+      case 'join':
+        _chat.add(LiveChatLine(author: name, text: context.l10n.liveJoined));
+    }
+  }
+
+  String get _selfActor {
+    final cfg = widget.appState.config;
+    if (cfg == null) return '';
+    return '${cfg.publicBaseUrl.replaceAll(RegExp(r'/+$'), '')}/users/${cfg.username}';
+  }
+
+  /// Short name for an actor; the display handle arrives asynchronously.
+  String _name(String actor) {
+    final known = _names[actor];
+    if (known != null) return known;
+    final uri = Uri.tryParse(actor);
+    final fallback = (uri?.pathSegments.isNotEmpty ?? false)
+        ? uri!.pathSegments.last
+        : actor;
+    _names[actor] = fallback;
+    unawaited(ActorRepository.instance.getActor(actor).then((profile) {
+      final name = profile?.preferredUsername ?? '';
+      if (name.isNotEmpty) _names[actor] = name;
+    }).catchError((_) {}));
+    return fallback;
+  }
+
+  Future<void> _sendChat() async {
+    final text = _input.text.trim();
+    if (text.isEmpty || _ended != null) return;
+    _input.clear();
+    // Shown at once; the core drops the echo of the same line.
+    _chat.add(LiveChatLine(author: _name(_selfActor), text: text, self: true));
+    try {
+      await _api?.sendLive(text);
+    } catch (_) {}
+  }
+
+  Future<void> _react(String emoji) async {
+    if (_ended != null) return;
+    _reactions.add(emoji);
+    try {
+      await _api?.sendLive(emoji, reaction: true);
+    } catch (_) {}
+  }
+
+  Future<void> _switchCamera() async {
+    final tracks = _localStream?.getVideoTracks() ?? const [];
+    if (tracks.isEmpty) return;
+    try {
+      await Helper.switchCamera(tracks.first);
+    } catch (_) {}
+  }
+
+  Future<void> _close() async {
+    if (_closing) return;
+    if (widget.broadcasting && _liveId.isNotEmpty && _ended == null) {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          content: Text(context.l10n.liveEndConfirm),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: Text(MaterialLocalizations.of(context).cancelButtonLabel),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: liveRed),
+              onPressed: () => Navigator.of(context).pop(true),
+              child: Text(context.l10n.liveEnd),
+            ),
+          ],
+        ),
+      );
+      if (ok != true || !mounted) return;
+    }
+    _closing = true;
+    if (mounted) Navigator.of(context).maybePop();
+  }
+
+  Future<void> _stopStream(MediaStream stream) async {
+    for (final track in stream.getTracks()) {
+      await track.stop();
+    }
+    await stream.dispose();
+  }
+
+  @override
+  void dispose() {
+    _closing = true;
+    _pollTimer?.cancel();
+    final api = _api;
+    if (api != null) {
+      if (widget.broadcasting) {
+        final liveId = _liveId;
+        final public = widget.public;
+        unawaited(() async {
+          try {
+            await api.stopLive();
+          } catch (_) {}
+          if (liveId.isEmpty) return;
+          try {
+            await api.retractLiveAnnouncement(liveId, public: public);
+          } catch (_) {}
+        }());
+      } else {
+        unawaited(api.leaveLive().catchError((_) {}));
+      }
+    }
+    final pc = _pc;
+    if (pc != null) unawaited(pc.close().catchError((_) {}));
+    final stream = _localStream;
+    if (stream != null) unawaited(_stopStream(stream));
+    _renderer.srcObject = null;
+    unawaited(_renderer.dispose());
+    _chat.dispose();
+    _reactions.dispose();
+    _input.dispose();
+    super.dispose();
+  }
+
+  String? _endedMessage(BuildContext context) => switch (_ended) {
+        null => null,
+        'full' => context.l10n.liveFull,
+        'forbidden' => context.l10n.liveForbidden,
+        'host_lost' => context.l10n.liveHostLost,
+        _ => context.l10n.liveEnded,
+      };
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final endedMessage = _endedMessage(context);
+    final viewers = [
+      for (final actor in _viewerList)
+        LiveViewer(actor: actor, name: _name(actor)),
+    ];
+    return PopScope(
+      canPop: _closing || !widget.broadcasting || _liveId.isEmpty,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) unawaited(_close());
+      },
+      child: Scaffold(
+        backgroundColor: Colors.black,
+        resizeToAvoidBottomInset: true,
+        body: Stack(
+          fit: StackFit.expand,
+          children: [
+            if (_rendererReady)
+              RTCVideoView(
+                _renderer,
+                mirror: widget.broadcasting,
+                objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
+              ),
+            if (!_connected && _error == null && endedMessage == null)
+              Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const CircularProgressIndicator(color: Colors.white),
+                    const SizedBox(height: 12),
+                    Text(l10n.liveConnecting,
+                        style: const TextStyle(color: Colors.white)),
+                  ],
+                ),
+              ),
+            // Gradients keep the white overlay readable on any frame.
+            const IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    stops: [0, 0.18, 0.6, 1],
+                    colors: [
+                      Color(0x99000000),
+                      Color(0x00000000),
+                      Color(0x00000000),
+                      Color(0xAA000000),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            Positioned(
+              right: 8,
+              bottom: 90,
+              width: 90,
+              height: 320,
+              child: FloatingReactions(controller: _reactions),
+            ),
+            SafeArea(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _topBar(context, viewers),
+                  if (_statsVisible)
+                    Align(
+                      alignment: Alignment.topLeft,
+                      child: Padding(
+                        padding: const EdgeInsets.all(8),
+                        child: MediaStatsPanel(
+                          read: () =>
+                              _statsCollector.collect([if (_pc != null) _pc!]),
+                        ),
+                      ),
+                    ),
+                  const Spacer(),
+                  if (endedMessage != null || _error != null)
+                    _notice(endedMessage ?? _error!),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 0, 110, 8),
+                    child: LiveChatOverlay(controller: _chat),
+                  ),
+                  if (endedMessage == null && _error == null)
+                    _composer(context),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _topBar(BuildContext context, List<LiveViewer> viewers) {
+    final l10n = context.l10n;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 8, 4, 0),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            decoration: BoxDecoration(
+              color: liveRed,
+              borderRadius: BorderRadius.circular(6),
+            ),
+            child: Text(l10n.liveBadge,
+                style: const TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.8)),
+          ),
+          const SizedBox(width: 8),
+          LiveViewersPill(
+            viewers: viewers,
+            count: widget.broadcasting ? null : _viewers,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              widget.broadcasting
+                  ? widget.title
+                  : l10n.liveIsLive(_name(widget.hostActor!)),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                  color: Colors.white, fontWeight: FontWeight.w600),
+            ),
+          ),
+          IconButton(
+            tooltip: l10n.statsTitle,
+            color: Colors.white,
+            onPressed: () => setState(() => _statsVisible = !_statsVisible),
+            icon: Icon(_statsVisible
+                ? Icons.insights_rounded
+                : Icons.insights_outlined),
+          ),
+          if (widget.broadcasting)
+            IconButton(
+              tooltip: l10n.liveSwitchCamera,
+              color: Colors.white,
+              onPressed: _switchCamera,
+              icon: const Icon(Icons.cameraswitch_outlined),
+            ),
+          if (widget.broadcasting)
+            TextButton(
+              style: TextButton.styleFrom(foregroundColor: Colors.white),
+              onPressed: _close,
+              child: Text(l10n.liveEnd,
+                  style: const TextStyle(fontWeight: FontWeight.w700)),
+            )
+          else
+            IconButton(
+              tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
+              color: Colors.white,
+              onPressed: _close,
+              icon: const Icon(Icons.close_rounded),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _notice(String text) => Padding(
+        padding: const EdgeInsets.all(16),
+        child: Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: Colors.black.withAlpha(170),
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: Text(text,
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: Colors.white, fontSize: 15)),
+        ),
+      );
+
+  Widget _composer(BuildContext context) {
+    final l10n = context.l10n;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 0, 8, 8),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _input,
+                  maxLength: 280,
+                  textInputAction: TextInputAction.send,
+                  onSubmitted: (_) => _sendChat(),
+                  style: const TextStyle(color: Colors.white),
+                  decoration: InputDecoration(
+                    counterText: '',
+                    isDense: true,
+                    hintText: l10n.liveChatHint,
+                    hintStyle: const TextStyle(color: Colors.white70),
+                    filled: true,
+                    fillColor: Colors.white.withAlpha(28),
+                    contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 16, vertical: 12),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(24),
+                      borderSide: const BorderSide(color: Colors.white38),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(24),
+                      borderSide: const BorderSide(color: Colors.white38),
+                    ),
+                  ),
+                ),
+              ),
+              IconButton(
+                tooltip: l10n.liveSend,
+                color: Colors.white,
+                onPressed: _sendChat,
+                icon: const Icon(Icons.send_rounded),
+              ),
+            ],
+          ),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: LiveReactionBar(onReact: _react),
+          ),
+        ],
+      ),
+    );
+  }
+}

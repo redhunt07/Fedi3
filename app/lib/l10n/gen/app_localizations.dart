@@ -5323,6 +5323,120 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{count,plural,=1{1 viewer}other{{count} viewers}}'**
   String liveViewersTitle(int count);
+
+  /// No description provided for @liveGoLive.
+  ///
+  /// In en, this message translates to:
+  /// **'Go live'**
+  String get liveGoLive;
+
+  /// No description provided for @liveBadge.
+  ///
+  /// In en, this message translates to:
+  /// **'LIVE'**
+  String get liveBadge;
+
+  /// No description provided for @liveTitleHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Add a title (optional)'**
+  String get liveTitleHint;
+
+  /// No description provided for @liveFollowersOnly.
+  ///
+  /// In en, this message translates to:
+  /// **'Only my followers can watch'**
+  String get liveFollowersOnly;
+
+  /// No description provided for @liveStart.
+  ///
+  /// In en, this message translates to:
+  /// **'Start live'**
+  String get liveStart;
+
+  /// No description provided for @liveEnd.
+  ///
+  /// In en, this message translates to:
+  /// **'End'**
+  String get liveEnd;
+
+  /// No description provided for @liveEndConfirm.
+  ///
+  /// In en, this message translates to:
+  /// **'End the live for everyone?'**
+  String get liveEndConfirm;
+
+  /// No description provided for @liveJoined.
+  ///
+  /// In en, this message translates to:
+  /// **'joined'**
+  String get liveJoined;
+
+  /// No description provided for @liveConnecting.
+  ///
+  /// In en, this message translates to:
+  /// **'Connecting…'**
+  String get liveConnecting;
+
+  /// No description provided for @liveEnded.
+  ///
+  /// In en, this message translates to:
+  /// **'The live has ended.'**
+  String get liveEnded;
+
+  /// No description provided for @liveFull.
+  ///
+  /// In en, this message translates to:
+  /// **'This live is full.'**
+  String get liveFull;
+
+  /// No description provided for @liveForbidden.
+  ///
+  /// In en, this message translates to:
+  /// **'Only followers can watch this live.'**
+  String get liveForbidden;
+
+  /// No description provided for @liveHostLost.
+  ///
+  /// In en, this message translates to:
+  /// **'The connection with the broadcaster was lost.'**
+  String get liveHostLost;
+
+  /// No description provided for @liveCameraError.
+  ///
+  /// In en, this message translates to:
+  /// **'Camera or microphone not available.'**
+  String get liveCameraError;
+
+  /// No description provided for @liveSwitchCamera.
+  ///
+  /// In en, this message translates to:
+  /// **'Switch camera'**
+  String get liveSwitchCamera;
+
+  /// No description provided for @liveStartFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not start the live: {error}'**
+  String liveStartFailed(String error);
+
+  /// No description provided for @liveIsLive.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} is live'**
+  String liveIsLive(String name);
+
+  /// No description provided for @liveSend.
+  ///
+  /// In en, this message translates to:
+  /// **'Send'**
+  String get liveSend;
+
+  /// No description provided for @liveWatchFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not open the live: {error}'**
+  String liveWatchFailed(String error);
 }
 
 class _AppLocalizationsDelegate

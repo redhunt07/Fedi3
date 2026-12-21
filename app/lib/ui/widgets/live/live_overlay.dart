@@ -267,9 +267,13 @@ class LiveViewer {
 
 /// "👁 12" pill; tapping it lists who is watching.
 class LiveViewersPill extends StatelessWidget {
-  const LiveViewersPill({super.key, required this.viewers});
+  const LiveViewersPill({super.key, required this.viewers, this.count});
 
   final List<LiveViewer> viewers;
+
+  /// Audience size when the list itself is not known (a viewer only gets the
+  /// count from the broadcaster).
+  final int? count;
 
   @override
   Widget build(BuildContext context) {
@@ -278,7 +282,9 @@ class LiveViewersPill extends StatelessWidget {
       shape: const StadiumBorder(),
       child: InkWell(
         customBorder: const StadiumBorder(),
-        onTap: () => showLiveViewers(context, viewers),
+        onTap: viewers.isEmpty && count != null
+            ? null
+            : () => showLiveViewers(context, viewers),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
           child: Row(
@@ -287,7 +293,7 @@ class LiveViewersPill extends StatelessWidget {
               const Icon(Icons.visibility_outlined,
                   size: 16, color: Colors.white),
               const SizedBox(width: 5),
-              Text('${viewers.length}',
+              Text('${count ?? viewers.length}',
                   style: const TextStyle(
                       color: Colors.white, fontWeight: FontWeight.w700)),
             ],
