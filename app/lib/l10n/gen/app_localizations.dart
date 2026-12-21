@@ -596,6 +596,12 @@ abstract class AppLocalizations {
   /// **'Mark as read'**
   String get announcementsMarkRead;
 
+  /// No description provided for @chatSelectThreadHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Select a conversation to read it here.'**
+  String get chatSelectThreadHint;
+
   /// No description provided for @chatEmptyHint.
   ///
   /// In en, this message translates to:

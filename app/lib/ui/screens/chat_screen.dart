@@ -36,6 +36,16 @@ class ChatScreen extends StatefulWidget {
 }
 
 class _ChatScreenState extends State<ChatScreen> with VisiblePolling {
+  /// Wide windows show the conversation next to the list instead of pushing
+  /// a new page (see [build]).
+  static const double _twoPaneMinWidth = 760;
+  static const double _listPaneWidth = 360;
+  bool _twoPane = false;
+  double _paneWidth = 0;
+  String? _selectedThreadId;
+  String _selectedTitle = '';
+  bool _selectedIsGroup = false;
+
   @override
   void onVisibleAgain() {
     _loadThreads(reset: true);
@@ -362,6 +372,12 @@ class _ChatScreenState extends State<ChatScreen> with VisiblePolling {
             ),
             icon: const Icon(Icons.search_rounded),
           ),
+          if (MediaQuery.sizeOf(context).width >= UiTokens.desktopBreakpoint)
+            IconButton(
+              tooltip: context.l10n.chatNewTooltip,
+              onPressed: _openNewChatDialog,
+              icon: const Icon(Icons.add_comment_outlined),
+            ),
           IconButton(
             tooltip: context.l10n.chatJoinTitle,
             onPressed: _openJoinDialog,
@@ -374,17 +390,53 @@ class _ChatScreenState extends State<ChatScreen> with VisiblePolling {
           ),
         ],
       ),
-      floatingActionButton: FloatingActionButton(
-        tooltip: context.l10n.chatNewTooltip,
-        onPressed: _openNewChatDialog,
-        child: const Icon(Icons.add_comment),
-      ),
-      body: RefreshIndicator(
-        onRefresh: () async {
-          await _loadThreads(reset: true);
-          await _markSeen();
+      floatingActionButton:
+          MediaQuery.sizeOf(context).width >= UiTokens.desktopBreakpoint
+              ? null
+              : FloatingActionButton(
+                  tooltip: context.l10n.chatNewTooltip,
+                  onPressed: _openNewChatDialog,
+                  child: const Icon(Icons.add_comment),
+                ),
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          _twoPane = constraints.maxWidth >= _twoPaneMinWidth;
+          _paneWidth = _twoPane ? _listPaneWidth : constraints.maxWidth;
+          final list = RefreshIndicator(
+            onRefresh: () async {
+              await _loadThreads(reset: true);
+              await _markSeen();
+            },
+            child: _buildBody(),
+          );
+          if (!_twoPane) return list;
+          final selected = _selectedThreadId;
+          final scheme = Theme.of(context).colorScheme;
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SizedBox(width: _listPaneWidth, child: list),
+              VerticalDivider(width: 1, color: scheme.outlineVariant),
+              Expanded(
+                child: selected == null
+                    ? Center(
+                        child: EmptyState(
+                          icon: Icons.forum_outlined,
+                          title: context.l10n.chatTitle,
+                          message: context.l10n.chatSelectThreadHint,
+                        ),
+                      )
+                    : ChatThreadScreen(
+                        key: ValueKey('embedded-$selected'),
+                        appState: widget.appState,
+                        threadId: selected,
+                        title: _selectedTitle,
+                        isGroup: _selectedIsGroup,
+                      ),
+              ),
+            ],
+          );
         },
-        child: _buildBody(),
       ),
     );
   }
@@ -423,8 +475,8 @@ class _ChatScreenState extends State<ChatScreen> with VisiblePolling {
       }
     }
     final all = [...pinned, ...rest];
-    final hPad = math.max(
-        4.0, (MediaQuery.sizeOf(context).width - UiTokens.contentMaxWidth) / 2);
+    // Centre the list in its own pane (not the window) on wide layouts.
+    final hPad = math.max(4.0, (_paneWidth - UiTokens.contentMaxWidth) / 2);
     return ListView.builder(
       padding: EdgeInsets.fromLTRB(hPad, 8, hPad, 96),
       itemCount: all.length + (_next != null ? 1 : 0),
@@ -467,7 +519,18 @@ class _ChatScreenState extends State<ChatScreen> with VisiblePolling {
         final scheme = Theme.of(context).colorScheme;
         final wide =
             MediaQuery.sizeOf(context).width >= UiTokens.desktopBreakpoint;
+        final selected = _twoPane && _selectedThreadId == thread.threadId;
         Future<void> open() async {
+          if (_twoPane) {
+            // Switch immediately; marking as read happens in the background.
+            setState(() {
+              _selectedThreadId = thread.threadId;
+              _selectedTitle = name;
+              _selectedIsGroup = thread.kind == 'group';
+            });
+            await _markThreadSeen(thread, ts);
+            return;
+          }
           await _markThreadSeen(thread, ts);
           if (!context.mounted) return;
           await Navigator.of(context).push(
@@ -488,7 +551,8 @@ class _ChatScreenState extends State<ChatScreen> with VisiblePolling {
         // Messenger-style row: big avatar, name and time on the first line,
         // one line of preview, an unread marker people spot at a glance.
         return Material(
-          type: MaterialType.transparency,
+          color: selected ? scheme.primary.withAlpha(28) : Colors.transparent,
+          borderRadius: BorderRadius.circular(UiTokens.radiusCardSm),
           child: InkWell(
             borderRadius: BorderRadius.circular(UiTokens.radiusCardSm),
             onTap: open,
@@ -580,6 +644,9 @@ class _ChatScreenState extends State<ChatScreen> with VisiblePolling {
                                 onPressed: () =>
                                     _showThreadMenu(thread, isPinned),
                                 visualDensity: VisualDensity.compact,
+                                padding: EdgeInsets.zero,
+                                constraints: const BoxConstraints(
+                                    minWidth: 28, minHeight: 24),
                                 icon: const Icon(Icons.more_horiz_rounded,
                                     size: 18),
                               ),
@@ -695,6 +762,9 @@ class _ChatScreenState extends State<ChatScreen> with VisiblePolling {
         await api.leaveChatThread(threadId: thread.threadId);
       } else {
         await api.deleteChatThread(threadId: thread.threadId);
+      }
+      if (mounted && _selectedThreadId == thread.threadId) {
+        setState(() => _selectedThreadId = null);
       }
       if (mounted) await _loadThreads(reset: true);
     } catch (e) {

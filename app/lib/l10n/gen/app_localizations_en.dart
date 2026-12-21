@@ -271,6 +271,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get announcementsMarkRead => 'Mark as read';
 
   @override
+  String get chatSelectThreadHint => 'Select a conversation to read it here.';
+
+  @override
   String get chatEmptyHint =>
       'End-to-end encrypted conversations will appear here.';
 

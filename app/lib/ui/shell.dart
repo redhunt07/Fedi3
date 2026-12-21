@@ -777,13 +777,17 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
   /// TickerMode stops animations (shimmer, particles, spinners) on hidden
   /// pages: IndexedStack only paints the selected child, but hidden tickers
   /// keep requesting frames and burning CPU/GPU.
-  List<Widget> _shellPages() => [
+  List<Widget> _shellPages({bool wide = false}) => [
         for (var i = 0; i < _pages.length; i++)
           TickerMode(
             enabled: i == _index,
             child: HeroMode(
               enabled: i == _index,
-              child: PrimaryScrollController.none(child: _pages[i]),
+              child: PrimaryScrollController.none(
+                child: wide && i != 0 && i != 2
+                    ? _CenteredSection(child: _pages[i])
+                    : _pages[i],
+              ),
             ),
           ),
       ];
@@ -843,7 +847,11 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
     }
 
     final width = MediaQuery.of(context).size.width;
-    final showRightSidebar = width >= UiTokens.rightSidebarBreakpoint;
+    // The right column (quick compose, notifications, trends) belongs to the
+    // reading sections; elsewhere it duplicated the page (notifications) or
+    // squeezed it (chat with list + conversation, settings, relays).
+    final showRightSidebar =
+        width >= UiTokens.rightSidebarBreakpoint && _index <= 1;
     return _wrapWithShortcuts(
       Scaffold(
         body: Row(
@@ -868,7 +876,7 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
                 child: IndexedStack(
                   key: const ValueKey('shell-pages'),
                   index: _index,
-                  children: _shellPages(),
+                  children: _shellPages(wide: true),
                 ),
               ),
             ),
@@ -1385,6 +1393,30 @@ class _RailButtonState extends State<_RailButton> {
                     ),
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Desktop sections other than the timeline and chat read best as a centred
+/// column instead of lines and cards stretched across the whole window.
+class _CenteredSection extends StatelessWidget {
+  const _CenteredSection({required this.child});
+
+  final Widget child;
+
+  static const double maxWidth = 880;
+
+  @override
+  Widget build(BuildContext context) {
+    return ColoredBox(
+      color: Theme.of(context).scaffoldBackgroundColor,
+      child: Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: maxWidth),
+          child: child,
         ),
       ),
     );
