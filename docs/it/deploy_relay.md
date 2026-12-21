@@ -184,7 +184,15 @@ quelle già accettate. Le code già oltre quota restano conservate.
 `FEDI3_RELAY_SPOOL_TTL_SECS` resta compatibile come opzione storica e non provoca
 la scadenza dei messaggi accettati nelle inbox.
 
-Ogni utente collegato riceve lotti limitati al ricollegamento e ogni 15 secondi.
+Il recupero parte da una richiesta autenticata del client, senza scansione
+periodica di tutte le code. Il core aggiornato dichiara `X-Fedi3-Spool-Envelope: 2`
+nel tunnel autenticato e invia subito `POST /_fedi3/spool/pull` con utente e nonce
+della connessione. La risposta HTTP contiene solo conteggi; i contenuti viaggiano
+sul tunnel richiedente, anche se un altro dispositivo associato si è collegato dopo.
+Massimo dieci originali per lotto e un lotto per connessione ogni 15 secondi;
+le code vuote suggeriscono una pausa di 60 secondi. I client precedenti usano la
+loro richiesta autenticata alla chat spool come segnale compatibile di recupero.
+La sola apertura del socket non avvia il recupero della inbox.
 Un rifiuto rinvia solo quell'elemento con attesa esponenziale (15 secondi per
 errori transitori, 5 minuti per altri 4xx, fino a un'ora), permettendo di proseguire
 con i successivi. Un tentativo non accoda copie di se stesso. Byte, firme e date
@@ -210,3 +218,14 @@ messaggi eliminati prima dell'esistenza di un backup o della protezione.
 
 Le risposte dei vecchi core con HTTP 200 e corpo `undecryptable` restano errori
 in attesa e non vengono conteggiate come consegne completate.
+
+Il core corretto smista le buste di trasporto decifrate alla inbox pubblica
+ActivityPub, alla inbox chat o al gestore di buste annidate con profondità limitata.
+Restano obbligatori firme, digest e date ActivityPub e controlli di firma/AEAD
+delle chat. La spool non permette accesso agli endpoint interni. I vecchi core
+smistano le chat cifrate ad ActivityPub e possono rispondere 401: quelle richieste
+restano conservate in attesa di un core con dispatch v2 che chieda il recupero.
+I veri errori di autenticazione restano tali: il relay non riscrive firme o date.
+Categorie sicure distinguono i 401 relativi a digest, date e firme senza registrare
+il corpo delle risposte. Per recuperare le chat cifrate serve il core corretto:
+aggiornare il relay non cambia il software già installato sui dispositivi.

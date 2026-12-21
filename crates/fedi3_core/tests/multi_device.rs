@@ -274,7 +274,22 @@ async fn identity_export_import_shares_actor_and_chat_identity() {
     // The second client knows the thread (the pairing snapshot carries recent history)
     // and decrypts the shared envelope with the imported chat identity key.
     create_thread_for_device(&b, &thread_id, "group", &[&account_actor(&relay)]);
-    let (status, text) = post_envelope_to_core(&b, &envelope).await;
+    // The relay's outer encrypted spool must dispatch this signed chat envelope
+    // to the chat handler, retaining its original signature and ciphertext.
+    let spooled = common::spool_envelope(
+        &b,
+        "/_fedi3/chat/inbox",
+        &serde_json::to_vec(&envelope).unwrap(),
+        vec![],
+    );
+    let response = TestCore::client()
+        .post(b.url("/_fedi3/spool/envelope"))
+        .json(&spooled)
+        .send()
+        .await
+        .unwrap();
+    let status = response.status();
+    let text = response.text().await.unwrap();
     assert!(
         status.is_success(),
         "second client rejected the shared envelope: {status}: {text}"

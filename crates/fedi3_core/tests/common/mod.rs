@@ -449,3 +449,24 @@ pub fn decode_body(resp: &fedi3_protocol::RelayHttpResponse) -> Vec<u8> {
 pub fn context(msg: &str) -> anyhow::Error {
     anyhow::anyhow!("{}", msg).context("test failure")
 }
+
+// Opaque transport fixture using disposable core identity keys and standard crypto APIs.
+pub fn spool_envelope(
+    core: &TestCore,
+    path: &str,
+    body: &[u8],
+    headers: Vec<(String, String)>,
+) -> serde_json::Value {
+    use aes_gcm::{aead::Aead, Aes256Gcm, KeyInit, Nonce};
+    use rand::RngCore;
+    let private =
+        std::fs::read_to_string(core.data_dir.path().join("identity_private_key.pem")).unwrap();
+    let public = fedi3_protocol::crypto::rsa_public_pem(&private).unwrap();
+    let mut key = [0u8; 32];
+    let mut nonce = [0u8; 12];
+    rand::rngs::OsRng.fill_bytes(&mut key);
+    rand::rngs::OsRng.fill_bytes(&mut nonce);
+    let cipher = Aes256Gcm::new_from_slice(&key).unwrap();
+    let ciphertext = cipher.encrypt(Nonce::from_slice(&nonce), body).unwrap();
+    serde_json::json!({"method":"POST","path":path,"query":"","headers":headers,"body_b64":B64.encode(ciphertext),"key_b64":B64.encode(fedi3_protocol::crypto::rsa_oaep_encrypt(&public,&key).unwrap()),"nonce_b64":B64.encode(nonce),"spooled_at_ms":std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64})
+}

@@ -33,9 +33,10 @@ fn policy(state: &AppState) -> serde_json::Value {
         "ttl_secs": state.cfg.spool_ttl_secs,
         "max_rows_per_user": state.cfg.spool_max_rows_per_user,
         "max_body_bytes_per_user": state.cfg.spool_max_bytes_per_user,
-        "overflow": "evict_oldest",
-        "expiry": "not_delivered_after_ttl",
-        "cleanup_interval_secs": state.cfg.webrtc_signal_cleanup_interval_secs.max(10),
+        "overflow": "reject_new; originals_retained",
+        "expiry": "accepted_inbox_requests_do_not_expire",
+        "delivery_trigger": "authenticated_client_pull",
+        "max_batch": state.cfg.spool_flush_batch.clamp(1,10),
         "acknowledgment": "core_http_success; not_a_read_receipt",
         "encryption": "RSA-OAEP/AES-256-GCM_when_actor_key_cached; otherwise_plaintext"
     })
@@ -81,15 +82,15 @@ pub(super) async fn transparency_page(State(state): State<AppState>) -> Response
     // All interpolated fields are integers. Never render operator or user HTML.
     axum::response::Html(format!(r#"<!doctype html><html lang="en"><meta charset="utf-8">
 <title>Fedi3 relay transparency</title><h1>Relay transparency</h1>
-<p>Offline queue retention: {} seconds. Expired items are never replayed.</p>
-<p>Queue limits per account: {} items / {} body bytes. Overflow evicts oldest items.</p>
+<p>Accepted inbox requests remain retained, including after acknowledgment. Delivery starts on authenticated client demand.</p>
+<p>Queue limits per account: {} items / {} body bytes. Full pending queues reject new admissions; accepted originals remain retained.</p>
 <p>Spool encryption requires a cached actor public key; otherwise items are stored in plaintext.</p>
 <p>A successful core HTTP response acknowledges processing, not reading by a person.</p>
 <p><a href="/_fedi3/relay/transparency">Download signed policy snapshot</a> (Ed25519).
 Pin the relay key independently. This snapshot anchors the current forward log. A core acknowledgment proves an HTTP response, not reading by a person.</p>
 <p><a href="/_fedi3/relay/forward-log">Public forward commitments</a>. Detailed receipts require account authentication. Retained log prefixes may expire; compare saved signed checkpoints to detect inconsistent history.</p>
 <p>Mobile wakeups require an explicitly configured push gateway; OS background execution is best effort.</p></html>"#,
-        state.cfg.spool_ttl_secs, state.cfg.spool_max_rows_per_user, state.cfg.spool_max_bytes_per_user)).into_response()
+        state.cfg.spool_max_rows_per_user, state.cfg.spool_max_bytes_per_user)).into_response()
 }
 
 #[derive(Serialize, Deserialize)]
