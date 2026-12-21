@@ -31,6 +31,7 @@ may retain only their original language.
 - [Relay sync API](relay_sync_api.md)
 - [Relay directory](relay_directory.md)
 - [OpenAPI specification](openapi.yaml)
+- [Remote access to the client API](remote_access.md)
 
 ## Architecture and protocol
 

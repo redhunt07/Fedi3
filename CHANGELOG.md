@@ -5,6 +5,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+- Add remote access to the core client API: scoped (`read`/`write`), optionally expiring client tokens (`Authorization: Bearer f3c_…`) stored as hashes, with owner revocation and rotation, self-logout, an internal-only management API, a route allowlist that keeps identity export and token management internal, a plain-HTTP transport guard and an exact-origin CORS allowlist that never exposes `X-Fedi3-Internal`. See `docs/remote_access.md`.
+- Complete the OpenAPI specification (1.1.0): document every core and relay route, add the `clientToken` scheme and `x-fedi3-client-scope` markers, fix invalid path parameters so the document validates as OpenAPI 3.1, and check the markers against the core allowlist in CI.
+
 ## [0.12.9] - 2026-12-21
 
 - Add mobile-only photo/video stories and video reels, browsable on desktop and mobile through a dedicated feed and viewer.

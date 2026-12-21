@@ -152,8 +152,8 @@ Totale ≈ 28 giorni; i primi tre step (0–2) danno già un client presentabile
 
 | Voce | Stato | Note |
 |---|---|---|
-| API client stabile e documentata (OpenAPI) | parziale | [`openapi.yaml`](../openapi.yaml) copre core e relay; errori tipizzati, versioning ed endpoint specifici del client richiedono ancora lavoro. È il prerequisito per qualsiasi client futuro. |
-| Auth per accesso remoto | aperto | Bearer token dedicato, CORS, revoca e rotazione. |
+| API client stabile e documentata (OpenAPI) | consegnato | [`openapi.yaml`](../openapi.yaml) (1.1.0) documenta tutte le route di core e relay, marca le operazioni per token client con `x-fedi3-client-scope` ed è valida come OpenAPI 3.1; la CI confronta i marcatori con l'allowlist del core. Gli schemi di errore per endpoint restano generici. |
+| Auth per accesso remoto | consegnato | Token client con scope e scadenza, revoca, rotazione, logout e allowlist CORS; vedi [remote_access.md](remote_access.md). Manca ancora una schermata dell'app per gestire i token. |
 | Paginazione per follower/seguiti e notifiche | consegnato | Outbox del profilo e relazioni sono paginati; le notifiche usano un cursore server. |
 | Feed profilo filtrato | consegnato | Tab Note, risposte e media. |
 | Notifiche raggruppate e mark-read | consegnato | Raggruppamento per attore/tipo e data, mark-all-read. |

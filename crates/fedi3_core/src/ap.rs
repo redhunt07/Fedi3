@@ -228,7 +228,252 @@ struct ActorImage {
     url: String,
 }
 
-pub async fn handle_request(state: &ApState, req: Request<Body>) -> Response<Body> {
+pub async fn handle_request(state: &ApState, mut req: Request<Body>) -> Response<Body> {
+    let cors_origin = if req.headers().contains_key(http::header::ORIGIN) {
+        crate::client_auth::allowed_origin(&state.social, req.headers())
+    } else {
+        None
+    };
+    if req.method() == Method::OPTIONS {
+        if let Some(resp) = client_api_preflight(state, &req, cors_origin.as_deref()) {
+            return add_security_headers(resp);
+        }
+    }
+    let cors_route =
+        crate::client_auth::client_route(req.method(), req.uri().path(), &state.cfg.username)
+            .is_some();
+    let resp = match client_token_gate(state, &mut req) {
+        Ok(()) => route_request(state, req).await,
+        Err(resp) => add_security_headers(resp),
+    };
+    match cors_origin {
+        Some(origin) if cors_route => add_cors_headers(resp, &origin),
+        _ => resp,
+    }
+}
+
+/// Request extension set when a valid client token authenticated the request.
+#[derive(Clone, Debug)]
+pub(crate) struct ClientSession(pub crate::client_auth::TokenInfo);
+
+const CORS_ALLOW_METHODS: &str = "GET, HEAD, POST, OPTIONS";
+// Deliberately excludes `X-Fedi3-Internal`: a web page must never use the internal token.
+const CORS_ALLOW_HEADERS: &str = "Authorization, Content-Type, Accept, Last-Event-ID";
+const CORS_EXPOSE_HEADERS: &str = "WWW-Authenticate, Retry-After, X-Request-Id";
+
+fn add_cors_headers(mut resp: Response<Body>, origin: &str) -> Response<Body> {
+    let Ok(origin) = HeaderValue::from_str(origin) else {
+        return resp;
+    };
+    let h = resp.headers_mut();
+    h.insert(http::header::ACCESS_CONTROL_ALLOW_ORIGIN, origin);
+    h.append(http::header::VARY, HeaderValue::from_static("Origin"));
+    h.insert(
+        http::header::ACCESS_CONTROL_EXPOSE_HEADERS,
+        HeaderValue::from_static(CORS_EXPOSE_HEADERS),
+    );
+    resp
+}
+
+/// Answer a CORS preflight on the client API. Returns `None` when the request is not a
+/// preflight (no `Origin` or no `Access-Control-Request-Method`), so it is routed normally.
+fn client_api_preflight(
+    state: &ApState,
+    req: &Request<Body>,
+    allowed_origin: Option<&str>,
+) -> Option<Response<Body>> {
+    req.headers().get(http::header::ORIGIN)?;
+    let requested = req
+        .headers()
+        .get(http::header::ACCESS_CONTROL_REQUEST_METHOD)?
+        .to_str()
+        .ok()
+        .and_then(|m| Method::from_bytes(m.trim().as_bytes()).ok());
+    let route_ok = requested.as_ref().is_some_and(|m| {
+        crate::client_auth::client_route(m, req.uri().path(), &state.cfg.username).is_some()
+    });
+    // A header list that is not valid UTF-8 is refused, not ignored.
+    let headers_ok = req
+        .headers()
+        .get(http::header::ACCESS_CONTROL_REQUEST_HEADERS)
+        .is_none_or(|v| {
+            v.to_str().is_ok_and(|v| {
+                v.split(',')
+                    .map(str::trim)
+                    .filter(|h| !h.is_empty())
+                    .all(|h| {
+                        CORS_ALLOW_HEADERS
+                            .split(", ")
+                            .any(|a| a.eq_ignore_ascii_case(h))
+                    })
+            })
+        });
+    let Some(origin) = allowed_origin.filter(|_| route_ok && headers_ok) else {
+        return Some(simple(StatusCode::FORBIDDEN, "CORS preflight refused"));
+    };
+    let mut resp = Response::new(Body::empty());
+    *resp.status_mut() = StatusCode::NO_CONTENT;
+    let h = resp.headers_mut();
+    h.insert(
+        http::header::ACCESS_CONTROL_ALLOW_METHODS,
+        HeaderValue::from_static(CORS_ALLOW_METHODS),
+    );
+    h.insert(
+        http::header::ACCESS_CONTROL_ALLOW_HEADERS,
+        HeaderValue::from_static(CORS_ALLOW_HEADERS),
+    );
+    h.insert(
+        http::header::ACCESS_CONTROL_MAX_AGE,
+        HeaderValue::from_static("600"),
+    );
+    h.append(
+        http::header::VARY,
+        HeaderValue::from_static("Access-Control-Request-Method, Access-Control-Request-Headers"),
+    );
+    Some(add_cors_headers(resp, origin))
+}
+
+fn bearer_error(status: StatusCode, error: &str, description: &str) -> Response<Body> {
+    let mut resp = axum::Json(serde_json::json!({
+        "error": error,
+        "error_description": description,
+    }))
+    .into_response();
+    *resp.status_mut() = status;
+    let challenge =
+        format!("Bearer realm=\"fedi3\", error=\"{error}\", error_description=\"{description}\"");
+    if let Ok(v) = HeaderValue::from_str(&challenge) {
+        resp.headers_mut().insert(http::header::WWW_AUTHENTICATE, v);
+    }
+    resp
+}
+
+/// A client token travels in clear text unless the hop to the core is protected. Accept it
+/// from loopback, through the relay tunnel (TLS to the relay), over P2P transports (no TCP
+/// peer address: encrypted by the transport) or behind a TLS proxy that sets
+/// `X-Forwarded-Proto: https`. This guards against misconfiguration, not against an attacker.
+fn client_token_transport_ok(req: &Request<Body>) -> bool {
+    if req
+        .extensions()
+        .get::<AuthenticatedRelayForward>()
+        .is_some()
+    {
+        return true;
+    }
+    let Some(axum::extract::ConnectInfo(peer)) = req
+        .extensions()
+        .get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()
+    else {
+        return true;
+    };
+    if peer.ip().is_loopback() {
+        return true;
+    }
+    req.headers()
+        .get("x-forwarded-proto")
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| {
+            v.split(',')
+                .next_back()
+                .unwrap_or("")
+                .trim()
+                .eq_ignore_ascii_case("https")
+        })
+}
+
+/// Authenticate `Authorization: Bearer f3c_…` client tokens and map them onto the internal
+/// authorization used by the handlers, restricted to the client API allowlist and the
+/// token's scopes. Requests without a client token pass through unchanged.
+fn client_token_gate(
+    state: &ApState,
+    req: &mut Request<Body>,
+) -> std::result::Result<(), Response<Body>> {
+    use crate::client_auth::{self, ClientRoute};
+    let Some(token) = client_auth::bearer_client_token(req.headers()).map(str::to_owned) else {
+        return Ok(());
+    };
+    let path = req.uri().path().to_string();
+    let route = client_auth::client_route(req.method(), &path, &state.cfg.username);
+    let audit = |ok: bool, status: &str, detail: &str| {
+        let _ = state.social.insert_audit_event(
+            "client_auth",
+            None,
+            None,
+            None,
+            ok,
+            Some(status),
+            Some(detail),
+        );
+    };
+    if !client_token_transport_ok(req) {
+        audit(false, "403", "client token over plain HTTP");
+        return Err(bearer_error(
+            StatusCode::FORBIDDEN,
+            "invalid_request",
+            "client tokens require HTTPS",
+        ));
+    }
+    let info = match client_auth::authenticate(&state.social, &token) {
+        Ok(Ok(info)) => info,
+        Ok(Err(e)) => {
+            state.net.auth_failure();
+            audit(false, "401", e.description());
+            return Err(bearer_error(
+                StatusCode::UNAUTHORIZED,
+                "invalid_token",
+                e.description(),
+            ));
+        }
+        Err(e) => {
+            warn!("client token lookup failed: {e:#}");
+            return Err(simple(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "token store unavailable",
+            ));
+        }
+    };
+    match route {
+        None if path.starts_with("/_fedi3/") => {
+            audit(
+                false,
+                "403",
+                &format!("internal-only endpoint, token {}", info.id),
+            );
+            return Err(bearer_error(
+                StatusCode::FORBIDDEN,
+                "insufficient_scope",
+                "endpoint not available to client tokens",
+            ));
+        }
+        // Public routes: the token grants nothing there, serve them as anonymous.
+        None => {
+            req.headers_mut().remove(http::header::AUTHORIZATION);
+            req.headers_mut().remove("X-Fedi3-Internal");
+            return Ok(());
+        }
+        Some(ClientRoute::Scoped(scope)) if !info.has_scope(scope) => {
+            return Err(bearer_error(
+                StatusCode::FORBIDDEN,
+                "insufficient_scope",
+                "token lacks the write scope",
+            ));
+        }
+        Some(ClientRoute::Scoped(_)) => {
+            let Ok(v) = HeaderValue::from_str(&state.internal_token) else {
+                return Err(simple(StatusCode::INTERNAL_SERVER_ERROR, "internal token"));
+            };
+            req.headers_mut().insert("X-Fedi3-Internal", v);
+        }
+        Some(ClientRoute::AnyToken) => {
+            req.headers_mut().remove("X-Fedi3-Internal");
+        }
+    }
+    req.headers_mut().remove(http::header::AUTHORIZATION);
+    req.extensions_mut().insert(ClientSession(info));
+    Ok(())
+}
+
+async fn route_request(state: &ApState, req: Request<Body>) -> Response<Body> {
     let mut effective = state.clone();
     effective.cfg = crate::account_sync::effective_config(state);
     let state = &effective;
@@ -445,6 +690,14 @@ pub async fn handle_request(state: &ApState, req: Request<Body>) -> Response<Bod
             simple(StatusCode::ACCEPTED, "scheduled")
         }
         ("POST", "/_fedi3/sync/legacy") => legacy_sync_trigger(state, req).await,
+        // Remote access: client tokens and CORS allowlist (management needs the internal token).
+        ("GET", "/_fedi3/client/session") => client_session_get(state, req),
+        ("POST", "/_fedi3/client/session/revoke") => client_session_revoke(state, req),
+        ("GET", "/_fedi3/client/tokens") => client_tokens_list(state, req),
+        ("POST", "/_fedi3/client/tokens") => client_tokens_create(state, req).await,
+        ("POST", p) if p.starts_with("/_fedi3/client/tokens/") => client_token_action(state, req),
+        ("GET", "/_fedi3/client/cors") => client_cors_get(state, req),
+        ("POST", "/_fedi3/client/cors") => client_cors_post(state, req).await,
         // Global timeline (P2P gossip) endpoints.
         ("POST", "/_fedi3/global/ingest") => global_ingest(state, req).await,
         ("GET", "/_fedi3/global/timeline") => global_timeline(state, req).await,
@@ -507,6 +760,192 @@ pub async fn handle_request(state: &ApState, req: Request<Body>) -> Response<Bod
         _ => simple(StatusCode::NOT_FOUND, "not found"),
     };
     add_security_headers(resp)
+}
+
+fn no_store(mut resp: Response<Body>) -> Response<Body> {
+    resp.headers_mut().insert(
+        http::header::CACHE_CONTROL,
+        HeaderValue::from_static("no-store"),
+    );
+    resp
+}
+
+fn json_error(status: StatusCode, msg: &str) -> Response<Body> {
+    let mut resp = axum::Json(serde_json::json!({ "error": msg })).into_response();
+    *resp.status_mut() = status;
+    resp
+}
+
+fn client_session_get(state: &ApState, req: Request<Body>) -> Response<Body> {
+    let actor = canonical_actor_url(&state.cfg);
+    if let Some(ClientSession(info)) = req.extensions().get::<ClientSession>() {
+        return no_store(
+            axum::Json(serde_json::json!({
+                "auth": "client_token",
+                "actor": actor,
+                "username": state.cfg.username,
+                "token": info,
+            }))
+            .into_response(),
+        );
+    }
+    if let Err(resp) = require_internal(state, req.headers()) {
+        return resp;
+    }
+    no_store(
+        axum::Json(serde_json::json!({
+            "auth": "internal",
+            "actor": actor,
+            "username": state.cfg.username,
+            "token": null,
+        }))
+        .into_response(),
+    )
+}
+
+/// Logout: a client revokes the token it is using.
+fn client_session_revoke(state: &ApState, req: Request<Body>) -> Response<Body> {
+    let Some(ClientSession(info)) = req.extensions().get::<ClientSession>() else {
+        return bearer_error(
+            StatusCode::UNAUTHORIZED,
+            "invalid_token",
+            "client token required",
+        );
+    };
+    match crate::client_auth::revoke_token(&state.social, &info.id) {
+        Ok(Some(info)) => {
+            let _ = state.social.insert_audit_event(
+                "client_token",
+                None,
+                None,
+                None,
+                true,
+                Some("revoked"),
+                Some(&format!("self-revoke {}", info.id)),
+            );
+            no_store(axum::Json(info).into_response())
+        }
+        Ok(None) => json_error(StatusCode::NOT_FOUND, "token not found"),
+        Err(e) => json_error(StatusCode::SERVICE_UNAVAILABLE, &e.to_string()),
+    }
+}
+
+fn client_tokens_list(state: &ApState, req: Request<Body>) -> Response<Body> {
+    if let Err(resp) = require_internal(state, req.headers()) {
+        return resp;
+    }
+    match crate::client_auth::list_tokens(&state.social) {
+        Ok(items) => no_store(axum::Json(serde_json::json!({ "items": items })).into_response()),
+        Err(e) => json_error(StatusCode::SERVICE_UNAVAILABLE, &e.to_string()),
+    }
+}
+
+async fn client_tokens_create(state: &ApState, req: Request<Body>) -> Response<Body> {
+    let (parts, body) = req.into_parts();
+    if let Err(resp) = require_internal(state, &parts.headers) {
+        return resp;
+    }
+    let Ok(bytes) = axum::body::to_bytes(body, 4096).await else {
+        return json_error(StatusCode::BAD_REQUEST, "invalid body");
+    };
+    let request: crate::client_auth::CreateTokenRequest = match serde_json::from_slice(&bytes) {
+        Ok(v) => v,
+        Err(e) => return json_error(StatusCode::BAD_REQUEST, &format!("invalid json: {e}")),
+    };
+    match crate::client_auth::create_token(&state.social, request) {
+        Ok(issued) => {
+            let _ = state.social.insert_audit_event(
+                "client_token",
+                None,
+                None,
+                None,
+                true,
+                Some("created"),
+                Some(&format!("{} ({})", issued.info.id, issued.info.name)),
+            );
+            let mut resp = no_store(axum::Json(issued).into_response());
+            *resp.status_mut() = StatusCode::CREATED;
+            resp
+        }
+        Err(e) => json_error(StatusCode::BAD_REQUEST, &e.to_string()),
+    }
+}
+
+/// `POST /_fedi3/client/tokens/{id}/revoke` and `POST /_fedi3/client/tokens/{id}/rotate`.
+fn client_token_action(state: &ApState, req: Request<Body>) -> Response<Body> {
+    if let Err(resp) = require_internal(state, req.headers()) {
+        return resp;
+    }
+    let rest = req
+        .uri()
+        .path()
+        .trim_start_matches("/_fedi3/client/tokens/")
+        .to_string();
+    let Some((id, action)) = rest.split_once('/') else {
+        return simple(StatusCode::NOT_FOUND, "not found");
+    };
+    let audit = |status: &str| {
+        let _ = state.social.insert_audit_event(
+            "client_token",
+            None,
+            None,
+            None,
+            true,
+            Some(status),
+            Some(id),
+        );
+    };
+    match action {
+        "revoke" => match crate::client_auth::revoke_token(&state.social, id) {
+            Ok(Some(info)) => {
+                audit("revoked");
+                no_store(axum::Json(info).into_response())
+            }
+            Ok(None) => json_error(StatusCode::NOT_FOUND, "token not found"),
+            Err(e) => json_error(StatusCode::SERVICE_UNAVAILABLE, &e.to_string()),
+        },
+        "rotate" => match crate::client_auth::rotate_token(&state.social, id) {
+            Ok(Some(issued)) => {
+                audit("rotated");
+                no_store(axum::Json(issued).into_response())
+            }
+            Ok(None) => json_error(StatusCode::NOT_FOUND, "token not found"),
+            Err(e) => json_error(StatusCode::CONFLICT, &e.to_string()),
+        },
+        _ => simple(StatusCode::NOT_FOUND, "not found"),
+    }
+}
+
+fn client_cors_get(state: &ApState, req: Request<Body>) -> Response<Body> {
+    if let Err(resp) = require_internal(state, req.headers()) {
+        return resp;
+    }
+    match crate::client_auth::cors_origins(&state.social) {
+        Ok(origins) => axum::Json(serde_json::json!({ "origins": origins })).into_response(),
+        Err(e) => json_error(StatusCode::SERVICE_UNAVAILABLE, &e.to_string()),
+    }
+}
+
+async fn client_cors_post(state: &ApState, req: Request<Body>) -> Response<Body> {
+    #[derive(serde::Deserialize)]
+    struct Body_ {
+        origins: Vec<String>,
+    }
+    let (parts, body) = req.into_parts();
+    if let Err(resp) = require_internal(state, &parts.headers) {
+        return resp;
+    }
+    let Ok(bytes) = axum::body::to_bytes(body, 16 * 1024).await else {
+        return json_error(StatusCode::BAD_REQUEST, "invalid body");
+    };
+    let parsed: Body_ = match serde_json::from_slice(&bytes) {
+        Ok(v) => v,
+        Err(e) => return json_error(StatusCode::BAD_REQUEST, &format!("invalid json: {e}")),
+    };
+    match crate::client_auth::set_cors_origins(&state.social, &parsed.origins) {
+        Ok(origins) => axum::Json(serde_json::json!({ "origins": origins })).into_response(),
+        Err(e) => json_error(StatusCode::BAD_REQUEST, &e.to_string()),
+    }
 }
 
 fn readyz_get(state: &ApState) -> Response<Body> {
@@ -11511,4 +11950,44 @@ async fn current_conference_thread(state: &ApState) -> String {
         .and_then(|v| v.as_str())
         .unwrap_or_default()
         .to_string()
+}
+
+#[cfg(test)]
+mod client_token_transport_tests {
+    use super::*;
+
+    fn req_from(peer: &str, proto: Option<&str>) -> Request<Body> {
+        let mut req = Request::new(Body::empty());
+        let addr: std::net::SocketAddr = peer.parse().unwrap();
+        req.extensions_mut()
+            .insert(axum::extract::ConnectInfo(addr));
+        if let Some(p) = proto {
+            req.headers_mut()
+                .insert("x-forwarded-proto", HeaderValue::from_str(p).unwrap());
+        }
+        req
+    }
+
+    #[test]
+    fn client_tokens_need_a_protected_hop() {
+        assert!(client_token_transport_ok(&req_from("127.0.0.1:5000", None)));
+        assert!(client_token_transport_ok(&req_from("[::1]:5000", None)));
+        assert!(!client_token_transport_ok(&req_from(
+            "192.0.2.7:5000",
+            None
+        )));
+        assert!(!client_token_transport_ok(&req_from(
+            "192.0.2.7:5000",
+            Some("http")
+        )));
+        assert!(client_token_transport_ok(&req_from(
+            "192.0.2.7:5000",
+            Some("https")
+        )));
+        let mut tunneled = req_from("192.0.2.7:5000", None);
+        tunneled.extensions_mut().insert(AuthenticatedRelayForward);
+        assert!(client_token_transport_ok(&tunneled));
+        // P2P transports carry no TCP peer address.
+        assert!(client_token_transport_ok(&Request::new(Body::empty())));
+    }
 }

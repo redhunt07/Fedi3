@@ -152,8 +152,8 @@ Total ≈ 28 days; the first three steps (0–2) already give a presentable clie
 
 | Item | Status | Notes |
 |---|---|---|
-| Stable and documented client API (OpenAPI) | partial | [`openapi.yaml`](openapi.yaml) covers core and relay; typed errors, versioning and client-specific endpoints still need work. It is the prerequisite for any future client. |
-| Auth for remote access | open | Dedicated bearer token, CORS, revocation and rotation. |
+| Stable and documented client API (OpenAPI) | delivered | [`openapi.yaml`](openapi.yaml) (1.1.0) documents every core and relay route, marks the client-token operations with `x-fedi3-client-scope` and validates as OpenAPI 3.1; CI checks the markers against the core allowlist. Typed per-endpoint error schemas are still generic. |
+| Auth for remote access | delivered | Scoped, expiring client tokens with revocation, rotation, self-logout and a CORS allowlist; see [remote_access.md](remote_access.md). An app screen to manage tokens is still missing. |
 | Pagination for followers/following and notifications | delivered | Profile outbox and relations are paginated; notifications use a server cursor. |
 | Filtered profile feed | delivered | Notes, replies and media tabs. |
 | Grouped notifications and mark-read | delivered | Grouping by actor/type and date, mark-all-read. |

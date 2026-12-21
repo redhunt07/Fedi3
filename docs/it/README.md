@@ -31,6 +31,7 @@ I rapporti storici in [`audit/`](audit/) possono conservare solo la lingua origi
 - [API di sync del relay](relay_sync_api.md)
 - [Directory dei relay](relay_directory.md)
 - [Specifica OpenAPI](../openapi.yaml)
+- [Accesso remoto all'API client](remote_access.md)
 
 ## Architettura e protocollo
 
