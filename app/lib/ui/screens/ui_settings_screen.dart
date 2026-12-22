@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/l10n_ext.dart';
 import '../../model/ui_prefs.dart';
+import '../../services/video_compressor.dart';
 import '../../state/app_state.dart';
 import 'emoji_palette_screen.dart';
 import 'gif_settings_screen.dart';
@@ -52,6 +53,18 @@ class UiSettingsScreen extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 10),
+              if (VideoCompressor.supported) ...[
+                Card(
+                  child: ListTile(
+                    title: Text(context.l10n.mediaQualityTitle),
+                    subtitle:
+                        Text(_mediaQualityLabel(context, prefs.mediaQuality)),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => _pickMediaQuality(context),
+                  ),
+                ),
+                const SizedBox(height: 10),
+              ],
               Card(
                 child: ListTile(
                   title: Text(context.l10n.uiTheme),
@@ -368,6 +381,33 @@ class UiSettingsScreen extends StatelessWidget {
     );
     if (value == null) return;
     await appState.updatePrefs((current) => current.copyWith(themeMode: value));
+  }
+
+  String _mediaQualityLabel(BuildContext context, MediaQuality quality) =>
+      switch (quality) {
+        MediaQuality.standard => context.l10n.mediaQualityStandard,
+        MediaQuality.high => context.l10n.mediaQualityHigh,
+      };
+
+  Future<void> _pickMediaQuality(BuildContext context) async {
+    final value = await showAppSheet<MediaQuality>(
+      context: context,
+      builder: (context) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            for (final quality in MediaQuality.values)
+              ListTile(
+                title: Text(_mediaQualityLabel(context, quality)),
+                onTap: () => Navigator.pop(context, quality),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (value == null) return;
+    await appState
+        .updatePrefs((current) => current.copyWith(mediaQuality: value));
   }
 
   Future<void> _pickDensity(BuildContext context, UiPrefs prefs) async {

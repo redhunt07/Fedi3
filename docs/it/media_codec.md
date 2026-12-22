@@ -43,6 +43,21 @@ audio e video.
 I codec efficienti vengono riconosciuti come tali; i payload PCM/WAV restano
 come caricati e possono essere convertiti dalle impostazioni di cattura.
 
+Su Android l'app converte i video prima di cifrarli o caricarli
+(`VideoCompressor.kt`, Media3 Transformer con i codec hardware del telefono):
+
+- H.264 e AAC in MP4, l'unico formato riprodotto da tutte le piattaforme a cui
+  arriva un post;
+- 720p a 2,5 Mbps, oppure 1080p a 5 Mbps con **Impostazioni > Aspetto e lingua > Qualità dei video
+  che invii**; al massimo 30 fotogrammi al secondo, HDR convertito in SDR;
+- meno bit per i video lunghi, così rientrano nel limite di upload di 20 MiB, fino a
+  700 kbps (circa tre minuti);
+- un video già H.264/AAC in MP4 e abbastanza leggero parte com'è, e così uno che il
+  telefono non riesce a convertire, entro il limite.
+
+I client desktop non convertono ancora i video. Le parti di una diretta registrata
+restano VP8.
+
 Le impostazioni di cattura usano codec efficienti in modo esplicito:
 
 - note audio: AAC-LC, 48 kHz, mono, 96 kbps (trasparente per la voce e circa un

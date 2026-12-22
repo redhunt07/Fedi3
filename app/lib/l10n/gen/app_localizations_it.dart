@@ -9,6 +9,20 @@ class AppLocalizationsIt extends AppLocalizations {
   AppLocalizationsIt([String locale = 'it']) : super(locale);
 
   @override
+  String get mediaQualityTitle => 'Qualità dei video che invii';
+
+  @override
+  String get mediaQualityStandard => 'Standard: 720p, più leggeri e veloci';
+
+  @override
+  String get mediaQualityHigh => 'Alta: 1080p';
+
+  @override
+  String mediaPreparingVideo(int percent) {
+    return 'Preparazione del video… $percent%';
+  }
+
+  @override
   String get visualFileTooLarge =>
       'Il file supera il limite di 20 MiB. Seleziona un video più breve o compresso.';
 

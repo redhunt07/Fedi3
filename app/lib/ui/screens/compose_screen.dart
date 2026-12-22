@@ -23,6 +23,7 @@ import '../widgets/rich_composer.dart';
 import '../../state/emoji_recent_store.dart';
 import '../../state/direct_recipient_store.dart';
 import '../../utils/mfm_codec.dart';
+import '../widgets/video_progress.dart';
 
 class ComposeScreen extends StatefulWidget {
   const ComposeScreen({super.key, required this.appState});
@@ -369,6 +370,7 @@ class _ComposeScreenState extends State<ComposeScreen> {
                       ),
                     ],
                     const SizedBox(height: 12),
+                    const VideoProgress(),
                     if (_status != null)
                       Text(
                         _status!,
@@ -641,6 +643,8 @@ class _ComposeScreenState extends State<ComposeScreen> {
         _restoredDraft = false;
       });
       if (mounted) Navigator.of(context).maybePop();
+    } on MediaTooLargeException {
+      if (mounted) setState(() => _status = context.l10n.visualFileTooLarge);
     } catch (e) {
       if (!mounted) return;
       setState(() => _status = context.l10n.composeErrGeneric(e.toString()));

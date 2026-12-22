@@ -103,7 +103,7 @@ class LiveReplayService {
         final part = replay.parts[i];
         final bytes = await api.fetchLiveReplayPart(part.index);
         final upload = await MediaUploadService.upload(api,
-            bytes: bytes, filename: 'live-${i + 1}.webm');
+            bytes: bytes, filename: 'live-${i + 1}.webm', convert: false);
         final mediaId = (upload['id'] as String?)?.trim() ?? '';
         if (mediaId.isEmpty) throw StateError('Missing media ID');
         final info = LiveReplayInfo(

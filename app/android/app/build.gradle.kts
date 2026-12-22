@@ -86,5 +86,8 @@ flutter {
 dependencies {
     // Themes in res/values*/styles.xml, required by local_auth.
     implementation("androidx.appcompat:appcompat:1.7.1")
+    // Converts videos before they are sent (VideoCompressor.kt).
+    implementation("androidx.media3:media3-transformer:1.11.1")
+    implementation("androidx.media3:media3-effect:1.11.1")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
 }

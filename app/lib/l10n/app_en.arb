@@ -1,5 +1,10 @@
 {
   "@@locale": "en",
+  "mediaQualityTitle": "Quality of the videos you send",
+  "mediaQualityStandard": "Standard: 720p, lighter and faster",
+  "mediaQualityHigh": "High: 1080p",
+  "mediaPreparingVideo": "Preparing the video… {percent}%",
+  "@mediaPreparingVideo": {"placeholders": {"percent": {"type": "int"}}},
   "visualFileTooLarge": "The file exceeds the 20 MiB limit. Select a shorter or compressed video.",
   "visualTitle": "Stories & Reels",
   "visualStories": "Stories",
