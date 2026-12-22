@@ -1,0 +1,24 @@
+{
+  "schema": "fedi3-relay-directory/v1",
+  "updated_at": "2026-11-07T16:50:00Z",
+  "relays": [
+    {
+      "url": "https://fedi3.redhunt07.ovh",
+      "ws": "wss://fedi3.redhunt07.ovh",
+      "name": "Fedi3 relay (redhunt07)",
+      "operator": "RedHunt07",
+      "contact": "https://github.com/redhunt07/Fedi3/issues",
+      "region": "eu",
+      "added": "2026-11-07"
+    },
+    {
+      "url": "https://fedi3.palermo.nohost.me",
+      "ws": "wss://fedi3.palermo.nohost.me",
+      "name": "Fedi3 relay (panormus)",
+      "operator": "Panormus",
+      "contact": "https://github.com/redhunt07/Fedi3/issues",
+      "region": "eu",
+      "added": "2026-11-07"
+    }
+  ]
+}

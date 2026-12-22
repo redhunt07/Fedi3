@@ -1,0 +1,166 @@
+# Media codec and compression
+
+Fedi3 applies a codec and compression policy to every media kind. The rule is
+always "compress only when it cannot degrade the media": the stored original is
+either untouched or re-encoded losslessly/high-quality, and previews are derived
+files that never replace it.
+
+## Uploads
+
+All uploads go through the shared `fedi3_media` crate before they are persisted,
+both in the local core and in the relay. The pipeline classifies the payload from
+its magic bytes and MIME type and then applies the matching profile.
+
+### Images
+
+- PNG/GIF/static WebP: re-encoded to lossless WebP only when that is at least
+  10% smaller. Pixels are preserved exactly; animated GIF/WebP/APNG are kept
+  byte-for-byte so the animation survives; animated media has no static
+  preview, so feed tiles keep loading the animated original.
+- AVIF/HEIC/HEIF (ISO-BMFF images) are accepted as-is: the decoder features are
+  not enabled, so they are stored unchanged without a derived preview.
+- JPEG: re-encoded at quality 92 only when that is smaller. This also strips
+  EXIF/GPS metadata and typically saves 20-40% on camera originals. The quality
+  is visually lossless for photos.
+- Images larger than 4096 px on the longest edge are downscaled with a Lanczos
+  filter before storage. The cap is above any display size.
+- Every image gets a blurhash placeholder and a derived preview (longest edge
+  960 px: JPEG quality 85 for photos, lossless WebP for graphics/screenshots).
+
+### Audio and video
+
+Audio and video are already compressed by the capture stack, so re-encoding
+would introduce generation loss. The pipeline sniffs the container and codec
+(H.264/HEVC/VP8/VP9/AV1, Opus/AAC/MP3/Vorbis/FLAC) and keeps the bytes
+unchanged. Efficient codecs are recognised as such; PCM/WAV payloads are kept as
+uploaded and can be converted by the capture settings.
+
+Capture settings use efficient codecs explicitly:
+
+- audio notes: AAC-LC, 48 kHz, mono, 96 kbps (transparent for voice and about a
+  third of the previous 128 kbps stereo payload);
+- video notes: 720p30 captured through the platform hardware encoder;
+- calls: Opus at 48 kHz mono with in-band FEC, see below.
+
+## Previews and bandwidth
+
+The preview is stored next to the original under `<stem>.thumb` and served by
+the same media route with `?thumb=1`:
+
+```
+GET /users/{username}/media/{id}?thumb=1
+```
+
+Clients request the preview for feed and chat tiles and the original for the
+full-screen viewer. Servers that are not Fedi3 ignore the query parameter and
+keep serving the original, so the URL stays compatible. When the preview is
+absent the route answers `404` instead of streaming the original: for a video
+that would download the whole file just to show a poster. The client falls back
+to the original image or to the player's first frame. Previews are deleted
+together with their original media by the relay and by the core storage GC.
+WebDAV media has no local copy, so its preview falls back to the original URL.
+
+### Video posters
+
+The Flutter client extracts the first frame of every uploaded video with
+`media_kit` (JPEG, best-effort) and sends it to
+`POST /users/{username}/media/{id}/poster`. The core stores it as `<stem>.thumb`
+next to its media copy and forwards it to the relay, which stores the same key.
+Feed and chat tiles therefore show a cheap static poster instead of a black
+rectangle, and the inline player overlays that poster until the decoder presents
+the first frame. Videos uploaded before this feature, or federated Fedi3 videos
+whose poster was not uploaded, fall back to a paused player that decodes the
+first frame. For non-Fedi3 media the client skips `?thumb=1` because those
+servers would stream the whole video; the paused player provides the poster.
+
+### Embedded web videos
+
+Link previews play web videos inside Fedi3 with the project player instead of
+opening a browser or a third-party embed. The resolver reverse-scrapes:
+
+- YouTube: `youtube_explode_dart` for signature/JS-challenge handling, with an
+  InnerTube `player` (`ANDROID_VR`) fallback, preferring a muxed H.264/AAC
+  stream (usually 360p) so audio and video play together; poster and title come
+  from oEmbed.
+- Vimeo: the public `player.vimeo.com/video/{id}/config` payload, highest
+  progressive rendition.
+- Other pages: `og:video`/`twitter:player:stream`, `<video>`/`<source>` tags and
+  JSON-LD `contentUrl`; relative URLs are resolved against the page.
+- Direct files and HLS/DASH manifests (`mp4`, `webm`, `mov`, `m3u8`, `mpd`) are
+  played as-is.
+
+The resolved stream URL is cached for the session (YouTube URLs expire), and the
+card falls back to "open in browser" when a site exposes no playable stream.
+
+### Player controls
+
+The inline player owns its controls instead of relying on platform defaults:
+play/pause, seek, volume/mute, video-track (resolution) selection, fit mode and
+a full-screen/minimise toggle. A tap on the video surface reveals the controls
+and is absorbed, so the surrounding post card does not open its thread; the
+pause button then toggles playback. Controls auto-hide while playing and stay
+visible while paused. When the tile scrolls mostly out of view the player
+pauses automatically.
+
+## Calls
+
+`CallMediaPolicy` (client) applies the call codec/bitrate profile:
+
+| Profile | Audio | Video |
+| --- | --- | --- |
+| 1:1 audio call | Opus 48 kHz mono, 32 kbps, in-band FEC | - |
+| 1:1 video call | Opus 32 kbps | 720p30, 1.5 Mbps, balanced degradation |
+| Group call | Opus 24 kbps per peer | 720p capture downscaled to 480p, 500 kbps per peer, 24 fps |
+| Screen share | Opus 32 kbps | 15 fps, 2.5 Mbps, resolution priority |
+
+The microphone is captured as a single mono 48 kHz channel with echo
+cancellation, noise suppression and auto gain. Audio transceivers prefer Opus
+with in-band FEC; video codec negotiation is left to WebRTC so hardware
+encoders and RTX retransmission stay available.
+
+### Screen sharing on Linux/Wayland (known limitation)
+
+Screen sharing calls `getDisplayMedia`, which on Linux goes through the XDG
+desktop portal (PipeWire). On KDE Plasma Wayland with a Mesa/zink GL stack the
+capturer returns black frames: the shared area renders black on the remote
+device with only the compositor cursor visible. Verified on 18 November 2026
+(Plasma Wayland, 1920x1080 SDR, `flutter_webrtc` 1.6.3, the current release):
+both a full-screen source and a single-window source are black, while the
+stream is still produced and sent (RTP flows, about 190 kbps for a mostly
+static screen), so the defect is visual only.
+
+Spectacle captures the same screen correctly. This narrows the failure to the
+app/plugin capture path but does not establish its exact cause. A later real
+test on 19 November also reproduced black capture with `GDK_BACKEND=x11`:
+libwebrtc detects the Wayland session independently of GTK. This variable is
+**not a verified workaround**; do not unset session variables to bypass portal
+consent.
+
+The double source picker has a separate source-level explanation in the shipped
+`flutter_webrtc` 1.6.3 / libwebrtc m150.7871.07: source enumeration starts a
+capturer and actual capture starts another. It is not caused by requesting
+system audio. A native dependency correction and a new real-device test remain
+necessary; the app's repeated-tap guard only prevents concurrent app requests.
+
+## Limits
+
+- `MAX_IMAGE_DIM` 8192 px and `MAX_IMAGE_ALLOC_BYTES` 512 MiB guard decode
+  bombs. The local core rejects an undecodable image upload with `415`; the
+  relay, whose signature check already matched the declared type, keeps a
+  non-decodable payload unchanged without a preview.
+- `max_body_bytes` still caps the whole upload body.
+- Relay per-user media quota is accounted on the compressed size.
+
+## Verification
+
+- `cargo test -p fedi3_media`: codec sniffing, lossless PNG re-encode, JPEG
+  re-encode only when smaller, downscale, preview derivation and blurhash.
+- `cargo test -p fedi3_core -p fedi3_relay`: upload/serve/delete behaviour,
+  including the `?thumb=1` route and quota accounting.
+- `flutter test test/unit/media_codec_policy_test.dart`: preview URL and call
+  policy constants/constraints.
+- `flutter test test/unit/web_video_test.dart`: direct video/HLS URL resolution
+  without downloading the payload.
+- Poster tests: `video_poster_is_stored_and_served_as_preview` (core) and
+  `media_video_poster_is_served_as_preview` (relay), including the `404` for a
+  missing preview.
