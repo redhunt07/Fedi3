@@ -26,6 +26,7 @@ import '../utils/media_url.dart';
 import '../utils/time_ago.dart';
 import '../widgets/fedi_media_player.dart';
 import '../widgets/live/live_overlay.dart';
+import '../widgets/over_media.dart';
 import '../widgets/create_sheet.dart';
 import 'live_screen.dart';
 import 'visual_feed_screen.dart';
@@ -1148,20 +1149,13 @@ class _StoryViewerScreenState extends State<StoryViewerScreen>
             ),
           ),
         ],
-        // Top scrim with progress bars and author.
+        // Progress bars and author.
         AnimatedOpacity(
           opacity: _held ? 0 : 1,
           duration: const Duration(milliseconds: 160),
           child: Align(
             alignment: Alignment.topCenter,
-            child: DecoratedBox(
-              decoration: const BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [Color(0x99000000), Color(0x00000000)],
-                ),
-              ),
+            child: OverMedia(
               child: SafeArea(
                 bottom: false,
                 child: Padding(
@@ -1294,14 +1288,8 @@ class _StoryViewerScreenState extends State<StoryViewerScreen>
             child: Container(
               width: double.infinity,
               padding: const EdgeInsets.fromLTRB(14, 28, 10, 10),
-              decoration: const BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [Color(0x00000000), Color(0xCC000000)],
-                ),
-              ),
-              child: SafeArea(
+              child: OverMedia(
+                  child: SafeArea(
                 top: false,
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -1321,7 +1309,7 @@ class _StoryViewerScreenState extends State<StoryViewerScreen>
                     if (canReply) _replyBar(context, note),
                   ],
                 ),
-              ),
+              )),
             ),
           ),
         ),

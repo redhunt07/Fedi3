@@ -85,6 +85,13 @@ void main() {
     }
     expect(client.requestsFor('GET', '/_fedi3/timeline/reels'), hasLength(1));
     expect(find.text('caption of ben').hitTestable(), findsOneWidget);
+    // Nothing darkens the video: text and icons carry their own shadow.
+    expect(
+        find.byWidgetPredicate((w) =>
+            w is DecoratedBox &&
+            w.decoration is BoxDecoration &&
+            (w.decoration as BoxDecoration).gradient != null),
+        findsNothing);
     expect(find.text('caption of ann', skipOffstage: false), findsNothing);
     expect(StorySeenStore.contains('https://other.test/users/ben/n/1'), isTrue);
 

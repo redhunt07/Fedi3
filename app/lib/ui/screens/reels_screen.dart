@@ -25,6 +25,7 @@ import '../../state/moderation_store.dart';
 import '../../state/story_seen_store.dart';
 import '../utils/app_sheet.dart';
 import '../widgets/account_moderation.dart';
+import '../widgets/over_media.dart';
 import '../utils/media_url.dart';
 import 'note_detail_screen.dart';
 import 'profile_screen.dart';
@@ -549,16 +550,10 @@ class _ReelsScreenState extends State<ReelsScreen> with WidgetsBindingObserver {
               right: 0,
               child: IgnorePointer(
                 ignoring: false,
-                child: Container(
+                child: Padding(
                   padding: EdgeInsets.fromLTRB(4, topInset + 4, 4, 18),
-                  decoration: const BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [Color(0x80000000), Color(0x00000000)],
-                    ),
-                  ),
-                  child: Row(
+                  child: OverMedia(
+                      child: Row(
                     children: [
                       if (Navigator.of(context).canPop())
                         const BackButton(color: Colors.white)
@@ -593,7 +588,7 @@ class _ReelsScreenState extends State<ReelsScreen> with WidgetsBindingObserver {
                               const Icon(Icons.photo_camera_outlined, size: 26),
                         ),
                     ],
-                  ),
+                  )),
                 ),
               ),
             ),
@@ -965,27 +960,16 @@ class _ReelPageState extends State<_ReelPage> with TickerProviderStateMixin {
             ),
           ),
           for (final heart in _hearts) _HeartBurst(heart: heart),
-          // Bottom scrim, caption and actions hide while the reel is held.
+          // Caption and actions hide while the reel is held.
           AnimatedOpacity(
             opacity: _held ? 0 : 1,
             duration: const Duration(milliseconds: 180),
             child: IgnorePointer(
               ignoring: _held,
-              child: Stack(
+              child: OverMedia(
+                  child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  const IgnorePointer(
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          stops: [0.55, 1],
-                          colors: [Color(0x00000000), Color(0xB3000000)],
-                        ),
-                      ),
-                    ),
-                  ),
                   Positioned(
                     left: 14,
                     right: 76,
@@ -1019,7 +1003,7 @@ class _ReelPageState extends State<_ReelPage> with TickerProviderStateMixin {
                     ),
                   ),
                 ],
-              ),
+              )),
             ),
           ),
           // Thin progress line along the bottom edge.
@@ -1151,7 +1135,6 @@ class _ReelInfoState extends State<_ReelInfo> {
         ? profile!.preferredUsername
         : _handleOf(widget.actor);
     final icon = profile?.iconUrl ?? '';
-    const shadow = [Shadow(blurRadius: 6, color: Color(0x99000000))];
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1191,7 +1174,6 @@ class _ReelInfoState extends State<_ReelInfo> {
                     color: Colors.white,
                     fontWeight: FontWeight.w700,
                     fontSize: 15,
-                    shadows: shadow,
                   ),
                 ),
               ),
@@ -1242,7 +1224,6 @@ class _ReelInfoState extends State<_ReelInfo> {
                       color: Colors.white,
                       fontSize: 14,
                       height: 1.3,
-                      shadows: shadow,
                     ),
                   ),
                 ),
@@ -1367,13 +1348,7 @@ class _ActionButton extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              DecoratedBox(
-                decoration: const BoxDecoration(boxShadow: [
-                  BoxShadow(
-                      color: Color(0x33000000), blurRadius: 12, spreadRadius: 2)
-                ]),
-                child: child,
-              ),
+              child,
               if (label.isNotEmpty) ...[
                 const SizedBox(height: 3),
                 Text(
@@ -1382,7 +1357,6 @@ class _ActionButton extends StatelessWidget {
                     color: Colors.white,
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
-                    shadows: [Shadow(blurRadius: 4, color: Color(0x99000000))],
                   ),
                 ),
               ],
