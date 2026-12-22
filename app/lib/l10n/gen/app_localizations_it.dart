@@ -3520,11 +3520,6 @@ class AppLocalizationsIt extends AppLocalizations {
   String get storiesAddStory => 'Aggiungi alla tua storia';
 
   @override
-  String storiesReelOf(String name) {
-    return 'Reel di $name';
-  }
-
-  @override
   String get chatVerifiedBadge => 'Cifrata end-to-end · Verificata';
 
   @override

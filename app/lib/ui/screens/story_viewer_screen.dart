@@ -28,7 +28,6 @@ import '../widgets/fedi_media_player.dart';
 import '../widgets/live/live_overlay.dart';
 import '../widgets/create_sheet.dart';
 import 'live_screen.dart';
-import 'reels_screen.dart';
 import 'visual_feed_screen.dart';
 
 /// Stories of one author, oldest first, as the big apps play them.
@@ -47,6 +46,8 @@ class StoryGroup {
     }
     return 0;
   }
+
+  DateTime get newest => _publishedAt(noteAt(items.length - 1));
 
   bool get allSeen => items.every(
       (a) => StorySeenStore.contains(TimelineItem.tryFromActivity(a)!.note.id));
@@ -105,63 +106,12 @@ bool _isSelf(CoreConfig cfg, String actor) {
       (anchor != null && id == '$anchor/users/${cfg.username}');
 }
 
-/// A recent reel shown in the tray, the newest of its author.
-class TrayReel {
-  const TrayReel({required this.activity, required this.note});
-
-  final Map<String, dynamic> activity;
-  final Note note;
-
-  /// Reels never expire: the tray only announces the ones of the last days,
-  /// the others stay in the Reels section.
-  static const maxAge = Duration(days: 7);
-
-  static List<TrayReel> fromActivities(
-    Iterable<Map<String, dynamic>> activities, {
-    DateTime? now,
-  }) {
-    final oldest = (now ?? DateTime.now()).subtract(maxAge);
-    final newest = <String, TrayReel>{};
-    for (final activity in activities) {
-      final note = TimelineItem.tryFromActivity(activity)?.note;
-      if (note == null ||
-          !note.isReel ||
-          note.attachments.isEmpty ||
-          !note.attachments.first.mediaType.startsWith('video/') ||
-          !_publishedAt(note).isAfter(oldest)) {
-        continue;
-      }
-      final known = newest[note.attributedTo];
-      if (known == null ||
-          _publishedAt(note).isAfter(_publishedAt(known.note))) {
-        newest[note.attributedTo] = TrayReel(activity: activity, note: note);
-      }
-    }
-    return newest.values.toList();
-  }
-}
-
 DateTime _publishedAt(Note note) =>
     DateTime.tryParse(note.published) ?? DateTime.fromMillisecondsSinceEpoch(0);
 
-/// One bubble of the tray: the stories of an author or a reel.
-class _TrayEntry {
-  _TrayEntry.stories(StoryGroup this.group)
-      : reel = null,
-        at = _publishedAt(group.noteAt(group.items.length - 1));
-  _TrayEntry.reel(TrayReel this.reel)
-      : group = null,
-        at = _publishedAt(reel.note);
-
-  final StoryGroup? group;
-  final TrayReel? reel;
-  final DateTime at;
-
-  bool get seen => group?.allSeen ?? StorySeenStore.contains(reel!.note.id);
-}
-
 /// Horizontal tray on top of the home feed: this account first, then the
-/// lives, then stories and reels together, the ones to watch before the rest.
+/// lives, then the stories, the ones to watch before the rest. Reels stay in
+/// their own section.
 class StoriesBar extends StatefulWidget {
   const StoriesBar({super.key, required this.appState});
 
@@ -218,7 +168,6 @@ class LiveAnnouncement {
 
 class _StoriesBarState extends State<StoriesBar> {
   List<StoryGroup> _groups = const [];
-  List<TrayReel> _reels = const [];
   List<LiveAnnouncement> _lives = const [];
   List<String> _otherCalls = const [];
   bool _loading = false;
@@ -296,9 +245,6 @@ class _StoriesBarState extends State<StoriesBar> {
       if (!mounted) return;
       setState(() => _lives = LiveAnnouncement.fromActivities(
           lives, '${_baseUrl(cfg)}/users/${cfg.username}'));
-      final reels = await fetch('reels', 40);
-      if (!mounted) return;
-      setState(() => _reels = TrayReel.fromActivities(reels));
       final calls = await api.fetchCallsOnOtherDevices();
       if (!mounted) return;
       setState(() => _otherCalls = calls);
@@ -350,17 +296,6 @@ class _StoriesBarState extends State<StoriesBar> {
     if (changed == true && mounted) await _load();
   }
 
-  Future<void> _openReel(TrayReel reel) async {
-    await Navigator.of(context).push(MaterialPageRoute<void>(
-      builder: (_) => ReelsScreen(
-        appState: widget.appState,
-        standalone: true,
-        initial: reel.activity,
-      ),
-    ));
-    if (mounted) await _load();
-  }
-
   /// Phones open the story camera; a desktop, which can not publish stories,
   /// the menu of what it can create.
   Future<void> _create() async {
@@ -381,24 +316,16 @@ class _StoriesBarState extends State<StoriesBar> {
   Widget _buildTray(BuildContext context, CoreConfig cfg) {
     final l = context.l10n;
     final own = _groups.where((g) => _isSelf(cfg, g.actor)).firstOrNull;
-    final entries = [
+    // The player turns between authors in the order of the tray.
+    final groups = [
       for (final group in _groups)
         if (!_isSelf(cfg, group.actor) &&
             !ModerationStore.instance.hides(group.actor))
-          _TrayEntry.stories(group),
-      for (final reel in _reels)
-        if (!_isSelf(cfg, reel.note.attributedTo) &&
-            !ModerationStore.instance.hides(reel.note.attributedTo))
-          _TrayEntry.reel(reel),
+          group,
     ]..sort((a, b) {
-        if (a.seen != b.seen) return a.seen ? 1 : -1;
-        return b.at.compareTo(a.at);
+        if (a.allSeen != b.allSeen) return a.allSeen ? 1 : -1;
+        return b.newest.compareTo(a.newest);
       });
-    // The player turns between authors in the order of the tray.
-    final groups = [
-      for (final entry in entries)
-        if (entry.group != null) entry.group!,
-    ];
     return SizedBox(
       height: _StoryBubble.heightOf(context),
       // A mouse drags the tray like a finger does.
@@ -435,26 +362,13 @@ class _StoriesBarState extends State<StoriesBar> {
                 ring: _Ring.live,
                 onTap: () => _watch(live),
               ),
-            for (final entry in entries)
-              if (entry.group case final group?)
-                _AuthorBubble(
-                  key: ValueKey(group.actor),
-                  actor: group.actor,
-                  ring: entry.seen ? _Ring.seen : _Ring.unseen,
-                  onTap: () => _open(groups, groups.indexOf(group)),
-                )
-              else if (entry.reel case final reel?)
-                _AuthorBubble(
-                  key: ValueKey('reel:${reel.note.id}'),
-                  actor: reel.note.attributedTo,
-                  ring: entry.seen ? _Ring.seen : _Ring.unseen,
-                  reel: true,
-                  cover: reel.note.sensitive
-                      ? null
-                      : thumbUrl(resolveLocalMediaUrl(
-                          cfg, reel.note.attachments.first.url)),
-                  onTap: () => _openReel(reel),
-                ),
+            for (final (index, group) in groups.indexed)
+              _AuthorBubble(
+                key: ValueKey(group.actor),
+                actor: group.actor,
+                ring: group.allSeen ? _Ring.seen : _Ring.unseen,
+                onTap: () => _open(groups, index),
+              ),
           ],
         ),
       ),
@@ -465,10 +379,7 @@ class _StoriesBarState extends State<StoriesBar> {
   Widget build(BuildContext context) {
     final cfg = widget.appState.config;
     if (cfg == null ||
-        (!widget.appState.isRunning &&
-            _groups.isEmpty &&
-            _reels.isEmpty &&
-            _lives.isEmpty)) {
+        (!widget.appState.isRunning && _groups.isEmpty && _lives.isEmpty)) {
       return const SizedBox.shrink();
     }
     final tray = ListenableBuilder(
@@ -524,8 +435,6 @@ class _AuthorBubble extends StatelessWidget {
     required this.onTap,
     this.iconUrl,
     this.label,
-    this.reel = false,
-    this.cover,
     this.onAdd,
   });
 
@@ -538,12 +447,6 @@ class _AuthorBubble extends StatelessWidget {
 
   /// Shown instead of the author's name.
   final String? label;
-
-  /// Opens a reel instead of the stories.
-  final bool reel;
-
-  /// First frame of the reel; the avatar stands in for a sensitive one.
-  final String? cover;
 
   /// Shows the "+" button that adds to the story.
   final VoidCallback? onAdd;
@@ -575,16 +478,12 @@ class _AuthorBubble extends StatelessWidget {
                     .round(),
                 errorBuilder: (_, __, ___) => fallback,
               );
-        final avatar = image(icon, initial);
         return _StoryBubble(
           label: label ?? name,
-          semanticLabel:
-              reel ? context.l10n.storiesReelOf(label ?? name) : null,
           ring: ring,
-          reel: reel,
           onTap: onTap,
           onAdd: onAdd,
-          child: cover == null ? avatar : image(cover!, avatar),
+          child: image(icon, initial),
         );
       },
     );
@@ -595,10 +494,8 @@ class _StoryBubble extends StatelessWidget {
   const _StoryBubble({
     required this.label,
     required this.ring,
-    required this.reel,
     required this.onTap,
     required this.child,
-    this.semanticLabel,
     this.onAdd,
   });
 
@@ -614,11 +511,8 @@ class _StoryBubble extends StatelessWidget {
       10;
 
   final String label;
-  final String? semanticLabel;
   final _Ring? ring;
 
-  /// Marks the bubble as a reel.
-  final bool reel;
   final VoidCallback onTap;
   final VoidCallback? onAdd;
   final Widget child;
@@ -642,7 +536,7 @@ class _StoryBubble extends StatelessWidget {
     };
     return Semantics(
       button: true,
-      label: semanticLabel ?? label,
+      label: label,
       excludeSemantics: onAdd == null,
       child: InkWell(
         borderRadius: BorderRadius.circular(16),
@@ -701,17 +595,6 @@ class _StoryBubble extends StatelessWidget {
                               letterSpacing: 0.6,
                             ),
                           ),
-                        ),
-                      ),
-                    if (reel)
-                      Positioned(
-                        right: 0,
-                        bottom: 0,
-                        child: _badge(
-                          background: background,
-                          color: scheme.inverseSurface,
-                          child: Icon(Icons.slow_motion_video_rounded,
-                              size: 16, color: scheme.onInverseSurface),
                         ),
                       ),
                     if (onAdd != null)

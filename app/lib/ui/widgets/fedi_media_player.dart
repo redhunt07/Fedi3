@@ -14,6 +14,7 @@ import 'package:visibility_detector/visibility_detector.dart';
 
 import '../../l10n/gen/app_localizations.dart';
 import 'live/media_stats.dart';
+import '../../services/video_player.dart';
 
 /// Inline video player used by feed, chat and the full-screen viewer.
 ///
@@ -73,7 +74,7 @@ class FediMediaPlayer extends StatefulWidget {
 }
 
 class _FediMediaPlayerState extends State<FediMediaPlayer> {
-  late final Player _player = Player();
+  late final Player _player = createVideoPlayer();
   late final VideoController _controller = VideoController(_player);
 
   StreamSubscription<bool>? _playingSub;

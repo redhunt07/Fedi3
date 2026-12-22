@@ -3499,11 +3499,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get storiesAddStory => 'Add to your story';
 
   @override
-  String storiesReelOf(String name) {
-    return 'Reel by $name';
-  }
-
-  @override
   String get chatVerifiedBadge => 'End-to-end encrypted · Verified';
 
   @override

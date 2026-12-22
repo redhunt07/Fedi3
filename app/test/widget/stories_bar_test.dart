@@ -107,18 +107,7 @@ void main() {
     };
   }
 
-  test('the tray keeps the newest recent reel of each author', () {
-    final reels = TrayReel.fromActivities([
-      visual('ann', 'reel', const Duration(hours: 5), id: 'old'),
-      visual('ann', 'reel', const Duration(hours: 1), id: 'new'),
-      visual('ben', 'reel', const Duration(days: 30)),
-      visual('cat', 'story', const Duration(hours: 1)),
-    ]);
-    expect([for (final r in reels) r.note.id],
-        ['https://other.test/users/ann/reel/new']);
-  });
-
-  testWidgets('stories and reels share the tray, newest first', (tester) async {
+  testWidgets('the tray holds stories only, what is new first', (tester) async {
     await setUpPumpEnv(tester);
     final client = FakeHttpClient();
     client.handler = (request) => FakeHttpResponse(
@@ -147,10 +136,10 @@ void main() {
     }
     double x(String name) => tester.getTopLeft(find.text(name)).dx;
     // This account, then what is new, then what was already watched.
-    expect(x('Create'), lessThan(x('rita')));
-    expect(x('rita'), lessThan(x('sara')));
+    expect(x('Create'), lessThan(x('sara')));
     expect(x('sara'), lessThan(x('seen')));
-    expect(find.bySemanticsLabel('Reel by rita'), findsOneWidget);
+    expect(find.text('rita'), findsNothing);
+    expect(client.requestsFor('GET', '/_fedi3/timeline/reels'), isEmpty);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
   });

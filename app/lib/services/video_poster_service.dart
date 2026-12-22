@@ -9,6 +9,7 @@ import 'dart:typed_data';
 import 'package:flutter/widgets.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
+import 'video_player.dart';
 
 /// Extracts the first frame of a video as a JPEG poster.
 ///
@@ -33,7 +34,7 @@ class VideoPosterService {
   }) async {
     Player? player;
     try {
-      player = Player();
+      player = createVideoPlayer();
       // A video output is required for mpv screenshots on every platform.
       // Decode in software: this output has no surface, and Android's
       // MediaCodec decoder crashed natively (SIGSEGV in libmpv while

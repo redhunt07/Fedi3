@@ -6,6 +6,7 @@
 import 'package:fedi3/core/core_http.dart';
 import 'package:fedi3/state/app_state.dart';
 import 'package:fedi3/ui/screens/profile_screen.dart';
+import 'package:fedi3/ui/widgets/timeline_activity_card.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -117,5 +118,70 @@ void main() {
     }
     expect(find.textContaining('Ciao mondo persistente', findRichText: true),
         findsWidgets);
+  });
+
+  testWidgets('reels appear only in the media gallery, stories nowhere',
+      (tester) async {
+    await setUpPumpEnv(tester);
+    const actor = 'https://fedi3.test/users/visual';
+    tester.view
+      ..physicalSize = const Size(800, 2400)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    Map<String, dynamic> post(String name, String kind,
+            {String type = 'Create'}) =>
+        {
+          'id': 'https://fedi3.test/activities/$name',
+          'type': type,
+          'actor': actor,
+          'object': {
+            'id': 'https://fedi3.test/notes/$name',
+            'type': 'Note',
+            'attributedTo': actor,
+            'content': '<p>$name</p>',
+            if (kind.isNotEmpty) 'fedi3MediaKind': kind,
+            if (kind == 'story') 'expiresAt': '2999-01-01T00:00:00Z',
+            if (kind.isNotEmpty)
+              'attachment': [
+                {
+                  'type': 'Video',
+                  'mediaType': 'video/mp4',
+                  'url': 'https://fedi3.test/$name.mp4',
+                }
+              ],
+          },
+        };
+    final client = FakeHttpClient(defaultResponse: FakeHttpResponse(body: '{}'))
+      ..json(
+          'GET', '/users/visual', {..._actorDoc(), 'id': actor, 'outbox': ''})
+      ..json('GET', '/_fedi3/profile/activities', {
+        'items': [
+          post('testo', ''),
+          post('reel', 'reel'),
+          post('condiviso', 'reel', type: 'Announce'),
+          post('storia', 'story'),
+        ],
+        'next': null,
+      })
+      ..route(
+          'GET',
+          '/_fedi3/stream',
+          FakeHttpResponse(
+              headers: const {'content-type': 'text/event-stream'}, body: ''));
+    CoreHttp.useTestClient(client);
+    addTearDown(CoreHttp.reset);
+    final app = await _runningApp();
+    await pumpScreen(tester, ProfileScreen(appState: app, actorUrl: actor));
+    final cards = find.byType(TimelineActivityCard);
+    for (var i = 0; i < 50 && cards.evaluate().isEmpty; i++) {
+      await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await tester.pump();
+    }
+    expect(cards, findsOneWidget);
+    await tester.tap(find.text('Media'));
+    await tester.pump();
+    expect(cards, findsNothing);
+    expect(find.byIcon(Icons.play_arrow_rounded), findsOneWidget);
   });
 }

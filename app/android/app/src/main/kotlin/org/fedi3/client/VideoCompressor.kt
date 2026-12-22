@@ -137,6 +137,8 @@ class VideoCompressor(context: Context, messenger: BinaryMessenger) {
             .setVideoMimeType(MimeTypes.VIDEO_H264)
             .setAudioMimeType(MimeTypes.AUDIO_AAC)
             .setEncoderFactory(encoder)
+            // Without a rotation flag: players that cannot rotate show the video correctly.
+            .setPortraitEncodingEnabled(true)
             .addListener(object : Transformer.Listener {
                 override fun onCompleted(composition: Composition, exportResult: ExportResult) {
                     running -= transformer

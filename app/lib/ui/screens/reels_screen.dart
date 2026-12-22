@@ -19,6 +19,7 @@ import '../../core/core_api.dart';
 import '../../l10n/l10n_ext.dart';
 import '../../model/note_models.dart';
 import '../../services/actor_repository.dart';
+import '../../services/video_player.dart';
 import '../../state/app_state.dart';
 import '../../state/moderation_store.dart';
 import '../../state/story_seen_store.dart';
@@ -41,20 +42,12 @@ class ReelsScreen extends StatefulWidget {
     super.key,
     required this.appState,
     this.active = true,
-    this.standalone = false,
-    this.initial,
   });
 
   final AppState appState;
 
   /// False while another section of the shell is in front: nothing plays.
   final bool active;
-
-  /// Pushed as its own route (with a back button) instead of a shell tab.
-  final bool standalone;
-
-  /// Reel played first, before the rest of the feed (opened from the tray).
-  final Map<String, dynamic>? initial;
 
   @override
   State<ReelsScreen> createState() => _ReelsScreenState();
@@ -80,7 +73,6 @@ class _ReelsScreenState extends State<ReelsScreen> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    if (widget.initial case final initial?) _items.add(initial);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && widget.active) unawaited(_load(reset: true));
     });
@@ -131,8 +123,7 @@ class _ReelsScreenState extends State<ReelsScreen> with WidgetsBindingObserver {
       }
       final api = CoreApi(config: cfg);
       final fresh = <Map<String, dynamic>>[];
-      // The first load keeps the reel the screen was opened on.
-      final seen = reset && _loaded
+      final seen = reset
           ? <String>{}
           : {
               for (final a in _items)
@@ -152,7 +143,7 @@ class _ReelsScreenState extends State<ReelsScreen> with WidgetsBindingObserver {
             final activity = entry.cast<String, dynamic>();
             final note = TimelineItem.tryFromActivity(activity)?.note;
             if (note == null ||
-                !note.isReel ||
+                !note.isRecentReel ||
                 note.attachments.isEmpty ||
                 !note.attachments.first.mediaType.startsWith('video/') ||
                 !seen.add(note.id)) {
@@ -167,7 +158,7 @@ class _ReelsScreenState extends State<ReelsScreen> with WidgetsBindingObserver {
       } while (fresh.isEmpty && cursor != null && pages < 5);
       if (!mounted || generation != _generation) return;
       setState(() {
-        if (reset && _loaded) {
+        if (reset) {
           _items.clear();
           _deleted.clear();
           _index = 0;
@@ -569,7 +560,7 @@ class _ReelsScreenState extends State<ReelsScreen> with WidgetsBindingObserver {
                   ),
                   child: Row(
                     children: [
-                      if (widget.standalone || Navigator.of(context).canPop())
+                      if (Navigator.of(context).canPop())
                         const BackButton(color: Colors.white)
                       else
                         const SizedBox(width: 12),
@@ -813,7 +804,7 @@ class _ReelPageState extends State<_ReelPage> with TickerProviderStateMixin {
 
   void _ensurePlayer() {
     if (_player != null) return;
-    final player = Player(
+    final player = createVideoPlayer(
       configuration: const PlayerConfiguration(bufferSize: 8 * 1024 * 1024),
     );
     _player = player;

@@ -530,10 +530,13 @@ class _ProfileScreenState extends State<ProfileScreen> with VisiblePolling {
       final irt = (note['inReplyTo'] as String?)?.trim() ?? '';
       final attachment = note['attachment'];
       final hasMedia = NoteAttachment.parseList(attachment).isNotEmpty;
+      final kind = (note['fedi3MediaKind'] as String?) ?? '';
+      // The profile keeps its own reels, in the gallery only.
+      final reel = kind == 'reel' && a['type'] == 'Create';
       return switch (_profileTab) {
-        0 => irt.isEmpty,
-        1 => irt.isNotEmpty,
-        _ => hasMedia,
+        0 => irt.isEmpty && kind.isEmpty,
+        1 => irt.isNotEmpty && kind.isEmpty,
+        _ => hasMedia && (kind.isEmpty || reel),
       };
     }).toList(growable: false);
   }
