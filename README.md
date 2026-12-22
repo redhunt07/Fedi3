@@ -85,7 +85,7 @@ Every release publishes its packages with SHA256 checksums on the
 | System | Package |
 | :--- | :--- |
 | Linux x86_64 | `Fedi3-linux-x86_64.AppImage` |
-| Debian and Ubuntu | `fedi3_<version>_amd64.deb` |
+| Debian and Ubuntu | `fedi3_<version>-1_amd64.deb` |
 | Windows x64 | `Fedi3-windows-x64.zip` |
 | Android, 64-bit phones | `app-arm64-v8a-release.apk` |
 | Android, older 32-bit ARM phones (from 0.12.10) | `app-armeabi-v7a-release.apk` |

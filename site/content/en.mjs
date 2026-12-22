@@ -795,7 +795,7 @@ const download = {
       sub: 'From download to a first federated post.',
       body: steps([
         { title: 'Download the package', text: 'Open the releases page and take the file for your system. Check the version and file name in the asset table.' },
-        { title: 'Verify the checksum', text: 'Compare the file SHA256 with the one published in the release. On Linux: sha256sum Fedi3-*.AppImage.' },
+        { title: 'Verify the checksum', text: 'Compare the file SHA256 with the one published in the release. On Linux: sha256sum Fedi3-linux-x86_64.AppImage.' },
         { title: 'Start the client', text: 'Install or run the package. On first start the local core creates the identity on the device and shows onboarding.' },
         { title: 'Set up the network', text: 'Pick a relay at first sign-in or later in Settings → Server and connection. Enter its address and a token of at least 16 characters, or keep the profile peer-to-peer only.' },
       ]) + `<p class="sub gap">The project public relay is <a href="${RELAY}">${RELAY.replace(/^https?:\/\//, '')}</a>. You can also install your own with Docker Compose following the <a href="${DOCS}/deploy_relay.md">deployment guide</a>.</p>`,
@@ -825,7 +825,7 @@ const download = {
       sub: 'What Fedi3 needs to run and how to check that the package is intact.',
       body: prose(`<p>On Linux you need the Flutter desktop libraries and, for credentials in the keyring, libsecret and a running Secret Service. On Windows the x64 package is self-contained. On Android you need a recent system version and space for the core and cache.</p>
 <p>Every release publishes SHA256 checksums: verify the file before running it. The project also publishes verification gates and release readiness reports in the repository.</p>`) + `<pre><code># verify the Linux package
-sha256sum Fedi3-${VERSION}-linux-x86_64.AppImage
+sha256sum Fedi3-linux-x86_64.AppImage
 
 # compare the hash with the one on the release page</code></pre>`,
     },

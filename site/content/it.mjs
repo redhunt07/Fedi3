@@ -780,7 +780,7 @@ const download = {
       sub: 'Dal download al primo post federato.',
       body: steps([
         { title: 'Scarica il pacchetto', text: 'Apri la pagina delle release e prendi il file per il tuo sistema. Controlla la versione e il nome del file nella tabella degli asset.' },
-        { title: 'Verifica il checksum', text: 'Confronta l\'SHA256 del file con quello pubblicato nella release. Su Linux: sha256sum Fedi3-*.AppImage.' },
+        { title: 'Verifica il checksum', text: 'Confronta l\'SHA256 del file con quello pubblicato nella release. Su Linux: sha256sum Fedi3-linux-x86_64.AppImage.' },
         { title: 'Avvia il client', text: 'Installa o esegui il pacchetto. Al primo avvio il core locale genera l\'identità sul dispositivo e mostra l\'onboarding.' },
         { title: 'Configura la rete', text: 'Scegli un relay al primo accesso o più tardi in Impostazioni → Server e connessione. Inserisci l\'indirizzo e un token di almeno 16 caratteri, oppure lascia il profilo in modalità peer-to-peer.' },
       ]) + `<p class="sub gap">Il relay pubblico del progetto è <a href="${RELAY}">${RELAY.replace(/^https?:\/\//, '')}</a>. Chi preferisce può installarne uno proprio con Docker Compose seguendo la <a href="${DOCS}/deploy_relay.md">guida al deploy</a>.</p>`,
@@ -810,7 +810,7 @@ const download = {
       sub: 'Cosa serve per eseguire Fedi3 e come controllare che il pacchetto sia integro.',
       body: prose(`<p>Su Linux servono le librerie desktop di Flutter e, per le credenziali nel keyring, libsecret e un Secret Service attivo. Su Windows il pacchetto x64 è autonomo. Su Android serve una versione recente del sistema e lo spazio per il core e la cache.</p>
 <p>Ogni release pubblica i checksum SHA256: verifica il file prima di eseguirlo. Il progetto pubblica anche i gate di verifica e i report di release readiness nel repository.</p>`) + `<pre><code># verifica del pacchetto Linux
-sha256sum Fedi3-${VERSION}-linux-x86_64.AppImage
+sha256sum Fedi3-linux-x86_64.AppImage
 
 # confronta l'hash con quello nella pagina della release</code></pre>`,
     },
