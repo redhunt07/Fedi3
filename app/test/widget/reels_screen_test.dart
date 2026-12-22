@@ -4,8 +4,8 @@
  */
 
 import 'package:fedi3/core/core_http.dart';
+import 'package:fedi3/state/story_seen_store.dart';
 import 'package:fedi3/ui/screens/reels_screen.dart';
-import 'package:fedi3/ui/screens/story_viewer_screen.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 

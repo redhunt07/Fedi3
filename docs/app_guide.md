@@ -124,6 +124,7 @@ The configuration is saved atomically in the app data directory, with `600` perm
 - Home is a single feed with every post that reaches you.
 - The filter button chooses the source: everything, accounts you follow, Discover (public posts from Fedi3 and the fediverse), the Fedi3 network only, or federated servers only. The same menu keeps only media, replies, boosts or mentions.
 - The filters in use are shown above the posts; tap their **x** to remove them. The feed starts again from everything when the app restarts.
+- The badge in the top right corner of a post shows the platform of the author's server, each with its own color, and the name of the instance. Hold it, or point at it with the mouse, for the version and the address. The app asks each server once for its public NodeInfo and keeps the answer on the device for 7 days; a server that does not answer has no badge.
 - Actions (like, boost, reply, delete) are available from the note menu.
 - The Federated source polls public posts from followed accounts, including pending follow requests; the Following source shows them only after the follow is accepted.
 - Profile pages keep the posts authored by that account and merge the public posts cached by the local core, ignoring activities from another identity.
@@ -141,7 +142,9 @@ The configuration is saved atomically in the app data directory, with `600` perm
 
 - Chats are 1:1 or group. Delivery prefers the P2P circuit; when that is unavailable the envelope is posted over HTTPS to the peer's relay path (`/users/<name>/_fedi3/chat/inbox`), so chat works in relay-only deployments too. The message body stays end-to-end encrypted either way.
 - Chat messages use AES-256-GCM with per-message keys derived from a hybrid X25519 + ML-KEM-768 exchange ([details](post_quantum.md)), or from Kyber768 with contacts that are not updated, through HKDF-SHA256 and RSA-SHA256 signatures. The relay does not see the chat content. RSA-OAEP is used separately for compatibility/spool envelopes.
-- Chat attachment files are uploaded separately to the configured media backend without end-to-end encryption. The encrypted chat payload protects their URLs and metadata, not the file bytes. Anyone who obtains a media URL can fetch it; the storage operator can read the file.
+- Chat files are encrypted on the device with a new AES-256-GCM key for each file and stored in the configured media backend. The key travels only inside the encrypted message, in the fragment of the file address, so the storage operator sees an opaque file and its size. The local core decrypts it at a signed loopback address; the app offers to save the file, never to copy that address. Contacts that are not updated see a file they cannot open until they update. Files sent before this version stay unencrypted.
+- **Verify security**, in the menu of a direct chat, shows a number that is the same on both sides and its QR code. Compare it in person or on a call, or scan the code of the contact, and mark the contact as verified; the choice is shared with your other devices.
+- The app warns when the key of a contact changes, for example after reinstalling. If the contact had been verified, messages wait on your device until you verify or accept the new key.
 - It supports reactions, files, GIFs and read status.
 - The notification service declares `remoteMessaging` on Android 14+ (falling back to
   `dataSync` below): Android 15 caps `dataSync` foreground services at six hours per day.
@@ -184,6 +187,7 @@ The configuration is saved atomically in the app data directory, with `600` perm
 
 ## Settings
 
+- **Security > App lock**: a PIN of 4 to 8 digits, and fingerprint or face where the device has them, asked when the app starts and after the time you choose. Notifications do not show the text of messages while it is on. It covers the interface; it does not encrypt the files on the disk, which stay protected by the system. A forgotten PIN cannot be reset: reinstall and sign in with the recovery key or another device.
 - **Security**: relay token, key rotation, profile visibility.
 - **Privacy**: telemetry consent (optional), media cache, per-domain blocking.
 - **Moderation**: blocked accounts, muted accounts and blocked servers, each with the button that takes the choice back. Block, mute and report are in the menu of every post, profile, reel and direct chat. A block ends both follows and stops posts, messages and calls; a mute only hides posts and alerts. A report goes to the administrators of your relay and, for accounts of other servers, to theirs.

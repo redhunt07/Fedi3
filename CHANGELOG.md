@@ -5,9 +5,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.12.11] - 2026-12-22
+
 - Invitations: a link and a QR code (**Settings > Invite someone**, or the QR button on your profile) bring a friend to a page with the downloads and a button that opens Fedi3. Their new account uses your relay and finds you among the people to follow. Update the relay first: it serves the page (`GET /invite/<user>`).
 - Who to follow: after creating an account the app proposes people on the same relay and lists by topic (news from Italy and the world, technology and AI, gaming, privacy, free software and more), chosen one by one. The lists live in [`starter-packs/`](starter-packs/README.md) and change without a new release.
 - Creating an account only asks for a username: the fastest relay in the directory is chosen automatically. A closed relay or a name already taken is reported before the account is created.
+- Stories: what you have watched stays watched after closing the app and on your other devices, reels in the tray included. When someone adds a story, their ring lights up again and opens from the new one.
+- Posts show a two-part badge in the top right corner with the platform of the author's server (Fedi3, Mastodon, Misskey, Sharkey, Pleroma, Pixelfed and others, each with its own color) and the name of the instance. The platform is read once per server from its public NodeInfo and kept on the device for 7 days.
+- Photos, videos, voice notes and files sent in chat are end-to-end encrypted: each file has its own key, which travels only inside the message, and the relay stores an opaque file (`/_fedi3/chat/media`). Contacts must update to open them; files sent before stay as they were.
+- The app warns when the security key of a contact changes. **Verify security**, in the menu of a direct chat, compares a number or a QR code; messages to a verified contact whose key changed wait until you verify or accept the new one (`/_fedi3/chat/contact_keys`). Verifications are shared between linked devices.
+- App lock with a PIN, and with fingerprint or face where available (**Settings > Security**). While it is on, notifications do not show the text of messages.
 
 ## [0.12.10] - 2026-12-22
 

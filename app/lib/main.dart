@@ -21,6 +21,7 @@ import 'ui/app_root.dart';
 import 'core/core_api.dart';
 import 'core/fedi3_core.dart' show CorePowerMode;
 import 'l10n/gen/app_localizations.dart';
+import 'services/app_lock.dart';
 import 'services/core_event_stream.dart';
 import 'services/call_activity_marker.dart';
 import 'services/desktop_tray.dart';
@@ -105,6 +106,7 @@ Future<void> main(List<String> args) async {
       return true;
     };
 
+    AppLock.instance.load();
     runApp(AppRoot(appState: appState));
     // Keep a release-visible, non-sensitive marker for Android cold-start checks.
     if (Platform.isAndroid) {
@@ -282,7 +284,10 @@ Future<void> backgroundMain() async {
               if (item['thread_id'] != ev.activityId) continue;
               final peers =
                   (item['peer_usernames'] as List?)?.cast<String>() ?? const [];
-              final preview = (item['last_message_preview'] as String?) ?? '';
+              // With the app locked, the text is not shown outside of it.
+              final preview = AppLock.instance.enabledOnDisk
+                  ? l10n.chatNewMessageBody
+                  : (item['last_message_preview'] as String?) ?? '';
               final title = (item['title'] as String?) ?? '';
               final who = title.isNotEmpty
                   ? title

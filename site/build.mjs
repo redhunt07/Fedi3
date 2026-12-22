@@ -247,7 +247,7 @@ const sitemap = `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
 ${urls.map((u) => `  <url>
     <loc>${SITE}/${u}</loc>
-    <lastmod>2026-12-21</lastmod>
+    <lastmod>2026-12-22</lastmod>
     <changefreq>monthly</changefreq>
     <priority>${u === '' || u === 'it/' ? '1.0' : u.includes('vs/') || u === 'download/' || u === 'it/download/' ? '0.9' : '0.8'}</priority>
   </url>`).join('\n')}
@@ -258,6 +258,13 @@ write('sitemap.xml', sitemap);
 // ---------------------------------------------------------------- feed
 
 const feedEntries = [
+  {
+    title: 'Fedi3 0.12.11: inviti, file della chat cifrati e blocco dell\'app',
+    link: `${REPO}/releases/tag/v0.12.11`,
+    date: '2026-12-22',
+    updated: '2026-12-22T13:00:00Z',
+    summary: 'Inviti con link e codice QR, primo avvio più semplice con persone da seguire, foto, video e file della chat cifrati end-to-end, verifica della sicurezza dei contatti, blocco dell\'app con PIN e impronta, storie viste ricordate su tutti i dispositivi e badge della piattaforma sui post.',
+  },
   {
     title: 'Fedi3 0.12.10: feed unico, reel, dirette e crittografia post-quantum',
     link: `${REPO}/releases/tag/v0.12.10`,

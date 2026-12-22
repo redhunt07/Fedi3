@@ -84,5 +84,7 @@ flutter {
 }
 
 dependencies {
+    // Themes in res/values*/styles.xml, required by local_auth.
+    implementation("androidx.appcompat:appcompat:1.7.1")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
 }

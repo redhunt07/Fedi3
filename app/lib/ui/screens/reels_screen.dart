@@ -21,12 +21,12 @@ import '../../model/note_models.dart';
 import '../../services/actor_repository.dart';
 import '../../state/app_state.dart';
 import '../../state/moderation_store.dart';
+import '../../state/story_seen_store.dart';
 import '../utils/app_sheet.dart';
 import '../widgets/account_moderation.dart';
 import '../utils/media_url.dart';
 import 'note_detail_screen.dart';
 import 'profile_screen.dart';
-import 'story_viewer_screen.dart';
 import 'visual_feed_screen.dart';
 
 bool get _canPublishReels => Platform.isAndroid || Platform.isIOS;
@@ -431,8 +431,12 @@ class _ReelsScreenState extends State<ReelsScreen> with WidgetsBindingObserver {
   }
 
   /// The tray of the home dims the reels already watched.
-  void _markSeen(Note note) => WidgetsBinding.instance
-      .addPostFrameCallback((_) => StorySeenStore.add(note.id));
+  void _markSeen(Note note) =>
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final cfg = widget.appState.config;
+        unawaited(StorySeenStore.add(note.id,
+            api: cfg == null ? null : CoreApi(config: cfg)));
+      });
 
   void _step(int delta) {
     if (!_pages.hasClients) return;

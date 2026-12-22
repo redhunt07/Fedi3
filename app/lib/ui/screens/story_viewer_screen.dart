@@ -20,6 +20,7 @@ import '../../services/core_event_stream.dart';
 import '../../model/core_config.dart';
 import '../../state/app_state.dart';
 import '../../state/moderation_store.dart';
+import '../../state/story_seen_store.dart';
 import '../../utils/mfm_codec.dart';
 import '../utils/media_url.dart';
 import '../utils/time_ago.dart';
@@ -39,7 +40,7 @@ class StoryGroup {
 
   Note noteAt(int index) => TimelineItem.tryFromActivity(items[index])!.note;
 
-  /// Index of the first story the user has not watched yet in this session.
+  /// Index of the first story the user has not watched yet, on any device.
   int get firstUnseen {
     for (var i = 0; i < items.length; i++) {
       if (!StorySeenStore.contains(noteAt(i).id)) return i;
@@ -82,19 +83,6 @@ class StoryGroup {
       return published(b.items.last).compareTo(published(a.items.last));
     });
     return groups;
-  }
-}
-
-/// Stories and reels watched in this session. Kept in memory: stories live for 24 h
-/// and the tray only needs to dim what was already opened.
-class StorySeenStore {
-  StorySeenStore._();
-  static final Set<String> _seen = <String>{};
-  static final ValueNotifier<int> changes = ValueNotifier<int>(0);
-  static bool contains(String id) => _seen.contains(id);
-  static void add(String id) {
-    if (id.isEmpty || !_seen.add(id)) return;
-    changes.value++;
   }
 }
 
@@ -237,6 +225,7 @@ class _StoriesBarState extends State<StoriesBar> {
   bool _reload = false;
   Timer? _livesTimer;
   StreamSubscription<CoreEvent>? _events;
+  StreamSubscription<CoreEvent>? _seenEvents;
 
   /// Lives start and end at any time: refresh the tray while it is shown so
   /// a new broadcast appears without reopening the home.
@@ -253,6 +242,11 @@ class _StoriesBarState extends State<StoriesBar> {
       _events = CoreEventStream(config: cfg)
           .stream(kind: 'device_activity', reconnect: true)
           .listen((_) => unawaited(_load()), onError: (Object _) {});
+      // A story watched on another device loses its ring here too.
+      _seenEvents = CoreEventStream(config: cfg)
+          .stream(kind: 'stories_seen', reconnect: true)
+          .listen((_) => unawaited(_loadSeen(CoreApi(config: cfg))),
+              onError: (Object _) {});
     }
   }
 
@@ -260,7 +254,16 @@ class _StoriesBarState extends State<StoriesBar> {
   void dispose() {
     _livesTimer?.cancel();
     unawaited(_events?.cancel());
+    unawaited(_seenEvents?.cancel());
     super.dispose();
+  }
+
+  Future<void> _loadSeen(CoreApi api) async {
+    try {
+      await StorySeenStore.load(api);
+    } catch (_) {
+      // The tray still works, with what this session already knows.
+    }
   }
 
   Future<void> _load() async {
@@ -283,7 +286,10 @@ class _StoriesBarState extends State<StoriesBar> {
         ];
       }
 
+      // Both before drawing: what was already watched is never shown as new.
+      final seen = _loadSeen(api);
       final stories = await fetch('stories', 60);
+      await seen;
       if (!mounted) return;
       setState(() => _groups = StoryGroup.fromActivities(stories));
       final lives = await fetch('lives', 30);
@@ -854,7 +860,12 @@ class _StoryViewerScreenState extends State<StoryViewerScreen>
 
   void _start() {
     final note = _current.noteAt(_item);
-    StorySeenStore.add(note.id);
+    // The tray under the player listens too, and can not rebuild while the
+    // player is being built.
+    final cfg = widget.appState.config;
+    final api = cfg == null ? null : CoreApi(config: cfg);
+    WidgetsBinding.instance.addPostFrameCallback(
+        (_) => unawaited(StorySeenStore.add(note.id, api: api)));
     final video = note.attachments.first.mediaType.startsWith('video/');
     _videoPaced = false;
     _nextEvent = 0;

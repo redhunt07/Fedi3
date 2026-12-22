@@ -970,6 +970,145 @@ paths:
                   items:
                     type: array
                     items: {type: object, additionalProperties: true}
+  /_fedi3/chat/media:
+    post:
+      security: [{internalToken: []}, {clientToken: []}]
+      x-fedi3-client-scope: write
+      tags: [chat]
+      summary: Cifra e carica un file da inviare in chat
+      description: >-
+        Il file viene cifrato con una chiave nuova prima di lasciare il dispositivo.
+        La chiave è nel frammento di `url` e va inviata solo dentro un messaggio cifrato.
+      parameters:
+        - name: poster
+          in: query
+          description: Con 1 il corpo è il fotogramma di anteprima di un video
+          schema: {type: string, enum: ['1']}
+        - name: X-Filename
+          in: header
+          schema: {type: string}
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: {type: string, format: binary}
+      responses:
+        '201':
+          description: Allegato da inserire nel messaggio
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, url, mediaType, size]
+                properties:
+                  id: {type: string}
+                  url: {type: string, description: Indirizzo del file cifrato con la sua chiave nel frammento}
+                  mediaType: {type: string}
+                  size: {type: integer}
+                  width: {type: integer, nullable: true}
+                  height: {type: integer, nullable: true}
+                  blurhash: {type: string, nullable: true}
+                  thumb: {type: string, nullable: true, description: Anteprima cifrata}
+        '415': {description: Anteprima non valida}
+        '502': {description: Caricamento non riuscito}
+  /_fedi3/chat/media/{name}:
+    get:
+      security: [{internalToken: []}, {clientToken: []}]
+      x-fedi3-client-scope: read
+      tags: [chat]
+      summary: Decifra un file ricevuto in chat
+      description: >-
+        Accetta il token interno oppure `sig`, l'HMAC-SHA256 dei parametri calcolato con
+        lo stesso token, per i lettori che non possono inviare intestazioni.
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema: {type: string}
+        - name: src
+          in: query
+          required: true
+          description: Riferimento completo del file, chiave compresa
+          schema: {type: string}
+        - name: type
+          in: query
+          schema: {type: string}
+        - name: preview
+          in: query
+          description: Riferimento dell'anteprima cifrata
+          schema: {type: string}
+        - name: thumb
+          in: query
+          description: Con 1 restituisce l'anteprima
+          schema: {type: string, enum: ['1']}
+        - name: sig
+          in: query
+          schema: {type: string}
+      responses:
+        '200':
+          description: Contenuto del file
+          content:
+            application/octet-stream:
+              schema: {type: string, format: binary}
+        '206': {description: Parte del file richiesta con Range}
+        '400': {description: Riferimento non valido}
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '502': {description: Il file non si decifra con questa chiave}
+  /_fedi3/chat/contact_keys:
+    get:
+      security: [{internalToken: []}, {clientToken: []}]
+      x-fedi3-client-scope: read
+      tags: [chat]
+      summary: Chiavi di sicurezza dei contatti
+      description: Di un contatto (`actor`) o degli altri membri di una chat (`thread_id`).
+      parameters:
+        - name: actor
+          in: query
+          schema: {type: string}
+        - name: thread_id
+          in: query
+          schema: {type: string}
+      responses:
+        '200':
+          description: Chiavi conosciute
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        actor: {type: string}
+                        fingerprint: {type: string}
+                        safety_number: {type: string, description: Sessanta cifre uguali dalle due parti}
+                        verified: {type: boolean}
+                        was_verified: {type: boolean}
+                        changed: {type: boolean}
+                        changed_at_ms: {type: integer, nullable: true}
+        '400': {description: Manca il contatto o la chat}
+    post:
+      security: [{internalToken: []}]
+      tags: [chat]
+      summary: Verifica o accetta la chiave di un contatto
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [actor, fingerprint, action]
+              properties:
+                actor: {type: string}
+                fingerprint: {type: string, description: Chiave vista dall'utente}
+                action: {type: string, enum: [verify, accept, unverify]}
+      responses:
+        '200': {description: Scelta salvata; i messaggi in attesa ripartono}
+        '409': {description: La chiave è cambiata di nuovo}
   /_fedi3/chat/search:
     get:
       security: [{internalToken: []}, {clientToken: []}]
@@ -3099,6 +3238,34 @@ paths:
           description: OK
         '400':
           description: Attività non valida
+  /_fedi3/stories/seen:
+    get:
+      security: [{internalToken: []}]
+      tags: [core]
+      summary: Storie e reel già visti su qualsiasi dispositivo dell'account
+      description: items elenca gli id delle note viste negli ultimi 30 giorni, dalla più recente.
+      responses:
+        '200':
+          description: OK
+    post:
+      security: [{internalToken: []}]
+      tags: [core]
+      summary: Segna storie e reel come visti
+      description: Il core conserva l'elenco e lo invia cifrato agli altri dispositivi dell'account. L'evento UI stories_seen avvisa quando arriva quello di un altro dispositivo.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ids]
+              properties:
+                ids: {type: array, maxItems: 200, items: {type: string}}
+      responses:
+        '200':
+          description: OK
+        '400':
+          description: Troppi id o JSON non valido
   /_fedi3/live/start:
     post:
       security: [{internalToken: []}]

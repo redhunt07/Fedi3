@@ -138,7 +138,7 @@ const home = {
       body: faqVisual() + faqGrid([
         { q: 'Fedi3 è un\'alternativa a Mastodon?', a: 'È un client del Fediverso, quindi parla ActivityPub con Mastodon e Misskey. La differenza non è il protocollo: è dove vive l\'account.' },
         { q: 'Devo gestire un server per usare Fedi3?', a: 'No. Un account solo peer-to-peer funziona senza relay. Il relay serve per la federazione con istanze classiche e per la consegna offline.' },
-        { q: 'Che cosa vede il relay di Fedi3?', a: 'I post pubblici sono pubblici. La chat privata è cifrata nel client: il relay conserva ciphertext e dati pubblici. Gli allegati nel backend media non sono cifrati end-to-end. Non c\'è ancora forward secrecy.' },
+        { q: 'Che cosa vede il relay di Fedi3?', a: 'I post pubblici sono pubblici. La chat privata è cifrata nel client: il relay conserva ciphertext e dati pubblici. Anche i file inviati in chat sono cifrati, dalla 0.12.11; i media dei post no. Non c\'è ancora forward secrecy.' },
         { q: 'Su quali piattaforme gira Fedi3?', a: 'Linux (AppImage e pacchetto Debian/Ubuntu), Windows x64 e Android (arm64-v8a, armeabi-v7a e x86_64). iOS e macOS sono nel progetto ma non hanno pacchetti.' },
         { q: 'Fedi3 è pronto per tutti?', a: 'È pre-1.0. Le funzioni principali funzionano e sono testate, ma tra release minori possono cambiare. Le note di rilascio dicono cosa è aperto.' },
         { q: 'Che licenza ha Fedi3?', a: 'AGPL-3.0-only. Il codice è su GitHub e ogni release pubblica i pacchetti con checksum SHA256.' },
@@ -159,7 +159,7 @@ const home = {
   faq: [
     { q: 'Fedi3 è un\'alternativa a Mastodon?', a: 'È un client del Fediverso, quindi parla ActivityPub con Mastodon e Misskey. La differenza non è il protocollo: è dove vive l\'account. Su Mastodon l\'account sta nell\'istanza; su Fedi3 sta nel core locale sul tuo dispositivo.' },
     { q: 'Devo gestire un server per usare Fedi3?', a: 'No. Un account solo peer-to-peer funziona senza relay. Il relay serve per la federazione con istanze classiche e per la consegna mentre il dispositivo è offline.' },
-    { q: 'Che cosa vede il relay di Fedi3?', a: 'I post pubblici sono pubblici. La chat privata è cifrata nel client: il relay conserva ciphertext e dati pubblici. Gli allegati nel backend media non sono cifrati end-to-end. Non c\'è ancora forward secrecy, ed è documentato.' },
+    { q: 'Che cosa vede il relay di Fedi3?', a: 'I post pubblici sono pubblici. La chat privata è cifrata nel client: il relay conserva ciphertext e dati pubblici. Anche i file inviati in chat sono cifrati, dalla 0.12.11; i media dei post no. Non c\'è ancora forward secrecy, ed è documentato.' },
     { q: 'Su quali piattaforme gira Fedi3?', a: 'Linux (AppImage e pacchetto Debian/Ubuntu), Windows x64 e Android (arm64-v8a, armeabi-v7a e x86_64). iOS e macOS sono nel progetto Flutter ma non hanno pacchetti pubblicati.' },
     { q: 'Fedi3 è pronto per tutti?', a: 'È pre-1.0. Le funzioni principali funzionano e sono testate, ma tra release minori possono cambiare. Le note di rilascio dicono cosa è aperto.' },
     { q: 'Che licenza ha Fedi3?', a: 'AGPL-3.0-only. Il codice è su GitHub e ogni release pubblica i pacchetti con checksum SHA256.' },
@@ -734,8 +734,8 @@ const download = {
   lang: 'it',
   slug: 'it/download/',
   title: 'Scarica Fedi3 per Linux, Windows e Android',
-  description: 'Pacchetti Fedi3 0.12.10 per Linux AppImage e Debian/Ubuntu, Windows x64 e Android. Checksum SHA256, licenza AGPL-3.0-only, installazione in tre passi.',
-  keywords: ['scaricare fedi3', 'fedi3 download', 'fedi3 linux', 'fedi3 windows', 'fedi3 android', 'appimage fedi3', 'apk fedi3', 'client fediverso', 'fedi3 0.12.10'],
+  description: 'Pacchetti Fedi3 0.12.11 per Linux AppImage e Debian/Ubuntu, Windows x64 e Android. Checksum SHA256, licenza AGPL-3.0-only, installazione in tre passi.',
+  keywords: ['scaricare fedi3', 'fedi3 download', 'fedi3 linux', 'fedi3 windows', 'fedi3 android', 'appimage fedi3', 'apk fedi3', 'client fediverso', 'fedi3 0.12.11'],
   subject: 'Download e installazione di Fedi3',
   ogImage: 'assets/og/fedi3-download-it.png',
   ogAlt: 'Scarica Fedi3 per Linux, Windows e Android',
@@ -907,7 +907,7 @@ const faq = {
       h2: 'Sicurezza e privacy',
       sub: 'Cosa è cifrato, cosa è pubblico e cosa il relay può vedere.',
       body: faqVisual() + qaList([
-        { q: 'Le chat sono cifrate end-to-end?', a: 'Sì, la chat privata è cifrata nel client. Il relay conserva ciphertext e dati pubblici, non le chiavi private. Gli allegati nel backend media non sono cifrati end-to-end. Non c\'è ancora forward secrecy, ed è documentato.' },
+        { q: 'Le chat sono cifrate end-to-end?', a: 'Sì, la chat privata è cifrata nel client. Il relay conserva ciphertext e dati pubblici, non le chiavi private. Anche i file inviati in chat sono cifrati, dalla 0.12.11; i media dei post no. Non c\'è ancora forward secrecy, ed è documentato.' },
         { q: 'I post pubblici sono privati?', a: 'No. Un post pubblico è pubblico per definizione: lo vedono il relay, le istanze federate e chiunque abbia accesso alla timeline.' },
         { q: 'Dove sono le mie chiavi private?', a: 'Nei file e nel database del core locale sul dispositivo. I token di accesso sono nel keyring del sistema; le chiavi private non sono inviate in chiaro al relay.' },
         { q: 'Cosa succede se perdo il dispositivo?', a: 'L\'identità è sul dispositivo: il progetto prevede il trasferimento tra dispositivi con QR e spool cifrato. Senza un backup dell\'identità o un altro dispositivo associato, l\'identità va ricreata.' },
@@ -952,7 +952,7 @@ const faq = {
   ],
   faq: [
     { q: 'Fedi3 è un\'alternativa a Mastodon e Misskey?', a: 'È un client del Fediverso: parla ActivityPub e affianca Mastodon e Misskey invece di sostituirli. La differenza è dove vive l\'account, non il protocollo.' },
-    { q: 'Le chat sono cifrate end-to-end?', a: 'Sì, la chat privata è cifrata nel client. Il relay conserva ciphertext e dati pubblici, non le chiavi private. Gli allegati nel backend media non sono cifrati end-to-end. Non c\'è ancora forward secrecy, ed è documentato.' },
+    { q: 'Le chat sono cifrate end-to-end?', a: 'Sì, la chat privata è cifrata nel client. Il relay conserva ciphertext e dati pubblici, non le chiavi private. Anche i file inviati in chat sono cifrati, dalla 0.12.11; i media dei post no. Non c\'è ancora forward secrecy, ed è documentato.' },
     { q: 'Serve un relay per usare Fedi3?', a: 'No. Un account solo peer-to-peer funziona senza relay. Il relay serve per la federazione con istanze classiche e per la consegna mentre il dispositivo è offline.' },
     { q: 'Su quali piattaforme gira Fedi3?', a: 'Linux (AppImage, Debian/Ubuntu), Windows x64 e Android (arm64-v8a, armeabi-v7a, x86_64). iOS e macOS sono nel progetto Flutter ma non hanno pacchetti pubblicati.' },
     { q: 'Che licenza ha Fedi3?', a: 'AGPL-3.0-only. Il codice è su GitHub, ogni release pubblica i checksum SHA256 e i gate di verifica sono ripetibili.' },

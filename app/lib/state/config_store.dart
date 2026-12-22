@@ -270,6 +270,18 @@ class ConfigStore {
   /// keep-alive engine. The Keystore can be unavailable in that second engine;
   /// Android already sandboxes the app directory, and the keyring remains the
   /// authoritative store for the UI process.
+  /// Another private file of the app, next to the configuration.
+  static File siblingFile(String name) => File(_join(_configDir().path, name));
+
+  /// Replaces [target] in one step, readable only by the user.
+  static void writePrivateFile(File target, String content) {
+    target.parent.createSync(recursive: true);
+    final tmp = File('${target.path}.tmp');
+    tmp.writeAsStringSync(content, flush: true);
+    _restrictFile(tmp);
+    tmp.renameSync(target.path);
+  }
+
   static File backgroundCacheFile() =>
       File(_join(_configDir().path, 'background_config.json'));
 

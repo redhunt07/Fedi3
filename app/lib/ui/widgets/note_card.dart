@@ -28,6 +28,7 @@ import '../utils/media_url.dart';
 import 'account_moderation.dart';
 import 'actor_hover_card.dart';
 import 'inline_media_tile.dart';
+import 'instance_badge.dart';
 import 'link_preview_card.dart';
 import 'mention_pill.dart';
 import 'reaction_picker.dart';
@@ -309,25 +310,37 @@ class _NoteCardState extends State<NoteCard> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           const SizedBox(height: 2),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: ActorHoverCard(
-                                  actorUrl: note.attributedTo,
-                                  onTap: () =>
-                                      _openProfile(context, note.attributedTo),
-                                  child: Text(
-                                    display,
-                                    style: const TextStyle(
-                                        fontWeight: FontWeight.w700,
-                                        fontSize: 15.5,
-                                        letterSpacing: -0.2),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
+                          LayoutBuilder(
+                            builder: (context, constraints) => Row(
+                              children: [
+                                Expanded(
+                                  child: ActorHoverCard(
+                                    actorUrl: note.attributedTo,
+                                    onTap: () => _openProfile(
+                                        context, note.attributedTo),
+                                    child: Text(
+                                      display,
+                                      style: const TextStyle(
+                                          fontWeight: FontWeight.w700,
+                                          fontSize: 15.5,
+                                          letterSpacing: -0.2),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
                                   ),
                                 ),
-                              ),
-                            ],
+                                const SizedBox(width: 8),
+                                ConstrainedBox(
+                                  constraints: BoxConstraints(
+                                      maxWidth: constraints.maxWidth * 0.5),
+                                  child: InstanceBadge(
+                                    actorUrl: note.attributedTo,
+                                    isFedi3: isOwner ||
+                                        (_noteActor?.isFedi3 ?? false),
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                           const SizedBox(height: 2),
                           Row(

@@ -23,7 +23,8 @@ computer exists. Fedi3 uses **hybrid** key exchange: X25519 together with ML-KEM
 - Audio and video of calls and lives use WebRTC, whose DTLS handshake is not
   post-quantum. Requests that fall back to a WebRTC data channel have the same limit.
 - The relay reads federated activities when they arrive, and keeps them for an offline
-  core encrypted with RSA-OAEP. Media stored by the relay is not end-to-end encrypted.
+  core encrypted with RSA-OAEP. Media in posts is not end-to-end encrypted; files sent
+  in chat are, and the relay sees only their size.
 - HTTPS requests made by the Flutter app itself use the TLS library of the platform.
 - Chat has no ratchet: whoever obtains the keys of a device can read the messages that
   were encrypted to them.

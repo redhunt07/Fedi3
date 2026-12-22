@@ -80,6 +80,7 @@ async fn main() -> anyhow::Result<()> {
 
     let state = ApState {
         devices: Arc::default(),
+        stories_seen: Arc::default(),
         live: Arc::new(fedi3_core::live::LiveManager::new(
             format!(
                 "{}/users/{}",

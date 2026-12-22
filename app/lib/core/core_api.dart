@@ -13,6 +13,7 @@ import 'package:mime/mime.dart';
 
 import '../model/live_layout.dart';
 import '../model/chat_models.dart';
+import '../model/contact_key.dart';
 import '../model/core_config.dart';
 import '../model/follow_request.dart';
 import 'core_http.dart';
@@ -691,6 +692,61 @@ class CoreApi {
     );
     if (resp.statusCode == 404) return {'items': const []};
     return _decodeMap(resp, 'chat members');
+  }
+
+  /// Security keys of the members of a thread, or of one contact.
+  Future<List<ContactKey>> fetchContactKeys({
+    String? threadId,
+    String? actor,
+  }) async {
+    final resp = await _request(
+      method: 'GET',
+      uri: _internal('/_fedi3/chat/contact_keys', {
+        if (threadId != null) 'thread_id': threadId,
+        if (actor != null) 'actor': actor,
+      }),
+      headers: _internalHeaders,
+    );
+    final items = _decodeMap(resp, 'contact keys')['items'];
+    return [
+      if (items is List)
+        for (final item in items.whereType<Map>())
+          ContactKey.fromJson(item.cast<String, dynamic>()),
+    ];
+  }
+
+  /// Verifies or accepts exactly the key the user has seen.
+  Future<void> decideContactKey(ContactKey key, ContactKeyAction action) =>
+      _request(
+        method: 'POST',
+        uri: _internal('/_fedi3/chat/contact_keys'),
+        headers: _jsonHeaders,
+        body: jsonEncode({
+          'actor': key.actor,
+          'fingerprint': key.fingerprint,
+          'action': action.name,
+        }),
+      );
+
+  /// Uploads a chat file; the core encrypts it before it leaves the device.
+  /// With [poster] the image is the preview of a video.
+  Future<Map<String, dynamic>> uploadChatMedia({
+    required Uint8List bytes,
+    required String filename,
+    bool poster = false,
+  }) async {
+    final resp = await _request(
+      method: 'POST',
+      uri: _internal('/_fedi3/chat/media', poster ? {'poster': '1'} : null),
+      headers: {
+        ..._internalHeaders,
+        'X-Filename': encodeHeaderValue(filename),
+        'Content-Type': lookupMimeType(filename) ?? 'application/octet-stream',
+      },
+      body: bytes,
+      anySuccess: true,
+    );
+    return _decodeMap(resp, 'chat media upload');
   }
 
   Future<List<ChatSearchHit>> searchAllChatMessages({
@@ -1956,6 +2012,29 @@ class CoreApi {
       headers: _jsonHeaders,
       body: jsonEncode(
           {'kind': 'call', 'id': id, 'title': title, 'active': active}),
+      anySuccess: false,
+      okStatus: const {200},
+    );
+  }
+
+  /// Stories and reels watched on any device of the account.
+  Future<List<String>> fetchStoriesSeen() async {
+    final resp = await _request(
+      method: 'GET',
+      uri: _internal('/_fedi3/stories/seen'),
+      headers: _jsonHeaders,
+      okStatus: const {200},
+    );
+    final items = _decodeMap(resp, 'stories seen')['items'];
+    return items is List ? items.whereType<String>().toList() : const [];
+  }
+
+  Future<void> markStoriesSeen(List<String> ids) async {
+    await _request(
+      method: 'POST',
+      uri: _internal('/_fedi3/stories/seen'),
+      headers: _jsonHeaders,
+      body: jsonEncode({'ids': ids}),
       anySuccess: false,
       okStatus: const {200},
     );

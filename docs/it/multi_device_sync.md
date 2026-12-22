@@ -233,6 +233,17 @@ L'account può guardare la propria diretta da un altro client. Le richieste di
 ingresso arrivano a tutti i client: risponde solo chi trasmette, e `to_device`
 nei suoi segnali indica il client destinatario.
 
+## Storie già viste
+
+Il core conserva quali storie e reel l'account ha già visto (`stories_seen` nel
+database locale, per 30 giorni) e invia quelli nuovi, pochi secondi dopo la visione, in
+un payload `stories_seen` allo spool del proprio account. È cifrato come un messaggio di
+chat e non entra mai in una conversazione. Gli altri lo accettano solo dal proprio
+account; ciò che non è stato possibile inviare viene ritentato, anche dopo un riavvio. I
+client precedenti a questa versione lo ignorano. `GET /_fedi3/stories/seen` elenca le
+note viste, `POST` ne aggiunge, e l'evento UI `stories_seen` avvisa che un altro client
+ne ha aggiunte.
+
 ## Media degli altri client
 
 L'app chiede i media dell'account al core locale. Se il file o la sua anteprima
