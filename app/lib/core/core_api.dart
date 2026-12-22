@@ -1585,10 +1585,13 @@ class CoreApi {
     );
   }
 
+  /// Publishes a note. [mediaCaptions] follows the order of [mediaIds]; an
+  /// empty entry leaves that media without a caption.
   Future<void> postNote({
     required String content,
     required bool public,
     required List<String> mediaIds,
+    List<String> mediaCaptions = const [],
     String? summary,
     bool sensitive = false,
     String visibility = 'public',
@@ -1656,7 +1659,15 @@ class CoreApi {
         if (sensitive) 'sensitive': true,
         if (inReplyTo != null && inReplyTo.trim().isNotEmpty)
           'inReplyTo': inReplyTo.trim(),
-        if (mediaIds.isNotEmpty) 'attachment': mediaIds,
+        if (mediaIds.isNotEmpty)
+          'attachment': [
+            for (final (i, id) in mediaIds.indexed)
+              if (i < mediaCaptions.length &&
+                  mediaCaptions[i].trim().isNotEmpty)
+                {'fedi3MediaId': id, 'name': mediaCaptions[i].trim()}
+              else
+                id,
+          ],
         // Extension properties (fedi3*) only: the standard ones above win.
         if (extra != null)
           for (final entry in extra.entries)

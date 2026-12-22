@@ -12,6 +12,7 @@ import '../../core/core_api.dart';
 import '../../services/media_upload_service.dart';
 import '../../l10n/l10n_ext.dart';
 import '../../utils/mfm_codec.dart';
+import 'media_caption_field.dart';
 import 'video_progress.dart';
 
 /// Shared by timeline replies and the activity reply dialog. Upload IDs stay
@@ -97,6 +98,7 @@ class _ReplyComposerState extends State<ReplyComposer> {
         content: MfmCodec.toHtml(text),
         public: true,
         mediaIds: mediaIds,
+        mediaCaptions: [for (final media in _media) media.caption],
         inReplyTo: widget.inReplyTo,
         replyToActor: widget.replyToActor,
       );
@@ -126,11 +128,11 @@ class _ReplyComposerState extends State<ReplyComposer> {
           maxLines: 5,
           decoration: InputDecoration(hintText: context.l10n.activityReplyHint),
         ),
-        for (final media in _media)
+        for (final media in _media) ...[
           ListTile(
             dense: true,
             contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.attach_file),
+            leading: MediaThumb(bytes: media.bytes, name: media.name),
             title:
                 Text(media.name, maxLines: 1, overflow: TextOverflow.ellipsis),
             trailing: IconButton(
@@ -140,6 +142,13 @@ class _ReplyComposerState extends State<ReplyComposer> {
               icon: const Icon(Icons.close),
             ),
           ),
+          MediaCaptionField(
+            key: ObjectKey(media),
+            initialValue: media.caption,
+            enabled: !busy,
+            onChanged: (v) => media.caption = v,
+          ),
+        ],
         const VideoProgress(),
         if (_error != null)
           Text(_error!,
@@ -182,4 +191,5 @@ class _ReplyMedia {
   final String name;
   final Uint8List bytes;
   String? id;
+  String caption = '';
 }

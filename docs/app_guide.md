@@ -128,12 +128,13 @@ The configuration is saved atomically in the app data directory, with `600` perm
 - Actions (like, boost, reply, delete) are available from the note menu.
 - The Federated source polls public posts from followed accounts, including pending follow requests; the Following source shows them only after the follow is accepted.
 - Profile pages keep the posts authored by that account and merge the public posts cached by the local core, ignoring activities from another identity.
-- Media open in the integrated viewer: swipe to navigate, tap to toggle audio.
+- Media open in the integrated viewer: swipe to navigate, tap to toggle audio. The caption is shown in full under the media.
 
 ## Publishing
 
 - The composer accepts text, media and visibility (public, unlisted, followers, direct).
 - Replies from the timeline and activity view accept up to eight media attachments, including replies without text. Remove unwanted files before sending; failed sends keep the draft and reuse completed uploads.
+- Each attached media can have a caption of up to 1500 characters. It is published as the ActivityPub `name` of the attachment, so other platforms receive it as the media description (alt text on Mastodon). Received descriptions are shown as captions, except those that only repeat the file name.
 - The text is always converted to HTML with escaping: the characters `<`, `>`, `&`, `"` and `'` do not break rendering nor open injection.
 - MFM syntax (`**bold**`, `:emoji:`) is supported.
 - Direct notes do not appear in the public outbox.

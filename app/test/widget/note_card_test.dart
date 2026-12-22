@@ -8,6 +8,7 @@ import 'dart:convert';
 import 'package:fedi3/core/core_http.dart';
 import 'package:fedi3/model/note_models.dart';
 import 'package:fedi3/state/app_state.dart';
+import 'package:fedi3/ui/screens/media_viewer_screen.dart';
 import 'package:fedi3/ui/widgets/note_card.dart';
 import 'package:fedi3/ui/widgets/reply_composer.dart';
 import 'package:fedi3/ui/widgets/status_avatar.dart';
@@ -232,5 +233,74 @@ void main() {
 
     final image = tester.widget<Image>(find.byType(Image));
     expect(image.semanticLabel, 'Avatar');
+  });
+
+  test('a description that only repeats the file name is not a caption', () {
+    String? caption(String name) => NoteAttachment.parseList([
+          {'url': 'https://other.test/1', 'name': name}
+        ]).single.caption;
+    expect(caption('IMG 2024.JPG'), isNull);
+    expect(caption('  '), isNull);
+    expect(caption('Sunrise. The lake is calm.'), 'Sunrise. The lake is calm.');
+  });
+
+  testWidgets('captions are shown with one media and with several',
+      (tester) async {
+    await setUpPumpEnv(tester);
+    CoreHttp.useTestClient(FakeHttpClient(defaultResponse: FakeHttpResponse()));
+    addTearDown(CoreHttp.reset);
+    final app = await _runningApp();
+    for (final names in [
+      ['Sunrise on the lake'],
+      ['Sunrise on the lake', 'The old mill', 'photo.jpg'],
+    ]) {
+      final note = Note.tryParse({
+        'type': 'Note',
+        'id': 'https://other.test/notes/${names.length}',
+        'attributedTo': 'https://other.test/users/bob',
+        'content': '<p>Trip</p>',
+        'attachment': [
+          for (final (i, name) in names.indexed)
+            {
+              'type': 'Document',
+              'mediaType': 'image/jpeg',
+              'url': 'https://other.test/media/$i.jpg',
+              'name': name,
+            }
+        ],
+      })!;
+      final item = TimelineItem(
+        activityId: 'https://other.test/activities/${names.length}',
+        activityType: 'Create',
+        actor: 'https://other.test/users/bob',
+        note: note,
+        boostedBy: '',
+        inReplyToPreview: null,
+        quotePreview: null,
+      );
+      await pumpScreen(
+          tester,
+          SingleChildScrollView(
+              key: ValueKey(names.length),
+              child: NoteCard(appState: app, item: item)));
+      await tester.pump(const Duration(milliseconds: 100));
+      for (final name in names) {
+        expect(find.text(name),
+            name == 'photo.jpg' ? findsNothing : findsOneWidget);
+      }
+    }
+    await tester.ensureVisible(find.text('The old mill'));
+    // The label lets the tap through to the photo; the viewer shows the text.
+    await tester.tapAt(tester.getCenter(find.text('The old mill')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(
+        find.descendant(
+            of: find.byType(MediaViewerScreen),
+            matching: find.text('The old mill')),
+        findsOneWidget);
+    // Readable on the black bar in the light theme too.
+    expect(IconTheme.of(tester.element(find.byIcon(Icons.download))).color,
+        Colors.white);
   });
 }

@@ -27,6 +27,7 @@ class InlineMediaTile extends StatefulWidget {
     this.aspectRatio,
     this.blurhash,
     this.description,
+    this.caption,
   });
 
   /// Sender-announced width / height. When set, the tile reserves its final
@@ -38,6 +39,10 @@ class InlineMediaTile extends StatefulWidget {
 
   /// Alt text, read by screen readers instead of a generic label.
   final String? description;
+
+  /// Text written on the bottom edge of the tile, for grids. It leaves room to
+  /// the controls while the media plays.
+  final String? caption;
 
   final String url;
   final String mediaType;
@@ -158,6 +163,41 @@ class _InlineMediaTileState extends State<InlineMediaTile> {
 
   @override
   Widget build(BuildContext context) {
+    final tile = _buildTile(context);
+    final caption = widget.caption;
+    if (caption == null || _showPlayer) return tile;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        tile,
+        Positioned(
+          left: 6,
+          right: 6,
+          bottom: 6,
+          child: IgnorePointer(
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: Colors.black.withAlpha(150),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  caption,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: Colors.white, fontSize: 12),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildTile(BuildContext context) {
     final url = widget.url.trim();
     if (url.isEmpty) return const SizedBox.shrink();
 
@@ -198,7 +238,8 @@ class _InlineMediaTileState extends State<InlineMediaTile> {
                 // original; retry there instead of showing a broken image.
                 return Image.network(
                   url,
-                  semanticLabel: context.l10n.semanticsMedia,
+                  semanticLabel:
+                      widget.description ?? context.l10n.semanticsMedia,
                   fit: BoxFit.cover,
                   cacheWidth: widget.cacheWidth,
                   filterQuality: FilterQuality.low,

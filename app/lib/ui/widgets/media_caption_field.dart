@@ -1,0 +1,74 @@
+/*
+ * SPDX-FileCopyrightText: 2026 RedHunt07 - FEDI3 Project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../l10n/l10n_ext.dart';
+
+/// Caption of one attached media, shared by the post and reply composers.
+class MediaCaptionField extends StatelessWidget {
+  const MediaCaptionField({
+    super.key,
+    required this.initialValue,
+    required this.enabled,
+    required this.onChanged,
+  });
+
+  /// The core cuts captions at the same length (`MEDIA_CAPTION_MAX_CHARS`).
+  static const maxLength = 1500;
+
+  final String initialValue;
+  final bool enabled;
+  final ValueChanged<String> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return TextFormField(
+      initialValue: initialValue,
+      enabled: enabled,
+      minLines: 1,
+      maxLines: 4,
+      inputFormatters: [LengthLimitingTextInputFormatter(maxLength)],
+      textCapitalization: TextCapitalization.sentences,
+      decoration: InputDecoration(
+        isDense: true,
+        labelText: context.l10n.visualCaption,
+      ),
+      onChanged: onChanged,
+    );
+  }
+}
+
+/// Small preview of an attached file, so each caption goes to the right photo.
+class MediaThumb extends StatelessWidget {
+  const MediaThumb({super.key, required this.bytes, required this.name});
+
+  final Uint8List bytes;
+  final String name;
+
+  static final _image =
+      RegExp(r'\.(jpe?g|png|gif|webp|bmp|avif|hei[cf])$', caseSensitive: false);
+
+  @override
+  Widget build(BuildContext context) {
+    const size = 44.0;
+    const fallback = SizedBox.square(
+        dimension: size, child: Icon(Icons.attach_file_rounded));
+    if (!_image.hasMatch(name)) return fallback;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(8),
+      child: Image.memory(
+        bytes,
+        width: size,
+        height: size,
+        fit: BoxFit.cover,
+        cacheWidth: (size * 2 * MediaQuery.devicePixelRatioOf(context)).round(),
+        excludeFromSemantics: true,
+        errorBuilder: (_, __, ___) => fallback,
+      ),
+    );
+  }
+}

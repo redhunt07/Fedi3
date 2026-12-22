@@ -5,6 +5,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+- Captions: every photo, video or file attached to a post or a reply can have its own caption. It appears with the media in the feed and in full in the viewer, and reaches the other platforms as the media description (alt text on Mastodon). Descriptions written on other platforms are shown in the same way.
+
 - Privacy: the GPS position and the other private metadata are now removed from every photo and video you send. Before, they stayed in photos that were not worth compressing again, in HEIC and AVIF photos and in videos. Files already published are not changed.
 - Android: videos are converted on the phone before they are sent, to H.264 at 720p, so they use less data, start sooner and play on every platform. Long videos that were over the 20 MiB limit now fit. **Quality of the photos and videos you send**, in the settings, keeps 1080p.
 - Windows and Linux: videos are converted in the same way before they are sent, with the codecs of the system.

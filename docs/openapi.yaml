@@ -186,6 +186,9 @@ paths:
       x-fedi3-client-scope: write
       tags: [core]
       summary: Pubblica una nota nell'outbox
+      description: >-
+        Nell'attività ActivityPub, `object.attachment` accetta l'id di un media caricato oppure
+        `{"fedi3MediaId": "<id>", "name": "<didascalia>"}` (massimo 1500 caratteri).
       parameters:
         - $ref: '#/components/parameters/Username'
       requestBody:
@@ -4391,6 +4394,7 @@ components:
           format: uri
         name:
           type: string
+          description: Didascalia del media, pubblicata come descrizione sulle altre piattaforme
         size:
           type: integer
           format: int64

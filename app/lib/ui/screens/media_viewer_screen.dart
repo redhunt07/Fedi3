@@ -56,13 +56,17 @@ class _MediaViewerScreenState extends State<MediaViewerScreen> {
           (a) => NoteAttachment(
             url: resolveLocalMediaUrl(widget.appState.config, a.url),
             mediaType: a.mediaType,
+            description: a.description,
           ),
         )
         .toList();
     _index = widget.initialIndex.clamp(0, _items.length - 1);
     _autoplay = widget.appState.prefs.mediaAutoplay;
     _muted = widget.appState.prefs.mediaMuted;
-    _precacheAround(_index);
+    // precacheImage reads inherited widgets, not available in initState.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _precacheAround(_index);
+    });
   }
 
   @override
@@ -77,11 +81,13 @@ class _MediaViewerScreenState extends State<MediaViewerScreen> {
     // The address of an encrypted chat file contains its key: it can be saved
     // as a file, not passed around as a link.
     final private = isPrivateMediaUrl(current.url);
+    final caption = current.caption;
 
     return Scaffold(
       appBar: AppBar(
         backgroundColor: Colors.black,
         foregroundColor: Colors.white,
+        actionsIconTheme: const IconThemeData(color: Colors.white),
         actions: [
           if (!private)
             IconButton(
@@ -138,6 +144,7 @@ class _MediaViewerScreenState extends State<MediaViewerScreen> {
         ],
       ),
       backgroundColor: Colors.black,
+      bottomNavigationBar: caption == null ? null : _Caption(caption),
       body: Center(
         child: PageView.builder(
           controller: _pager,
@@ -158,7 +165,8 @@ class _MediaViewerScreenState extends State<MediaViewerScreen> {
                 maxScale: 5,
                 child: Image.network(
                   item.url,
-                  semanticLabel: context.l10n.semanticsMedia,
+                  semanticLabel:
+                      item.description ?? context.l10n.semanticsMedia,
                   fit: BoxFit.contain,
                   loadingBuilder: (context, child, progress) {
                     if (progress == null) return child;
@@ -205,8 +213,35 @@ class _MediaViewerScreenState extends State<MediaViewerScreen> {
       final isImage = mt.startsWith('image/') ||
           (!mt.startsWith('video/') && !mt.startsWith('audio/'));
       if (isImage) {
-        precacheImage(NetworkImage(item.url), context);
+        // An unreachable neighbour shows its broken image when opened.
+        precacheImage(NetworkImage(item.url), context, onError: (_, __) {});
       }
     }
+  }
+}
+
+/// Caption under the media, never over it. Long texts scroll.
+class _Caption extends StatelessWidget {
+  const _Caption(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      top: false,
+      child: ConstrainedBox(
+        constraints:
+            BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.3),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
+          child: SelectableText(
+            text,
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: Colors.white, height: 1.4),
+          ),
+        ),
+      ),
+    );
   }
 }
