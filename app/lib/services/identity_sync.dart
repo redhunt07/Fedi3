@@ -126,20 +126,34 @@ class IdentitySync {
 
   /// The key that opens the package the relay currently holds, and whether it can be
   /// replaced with a post-quantum one. Never guesses: a wrong key looks right until
-  /// the day it is needed. Only a [newAccount] has nothing else to go by offline.
+  /// the day it is needed. Only a [newAccount], whose key nobody has saved yet, gets
+  /// the post-quantum version without asking.
   static Future<({String secret, bool upgradable})> localRecovery(
     CoreConfig config, {
     bool newAccount = false,
   }) async {
     final exported = await CoreApi(config: config).exportIdentity();
-    await ensurePublished(config);
     var version = recoveryVersion;
-    try {
+    if (newAccount) {
+      // Remembered first: offline, the package is published later with this key.
+      await _remember(config, version);
+      try {
+        await _publish(config, exported, version);
+      } on IdentityUploadException catch (e) {
+        // A relay that has not been updated yet only accepts the older package.
+        if (e.statusCode == 400) {
+          version = 2;
+          await _publish(config, exported, version);
+          await _remember(config, version);
+        }
+      } catch (_) {
+        // The relay is unreachable.
+      }
+    } else {
+      await ensurePublished(config);
       version = _publishedVersion(await _published(config));
-    } catch (_) {
-      if (!newAccount) rethrow;
+      if (version < 2) version = _rememberedVersion(exported);
     }
-    if (version == 0) version = recoveryVersion;
     return (
       secret: await _secretFor(version, exported),
       upgradable: version < recoveryVersion,
@@ -151,8 +165,15 @@ class IdentitySync {
   static Future<String> upgradeRecovery(CoreConfig config) async {
     final exported = await CoreApi(config: config).exportIdentity();
     await _publish(config, exported, recoveryVersion);
+    await _remember(config, recoveryVersion);
     return _secretFor(recoveryVersion, exported);
   }
+
+  static int _rememberedVersion(Map<String, dynamic> exported) =>
+      exported['recovery_version'] == recoveryVersion ? recoveryVersion : 2;
+
+  static Future<void> _remember(CoreConfig config, int version) =>
+      CoreApi(config: config).setRecoveryVersion(version);
 
   static Future<void> _publish(
       CoreConfig config, Map<String, dynamic> exported, int version) async {
@@ -568,24 +589,46 @@ class IdentitySync {
         if (token.trim().isNotEmpty) 'Authorization': 'Bearer ${token.trim()}',
       };
 
-  /// Best-effort: make sure the relay stores the account identity envelope.
+  /// Best-effort: make sure the relay stores the account identity envelope, and that it
+  /// opens with the recovery key the user may have saved.
   /// Runs after a successful core start; never throws.
-  static Future<void> ensurePublished(CoreConfig config) async {
+  ///
+  /// Returns a configuration to restart with when this device holds other chat keys
+  /// than the account: it could not read the account state without them.
+  static Future<CoreConfig?> ensurePublished(CoreConfig config) async {
     try {
-      if (relayHttpBaseFromWs(config.relayWs).isEmpty) return;
-      if (_publishedVersion(await _published(config)) >= 2) return;
+      if (relayHttpBaseFromWs(config.relayWs).isEmpty) return null;
+      final existing = await _published(config);
+      final published = _publishedVersion(existing);
       final exported = await CoreApi(config: config).exportIdentity();
-      final privateKey = exported['private_key_pem']?.toString().trim() ?? '';
-      if (privateKey.isEmpty) return;
-      try {
-        await _publish(config, exported, recoveryVersion);
-      } on IdentityUploadException catch (e) {
-        // A relay that has not been updated yet only accepts the older package.
-        if (e.statusCode != 400) rethrow;
-        await _publish(config, exported, 2);
+      if ((exported['private_key_pem']?.toString().trim() ?? '').isEmpty) {
+        return null;
       }
+      if (published == recoveryVersion) {
+        if (_rememberedVersion(exported) != published) {
+          await _remember(config, published);
+        }
+        return null;
+      }
+      if (published < 2) {
+        await _publish(config, exported, _rememberedVersion(exported));
+        return null;
+      }
+      final package = await open(existing!, await _secretFor(2, exported));
+      final account = package['chat_identity_secret_b64']?.toString() ?? '';
+      if (account == exported['chat_identity_secret_b64']) return null;
+      if (exported['chat_keys_rejected'] == true && account.isNotEmpty) {
+        return config.copyWith(
+          chatIdentityPublicB64:
+              package['chat_identity_public_b64']?.toString(),
+          chatIdentitySecretB64: account,
+        );
+      }
+      // The package is what a new device starts from: it needs the keys in use.
+      await _publish(config, exported, 2);
     } catch (_) {
       // Identity publishing is best-effort and must never block the UI.
     }
+    return null;
   }
 }

@@ -1443,6 +1443,17 @@ class CoreApi {
     return _decodeMap(resp, 'identity export');
   }
 
+  /// Remembers which version of the identity recovery key the user has.
+  Future<void> setRecoveryVersion(int version) async {
+    await _request(
+      method: 'POST',
+      uri: _internal('/_fedi3/identity/recovery'),
+      headers: {..._internalHeaders, 'Content-Type': 'application/json'},
+      body: jsonEncode({'version': version}),
+      anySuccess: true,
+    );
+  }
+
   /// GET /_fedi3/chat/snapshot. Returns the chat history bundle used to seed a
   /// newly linked client during QR pairing.
   Future<Map<String, dynamic>> exportChatSnapshot() async {

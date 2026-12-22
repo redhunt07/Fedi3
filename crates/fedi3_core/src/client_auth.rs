@@ -747,6 +747,7 @@ mod tests {
         assert_eq!(r(&post, "/_fedi3/relays"), None);
         for p in [
             "/_fedi3/identity/export",
+            "/_fedi3/identity/recovery",
             "/_fedi3/chat/snapshot",
             "/_fedi3/client/tokens",
             "/_fedi3/client/cors",

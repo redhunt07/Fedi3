@@ -633,6 +633,7 @@ async fn route_request(state: &ApState, req: Request<Body>) -> Response<Body> {
             axum::Json(serde_json::json!({"profile":crate::account_sync::current_profile(&state.social).ok().flatten(),"cursor":cursor,"last_ok":state.social.get_local_meta("account_sync_last_ok").ok().flatten(),"error":state.social.get_local_meta("account_sync_error").ok().flatten()})).into_response()
         }
         ("GET", "/_fedi3/identity/export") => identity_export_get(state, req).await,
+        ("POST", "/_fedi3/identity/recovery") => identity_recovery_post(state, req).await,
         // Chat snapshot (internal): recent history carried by the pairing package.
         ("GET", "/_fedi3/chat/snapshot") => chat_snapshot_get(state, req).await,
         ("POST", "/_fedi3/chat/snapshot") => chat_snapshot_post(state, req).await,
@@ -4788,8 +4789,45 @@ async fn identity_export_get(state: &ApState, req: Request<Body>) -> Response<Bo
         "private_key_pem": state.private_key_pem,
         "chat_identity_public_b64": chat_keys.0,
         "chat_identity_secret_b64": chat_keys.1,
+        "chat_keys_rejected": crate::account_sync::chat_keys_rejected(&state.social),
+        "recovery_version": recovery_version(&state.social),
     }))
     .into_response()
+}
+
+const RECOVERY_VERSION_META: &str = "identity_recovery_version";
+
+/// Version of the recovery key the user has seen. A package published again, for example
+/// on another relay, must stay readable with the key that was saved.
+fn recovery_version(db: &SocialDb) -> u64 {
+    db.get_local_meta(RECOVERY_VERSION_META)
+        .ok()
+        .flatten()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(2)
+}
+
+async fn identity_recovery_post(state: &ApState, req: Request<Body>) -> Response<Body> {
+    let (parts, body) = req.into_parts();
+    if let Err(resp) = require_internal(state, &parts.headers) {
+        return resp;
+    }
+    let version = match axum::body::to_bytes(body, 1024).await {
+        Ok(bytes) => serde_json::from_slice::<Value>(&bytes)
+            .ok()
+            .and_then(|v| v["version"].as_u64()),
+        Err(_) => None,
+    };
+    let Some(version @ 2..=3) = version else {
+        return simple(StatusCode::BAD_REQUEST, "invalid version");
+    };
+    match state
+        .social
+        .set_local_meta(RECOVERY_VERSION_META, &version.to_string())
+    {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(e) => simple(StatusCode::BAD_GATEWAY, &format!("db error: {e}")),
+    }
 }
 
 async fn chat_snapshot_get(state: &ApState, req: Request<Body>) -> Response<Body> {

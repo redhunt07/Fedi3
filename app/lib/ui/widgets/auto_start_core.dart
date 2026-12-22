@@ -117,7 +117,13 @@ class _AutoStartCoreState extends State<AutoStartCore> {
       // Every existing client may own a legacy token-encrypted blob, including
       // clients imported through QR. Migrate using the unchanged local identity.
       // Existing v2 packages are left intact; publishing never blocks the UI.
-      unawaited(IdentitySync.ensurePublished(running));
+      final corrected = await IdentitySync.ensurePublished(running);
+      if (corrected == null || !mounted) return;
+      try {
+        await widget.appState.replaceConfig(corrected);
+      } catch (e) {
+        debugPrint('[identity] chat keys not adopted: $e');
+      }
     });
   }
 

@@ -40,6 +40,24 @@ const NEGOTIATED_TABLES: &[&str] = &["blocked_actors", "muted_actors", "blocked_
 
 const HYBRID_STATE_META: &str = "account_state_hybrid";
 
+/// The account state was sealed with chat keys this device does not hold.
+#[derive(Debug)]
+struct ForeignChatKeys;
+
+impl std::fmt::Display for ForeignChatKeys {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("account state belongs to other chat keys; pair this device again")
+    }
+}
+
+const FOREIGN_KEYS_META: &str = "account_state_foreign_keys";
+
+/// Whether the last synchronisation stopped because this device holds other chat keys
+/// than the rest of the account.
+pub(crate) fn chat_keys_rejected(db: &SocialDb) -> bool {
+    matches!(db.get_local_meta(FOREIGN_KEYS_META), Ok(Some(v)) if v == "1")
+}
+
 fn known_table(kind: &str) -> bool {
     TABLES.contains(&kind) || NEGOTIATED_TABLES.contains(&kind)
 }
@@ -816,7 +834,7 @@ pub fn open(
                 actor.as_bytes(),
                 &ciphertext,
             )
-            .context("account state belongs to other chat keys; pair this device again")?,
+            .context(ForeignChatKeys)?,
             crate::pq::MAX_UNPACKED,
         )?,
         _ => anyhow::bail!("unsupported account record; update this device"),
@@ -999,9 +1017,13 @@ pub fn start(
                     let _ = state
                         .social
                         .set_local_meta("account_sync_error", &error.to_string());
+                    if error.is::<ForeignChatKeys>() {
+                        let _ = state.social.set_local_meta(FOREIGN_KEYS_META, "1");
+                    }
                     tracing::warn!(%error,"account sync deferred; local data retained");
                 } else {
                     let _ = state.social.set_local_meta("account_sync_error", "");
+                    let _ = state.social.set_local_meta(FOREIGN_KEYS_META, "");
                     let _ = state
                         .social
                         .set_local_meta("account_sync_last_ok", &now().to_string());
@@ -1378,7 +1400,8 @@ mod tests {
         // The account key alone, or somebody else's chat keys, do not open it.
         assert!(open(actor, pem, None, &hybrid).is_err());
         let other = AccountKeys::derive(&[2; 2400]).unwrap();
-        assert!(open(actor, pem, Some(&other), &hybrid).is_err());
+        let error = open(actor, pem, Some(&other), &hybrid).unwrap_err();
+        assert!(error.is::<ForeignChatKeys>());
 
         // An upload in the older format finishes after the switch: it must be repeated.
         let pending = || {

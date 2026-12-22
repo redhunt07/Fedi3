@@ -308,6 +308,26 @@ async fn identity_export_import_shares_actor_and_chat_identity() {
 }
 
 #[tokio::test]
+async fn the_recovery_key_version_is_remembered() {
+    let relay = MockRelay::new().await;
+    let core = fresh_account(&relay);
+    let export = export_identity(&core).await;
+    // Accounts from earlier versions have a version 2 key.
+    assert_eq!(export["recovery_version"], 2);
+    assert_eq!(export["chat_keys_rejected"], false);
+    let send = |version: u32| {
+        TestCore::client()
+            .post(core.url("/_fedi3/identity/recovery"))
+            .header("X-Fedi3-Internal", INTERNAL_TOKEN)
+            .json(&json!({ "version": version }))
+            .send()
+    };
+    assert_eq!(send(9).await.unwrap().status(), 400);
+    assert_eq!(send(3).await.unwrap().status(), 204);
+    assert_eq!(export_identity(&core).await["recovery_version"], 3);
+}
+
+#[tokio::test]
 async fn chat_bundle_advertises_no_prekeys() {
     let core = TestCore::new().unwrap();
     let bundle: Value = core.get("/_fedi3/chat/bundle").await.json().await.unwrap();
