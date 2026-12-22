@@ -1107,6 +1107,24 @@ paths:
                   private_key_pem: {type: string}
                   chat_identity_public_b64: {type: string}
                   chat_identity_secret_b64: {type: string}
+                  chat_keys_rejected: {type: boolean, description: Lo stato account usa chiavi chat diverse}
+                  recovery_version: {type: integer, description: Versione della chiave di recupero mostrata all'utente}
+  /_fedi3/identity/recovery:
+    post:
+      tags: [core]
+      summary: Ricorda la versione della chiave di recupero dell'utente
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [version]
+              properties:
+                version: {type: integer, minimum: 2, maximum: 3}
+      responses:
+        '204': {description: Versione salvata}
+        '400': {description: Versione non valida}
   /_fedi3/chat/snapshot:
     get:
       tags: [core]

@@ -6,7 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ## [Unreleased]
 
 - Hybrid post-quantum encryption (X25519 + ML-KEM-768) for chat, the account state kept by the relay, chat history between devices and P2P requests; HTTPS connections of the core and the relay offer X25519MLKEM768 first. The previous formats stay in use with contacts and devices that are not updated. Update the relay first, then every device ([docs/post_quantum.md](docs/post_quantum.md)).
-- New identity recovery key that does not depend on RSA alone. Saved keys keep working until you create the new one in the Security settings.
+- New identity recovery key that does not depend on RSA alone. Saved keys keep working until you create the new one in the Security settings, also after changing relay. A device with other chat keys than the rest of the account corrects itself.
 - Lossless compression before encryption for chat, account state and P2P requests, with padding that hides the length of messages; gzip for HTTP responses.
 - Linked devices receive messages at once: the relay holds the request until something arrives (`GET /_fedi3/chat/spool?wait=`), instead of being asked every 3 seconds. A new device also receives the full chat history from the others over P2P, with edits and deletions.
 - Blocked accounts, muted accounts and blocked servers are shared between linked devices.

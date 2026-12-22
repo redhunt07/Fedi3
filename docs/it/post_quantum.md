@@ -74,7 +74,11 @@ I nuovi account pubblicano un pacchetto versione 3. In un account esistente la c
 recupero salvata continua a funzionare finché il proprietario non sceglie **Sicurezza →
 Mostra chiave di recupero identità → Crea una nuova chiave**. La nuova chiave va
 conservata e la vecchia smette di funzionare. Il relay non accetta una versione
-precedente al posto di una più recente.
+precedente al posto di una più recente. Se il pacchetto va pubblicato di nuovo, per
+esempio su un altro relay, mantiene la versione della chiave che l'utente possiede.
+
+Un dispositivo con chiavi chat diverse dal resto dell'account, cosa possibile al primo
+avvio delle versioni precedenti, le prende da solo da un pacchetto versione 2.
 
 ## Richieste P2P
 

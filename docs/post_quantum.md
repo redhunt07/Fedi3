@@ -69,7 +69,11 @@ synchronising after the update.
 New accounts publish a version 3 package. An existing account keeps the saved recovery
 key working until its owner chooses **Security → Show identity recovery key → Create a
 new key**. The new key then has to be saved and the old one stops working. The relay
-does not accept an older version over a newer one.
+does not accept an older version over a newer one. If the package has to be published
+again, for example on another relay, it keeps the version of the key the user has.
+
+A device that holds other chat keys than the rest of the account, which could happen at
+the first start of earlier versions, takes them from a version 2 package by itself.
 
 ## P2P requests
 

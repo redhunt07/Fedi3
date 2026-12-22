@@ -680,9 +680,11 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       return;
     }
     final runningConfig = widget.appState.config;
-    if (runningConfig != null && !relayHasIdentity) {
+    if (runningConfig != null &&
+        !relayHasIdentity &&
+        widget.mode != OnboardingMode.createNew) {
       // First client of the account: publish its identity for the others.
-      // New accounts publish too, so a second device can log in right away.
+      // New accounts publish it together with their recovery key, below.
       unawaited(IdentitySync.ensurePublished(runningConfig));
     }
     if (widget.mode == OnboardingMode.createNew) {

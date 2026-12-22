@@ -390,14 +390,9 @@ void main() {
           jsonDecode(client.requestBodies[client.requestBodies.length - 1])
               as Map<String, dynamic>;
       expect(IdentitySync.looksSealed(envelope), isTrue);
-      expect(envelope['v'], 3);
-      // The RSA key alone, which its public half may one day give away, is not enough.
-      await expectLater(
-          IdentitySync.open(
-              envelope, await IdentitySync.recoverySecret('private')),
-          throwsA(isA<SecretBoxAuthenticationError>()));
-      final opened = await IdentitySync.open(envelope,
-          await IdentitySync.hybridRecoverySecret('private', 'chat-secret'));
+      expect(envelope['v'], 2);
+      final opened = await IdentitySync.open(
+          envelope, await IdentitySync.recoverySecret('private'));
       expect(opened['identity_private_key_pem'], 'private');
       expect(opened['chat_identity_public_b64'], 'chat-public');
       expect(opened['chat_identity_secret_b64'], 'chat-secret');
@@ -407,17 +402,27 @@ void main() {
       late FakeHttpClient client;
       Map<String, dynamic>? stored;
       var acceptsHybrid = true;
+      late Map<String, dynamic> exported;
       final config = buildTestConfig();
 
       setUp(() {
         stored = null;
         acceptsHybrid = true;
         client = FakeHttpClient();
-        client.json('GET', '/_fedi3/identity/export', {
+        exported = {
           'private_key_pem': 'private',
           'chat_identity_secret_b64': 'chat-secret',
-        });
+          'recovery_version': 2,
+        };
         client.handler = (request) {
+          if (request.url.path.endsWith('/identity/recovery')) {
+            exported['recovery_version'] =
+                (jsonDecode(client.lastBody) as Map)['version'];
+            return FakeHttpResponse(statusCode: 204, body: '');
+          }
+          if (request.url.path.endsWith('/export')) {
+            return FakeHttpResponse(body: jsonEncode(exported));
+          }
           if (!request.url.path.endsWith('/users/alice/identity')) {
             return client.routes['${request.method} ${request.url.path}']!;
           }
@@ -471,9 +476,59 @@ void main() {
         expect((after.secret, after.upgradable), (replaced, false));
       });
 
+      test('a key saved before a relay change opens the new package', () async {
+        final saved = await IdentitySync.recoverySecret('private');
+        await IdentitySync.ensurePublished(config);
+        await IdentitySync.open(stored!, saved);
+
+        final replaced = await IdentitySync.upgradeRecovery(config);
+        stored = null;
+        await IdentitySync.ensurePublished(config);
+        await IdentitySync.open(stored!, replaced);
+
+        // A relay that cannot store it must not get one the user cannot open.
+        stored = null;
+        acceptsHybrid = false;
+        await IdentitySync.ensurePublished(config);
+        expect(stored, isNull);
+      });
+
+      test('a new account created offline is published with the shown key',
+          () async {
+        final online = client.handler!;
+        client.handler = (request) => request.url.path.startsWith('/_fedi3/u')
+            ? FakeHttpResponse(statusCode: 503)
+            : online(request);
+        final shown =
+            await IdentitySync.localRecovery(config, newAccount: true);
+        client.handler = online;
+        await IdentitySync.ensurePublished(config);
+        await IdentitySync.open(stored!, shown.secret);
+      });
+
+      test('a device with other chat keys takes those of the account',
+          () async {
+        final saved = await IdentitySync.recoverySecret('private');
+        stored = await IdentitySync.seal({
+          'chat_identity_public_b64': 'account-public',
+          'chat_identity_secret_b64': 'account-secret',
+        }, saved);
+        exported['chat_keys_rejected'] = true;
+        final corrected = await IdentitySync.ensurePublished(config);
+        expect(corrected!.chatIdentitySecretB64, 'account-secret');
+        expect(corrected.chatIdentityPublicB64, 'account-public');
+        expect(corrected.relayToken, config.relayToken);
+
+        // The device whose keys are in use corrects the package instead.
+        exported['chat_keys_rejected'] = false;
+        expect(await IdentitySync.ensurePublished(config), isNull);
+        final package = await IdentitySync.open(stored!, saved);
+        expect(package['chat_identity_secret_b64'], 'chat-secret');
+      });
+
       test('an unreachable relay gives an error, not a wrong key', () async {
         client.handler = (request) => request.url.path.endsWith('/export')
-            ? client.routes['GET /_fedi3/identity/export']!
+            ? FakeHttpResponse(body: jsonEncode(exported))
             : FakeHttpResponse(statusCode: 503);
         await expectLater(
             IdentitySync.localRecovery(config), throwsA(isA<StateError>()));
