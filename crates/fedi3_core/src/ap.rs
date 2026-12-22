@@ -1615,7 +1615,9 @@ async fn chat_media_upload(state: &ApState, req: Request<Body>) -> Response<Body
 
 /// Returns the id of the stored file and its address with the key.
 async fn store_encrypted(state: &ApState, plain: &[u8]) -> anyhow::Result<(String, String)> {
-    let sealed = crate::chat_media::Sealed::new(plain)?;
+    let plain = plain.to_vec();
+    let sealed =
+        tokio::task::spawn_blocking(move || crate::chat_media::Sealed::new(&plain)).await??;
     // Neither the name nor the type of the file is the relay's business.
     let kind = "application/octet-stream";
     let saved = store_upload(state, "file.bin", Some(kind), &sealed.bytes).await?;
