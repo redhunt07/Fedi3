@@ -6,6 +6,7 @@ version it names and is not updated afterwards; current behaviour is in the
 
 ## Release and security evidence
 
+- [Fedi3 0.12.11 release verification · 2026-12-22](release_0.12.11_2026-12-22.md)
 - [Fedi3 0.12.10 release verification · 2026-12-21](release_0.12.10_2026-12-21.md)
 - [Fedi3 0.12.9 release candidate · 2026-12-21](release_candidate_0.12.9_2026-12-21.md)
 - [Fedi3 0.12.8 release verification · 2026-12-21](release_0.12.8_2026-12-21.md)
