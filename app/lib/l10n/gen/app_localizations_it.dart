@@ -878,6 +878,113 @@ class AppLocalizationsIt extends AppLocalizations {
       'Crea la tua identità in pochi secondi, ti guidiamo passo passo.';
 
   @override
+  String get inviteTitle => 'Invita qualcuno';
+
+  @override
+  String get inviteTileHint =>
+      'Un link e un QR per portare gli amici su Fedi3.';
+
+  @override
+  String get inviteHint =>
+      'Chi apre questo link può installare Fedi3, creare un account sul tuo relay e seguirti.';
+
+  @override
+  String get inviteUnavailable =>
+      'Il tuo account non ha un indirizzo relay pubblico, quindi non c\'è un link da condividere.';
+
+  @override
+  String get inviteRelayOutdated =>
+      'Il tuo relay non ha ancora la pagina di invito: va aggiornato prima di condividere il link.';
+
+  @override
+  String get inviteShare => 'Condividi l\'invito';
+
+  @override
+  String inviteShareText(String url) {
+    return 'Vieni su Fedi3 con me: $url';
+  }
+
+  @override
+  String get inviteHaveOne => 'Ho un invito';
+
+  @override
+  String get inviteLinkLabel => 'Link di invito';
+
+  @override
+  String get inviteInvalid => 'Questo non è un invito di Fedi3.';
+
+  @override
+  String get inviteContinue => 'Continua';
+
+  @override
+  String inviteReceived(String handle) {
+    return '$handle ti ha invitato';
+  }
+
+  @override
+  String get inviteReceivedHint =>
+      'Crea un account e lo troverai già tra le persone da seguire. Userai il suo relay, oppure puoi sceglierne un altro.';
+
+  @override
+  String get starterTitle => 'Chi seguire';
+
+  @override
+  String get starterHint =>
+      'Scegli qualche account per riempire la tua Home. Puoi smettere di seguirli quando vuoi.';
+
+  @override
+  String get starterTileHint =>
+      'Persone del tuo relay ed elenchi per argomento.';
+
+  @override
+  String get starterInvitedBy => 'Chi ti ha invitato';
+
+  @override
+  String get starterRelayPeople => 'Sul tuo relay';
+
+  @override
+  String get starterRelayPeopleHint =>
+      'Persone che usano Fedi3 vicino a te nella rete.';
+
+  @override
+  String get starterSelectAll => 'Seleziona tutti';
+
+  @override
+  String get starterSelectNone => 'Deseleziona tutti';
+
+  @override
+  String starterFollow(int count) {
+    return 'Segui $count';
+  }
+
+  @override
+  String get starterSkip => 'Non ora';
+
+  @override
+  String starterFollowed(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Ora segui $count account',
+      one: 'Ora segui 1 account',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String starterFollowFailed(String accounts) {
+    return 'Non raggiungibili in questo momento: $accounts';
+  }
+
+  @override
+  String get onboardingErrClosedRelay =>
+      'Questo relay non accetta nuovi account. Scegline un altro, oppure inserisci in Avanzate il token che ti ha dato l\'amministratore.';
+
+  @override
+  String get onboardingErrUserTaken =>
+      'Questo nome utente è già usato su questo relay. Scegline un altro.';
+
+  @override
   String get firstRunRelayPreviewTitle => 'Anteprima rete relay';
 
   @override

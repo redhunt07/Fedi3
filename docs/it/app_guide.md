@@ -94,13 +94,28 @@ Tour animato:
 
 ## Primo avvio
 
-1. Apri l'app. Se non esiste una configurazione, viene mostrata la schermata di benvenuto.
-2. Compila:
-   - **Dominio pubblico**: l'hostname con cui vuoi essere raggiungibile (es. `mio.nome`). Deve puntare alla tua istanza o al relay che usi.
-   - **Username**: solo lettere, cifre e `_`, da 1 a 64 caratteri. Non può essere cambiato senza migrare l'account.
-   - **Bind locale**: lascia `127.0.0.1` a meno che tu non voglia esporre il core in LAN.
-   - **Relay**: URL del relay (`https://relay.example.org`) e token ottenuto dalla registrazione. Puoi lasciarlo vuoto per una modalità solo-P2P.
-3. Premi **Avvia**. L'app attende che il core sia effettivamente in ascolto prima di mostrare la timeline. Se il core non parte, l'errore viene mostrato nella schermata di setup.
+1. Apri l'app e scegli **Crea nuovo account**.
+2. Scrivi uno **username**: lettere minuscole, cifre e `_`, da 1 a 64 caratteri. Non può essere cambiato senza migrare l'account.
+3. Lascia il **relay** com'è: l'app sceglie il più veloce dell'[elenco condiviso](relay_directory.md). Puoi prenderne un altro dalla lista, oppure usare **Usa impostazioni relay personalizzate** per il tuo. Se il relay è chiuso ai nuovi account, o il nome è già preso, l'app lo dice prima di creare qualcosa.
+4. Salva. L'app attende che il core sia in ascolto; se non parte, l'errore appare nella stessa schermata.
+5. **Chi seguire** propone le persone del tuo relay ed elenchi per argomento. Nessuno viene seguito finché non confermi. La pagina resta nelle **Impostazioni** e nella Home vuota.
+
+Gli elenchi vengono da [`starter-packs/`](../../starter-packs/README.md) nel repository, dove chiunque può proporre una modifica.
+
+## Inviti
+
+**Impostazioni > Invita qualcuno**, o il pulsante QR sul tuo profilo, dà un link
+(`https://<relay>/invite/<utente>`) e il suo codice QR. Il link contiene solo il
+tuo indirizzo pubblico: non dà accesso al tuo account e non scade.
+
+Chi lo apre trova una pagina con i download e il pulsante **Apri in Fedi3**. Un
+account nuovo creato dall'invito usa il tuo relay e ti trova già selezionato tra
+le persone da seguire; chi ha già un account vede il tuo profilo. Su Android il
+pulsante apre l'app. Sul computer scegli **Ho un invito** nella schermata di
+benvenuto e incolla il link.
+
+La pagina è servita dal relay, che deve avere una versione che la include. Se non
+ce l'ha, l'app lo dice prima che tu condivida il link.
 
 ## Marchio
 

@@ -16,6 +16,7 @@ import '../../services/actor_repository.dart';
 import '../../services/core_event_stream.dart';
 import '../../state/app_state.dart';
 import 'search_screen.dart';
+import 'starter_packs_screen.dart';
 import 'story_viewer_screen.dart';
 import '../widgets/create_sheet.dart';
 import '../widgets/fedi3_ui.dart';
@@ -982,6 +983,15 @@ class _TimelineListState extends State<_TimelineList> with VisiblePolling {
             icon: Icons.dynamic_feed_rounded,
             title: context.l10n.listNoItems,
             message: context.l10n.timelineEmptyHint,
+            action: FilledButton.icon(
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => StarterPacksScreen(appState: widget.appState),
+                ),
+              ),
+              icon: const Icon(Icons.group_add_outlined),
+              label: Text(context.l10n.starterTitle),
+            ),
           ),
         );
       }

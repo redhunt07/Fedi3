@@ -40,6 +40,8 @@ jobs:
         run: python3 scripts/tests/test_apt_repo.py
       - name: Validate shared relay directory
         run: python3 scripts/tests/test_relay_directory.py
+      - name: Validate starter packs
+        run: python3 scripts/tests/test_starter_packs.py
       - name: Validate bilingual documentation and local links
         run: python3 scripts/tests/test_documentation.py
       - name: Exercise backup and restore with the default dotenv template

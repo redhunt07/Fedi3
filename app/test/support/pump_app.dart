@@ -43,6 +43,17 @@ Future<Directory> setUpPumpEnv(WidgetTester tester) async {
   return dir;
 }
 
+/// Lets real file access finish between frames: `pumpAndSettle` alone never
+/// does, so a progress indicator that waits for it would spin forever.
+Future<void> settleWithIo(WidgetTester tester) async {
+  for (var i = 0; i < 15; i++) {
+    await tester
+        .runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+    await tester.pump(const Duration(milliseconds: 20));
+  }
+  await tester.pumpAndSettle();
+}
+
 /// Mounts [child] inside a localized MaterialApp, with an optional text scale.
 Future<void> pumpScreen(
   WidgetTester tester,

@@ -12,13 +12,16 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/core_http.dart';
 import '../../l10n/l10n_ext.dart';
+import '../../model/invite_link.dart';
 import '../../model/relay_directory.dart';
 import '../../model/ui_prefs.dart';
+import '../../services/invite_inbox.dart';
 import '../../services/relay_directory_service.dart';
 import '../../state/app_state.dart';
 import '../widgets/fedi3_ui.dart';
 import '../widgets/network_error_card.dart';
 import '../widgets/relay_latency_badge.dart';
+import 'invite_input_screen.dart';
 import 'onboarding_screen.dart';
 
 class FirstRunScreen extends StatefulWidget {
@@ -127,7 +130,7 @@ class _FirstRunScreenState extends State<FirstRunScreen> {
   @override
   Widget build(BuildContext context) {
     return AnimatedBuilder(
-      animation: widget.appState,
+      animation: Listenable.merge([widget.appState, InviteInbox.instance]),
       builder: (context, _) {
         final prefs = widget.appState.prefs;
         if (widget.appState.configCorrupt ||
@@ -158,11 +161,16 @@ class _FirstRunScreenState extends State<FirstRunScreen> {
         }
         final scheme = Theme.of(context).colorScheme;
         final text = Theme.of(context).textTheme;
+        final invite = InviteInbox.instance.value;
         void open(OnboardingMode mode) {
           Navigator.of(context).push(
             MaterialPageRoute(
-              builder: (_) =>
-                  OnboardingScreen(appState: widget.appState, mode: mode),
+              builder: (_) => OnboardingScreen(
+                appState: widget.appState,
+                mode: mode,
+                initialRelay:
+                    mode == OnboardingMode.createNew ? invite?.relay : null,
+              ),
             ),
           );
         }
@@ -190,6 +198,10 @@ class _FirstRunScreenState extends State<FirstRunScreen> {
                           ?.copyWith(color: scheme.onSurfaceVariant),
                     ),
                     const SizedBox(height: 36),
+                    if (invite != null) ...[
+                      _inviteCard(context, invite),
+                      const SizedBox(height: 20),
+                    ],
                     FilledButton.icon(
                       onPressed: () => open(OnboardingMode.createNew),
                       style: FilledButton.styleFrom(
@@ -221,7 +233,15 @@ class _FirstRunScreenState extends State<FirstRunScreen> {
                       textAlign: TextAlign.center,
                       style: text.bodySmall,
                     ),
-                    const SizedBox(height: 28),
+                    const SizedBox(height: 20),
+                    if (invite == null)
+                      Center(
+                        child: TextButton.icon(
+                          onPressed: _enterInvite,
+                          icon: const Icon(Icons.mail_outline_rounded),
+                          label: Text(context.l10n.inviteHaveOne),
+                        ),
+                      ),
                     Center(
                       child: TextButton.icon(
                         onPressed: () => _pickLocale(context, prefs),
@@ -243,6 +263,26 @@ class _FirstRunScreenState extends State<FirstRunScreen> {
       },
     );
   }
+
+  Future<void> _enterInvite() async {
+    final invite = await Navigator.of(context).push<InviteLink>(
+      MaterialPageRoute(builder: (_) => const InviteInputScreen()),
+    );
+    if (invite != null) InviteInbox.instance.value = invite;
+  }
+
+  Widget _inviteCard(BuildContext context, InviteLink invite) => Card(
+        child: ListTile(
+          leading: const Icon(Icons.mail_outline_rounded),
+          title: Text(context.l10n.inviteReceived(invite.handle)),
+          subtitle: Text(context.l10n.inviteReceivedHint),
+          trailing: IconButton(
+            tooltip: context.l10n.cancel,
+            onPressed: InviteInbox.instance.take,
+            icon: const Icon(Icons.close_rounded),
+          ),
+        ),
+      );
 
   String _localeLabel(BuildContext context, String tag) {
     final t = tag.trim();

@@ -114,6 +114,9 @@ nel fediverso non finisce su un 404:
 - `GET /` — pagina in inglese;
 - `GET /it` — pagina in italiano;
 - `GET /en` — redirect permanente a `/`;
+- `GET /invite/<utente>` — pagina di invito con i download e il pulsante che apre
+  l'app, nella lingua del browser. Non dice se l'account esiste. Aggiorna il
+  relay prima che gli utenti condividano inviti;
 - `GET /assets/landing/*` — foglio di stile, banner, favicon e screenshot
   incorporati nel binario (nessun volume o mount statico necessario);
 - `GET /nodeinfo/2.0` — riporta `software.name = fedi3`, la versione della

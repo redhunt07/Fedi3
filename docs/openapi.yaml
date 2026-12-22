@@ -2053,6 +2053,21 @@ paths:
       responses:
         '200':
           description: Directory fedi3-relay-directory/v1
+  /invite/{user}:
+    get:
+      tags: [relay]
+      summary: Pagina di invito di un account del relay
+      security: []
+      parameters:
+        - name: user
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: HTML con i download e il link fedi3://invite
+        '404':
+          description: Account inesistente o disattivato
   /transparency:
     get:
       tags: [relay]

@@ -35,6 +35,7 @@ workspace plus a Flutter app and deployment assets.
 - `crates/fedi3_p2p_infra/`: P2P infra mailbox/peer services.
 - `deploy/`: Dockerfiles, compose, entrypoints, infra assets.
 - `relays/`: shared relay directory (`relays.json`) and contribution guide.
+- `starter-packs/`: accounts suggested to new users (`starter_packs.json`, copied to `app/assets/`).
 - `scripts/`: build and ops scripts (core build, relay smoke test, backups).
 - `site/`: generated public website (GitHub Pages) with its content modules, renderer and assets; see `docs/website.md`.
 - `dist/`, `target/`: build outputs. Avoid editing.

@@ -29,6 +29,7 @@ import '../widgets/fedi3_ui.dart';
 import '../widgets/timeline_activity_card.dart';
 import '../theme/ui_tokens.dart';
 import '../utils/open_url.dart';
+import 'invite_screen.dart';
 import 'profile_edit_screen.dart';
 import 'relations_screen.dart';
 
@@ -261,6 +262,15 @@ class _ProfileScreenState extends State<ProfileScreen> with VisiblePolling {
                 ...accountMenuEntries(context, _moderationTarget(_profile!)),
               ],
             ),
+          if (_profile != null && _isSelf(_profile!))
+            IconButton(
+                tooltip: context.l10n.inviteTitle,
+                onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => InviteScreen(appState: widget.appState),
+                      ),
+                    ),
+                icon: const Icon(Icons.qr_code_2_rounded)),
           if (widget.onOpenSettings != null)
             IconButton(
                 tooltip: context.l10n.navSettings,

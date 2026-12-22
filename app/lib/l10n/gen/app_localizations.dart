@@ -1676,6 +1676,168 @@ abstract class AppLocalizations {
   /// **'Set up your identity in a few seconds, we\'ll guide you step by step.'**
   String get firstRunCreateHint;
 
+  /// No description provided for @inviteTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Invite someone'**
+  String get inviteTitle;
+
+  /// No description provided for @inviteTileHint.
+  ///
+  /// In en, this message translates to:
+  /// **'A link and a QR code to bring friends to Fedi3.'**
+  String get inviteTileHint;
+
+  /// No description provided for @inviteHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Whoever opens this link can install Fedi3, create an account on your relay and follow you.'**
+  String get inviteHint;
+
+  /// No description provided for @inviteUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Your account has no public relay address, so there is no link to share.'**
+  String get inviteUnavailable;
+
+  /// No description provided for @inviteRelayOutdated.
+  ///
+  /// In en, this message translates to:
+  /// **'Your relay does not have the invitation page yet: it must be updated before you share the link.'**
+  String get inviteRelayOutdated;
+
+  /// No description provided for @inviteShare.
+  ///
+  /// In en, this message translates to:
+  /// **'Share the invitation'**
+  String get inviteShare;
+
+  /// No description provided for @inviteShareText.
+  ///
+  /// In en, this message translates to:
+  /// **'Join me on Fedi3: {url}'**
+  String inviteShareText(String url);
+
+  /// No description provided for @inviteHaveOne.
+  ///
+  /// In en, this message translates to:
+  /// **'I have an invitation'**
+  String get inviteHaveOne;
+
+  /// No description provided for @inviteLinkLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Invitation link'**
+  String get inviteLinkLabel;
+
+  /// No description provided for @inviteInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'This is not a Fedi3 invitation.'**
+  String get inviteInvalid;
+
+  /// No description provided for @inviteContinue.
+  ///
+  /// In en, this message translates to:
+  /// **'Continue'**
+  String get inviteContinue;
+
+  /// No description provided for @inviteReceived.
+  ///
+  /// In en, this message translates to:
+  /// **'{handle} invited you'**
+  String inviteReceived(String handle);
+
+  /// No description provided for @inviteReceivedHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Create an account and find them already among the people to follow. You will use their relay, or choose another one.'**
+  String get inviteReceivedHint;
+
+  /// No description provided for @starterTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Who to follow'**
+  String get starterTitle;
+
+  /// No description provided for @starterHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick a few accounts to fill your home feed. You can stop following them at any time.'**
+  String get starterHint;
+
+  /// No description provided for @starterTileHint.
+  ///
+  /// In en, this message translates to:
+  /// **'People on your relay and lists by topic.'**
+  String get starterTileHint;
+
+  /// No description provided for @starterInvitedBy.
+  ///
+  /// In en, this message translates to:
+  /// **'Who invited you'**
+  String get starterInvitedBy;
+
+  /// No description provided for @starterRelayPeople.
+  ///
+  /// In en, this message translates to:
+  /// **'On your relay'**
+  String get starterRelayPeople;
+
+  /// No description provided for @starterRelayPeopleHint.
+  ///
+  /// In en, this message translates to:
+  /// **'People who use Fedi3 near you on the network.'**
+  String get starterRelayPeopleHint;
+
+  /// No description provided for @starterSelectAll.
+  ///
+  /// In en, this message translates to:
+  /// **'Select all'**
+  String get starterSelectAll;
+
+  /// No description provided for @starterSelectNone.
+  ///
+  /// In en, this message translates to:
+  /// **'Select none'**
+  String get starterSelectNone;
+
+  /// No description provided for @starterFollow.
+  ///
+  /// In en, this message translates to:
+  /// **'Follow {count}'**
+  String starterFollow(int count);
+
+  /// No description provided for @starterSkip.
+  ///
+  /// In en, this message translates to:
+  /// **'Not now'**
+  String get starterSkip;
+
+  /// No description provided for @starterFollowed.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{You now follow 1 account} other{You now follow {count} accounts}}'**
+  String starterFollowed(int count);
+
+  /// No description provided for @starterFollowFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Not reachable right now: {accounts}'**
+  String starterFollowFailed(String accounts);
+
+  /// No description provided for @onboardingErrClosedRelay.
+  ///
+  /// In en, this message translates to:
+  /// **'This relay does not accept new accounts. Choose another one, or enter the token its administrator gave you under Advanced.'**
+  String get onboardingErrClosedRelay;
+
+  /// No description provided for @onboardingErrUserTaken.
+  ///
+  /// In en, this message translates to:
+  /// **'This username is already in use on this relay. Choose another one.'**
+  String get onboardingErrUserTaken;
+
   /// No description provided for @firstRunRelayPreviewTitle.
   ///
   /// In en, this message translates to:

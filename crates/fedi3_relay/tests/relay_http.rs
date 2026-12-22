@@ -1065,6 +1065,23 @@ async fn concurrent_media_uploads_obey_quota_and_account_deletion_removes_blobs(
 }
 
 #[tokio::test]
+async fn invitation_page_exists_only_for_accounts_of_the_relay() {
+    let relay = TestRelay::start().await;
+    relay.register("alice", &user_token()).await;
+
+    let page = relay
+        .get_with("/invite/alice", &[("Accept-Language", "it-IT,it;q=0.9")])
+        .await;
+    assert_eq!(page.status(), 200);
+    let html = page.text().await.unwrap();
+    assert!(html.contains("@alice ti ha invitato su Fedi3"));
+    assert!(html.contains("fedi3://invite?relay="));
+
+    assert_eq!(relay.get("/invite/nobody").await.status(), 404);
+    assert_eq!(relay.get("/invite/a%22b").await.status(), 404);
+}
+
+#[tokio::test]
 async fn landing_page_is_served_and_nodeinfo_identifies_the_project() {
     let relay = TestRelay::start().await;
     relay.register("alice", &user_token()).await;

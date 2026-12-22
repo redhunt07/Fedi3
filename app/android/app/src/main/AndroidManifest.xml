@@ -43,6 +43,14 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
+            <!-- Invitations: fedi3://invite?relay=...&user=... Flutter hands the
+                 link to the Dart side as a route. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="fedi3" android:host="invite"/>
+            </intent-filter>
         </activity>
         <!-- Keeps the process (and the local core plus its event streams) alive
              while the UI is in the background so notifications keep arriving. -->

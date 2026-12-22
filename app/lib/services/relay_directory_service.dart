@@ -143,7 +143,8 @@ class RelayDirectoryService {
   /// always has at least the relays known when the build was produced.
   static Future<RelayDirectorySnapshot?> bundled() async {
     try {
-      final raw = await rootBundle.loadString('assets/relays.json');
+      final raw =
+          await rootBundle.loadString('assets/relays.json', cache: false);
       final entries = parseRelayDirectory(raw);
       if (entries.isEmpty) return null;
       return RelayDirectorySnapshot(

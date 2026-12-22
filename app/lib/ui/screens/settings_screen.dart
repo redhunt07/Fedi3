@@ -20,6 +20,8 @@ import 'client_updates_screen.dart';
 import 'dev_core_screen.dart';
 import 'edit_config_screen.dart';
 import 'follow_requests_screen.dart';
+import 'invite_screen.dart';
+import 'starter_packs_screen.dart';
 import 'moderation_settings_screen.dart';
 import 'networking_settings_screen.dart';
 import 'pairing_screen.dart';
@@ -127,6 +129,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     subtitle: context.l10n.savedHint,
                     onTap: () =>
                         _push(context, SavedScreen(appState: widget.appState)),
+                  ),
+                  _tile(
+                    context,
+                    icon: Icons.qr_code_2_rounded,
+                    title: context.l10n.inviteTitle,
+                    subtitle: context.l10n.inviteTileHint,
+                    onTap: () =>
+                        _push(context, InviteScreen(appState: widget.appState)),
+                  ),
+                  _tile(
+                    context,
+                    icon: Icons.group_add_outlined,
+                    title: context.l10n.starterTitle,
+                    subtitle: context.l10n.starterTileHint,
+                    onTap: () => _push(
+                      context,
+                      StarterPacksScreen(appState: widget.appState),
+                    ),
                   ),
                   _section(context, context.l10n.settingsDevicesSection),
                   _tile(

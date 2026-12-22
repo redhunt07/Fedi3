@@ -28,7 +28,7 @@ void main() {
         tester,
         OnboardingScreen(appState: app, mode: OnboardingMode.createNew),
       );
-      await tester.pumpAndSettle();
+      await settleWithIo(tester);
 
       final usernameField = find.widgetWithText(TextField, 'Username');
       expect(usernameField, findsOneWidget);
@@ -41,7 +41,7 @@ void main() {
         scrollable: find.byType(Scrollable).first,
       );
       await tester.tap(find.text('Save & open app'));
-      await tester.pumpAndSettle();
+      await settleWithIo(tester);
 
       expect(
         find.text(
@@ -66,8 +66,11 @@ void main() {
       tester,
       OnboardingScreen(appState: app, mode: OnboardingMode.createNew),
     );
-    await tester.pumpAndSettle();
+    await settleWithIo(tester);
 
+    await tester.enterText(find.widgetWithText(TextField, 'Username'), 'alice');
+    await tester.tap(find.text('Use custom relay settings'));
+    await settleWithIo(tester);
     final urlField = find.widgetWithText(
       TextField,
       'Relay public URL (https://relay... or http://127.0.0.1:8787)',
@@ -85,7 +88,7 @@ void main() {
       scrollable: find.byType(Scrollable).first,
     );
     await tester.tap(find.text('Save & open app'));
-    await tester.pumpAndSettle();
+    await settleWithIo(tester);
 
     expect(
       find.text('Public URL must be an absolute http(s) URL.'),
@@ -94,7 +97,9 @@ void main() {
     expect(app.config, isNull);
   });
 
-  testWidgets('AW-02c onboarding accepts the prefilled valid values', (
+  testWidgets(
+      'AW-02c onboarding chooses a relay by itself: only the username is needed',
+      (
     tester,
   ) async {
     await setUpPumpEnv(tester);
@@ -113,20 +118,21 @@ void main() {
       tester,
       OnboardingScreen(appState: app, mode: OnboardingMode.createNew),
     );
-    await tester.pumpAndSettle();
+    await settleWithIo(tester);
 
+    await tester.enterText(find.widgetWithText(TextField, 'Username'), 'alice');
     await tester.scrollUntilVisible(
       find.text('Save & open app'),
       200,
       scrollable: find.byType(Scrollable).first,
     );
     await tester.tap(find.text('Save & open app'));
-    await tester.pumpAndSettle();
+    await settleWithIo(tester);
 
     expect(app.config, isNotNull);
     expect(app.config!.username, 'alice');
-    expect(app.config!.domain, 'example.invalid');
-    expect(app.config!.publicBaseUrl, 'http://127.0.0.1:8787');
+    expect(app.config!.publicBaseUrl, startsWith('https://'));
+    expect(app.config!.domain, Uri.parse(app.config!.publicBaseUrl).host);
     expect(core.startCalls, 1);
   });
 
