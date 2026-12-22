@@ -12,6 +12,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - Android: HEIC and AVIF photos are sent as JPEG, so everyone can see them.
 - Photos from wide-gamut cameras keep their colors after compression.
 - Large files are no longer interrupted after 15 seconds on slow connections: the time allowed follows the size of the file.
+- Chat files compressed before encryption can be opened. This version still sends them as before; a following one will compress documents, once your contacts can read them.
 
 ## [0.12.11] - 2026-12-22
 
