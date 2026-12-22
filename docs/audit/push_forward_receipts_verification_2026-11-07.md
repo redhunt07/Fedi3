@@ -76,7 +76,7 @@ ActivityPub instance. GET/HEAD/OPTIONS and transports other than the local
 tunnel/spool have separate scope. Independent witnesses and automatic comparison
 between checkpoints of different relays remain further work.
 
-Configuration and protocol: [push_forward_receipts.md](push_forward_receipts.md).
+Configuration and protocol: [push_forward_receipts.md](../push_forward_receipts.md).
 
 ## Artifacts and rollback
 

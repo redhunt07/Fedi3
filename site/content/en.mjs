@@ -3,7 +3,7 @@
 
 import {
   heroBlock, cta, facts, cardGrid, steps, shots, compareTable, brief, prose,
-  toc, qaList, faqGrid, faqVisual, verdict, relayList, splitBlock, appFrame, networkVisual, featureList, base, REPO, RELAY, RELAY_DIRECTORY, DOCS,
+  toc, qaList, faqGrid, faqVisual, verdict, relayList, splitBlock, screen, phones, actorJson, networkVisual, featureList, base, REPO, RELAY, RELAY_DIRECTORY, DOCS,
   RELEASES, LATEST, VERSION, LICENSE, BUILD,
 } from '../lib/render.mjs';
 
@@ -38,7 +38,7 @@ const home = {
   description: 'Fedi3 is a fediverse client on ActivityPub: account and keys on your device, encrypted chat, a P2P layer. It talks to Mastodon and Misskey with no instance to rent.',
   keywords: ['fedi3', 'fediverse', 'activitypub', 'fediverse client', 'mastodon alternative', 'misskey alternative', 'decentralized social network', 'p2p social', 'mastodon', 'misskey', 'bluesky', 'mastodon instance', 'fediverse relay', 'end-to-end encrypted chat', 'open source'],
   subject: 'Fediverse client on ActivityPub, an alternative to Mastodon and Misskey instances',
-  ogImage: 'assets/og/fedi3-fediverso.png',
+  ogImage: 'assets/og/fedi3-fediverse-en.png',
   ogAlt: 'Fedi3, a fediverse client on ActivityPub',
   alt: { it: 'it/', en: '' },
   breadcrumb: [{ label: 'Fedi3', href: '' }],
@@ -64,7 +64,7 @@ const home = {
           + prose(`<p>A classic instance is a server: someone pays for hosting, updates the software, moderates and owns the database. Your account is a row in that database.</p>
 <p>Fedi3 moves that layer onto the device. The local Rust core creates and keeps the identity, signs ActivityPub activities and encrypts chats. The relay stays a convenience for offline delivery and for reaching classic instances; the account itself lives on your device.</p>
 <p>Compatibility is real: ActivityPub actors, HTTP signatures and WebFinger. A Mastodon or Misskey instance sees Fedi3 as a normal actor.</p>`),
-        visual: appFrame('timeline'),
+        visual: phones([['android-timeline', 'Fedi3 home feed on Android'], ['android-profile', 'Profile page in Fedi3 on Android']]),
       }),
     },
     {
@@ -81,10 +81,12 @@ const home = {
     {
       id: 'client',
       h2: 'The Fedi3 client, as it runs today',
-      sub: 'Federated timeline, encrypted chat, profile and a composer with an MFM toolbar. The Flutter client is what you see; the Rust core signs, encrypts and delivers.',
+      sub: 'One home feed with stories and reels, encrypted chat, profiles and relays. The screenshots show the real client with demonstration accounts.',
       body: shots([
-        { src: 'assets/img/desktop-chat.webp', alt: 'Fedi3 end-to-end encrypted chat with messages and an audio call', w: 1280, h: 720 },
+        { src: 'assets/img/desktop-chat.webp', alt: 'Fedi3 end-to-end encrypted chat with the conversation list beside it', w: 1280, h: 720 },
         { src: 'assets/img/desktop-profile.webp', alt: 'Fedi3 profile with federated posts, profile fields and followers', w: 1280, h: 720 },
+        { src: 'assets/img/desktop-relays.webp', alt: 'Fedi3 relay page with telemetry and known relays', w: 1280, h: 720 },
+        { src: 'assets/img/desktop-settings.webp', alt: 'Fedi3 settings with status, account and devices', w: 1280, h: 720 },
       ]),
     },
     {
@@ -94,13 +96,13 @@ const home = {
       body: splitBlock({
         copy: featureList([
           { title: 'Keys in the client', text: 'Signing and encryption run in the local core; the relay keeps ciphertext and public data.' },
-          { title: 'Peer-to-peer client delivery', text: 'Posts and chat travel directly between peers, with no relay at all.' },
+          { title: 'Peer-to-peer client delivery', text: 'Posts and chat can travel directly between Fedi3 devices, with no relay at all.' },
           { title: 'ActivityPub compatibility', text: 'WebFinger, HTTP signatures and valid actors: Mastodon and Misskey see a normal actor.' },
-          { title: 'Encrypted chat in the client', text: '1:1 and group chat encrypted, audio and video over ICE/TURN, screen sharing on desktop.' },
-          { title: 'The client is AGPL-3.0-only', text: 'AGPL-3.0-only, releases with SHA256 checksums and repeatable verification gates.' },
-          { title: 'A light Android client', text: 'Background profiles: about 1% of a core idle on tested Android devices.' },
+          { title: 'Encrypted chat in the client', text: '1:1 and group chat with hybrid post-quantum keys (X25519 + ML-KEM-768), plus audio and video calls.' },
+          { title: 'One feed, stories and reels', text: 'Filter the home feed by source, publish stories and reels, or go live for up to 20 viewers (beta).' },
+          { title: 'Several devices, one account', text: 'Link a phone and a computer with a QR code: posts, chats and settings stay in sync.' },
         ]),
-        visual: appFrame('composer'),
+        visual: screen('desktop-composer', 'Fedi3 post editor with formatting, content warning and visibility'),
       }),
     },
     {
@@ -113,7 +115,7 @@ const home = {
   <div class="card"><h3>Fedi3 against Misskey</h3><p>Misskey is an instance with MFM and plugins. Fedi3 is a client that speaks MFM and ActivityPub.</p><p><a href="${base('vs/misskey/')}">Read the Misskey comparison</a></p></div>
   <div class="card"><h3>The fediverse, explained</h3><p>What the fediverse is, how ActivityPub works and why a client changes the relationship with the server.</p><p><a href="${base('fediverse/')}">Guide to the fediverse</a></p></div>
 </div>`,
-        visual: appFrame('profile'),
+        visual: screen('desktop-notifications', 'Fedi3 notifications from Mastodon, Misskey and Fedi3 accounts'),
       }),
     },
     {
@@ -141,18 +143,18 @@ const home = {
             ],
           },
         }),
-        visual: appFrame('chat'),
+        visual: phones([['android-chat', 'Conversation list in Fedi3 on Android'], ['android-chat-conversation', 'End-to-end encrypted conversation in Fedi3']]),
       }),
     },
     {
       id: 'faq',
       h2: 'Fedi3 and fediverse questions',
       sub: 'The answers you need before downloading.',
-      body: faqVisual() + faqGrid([
+      body: faqVisual('en') + faqGrid([
         { q: 'Is Fedi3 an alternative to Mastodon?', a: 'It is a fediverse client, so it speaks ActivityPub with Mastodon and Misskey. The difference is not the protocol: it is where the account lives.' },
         { q: 'Do I need to run a server to use Fedi3?', a: 'No. A peer-to-peer account works with no relay. A relay handles federation with classic instances and delivery while the device is offline.' },
         { q: 'What does the Fedi3 relay see?', a: 'Public posts are public. Private chat is encrypted in the client: the relay keeps ciphertext and public data. Attachments in the media backend are not end-to-end encrypted. There is no forward secrecy yet.' },
-        { q: 'Which platforms does Fedi3 run on?', a: 'Linux (AppImage and Debian/Ubuntu package), Windows x64 and Android (arm64-v8a and x86_64). iOS and macOS are in the Flutter project but have no published packages.' },
+        { q: 'Which platforms does Fedi3 run on?', a: 'Linux (AppImage and Debian/Ubuntu package), Windows x64 and Android (arm64-v8a, armeabi-v7a and x86_64). iOS and macOS are in the Flutter project but have no published packages.' },
         { q: 'Is Fedi3 ready for everyone?', a: 'It is pre-1.0. Core functions work and are tested, but minor releases can change things. Release notes say what is open.' },
         { q: 'What licence does Fedi3 use?', a: 'AGPL-3.0-only. The code is on GitHub and every release publishes packages with SHA256 checksums.' },
         { q: 'Can I use Fedi3 on iOS?', a: 'The client is Flutter and iOS is planned, but published packages today cover Linux, Windows and Android.' },
@@ -173,7 +175,7 @@ const home = {
     { q: 'Is Fedi3 an alternative to Mastodon?', a: 'It is a fediverse client, so it speaks ActivityPub with Mastodon and Misskey. The difference is not the protocol: it is where the account lives. On Mastodon the account sits in the instance; on Fedi3 it sits in the local core on your device.' },
     { q: 'Do I need to run a server to use Fedi3?', a: 'No. A peer-to-peer account works with no relay. A relay handles federation with classic instances and delivery while the device is offline.' },
     { q: 'What does the Fedi3 relay see?', a: 'Public posts are public. Private chat is encrypted in the client: the relay keeps ciphertext and public data. Attachments in the media backend are not end-to-end encrypted. There is no forward secrecy yet, and the limitation is documented.' },
-    { q: 'Which platforms does Fedi3 run on?', a: 'Linux (AppImage and Debian/Ubuntu package), Windows x64 and Android (arm64-v8a and x86_64). iOS and macOS are in the Flutter project but have no published packages.' },
+    { q: 'Which platforms does Fedi3 run on?', a: 'Linux (AppImage and Debian/Ubuntu package), Windows x64 and Android (arm64-v8a, armeabi-v7a and x86_64). iOS and macOS are in the Flutter project but have no published packages.' },
     { q: 'Is Fedi3 ready for everyone?', a: 'It is pre-1.0. Core functions work and are tested, but minor releases can change things. Release notes say what is open.' },
     { q: 'What licence does Fedi3 use?', a: 'AGPL-3.0-only. The code is on GitHub and every release publishes packages with SHA256 checksums.' },
   ],
@@ -190,7 +192,7 @@ const fediverse = {
   description: 'The fediverse is the decentralized social network that speaks ActivityPub. How it works, the limit of Mastodon and Misskey instances, and where Fedi3 fits.',
   keywords: ['fediverse', 'what is the fediverse', 'activitypub', 'decentralized social network', 'mastodon', 'misskey', 'mastodon instance', 'fedi3', 'fediverse client', 'federation', 'decentralized social media'],
   subject: 'Guide to the fediverse and ActivityPub',
-  ogImage: 'assets/og/fedi3-fediverso.png',
+  ogImage: 'assets/og/fedi3-fediverse-en.png',
   ogAlt: 'The fediverse explained: ActivityPub, instances and the Fedi3 client',
   alt: { it: 'it/fediverso/', en: 'fediverse/' },
   breadcrumb: [{ label: 'Fedi3', href: '' }, { label: 'Fediverse', href: 'fediverse/' }],
@@ -283,7 +285,7 @@ const fediverse = {
       h: 2,
       h2: 'Fediverse questions',
       sub: 'The questions that keep coming back, with short answers.',
-      body: faqVisual() + qaList([
+      body: faqVisual('en') + qaList([
         { q: 'Is the fediverse Mastodon?', a: 'No. Mastodon is one of the programs that speak ActivityPub. The fediverse also includes Misskey, PeerTube, Pixelfed, Lemmy and clients such as Fedi3.' },
         { q: 'Do I need an instance to be on the fediverse?', a: 'With Fedi3, no. The client speaks ActivityPub from the device, with an optional relay for federation and offline delivery.' },
         { q: 'Is the fediverse safe?', a: 'Safety depends on the software and its configuration. Fedi3 signs every activity with a local key and encrypts chats in the client; public posts stay public.' },
@@ -325,7 +327,7 @@ const activitypub = {
   keywords: ['activitypub', 'activitypub protocol', 'fediverse', 'mastodon', 'misskey', 'webfinger', 'http signatures', 'activitypub actor', 'fedi3', 'activitypub relay'],
   subject: 'ActivityPub, the protocol of the fediverse',
   script: 'assets/net.js',
-  ogImage: 'assets/og/fedi3-activitypub.png',
+  ogImage: 'assets/og/fedi3-activitypub-en.png',
   ogAlt: 'ActivityPub explained: actors, inboxes and HTTP signatures',
   alt: { it: 'it/activitypub/', en: 'activitypub/' },
   breadcrumb: [{ label: 'Fedi3', href: '' }, { label: 'ActivityPub', href: 'activitypub/' }],
@@ -378,7 +380,7 @@ const activitypub = {
     "owner": "https://relay.example/users/alice",
     "publicKeyPem": "-----BEGIN PUBLIC KEY-----..."
   }
-}</code></pre>`, visual: appFrame('json') }),
+}</code></pre>`, visual: actorJson('ActivityPub actor') }),
     },
     {
       id: 'signatures',
@@ -399,7 +401,7 @@ const activitypub = {
       sub: 'A relay is not an instance: it is a service that helps delivery and discovery.',
       body: splitBlock({ copy: prose(`<p>A federation relay forwards activities between instances and helps small servers see content they would otherwise miss. It does not host your identity and does not replace your instance.</p>
 <p>Fedi3 uses the relay for two things: delivery while the device is offline, and federation with classic instances. The peer-to-peer layer adds direct delivery between devices, which does not pass through the relay.</p>
-<p>Public relays are listed in an open directory in the repository; any operator can add their own. The relay also publishes aggregate metrics and a signed transparency snapshot.</p>`) + relayList(RELAYS, 'Fedi3 relay directory: two public relays as of 15 November 2026.'), visual: networkVisual('en') }),
+<p>Public relays are listed in an open directory in the repository; any operator can add their own. The relay also publishes aggregate metrics and a signed transparency snapshot.</p>`) + relayList(RELAYS, 'Fedi3 relay directory: two public relays as of 22 December 2026.'), visual: networkVisual('en') }),
     },
     {
       id: 'fedi3',
@@ -430,7 +432,7 @@ const activitypub = {
       h: 2,
       h2: 'ActivityPub questions',
       sub: 'Technical answers, without useless jargon.',
-      body: faqVisual() + qaList([
+      body: faqVisual('en') + qaList([
         { q: 'Is ActivityPub the same protocol as Mastodon?', a: 'Mastodon implements ActivityPub. The protocol is larger than the software: Misskey, PeerTube, Pixelfed, Lemmy and Fedi3 implement it too.' },
         { q: 'Do I need a server to use ActivityPub?', a: 'Classic federation needs a reachable endpoint, which can be a relay. Fedi3 adds peer-to-peer delivery for the cases without a server.' },
         { q: 'Is ActivityPub secure?', a: 'The protocol provides HTTP signatures on requests and verifiable public keys. Message confidentiality depends on the implementation: Fedi3 encrypts chats in the client.' },
@@ -469,7 +471,7 @@ const vsMastodon = {
   description: 'Fedi3 and Mastodon compared: same ActivityPub, same fediverse. Fedi3 keeps account and keys on your device, needs no instance and adds encrypted chat and P2P.',
   keywords: ['fedi3 vs mastodon', 'mastodon alternative', 'mastodon comparison', 'fediverse client', 'mastodon instance', 'activitypub', 'encrypted chat mastodon', 'decentralized social network'],
   subject: 'Fedi3 and Mastodon compared',
-  ogImage: 'assets/og/fedi3-mastodon.png',
+  ogImage: 'assets/og/fedi3-mastodon-en.png',
   ogAlt: 'Fedi3 against Mastodon: fediverse client or instance',
   alt: { it: 'it/vs/mastodon/', en: 'vs/mastodon/' },
   breadcrumb: [{ label: 'Fedi3', href: '' }, { label: 'Fedi3 vs Mastodon', href: 'vs/mastodon/' }],
@@ -569,7 +571,7 @@ const vsMastodon = {
       h: 2,
       h2: 'Fedi3 and Mastodon questions',
       sub: 'The common objections, with answers you can check.',
-      body: faqVisual() + qaList([
+      body: faqVisual('en') + qaList([
         { q: 'Does Fedi3 replace Mastodon?', a: 'No. Fedi3 speaks the same protocol and stands next to Mastodon: it changes the identity model while staying on the same network.' },
         { q: 'Can I follow Mastodon users from Fedi3?', a: 'Yes. Federation is ActivityPub: your Fedi3 actor is reachable and can follow actors on Mastodon instances.' },
         { q: 'Do I have to leave my Mastodon instance?', a: 'No. You can keep both: Fedi3 is an additional client that needs no migration.' },
@@ -608,7 +610,7 @@ const vsMisskey = {
   description: 'Fedi3 and Misskey speak ActivityPub and share the fediverse. Misskey is an instance with MFM; Fedi3 is a client with a local account, encrypted chat and a P2P layer.',
   keywords: ['fedi3 vs misskey', 'misskey alternative', 'misskey comparison', 'mfm', 'fediverse client', 'misskey instance', 'activitypub', 'decentralized social network'],
   subject: 'Fedi3 and Misskey compared',
-  ogImage: 'assets/og/fedi3-misskey.png',
+  ogImage: 'assets/og/fedi3-misskey-en.png',
   ogAlt: 'Fedi3 against Misskey: fediverse client or instance',
   alt: { it: 'it/vs/misskey/', en: 'vs/misskey/' },
   breadcrumb: [{ label: 'Fedi3', href: '' }, { label: 'Fedi3 vs Misskey', href: 'vs/misskey/' }],
@@ -711,7 +713,7 @@ const vsMisskey = {
       h: 2,
       h2: 'Fedi3 and Misskey questions',
       sub: 'The practical differences, without jargon.',
-      body: faqVisual() + qaList([
+      body: faqVisual('en') + qaList([
         { q: 'Is Fedi3 a Misskey fork?', a: 'No. Fedi3 is an independent client, written in Flutter with a Rust core, that implements ActivityPub and MFM.' },
         { q: 'Can I follow Misskey users from Fedi3?', a: 'Yes. ActivityPub federation makes Misskey and Fedi3 actors interoperable.' },
         { q: 'Does Fedi3 support Misskey reactions?', a: 'Reactions arrive as ActivityPub activities; the client shows them in the timeline.' },
@@ -750,7 +752,7 @@ const download = {
   description: 'Fedi3 0.12.10 packages for Linux AppImage and Debian/Ubuntu, Windows x64 and Android. SHA256 checksums, AGPL-3.0-only licence, a three-step install.',
   keywords: ['download fedi3', 'fedi3 linux', 'fedi3 windows', 'fedi3 android', 'fedi3 appimage', 'fedi3 apk', 'fediverse client', 'fedi3 0.12.10'],
   subject: 'Downloading and installing Fedi3',
-  ogImage: 'assets/og/fedi3-download.png',
+  ogImage: 'assets/og/fedi3-download-en.png',
   ogAlt: 'Download Fedi3 for Linux, Windows and Android',
   alt: { it: 'it/download/', en: 'download/' },
   breadcrumb: [{ label: 'Fedi3', href: '' }, { label: 'Download', href: 'download/' }],
@@ -783,7 +785,7 @@ const download = {
       body: `<div class="cards">
   <div class="card"><h3>Linux</h3><p>x86_64 AppImage and Debian/Ubuntu amd64 package. The local core is included in the package.</p><p><a href="${LATEST}">Download for Linux</a></p></div>
   <div class="card"><h3>Windows</h3><p>x64 package with the local core included. Signing and encryption run on the machine.</p><p><a href="${LATEST}">Download for Windows</a></p></div>
-  <div class="card"><h3>Android</h3><p>arm64-v8a and x86_64 APKs with a release signing identity. Updates require the same certificate.</p><p><a href="${LATEST}">Download for Android</a></p></div>
+  <div class="card"><h3>Android</h3><p>arm64-v8a and x86_64 APKs, plus armeabi-v7a for older phones from 0.12.10. They carry the existing debug certificate of the project, and updates require the same one.</p><p><a href="${LATEST}">Download for Android</a></p></div>
 </div>` + `<p class="sub gap">iOS and macOS are in the Flutter project but have no published packages in this release. The version is <strong>${VERSION}</strong> (build ${BUILD}), licence ${LICENSE}.</p>`,
     },
     {
@@ -793,9 +795,9 @@ const download = {
       sub: 'From download to a first federated post.',
       body: steps([
         { title: 'Download the package', text: 'Open the releases page and take the file for your system. Check the version and file name in the asset table.' },
-        { title: 'Verify the checksum', text: 'Compare the file SHA256 with the one published in the release. On Linux: sha256sum Fedi3-*.AppImage.' },
+        { title: 'Verify the checksum', text: 'Compare the file SHA256 with the one published in the release. On Linux: sha256sum Fedi3-linux-x86_64.AppImage.' },
         { title: 'Start the client', text: 'Install or run the package. On first start the local core creates the identity on the device and shows onboarding.' },
-        { title: 'Set up the network', text: 'In Settings → Account, enter a relay and a token of at least 16 characters, or keep the profile peer-to-peer only.' },
+        { title: 'Set up the network', text: 'Pick a relay at first sign-in or later in Settings → Server and connection. Enter its address and a token of at least 16 characters, or keep the profile peer-to-peer only.' },
       ]) + `<p class="sub gap">The project public relay is <a href="${RELAY}">${RELAY.replace(/^https?:\/\//, '')}</a>. You can also install your own with Docker Compose following the <a href="${DOCS}/deploy_relay.md">deployment guide</a>.</p>`,
     },
     {
@@ -814,7 +816,7 @@ const download = {
       body: `<div class="cards">
   <div class="card"><h3>With a relay</h3><p>Federation with Mastodon and Misskey instances, offline delivery, media and the directory. The relay does not own your keys.</p></div>
   <div class="card"><h3>Peer-to-peer only</h3><p>The devices find each other and talk directly; nothing sits in between. Suited to device pairs and local networks.</p></div>
-</div>` + relayList(RELAYS, 'Public relays listed in the project directory as of 15 November 2026.'),
+</div>` + relayList(RELAYS, 'Public relays listed in the project directory as of 22 December 2026.'),
     },
     {
       id: 'requirements',
@@ -823,7 +825,7 @@ const download = {
       sub: 'What Fedi3 needs to run and how to check that the package is intact.',
       body: prose(`<p>On Linux you need the Flutter desktop libraries and, for credentials in the keyring, libsecret and a running Secret Service. On Windows the x64 package is self-contained. On Android you need a recent system version and space for the core and cache.</p>
 <p>Every release publishes SHA256 checksums: verify the file before running it. The project also publishes verification gates and release readiness reports in the repository.</p>`) + `<pre><code># verify the Linux package
-sha256sum Fedi3-${VERSION}-linux-x86_64.AppImage
+sha256sum Fedi3-linux-x86_64.AppImage
 
 # compare the hash with the one on the release page</code></pre>`,
     },
@@ -832,7 +834,7 @@ sha256sum Fedi3-${VERSION}-linux-x86_64.AppImage
       h: 2,
       h2: 'Download questions',
       sub: 'Practical doubts before installing.',
-      body: faqVisual() + qaList([
+      body: faqVisual('en') + qaList([
         { q: 'Which package should I pick?', a: 'On Linux the AppImage is the direct route; the Debian/Ubuntu package is for people who prefer the package manager. On Windows you need the x64 package. On Android the arm64-v8a APK covers most devices.' },
         { q: 'Is Fedi3 free?', a: 'Yes. The client is AGPL-3.0-only free software and needs no subscription. A relay is optional and can be public or self-hosted.' },
         { q: 'Do I need an account to start?', a: 'No. The first start creates the identity on the device; a relay is added later if needed.' },
@@ -878,7 +880,7 @@ const faq = {
   description: 'Answers about Fedi3, ActivityPub and the fediverse: differences from Mastodon and Misskey, relays, security, platforms, licence and stated limits.',
   keywords: ['fedi3 faq', 'fedi3 questions', 'fedi3 vs mastodon', 'fedi3 vs misskey', 'fedi3 relay', 'fedi3 security', 'fedi3 ios', 'fedi3 licence', 'fediverse questions'],
   subject: 'Frequently asked questions about Fedi3, ActivityPub and the fediverse',
-  ogImage: 'assets/og/fedi3-fediverso.png',
+  ogImage: 'assets/og/fedi3-fediverse-en.png',
   ogAlt: 'Frequently asked questions about Fedi3 and the fediverse',
   alt: { it: 'it/faq/', en: 'faq/' },
   breadcrumb: [{ label: 'Fedi3', href: '' }, { label: 'FAQ', href: 'faq/' }],
@@ -906,7 +908,7 @@ const faq = {
       h: 2,
       h2: 'Fedi3 and the fediverse',
       sub: 'How the client relates to Mastodon and Misskey instances.',
-      body: faqVisual() + qaList([
+      body: faqVisual('en') + qaList([
         { q: 'Is Fedi3 an alternative to Mastodon and Misskey?', a: 'It is a fediverse client: it speaks ActivityPub and stands next to Mastodon and Misskey. The difference is where the account lives; the protocol stays ActivityPub.' },
         { q: 'Is Fedi3 an instance?', a: 'No. An instance is a server with a user database; Fedi3 is an application with a local core. The relay is an optional service.' },
         { q: 'Can I follow Mastodon and Misskey users?', a: 'Yes. Fedi3 ActivityPub actors are reachable from classic instances and can follow actors on Mastodon, Misskey, PeerTube, Pixelfed and Lemmy.' },
@@ -919,7 +921,7 @@ const faq = {
       h: 2,
       h2: 'Security and privacy',
       sub: 'What is encrypted, what is public and what the relay can see.',
-      body: faqVisual() + qaList([
+      body: faqVisual('en') + qaList([
         { q: 'Is chat end-to-end encrypted?', a: 'Yes, private chat is encrypted in the client. The relay keeps ciphertext and public data; private keys stay on the device. Attachments in the media backend are not end-to-end encrypted. There is no forward secrecy yet, and the limitation is documented.' },
         { q: 'Are public posts private?', a: 'No. A public post is public by definition: the relay, federated instances and anyone with timeline access can see it.' },
         { q: 'Where are my private keys?', a: 'In the local core files and database on the device. Access tokens are in the system keyring; private keys are not sent to the relay in plaintext.' },
@@ -932,7 +934,7 @@ const faq = {
       h: 2,
       h2: 'Fedi3 relays and network',
       sub: 'When a relay is needed, how to pick one and what the peer-to-peer layer does.',
-      body: faqVisual() + qaList([
+      body: faqVisual('en') + qaList([
         { q: 'Do I need a relay to use Fedi3?', a: 'No. A peer-to-peer account works with no relay. A relay handles federation with classic instances and delivery while the device is offline.' },
         { q: 'How do I choose a relay?', a: 'The project directory lists public relays with operator and contact. Use a public one or install your own with Docker Compose.' },
         { q: 'Can I change relay without losing the account?', a: 'You can keep your local keys, but changing domain changes ActivityPub URLs. Use the migration procedure, which may require the previous public URL and credentials for the old relay.' },
@@ -945,8 +947,8 @@ const faq = {
       h: 2,
       h2: 'Fedi3 platforms, licence and project status',
       sub: 'What is published today and what is missing.',
-      body: faqVisual() + qaList([
-        { q: 'Which platforms does Fedi3 run on?', a: 'Linux (AppImage, Debian/Ubuntu), Windows x64 and Android (arm64-v8a, x86_64). iOS and macOS are in the Flutter project but have no published packages.' },
+      body: faqVisual('en') + qaList([
+        { q: 'Which platforms does Fedi3 run on?', a: 'Linux (AppImage, Debian/Ubuntu), Windows x64 and Android (arm64-v8a, armeabi-v7a, x86_64). iOS and macOS are in the Flutter project but have no published packages.' },
         { q: 'Is Fedi3 ready for everyone?', a: 'It is pre-1.0: core functions work and are tested, but minor releases can change things. Release notes say what is open.' },
         { q: 'What licence does Fedi3 use?', a: 'AGPL-3.0-only. The code is on GitHub, every release publishes SHA256 checksums and the verification gates are repeatable.' },
         { q: 'Who develops Fedi3?', a: 'The project is maintained by RedHunt07, with open contributions on GitHub. The repository holds the Flutter client, the Rust core, the relay and the P2P infrastructure.' },
@@ -967,7 +969,7 @@ const faq = {
     { q: 'Is Fedi3 an alternative to Mastodon and Misskey?', a: 'It is a fediverse client: it speaks ActivityPub and stands next to Mastodon and Misskey. The difference is where the account lives; the protocol stays ActivityPub.' },
     { q: 'Is chat end-to-end encrypted?', a: 'Yes, private chat is encrypted in the client. The relay keeps ciphertext and public data; private keys stay on the device. Attachments in the media backend are not end-to-end encrypted. There is no forward secrecy yet, and the limitation is documented.' },
     { q: 'Do I need a relay to use Fedi3?', a: 'No. A peer-to-peer account works with no relay. A relay handles federation with classic instances and delivery while the device is offline.' },
-    { q: 'Which platforms does Fedi3 run on?', a: 'Linux (AppImage, Debian/Ubuntu), Windows x64 and Android (arm64-v8a, x86_64). iOS and macOS are in the Flutter project but have no published packages.' },
+    { q: 'Which platforms does Fedi3 run on?', a: 'Linux (AppImage, Debian/Ubuntu), Windows x64 and Android (arm64-v8a, armeabi-v7a, x86_64). iOS and macOS are in the Flutter project but have no published packages.' },
     { q: 'What licence does Fedi3 use?', a: 'AGPL-3.0-only. The code is on GitHub, every release publishes SHA256 checksums and the verification gates are repeatable.' },
   ],
   schemaType: 'WebPage',

@@ -9,7 +9,7 @@ FEDI3 è un social federato con componente P2P. L'app usa un core locale (Rust) 
 ## Prerequisiti
 
 - Docker Engine e Docker Compose v2.20 o successivo per il relay (l'installer verifica la versione di Compose).
-- Flutter 3.38 o successivo e Rust stabile per compilare app e core.
+- Flutter 3.47 o successivo (le release usano la 3.50.0) e Rust stabile per compilare app e core.
 - Per i pacchetti precompilati vedi [pacchetti di release](#pacchetti-di-release).
 
 ## Installazione del server con un comando
@@ -51,7 +51,10 @@ Per compilare il core nativo e l'AppImage vedi [build_linux.md](build_linux.md).
 
 ## Pacchetti di release
 
-I pacchetti precompilati sono pubblicati nella [release v0.11.11](https://github.com/redhunt07/Fedi3/releases/tag/v0.11.11): `Fedi3-linux-x86_64.AppImage` per Linux x86_64 e `app-arm64-v8a-release.apk` oppure `app-x86_64-release.apk` per Android. Verifica ogni file con `checksums.txt` prima di eseguirlo. Gli APK Android sono build per installazione manuale, firmate con la chiave di debug locale; vedi [app_guide.md](app_guide.md) per i dettagli sull'installazione.
+I pacchetti per Linux, Windows e Android sono nella
+[pagina dell'ultima release](https://github.com/redhunt07/Fedi3/releases/latest). Verifica ogni file con `checksums.txt` prima di
+eseguirlo. I pacchetti Android sono firmati con il certificato debug del progetto e
+si installano a mano; vedi la [guida dell'app](app_guide.md#installazione-su-android).
 
 ## Verifica dell'ambiente
 

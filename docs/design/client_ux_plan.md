@@ -152,8 +152,8 @@ Total ≈ 28 days; the first three steps (0–2) already give a presentable clie
 
 | Item | Status | Notes |
 |---|---|---|
-| Stable and documented client API (OpenAPI) | delivered | [`openapi.yaml`](openapi.yaml) (1.1.0) documents every core and relay route, marks the client-token operations with `x-fedi3-client-scope` and validates as OpenAPI 3.1; CI checks the markers against the core allowlist. Typed per-endpoint error schemas are still generic. |
-| Auth for remote access | delivered | Scoped, expiring client tokens with revocation, rotation, self-logout and a CORS allowlist; see [remote_access.md](remote_access.md). An app screen to manage tokens is still missing. |
+| Stable and documented client API (OpenAPI) | delivered | [`openapi.yaml`](../openapi.yaml) (1.1.0) documents every core and relay route, marks the client-token operations with `x-fedi3-client-scope` and validates as OpenAPI 3.1; CI checks the markers against the core allowlist. Typed per-endpoint error schemas are still generic. |
+| Auth for remote access | delivered | Scoped, expiring client tokens with revocation, rotation, self-logout and a CORS allowlist; see [remote_access.md](../remote_access.md). An app screen to manage tokens is still missing. |
 | Pagination for followers/following and notifications | delivered | Profile outbox and relations are paginated; notifications use a server cursor. |
 | Filtered profile feed | delivered | Notes, replies and media tabs. |
 | Grouped notifications and mark-read | delivered | Grouping by actor/type and date, mark-all-read. |
@@ -190,8 +190,8 @@ administrator panel described in §1.
 
 | Desktop | Android |
 |---|---|
-| ![Fedi3 desktop timeline](assets/screenshots/desktop-timeline.png) | ![Fedi3 Android timeline](assets/screenshots/android-timeline.png) |
-| ![Fedi3 desktop end-to-end encrypted chat](assets/screenshots/desktop-chat.png) | ![Fedi3 Android chat](assets/screenshots/android-chat.png) |
+| ![Fedi3 desktop timeline](../assets/screenshots/desktop-timeline.png) | ![Fedi3 Android timeline](../assets/screenshots/android-timeline.png) |
+| ![Fedi3 desktop end-to-end encrypted chat](../assets/screenshots/desktop-chat.png) | ![Fedi3 Android chat](../assets/screenshots/android-chat.png) |
 
 Current behaviour by area:
 
@@ -213,10 +213,10 @@ More screens:
 
 | | |
 |---|---|
-| ![Fedi3 desktop notifications](assets/screenshots/desktop-notifications.png) | ![Fedi3 desktop settings](assets/screenshots/desktop-settings.png) |
-| ![Fedi3 composer](assets/screenshots/desktop-composer.png) | ![Fedi3 Android profile](assets/screenshots/android-profile.png) |
+| ![Fedi3 desktop notifications](../assets/screenshots/desktop-notifications.png) | ![Fedi3 desktop settings](../assets/screenshots/desktop-settings.png) |
+| ![Fedi3 composer](../assets/screenshots/desktop-composer.png) | ![Fedi3 Android profile](../assets/screenshots/android-profile.png) |
 
-![Fedi3 desktop tour](assets/screenshots/fedi3-desktop-tour.gif)
+![Fedi3 desktop tour](../assets/screenshots/fedi3-desktop-tour.gif)
 
 ## 11. Progress status (2026-11-09)
 

@@ -6,7 +6,7 @@ to verify that a Fedi3 identity with an anchor (`anchor_actor_url`) can be follo
 verified and exchange activities with third-party federated software, both inbound and
 outbound.
 
-> This report was produced on 2026-11-07 against Mastodon 4.7.4 and Misskey 2026.10.1. The matrix can be reproduced with `scripts/ap_compat_matrix.py`; the current client is 0.11.9.
+> This report was produced on 2026-11-07 against Mastodon 4.7.4 and Misskey 2026.10.1. The matrix can be reproduced with `scripts/ap_compat_matrix.py`.
 
 > Result: **test passed in both directions** with both implementations.
 > The test also found a real bug in the outbound HTTP signature, fixed in

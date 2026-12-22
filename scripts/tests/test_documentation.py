@@ -14,6 +14,20 @@ class DocumentationContract(unittest.TestCase):
         italian = {p.name for p in (ROOT / 'docs/it').glob('*.md')}
         self.assertEqual(english, italian)
 
+    def test_design_notes_have_both_languages(self):
+        english = {p.name for p in (ROOT / 'docs/design').glob('*.md')}
+        italian = {p.name for p in (ROOT / 'docs/it/design').glob('*.md')}
+        self.assertEqual(english, italian)
+
+    def test_html_image_sources_exist(self):
+        pages = list(ROOT.glob('*.md')) + list((ROOT / 'docs').rglob('*.md'))
+        for page in pages:
+            for target in re.findall(r'<img[^>]*\ssrc="([^"]+)"', page.read_text()):
+                if urlsplit(target).scheme:
+                    continue
+                with self.subTest(page=str(page.relative_to(ROOT)), target=target):
+                    self.assertTrue((page.parent / unquote(target)).exists())
+
     def test_local_link_targets_exist(self):
         pages = list(ROOT.glob('*.md')) + list((ROOT / 'docs').rglob('*.md'))
         pages.append(ROOT / 'app/README.md')

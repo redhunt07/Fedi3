@@ -43,6 +43,7 @@ const SHOT_TIMELINE: &[u8] =
     include_bytes!("../../../docs/assets/screenshots/desktop-timeline.png");
 const SHOT_CHAT: &[u8] = include_bytes!("../../../docs/assets/screenshots/desktop-chat.png");
 const SHOT_PROFILE: &[u8] = include_bytes!("../../../docs/assets/screenshots/desktop-profile.png");
+const SHOT_RELAYS: &[u8] = include_bytes!("../../../docs/assets/screenshots/desktop-relays.png");
 
 #[derive(Clone, Copy)]
 enum Lang {
@@ -113,6 +114,7 @@ pub(super) async fn asset(Path(name): Path<String>) -> Response {
         "timeline.png" => (SHOT_TIMELINE, "image/png"),
         "chat.png" => (SHOT_CHAT, "image/png"),
         "profile.png" => (SHOT_PROFILE, "image/png"),
+        "relays.png" => (SHOT_RELAYS, "image/png"),
         _ => return (StatusCode::NOT_FOUND, "not found").into_response(),
     };
     (
@@ -196,14 +198,23 @@ async fn serve(req: RootRequest, lang: Lang, path: &'static str) -> Response {
 
 /// Content hash of the embedded landing assets: cache busting must follow the
 /// bytes, not the release version, or a relay upgraded without a version bump
-/// keeps serving the previous stylesheet and script for a day.
+/// keeps serving the previous stylesheet, script and screenshots for a day.
 fn asset_tag() -> &'static str {
     static TAG: OnceLock<String> = OnceLock::new();
     TAG.get_or_init(|| {
         let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-        for byte in STYLE.bytes().chain(LIVE_JS.bytes()) {
-            hash ^= u64::from(byte);
-            hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+        for asset in [
+            STYLE.as_bytes(),
+            LIVE_JS.as_bytes(),
+            SHOT_TIMELINE,
+            SHOT_CHAT,
+            SHOT_PROFILE,
+            SHOT_RELAYS,
+        ] {
+            for byte in asset {
+                hash ^= u64::from(*byte);
+                hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+            }
         }
         format!("{hash:012x}")
     })
@@ -273,5 +284,17 @@ mod tests {
         assert!(!LIVE_JS.is_empty());
         assert!(!BANNER.is_empty());
         assert!(!SHOT_TIMELINE.is_empty());
+        assert!(!SHOT_RELAYS.is_empty());
+    }
+
+    #[tokio::test]
+    async fn every_image_on_the_page_is_served() {
+        for template in [PAGE_EN, PAGE_IT] {
+            for part in template.split("src=\"/assets/landing/").skip(1) {
+                let name = part.split(['"', '?']).next().unwrap_or_default();
+                let response = asset(Path(name.to_string())).await;
+                assert_eq!(response.status(), StatusCode::OK, "{name}");
+            }
+        }
     }
 }

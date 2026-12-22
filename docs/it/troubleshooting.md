@@ -181,7 +181,7 @@ l’indicatore fermo a zero indica l’ingresso sbagliato.
 pacchetto, non un profilo corrotto o permessi di esecuzione mancanti. La 0.10.0
 includeva vecchie dipendenze usate dalla GLib di sistema. La correzione è pubblicata
 nella [0.10.1](https://github.com/redhunt07/Fedi3/releases/tag/v0.10.1) ed è
-inclusa nei pacchetti correnti (0.11.9). Installa la 0.10.1 o una versione
+inclusa in tutti i pacchetti successivi. Installa la 0.10.1 o una versione
 successiva, oppure ricompila con `scripts/build_appimage.sh` corretto. Conserva
 dati e credenziali nel portachiavi. Il controllo SHA256 non rileva questo
 conflitto ABI. Vedi [aggiornamenti del client](updates.md) per la procedura di

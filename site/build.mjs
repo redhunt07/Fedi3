@@ -114,7 +114,7 @@ const notFound = {
   title: 'Pagina non trovata — Fedi3',
   description: 'La pagina cercata non esiste. Torna al client del Fediverso su ActivityPub.',
   keywords: ['fedi3', 'fediverso', 'activitypub'],
-  ogImage: 'assets/og/fedi3-fediverso.png',
+  ogImage: 'assets/og/fedi3-fediverse-it.png',
   alt: { it: '404.html', en: '404.html' },
   hero: `<section class="hero" data-enter>
   <div class="wrap hero-grid">

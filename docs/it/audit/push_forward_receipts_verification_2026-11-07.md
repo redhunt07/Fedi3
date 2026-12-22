@@ -75,7 +75,7 @@ parte di un'altra istanza ActivityPub. GET/HEAD/OPTIONS e trasporti diversi dal
 tunnel locale/spool hanno scope separato. Testimoni indipendenti e confronto
 automatico tra checkpoint di relay differenti restano ulteriori sviluppi.
 
-Configurazione e protocollo: [push_forward_receipts.md](push_forward_receipts.md).
+Configurazione e protocollo: [push_forward_receipts.md](../push_forward_receipts.md).
 
 ## Artefatti e rollback
 

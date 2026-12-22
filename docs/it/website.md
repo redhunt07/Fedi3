@@ -22,6 +22,24 @@ motori di risposta che leggono `llms.txt`, `ai.txt` e i dati strutturati.
   system della landing del relay, così il sito non cambia quando cambia la
   pagina del relay.
 
+## Screenshot
+
+Tutte le immagini del client vengono dall'interfaccia Flutter reale, disegnata da
+un test con account dimostrativi e illustrazioni generate. Non pubblicare mai
+catture di un account reale.
+
+```sh
+cd app
+FEDI3_SCREENSHOT_DIR=/tmp/shots flutter test tool/screenshots/capture_test.dart
+```
+
+Senza la variabile le immagini finiscono in `docs/assets/screenshots/`. I dati
+dimostrativi sono in `app/tool/screenshots/demo_data.dart`. Dopo una modifica
+all'interfaccia rigenerale e aggiorna le copie in `site/assets/img/` (WebP, 1440 px
+di larghezza per il desktop e 540 px per Android), `site/assets/og/` e
+`fastlane/metadata/`. La pagina del relay incorpora i PNG durante la build, quindi
+cambia quando il relay viene ridistribuito.
+
 ## Build
 
 ```sh
@@ -51,7 +69,7 @@ impostazioni del repository.
 ## Regole sui contenuti
 
 - Tieni i fatti allineati alla release: pre-1.0, AGPL-3.0-only, AppImage Linux
-  e Debian, Windows x64, Android arm64-v8a/x86_64, nessun pacchetto iOS/macOS,
+  e Debian, Windows x64, Android arm64-v8a/armeabi-v7a/x86_64, nessun pacchetto iOS/macOS,
   chat E2EE senza forward secrecy, due relay pubblici.
 - Ogni pagina ha una versione italiana e una inglese con `hreflang` e cambio
   lingua; mantieni le slug accoppiate in `it.mjs` e `en.mjs`.
@@ -64,4 +82,4 @@ impostazioni del repository.
 
 - `site/lib/render.mjs`: `VERSION`, `BUILD`, `LATEST` e lo schema software.
 - `site/content/*.mjs`: link alle note di rilascio, fatti sui pacchetti, FAQ.
-- `site/assets/og/*.png`: card Open Graph, se cambia il copy.
+- `site/assets/og/*.png`: card Open Graph, una per lingua, se cambiano testi o interfaccia.

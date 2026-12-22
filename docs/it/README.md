@@ -1,93 +1,77 @@
-# Documentazione FEDI3
+# Documentazione di Fedi3
 
-Le guide mantenute sono disponibili in italiano qui e in inglese in
-[`docs/`](../README.md). Commenti e docstring del codice sono in inglese.
-I rapporti storici in [`audit/`](audit/) possono conservare solo la lingua originale.
+Guide per chi usa Fedi3, gestisce un relay o lavora sul codice. Ogni guida ha
+un'[edizione inglese](../README.md). Se è la prima volta, comincia dai
+[primi passi](getting_started.md).
 
-## Da qui
+## Usare Fedi3
 
-- [Primi passi](getting_started.md)
-- [FAQ](faq.md)
-- [Guida dell'app](app_guide.md)
-- [Diagnostica](troubleshooting.md)
-- [Screenshot](../../README.it.md#screenshot) del client desktop e Android
+| Guida | Contenuto |
+| --- | --- |
+| [Primi passi](getting_started.md) | Installa un pacchetto, crea un account, scegli un relay |
+| [Guida dell'app](app_guide.md) | Tutte le schermate del client, con immagini |
+| [FAQ](faq.md) | Risposte brevi su privacy, piattaforme e compatibilità |
+| [Aggiornamenti del client](updates.md) | Come gli aggiornamenti sono controllati, verificati e installati |
+| [Vecchi telefoni Android](android_legacy.md) | Dispositivi ARM a 32 bit e versioni precedenti di Android |
+| [Diagnostica](troubleshooting.md) | Problemi noti e soluzioni |
 
-## Progetto e comunità
+## Gestire un relay
 
-- [Promozione e kit di lancio](promotion.md)
-- [Governance](../../GOVERNANCE.md)
-- [Etica](../../ETHICS.md)
-- [Contribuire](../../CONTRIBUTING.md)
-- [Codice di condotta](../../CODE_OF_CONDUCT.md)
+| Guida | Contenuto |
+| --- | --- |
+| [Installazione del server](deploy_server.md) | Installazione automatica su Debian e Arch |
+| [Deploy del relay](deploy_relay.md) | Configurazione completa, TLS, media e monitoraggio |
+| [Deploy su VPS](deploy_vps.md) | Passo per passo su un server a noleggio |
+| [YunoHost](deploy_yunohost.md) | Relay dietro il server web di YunoHost |
+| [Backup e ripristino](ops_backup_restore.md) | Che cosa salvare e come ripristinarlo |
+| [Directory dei relay](relay_directory.md) | Come i relay sono elencati, misurati e scoperti |
+| [API di sync del relay](relay_sync_api.md) | Scambio HTTP tra relay |
 
-## Deploy e operazioni
+## Capire l'architettura
 
-- [Installazione del server, Debian e Arch](deploy_server.md)
-- [Relay Fedi3 su YunoHost](deploy_yunohost.md)
-- [Deploy del relay](deploy_relay.md)
-- [Deploy su VPS](deploy_vps.md)
-- [Core locale e modalità P2P](deploy_core.md)
-- [Backup e ripristino](ops_backup_restore.md)
-- [API di sync del relay](relay_sync_api.md)
-- [Directory dei relay](relay_directory.md)
-- [Specifica OpenAPI](../openapi.yaml)
-- [Accesso remoto all'API client](remote_access.md)
+| Guida | Contenuto |
+| --- | --- |
+| [Modello di decentralizzazione](decentralization.md) | Che cosa resta sul dispositivo e che cosa vede il relay |
+| [Rete P2P](p2p_network.md) | Scoperta, trasporto e mailbox |
+| [Resilienza della rete](network_resilience.md) | Comportamento quando relay o peer non rispondono |
+| [Crittografia post-quantum](post_quantum.md) | Chiavi ibride delle chat, formati e limiti |
+| [Account multi-dispositivo](multi_device_sync.md) | Collegamento dei dispositivi e sincronizzazione |
+| [Ricevute push-forward](push_forward_receipts.md) | Ricevute di consegna e risveglio dei telefoni |
+| [Codec dei media](media_codec.md) | Compressione, anteprime e profili di chiamata |
+| [Interoperabilità](interop.md) | Prova con Mastodon e Misskey |
+| [Compatibilità di protocollo](../../PROTOCOL_COMPATIBILITY.md) | Comportamento ActivityPub supportato |
 
-## Architettura e protocollo
+## Sviluppare
 
-- [Identità e sincronizzazione multi-dispositivo](multi_device_sync.md)
-- [Crittografia post-quantum e compressione](post_quantum.md)
-- [Modello di decentralizzazione](decentralization.md)
-- [Rete P2P](p2p_network.md)
-- [Resilienza della rete](network_resilience.md)
-- [Revisione dello stack P2P: chiamate, chat, condivisione schermo](p2p_reference_review.md)
-- [Piano di implementazione P2P](p2p_implementation_plan.md)
-- [Push-forward receipts](push_forward_receipts.md)
-- [Interoperabilità](interop.md)
-- [Codec e compressione dei media](media_codec.md)
-- [Compatibilità di protocollo](../../PROTOCOL_COMPATIBILITY.md)
+| Guida | Contenuto |
+| --- | --- |
+| [Contribuire](../../CONTRIBUTING.md) | Flusso di lavoro, stile e pull request |
+| [Build Linux](build_linux.md) | Dipendenze e pacchetti |
+| [Core locale](deploy_core.md) | Avvio del core, endpoint di stato, modalità P2P |
+| [Accesso remoto](remote_access.md) | Token client, permessi e CORS |
+| [Specifica OpenAPI](../openapi.yaml) | API HTTP di core e relay |
+| [Piano dei test](test_plan.md) | Prove manuali e automatiche |
+| [Procedura di rilascio](release_checklist.md) | Controlli prima della pubblicazione |
+| [Distribuzione](distribution.md) | Pacchetti F-Droid, AUR, Debian e Flatpak |
+| [Sito pubblico](website.md) | Sito, screenshot e pubblicazione |
 
-## Client
+## Note di progetto
 
-- [Build Linux](build_linux.md)
-- [Guida dell'app](app_guide.md)
-- [Aggiornamenti del client](updates.md)
-- [Piano UX del client](client_ux_plan.md)
+| Guida | Contenuto |
+| --- | --- |
+| [Piano UX del client](design/client_ux_plan.md) | Obiettivi e decisioni sull'interfaccia |
+| [Piano di implementazione P2P](design/p2p_implementation_plan.md) | Fasi per chiamate e collegamenti diretti |
+| [Revisione dello stack P2P](design/p2p_reference_review.md) | Confronto con una suite P2P di riferimento |
 
-## Qualità e verifiche
+## Progetto
 
-- [Verifica locale per il rilascio, 15 novembre 2026](audit/release_readiness_2026-11-15.md)
-- [Procedura di rilascio](release_checklist.md)
-- [Piano dei test](test_plan.md)
-- [Verifica della release 0.11.10](audit/release_0.11.10_2026-11-09.md)
-- [Verifica della resilienza di rete, 7 novembre 2026](network_resilience_verification_2026-11-07.md)
-- [Verifica dei push-forward receipts, 7 novembre 2026](push_forward_receipts_verification_2026-11-07.md)
-
-## Audit storici
-
-- [Audit di production readiness](audit/production_readiness_audit.md)
-- [Piano di rimedio](audit/remediation_plan.md)
-- [Follow-up dell'audit, 6 novembre 2026](audit/audit_followup_2026-11-06.md)
-- [Deploy P1, 7 novembre 2026](audit/audit_p1_deployment_2026-11-07.md)
-- [Correzioni residue, 7 novembre 2026](audit/audit_remaining_fixes_2026-11-07.md)
-- [Test di rete, 4 novembre 2026](audit/network-test-2026-11-04.md)
-- [Report di compatibilità ActivityPub](audit/activitypub_compat_report.md)
-- [Matrice di compatibilità ActivityPub](audit/activitypub_compatibility_matrix.md)
-- [Compatibilità crittografica, 8 novembre 2026](audit/crypto_compatibility_2026-11-08.md)
-- [Aggiornamenti del client, 7 novembre 2026](audit/client_updates_2026-11-07.md)
-- [Verifica della release 0.10.0](audit/release_0.10.0_2026-11-08.md)
-- [Verifica della release 0.10.1](audit/release_0.10.1_2026-11-08.md)
-- [Verifica della release 0.11.0](audit/release_0.11.0_2026-11-08.md)
-- [Verifica della release 0.11.1](audit/release_0.11.1_2026-11-08.md)
-- [Verifica della release 0.11.10](audit/release_0.11.10_2026-11-09.md)
-
-## Inglese
-
-- [English documentation](../README.md)
-- [English README](../../README.md)
-
-## Aggiornamenti e verifiche correnti
-
-- [Aggiornamenti del client](updates.md): download verificati, installazione e procedure CI.
-- [Compatibilità e sicurezza RSA/WebRTC — 8 novembre 2026](audit/crypto_compatibility_2026-11-08.md).
-- [Annunci](../../ANNOUNCEMENTS.it.md) e [changelog](../../CHANGELOG.md).
+| Guida | Contenuto |
+| --- | --- |
+| [Governance](../../GOVERNANCE.md) | Come si prendono le decisioni |
+| [Politica di sicurezza](../../SECURITY.md) | Versioni supportate e segnalazioni private |
+| [Etica](../../ETHICS.md) | Principi del progetto |
+| [Codice di condotta](../../CODE_OF_CONDUCT.md) | Regole della comunità |
+| [Promozione](promotion.md) | Kit di lancio e modelli di post |
+| [Changelog](../../CHANGELOG.md) | Modifiche per versione |
+| [Note di rilascio](../releases/) | Testo pubblicato con ogni release |
+| [Rapporti di verifica](audit/README.md) | Audit datati e prove dei rilasci |

@@ -64,7 +64,7 @@
           <p class="facts"><span>Linux</span><span>Windows</span><span>Android</span><span>AGPL-3.0-only</span><span>pre-1.0</span></p>
         </div>
         <figure class="hero-visual">
-          <img src="/assets/landing/timeline.png" alt="Timeline del client desktop Fedi3 con note dal fediverso" width="1280" height="720">
+          <img src="/assets/landing/timeline.png?v={{asset_tag}}" alt="Feed di Fedi3 con storie e post dal fediverso" width="1280" height="720">
         </figure>
       </div>
     </div>
@@ -118,7 +118,7 @@
 </div>
 <div class="card">
 <h3>Consegna P2P</h3>
-<p>Un livello libp2p porta note e chat direttamente tra i peer. Un account solo-P2P funziona senza alcun relay.</p>
+<p>Un livello libp2p può portare post e chat direttamente tra dispositivi Fedi3. Un account solo-P2P funziona senza alcun relay.</p>
 </div>
 <div class="card">
 <h3>Compatibilità col fediverso</h3>
@@ -126,15 +126,15 @@
 </div>
 <div class="card">
 <h3>Chat e chiamate cifrate</h3>
-<p>Chat 1:1 e di gruppo cifrata con chiavi derivate da Kyber768, chiamate audio e video su ICE/TURN, condivisione schermo su desktop.</p>
+<p>Chat 1:1 e di gruppo con cifratura ibrida post-quantum (X25519 + ML-KEM-768), più chiamate audio e video con condivisione dello schermo. I client non aggiornati usano il formato precedente.</p>
 </div>
 <div class="card">
 <h3>Codice aperto</h3>
 <p>AGPL-3.0-only, verifiche di release riproducibili e log di trasparenza del relay firmati.</p>
 </div>
 <div class="card">
-<h3>Batteria Android</h3>
-<p>I profili in background riducono la CPU inattiva a circa l'1% di un core su dispositivi Android testati.</p>
+<h3>Più dispositivi</h3>
+<p>Colleghi telefono e computer con un codice QR: post, chat e impostazioni restano sincronizzati.</p>
 </div>
       </div>
     </div>
@@ -142,13 +142,13 @@
   <section id="client">
     <div class="wrap">
       <h2>Il client Fedi3</h2>
-      <p class="sub">Il client desktop come funziona oggi: chat cifrata e profilo con note federate.</p>
+      <p class="sub">Un solo feed con storie e reel, chat cifrata e profili. Gli screenshot mostrano il client reale con account dimostrativi.</p>
       <div class="shots">
 <figure class="shot">
-<img src="/assets/landing/chat.png" alt="Chat cifrata end-to-end di Fedi3" loading="lazy" width="1280" height="720">
+<img src="/assets/landing/chat.png?v={{asset_tag}}" alt="Chat cifrata end-to-end di Fedi3" loading="lazy" width="1280" height="720">
 </figure>
 <figure class="shot">
-<img src="/assets/landing/profile.png" alt="Profilo Fedi3 con note federate" loading="lazy" width="1280" height="720">
+<img src="/assets/landing/profile.png?v={{asset_tag}}" alt="Profilo Fedi3 con post federati" loading="lazy" width="1280" height="720">
 </figure>
       </div>
     </div>
@@ -172,21 +172,12 @@
 <div class="step">
 <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="2.5"/><circle cx="5" cy="6" r="2"/><circle cx="19" cy="6" r="2"/><circle cx="5" cy="18" r="2"/><circle cx="19" cy="18" r="2"/><path d="M7 7.5l3.2 3M17 7.5l-3.2 3M7 16.5l3.2-3M17 16.5l-3.2-3"/></svg></span>
 <h3>Scegli un relay</h3>
-<p>In Impostazioni → Account inserisci un URL relay e un token di almeno 16 caratteri. Sui relay con registrazione libera l'account nasce alla prima connessione; altrimenti chiedi un token all'operatore. Puoi saltarlo per un account solo-P2P.</p>
+<p>Al primo accesso scegli un relay dall'elenco, ordinato per latenza misurata dal tuo dispositivo, oppure inserisci un URL e un token di almeno 16 caratteri. Sui relay con registrazione libera l'account nasce alla prima connessione; altrimenti chiedi un token all'operatore. Puoi saltarlo per un account solo-P2P.</p>
 </div>
         </div>
-        <div class="install-mock" data-ui="relay-settings">
-          <div class="mock-bar"><span class="mock-title">Settings · Account</span><span class="mock-state">connected</span></div>
-          <div class="mock-body">
-            <p class="mock-label">Relay URL</p>
-            <p class="mock-field">{{origin}}</p>
-            <p class="mock-label">Relay token</p>
-            <p class="mock-field">••••••••••••••••••••</p>
-            <p class="mock-label">Reachability</p>
-            <p class="mock-field ok">federated · p2p</p>
-            <span class="mock-btn">Connect</span>
-          </div>
-        </div>
+        <figure class="install-shot">
+          <img src="/assets/landing/relays.png?v={{asset_tag}}" alt="Pagina dei relay nel client Fedi3 con telemetria e relay conosciuti" loading="lazy" width="1280" height="720">
+        </figure>
       </div>
       <p class="install-note">Account su questo relay: {{users}}. I relay pubblici sono nella <a href="/_fedi3/relay/directory">directory dei relay</a>; il relay pubblica la sua <a href="/transparency">politica di trasparenza</a>. Per gestirne uno tuo: <a href="https://github.com/redhunt07/Fedi3/blob/main/docs/it/deploy_relay.md">guida al relay</a>.</p>
     </div>
@@ -208,12 +199,12 @@
 <div class="faq-item">
 <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.4 9.2a2.6 2.6 0 1 1 3.7 2.4c-.9.5-1.1 1-1.1 1.9"/><path d="M12 17h.01"/></svg></span>
 <h3>Il relay può leggere i miei messaggi?</h3>
-<p>Le note pubbliche sono pubbliche per natura. La chat privata è cifrata end-to-end nel client; il relay conserva ciphertext e instrada. Gli allegati nel backend media non sono cifrati end-to-end. Non c'è ancora forward secrecy: il limite è documentato.</p>
+<p>I post pubblici sono pubblici per natura. La chat privata è cifrata end-to-end nel client; il relay conserva ciphertext e instrada. Gli allegati nel backend media non sono cifrati end-to-end. Non c'è ancora forward secrecy: il limite è documentato.</p>
 </div>
 <div class="faq-item">
 <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.4 9.2a2.6 2.6 0 1 1 3.7 2.4c-.9.5-1.1 1-1.1 1.9"/><path d="M12 17h.01"/></svg></span>
 <h3>Quali piattaforme sono supportate?</h3>
-<p>Linux (AppImage, Debian/Ubuntu), Windows x64 e Android (arm64-v8a e x86_64). Il progetto Flutter include anche i runner iOS e macOS, ma non ci sono ancora pacchetti iOS/macOS.</p>
+<p>Linux (AppImage, Debian/Ubuntu), Windows x64 e Android (arm64-v8a, armeabi-v7a e x86_64). Il progetto Flutter include anche i runner iOS e macOS, ma non ci sono ancora pacchetti iOS/macOS.</p>
 </div>
 <div class="faq-item">
 <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.4 9.2a2.6 2.6 0 1 1 3.7 2.4c-.9.5-1.1 1-1.1 1.9"/><path d="M12 17h.01"/></svg></span>

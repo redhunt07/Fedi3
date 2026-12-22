@@ -21,6 +21,24 @@ answer engines that read `llms.txt`, `ai.txt` and the structured data.
   Open Graph cards. `site/assets/brand.css` is a vendored snapshot of the relay
   landing design system so the site does not change when the relay page does.
 
+## Screenshots
+
+All client images come from the real Flutter interface, rendered by a test with
+demonstration accounts and generated illustrations. Never publish captures of a
+real account.
+
+```sh
+cd app
+FEDI3_SCREENSHOT_DIR=/tmp/shots flutter test tool/screenshots/capture_test.dart
+```
+
+Without the variable the images go to `docs/assets/screenshots/`. The demo data
+is in `app/tool/screenshots/demo_data.dart`. After a change to the interface,
+regenerate them and refresh the copies in `site/assets/img/` (WebP, 1440 px wide
+for desktop and 540 px for Android), `site/assets/og/` and `fastlane/metadata/`.
+The relay landing page embeds the PNG files at build time, so it changes when
+the relay is redeployed.
+
 ## Build
 
 ```sh
@@ -50,7 +68,7 @@ and pings IndexNow with the URL list. The workflow needs Pages enabled with
 ## Content rules
 
 - Keep the facts consistent with the release: pre-1.0, AGPL-3.0-only, Linux
-  AppImage and Debian, Windows x64, Android arm64-v8a/x86_64, no iOS/macOS
+  AppImage and Debian, Windows x64, Android arm64-v8a/armeabi-v7a/x86_64, no iOS/macOS
   packages, E2EE chat without forward secrecy, two public relays.
 - Every page has an Italian and an English version with `hreflang` and a
   language switch; keep the slugs paired in `it.mjs` and `en.mjs`.
@@ -62,4 +80,4 @@ and pings IndexNow with the URL list. The workflow needs Pages enabled with
 
 - `site/lib/render.mjs`: `VERSION`, `BUILD`, `LATEST` and the software schema.
 - `site/content/*.mjs`: release notes links, package facts and FAQs.
-- `site/assets/og/*.png`: Open Graph cards, if the copy changes.
+- `site/assets/og/*.png`: Open Graph cards, one per language, if the copy or the interface changes.

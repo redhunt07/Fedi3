@@ -64,7 +64,7 @@
           <p class="facts"><span>Linux</span><span>Windows</span><span>Android</span><span>AGPL-3.0-only</span><span>pre-1.0</span></p>
         </div>
         <figure class="hero-visual">
-          <img src="/assets/landing/timeline.png" alt="Fedi3 desktop timeline with federated posts" width="1280" height="720">
+          <img src="/assets/landing/timeline.png?v={{asset_tag}}" alt="Fedi3 home feed with stories and federated posts" width="1280" height="720">
         </figure>
       </div>
     </div>
@@ -118,7 +118,7 @@
 </div>
 <div class="card">
 <h3>P2P delivery</h3>
-<p>A libp2p layer carries posts and chat directly between peers. A P2P-only account works without any relay.</p>
+<p>A libp2p layer can carry posts and chat directly between Fedi3 devices. A P2P-only account works without any relay.</p>
 </div>
 <div class="card">
 <h3>Fediverse compatibility</h3>
@@ -126,15 +126,15 @@
 </div>
 <div class="card">
 <h3>Encrypted chat and calls</h3>
-<p>Encrypted 1:1 and group chat with Kyber768-derived keys, audio and video calls over ICE/TURN, screen sharing on desktop.</p>
+<p>1:1 and group chat with hybrid post-quantum encryption (X25519 + ML-KEM-768), plus audio and video calls with screen sharing. Older clients use the previous format until they are updated.</p>
 </div>
 <div class="card">
 <h3>Open source</h3>
 <p>AGPL-3.0-only, reproducible release checks and signed relay transparency logs.</p>
 </div>
 <div class="card">
-<h3>Android battery</h3>
-<p>Background profiles cut idle CPU to about 1% of a core on tested Android devices.</p>
+<h3>Several devices</h3>
+<p>Link a phone and a computer with a QR code: posts, chats and settings stay in sync between them.</p>
 </div>
       </div>
     </div>
@@ -142,13 +142,13 @@
   <section id="client">
     <div class="wrap">
       <h2>The Fedi3 client</h2>
-      <p class="sub">The desktop client as it runs today: encrypted chat and a profile with federated posts.</p>
+      <p class="sub">One home feed with stories and reels, encrypted chat and profiles. The screenshots show the real client with demonstration accounts.</p>
       <div class="shots">
 <figure class="shot">
-<img src="/assets/landing/chat.png" alt="Fedi3 end-to-end encrypted chat" loading="lazy" width="1280" height="720">
+<img src="/assets/landing/chat.png?v={{asset_tag}}" alt="Fedi3 end-to-end encrypted chat" loading="lazy" width="1280" height="720">
 </figure>
 <figure class="shot">
-<img src="/assets/landing/profile.png" alt="Fedi3 profile page with federated posts" loading="lazy" width="1280" height="720">
+<img src="/assets/landing/profile.png?v={{asset_tag}}" alt="Fedi3 profile page with federated posts" loading="lazy" width="1280" height="720">
 </figure>
       </div>
     </div>
@@ -172,21 +172,12 @@
 <div class="step">
 <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="2.5"/><circle cx="5" cy="6" r="2"/><circle cx="19" cy="6" r="2"/><circle cx="5" cy="18" r="2"/><circle cx="19" cy="18" r="2"/><path d="M7 7.5l3.2 3M17 7.5l-3.2 3M7 16.5l3.2-3M17 16.5l-3.2-3"/></svg></span>
 <h3>Pick a relay</h3>
-<p>In Settings → Account enter a relay URL and a token of at least 16 characters. On relays that allow self-registration the account is created on first connection; otherwise ask the operator for a token. Skip it for a P2P-only account.</p>
+<p>On first sign-in pick a relay from the list, ranked by the latency measured from your device, or enter a URL and a token of at least 16 characters. On relays that allow self-registration the account is created on first connection; otherwise ask the operator for a token. Skip it for a P2P-only account.</p>
 </div>
         </div>
-        <div class="install-mock" data-ui="relay-settings">
-          <div class="mock-bar"><span class="mock-title">Settings · Account</span><span class="mock-state">connected</span></div>
-          <div class="mock-body">
-            <p class="mock-label">Relay URL</p>
-            <p class="mock-field">{{origin}}</p>
-            <p class="mock-label">Relay token</p>
-            <p class="mock-field">••••••••••••••••••••</p>
-            <p class="mock-label">Reachability</p>
-            <p class="mock-field ok">federated · p2p</p>
-            <span class="mock-btn">Connect</span>
-          </div>
-        </div>
+        <figure class="install-shot">
+          <img src="/assets/landing/relays.png?v={{asset_tag}}" alt="Relay page of the Fedi3 client with telemetry and known relays" loading="lazy" width="1280" height="720">
+        </figure>
       </div>
       <p class="install-note">Accounts on this relay: {{users}}. Public relays are listed in the <a href="/_fedi3/relay/directory">relay directory</a>; the relay publishes its <a href="/transparency">transparency policy</a>. To run your own: <a href="https://github.com/redhunt07/Fedi3/blob/main/docs/deploy_relay.md">relay setup guide</a>.</p>
     </div>
@@ -213,7 +204,7 @@
 <div class="faq-item">
 <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.4 9.2a2.6 2.6 0 1 1 3.7 2.4c-.9.5-1.1 1-1.1 1.9"/><path d="M12 17h.01"/></svg></span>
 <h3>Which platforms are supported?</h3>
-<p>Linux (AppImage, Debian/Ubuntu), Windows x64 and Android (arm64-v8a and x86_64). The Flutter project also contains iOS and macOS runners, but no iOS/macOS packages are published yet.</p>
+<p>Linux (AppImage, Debian/Ubuntu), Windows x64 and Android (arm64-v8a, armeabi-v7a and x86_64). The Flutter project also contains iOS and macOS runners, but no iOS/macOS packages are published yet.</p>
 </div>
 <div class="faq-item">
 <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.4 9.2a2.6 2.6 0 1 1 3.7 2.4c-.9.5-1.1 1-1.1 1.9"/><path d="M12 17h.01"/></svg></span>

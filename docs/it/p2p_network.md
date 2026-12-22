@@ -5,7 +5,7 @@ Rust, l'infrastruttura IPFS pubblica usata solo come supporto e le impostazioni
 che li controllano. Per il lato relay, vedere [decentralization.md](decentralization.md)
 e [network_resilience.md](network_resilience.md).
 
-**Stato (0.11.9):** discovery e trasporto sono implementati nel core locale; il peering tra relay è su HTTP (vedi [relay_directory.md](relay_directory.md)) e non esiste un runtime mesh libp2p dei relay. La DHT pubblica IPFS è usata solo come ausilio alla discovery, insieme agli annunci firmati tra peer Fedi3.
+**Stato:** discovery e trasporto sono implementati nel core locale; il peering tra relay è su HTTP (vedi [relay_directory.md](relay_directory.md)) e non esiste un runtime mesh libp2p dei relay. La DHT pubblica IPFS è usata solo come ausilio alla discovery, insieme agli annunci firmati tra peer Fedi3.
 
 ## Discovery implementata
 

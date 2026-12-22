@@ -446,8 +446,42 @@ html {
   height: 100%;
 }
 
-/* ---------------------------------------------------------------- app frames
-   Live HTML of the client: a real screen, not a screenshot. */
+/* ---------------------------------------------------------------- client screens */
+
+.screen {
+  margin: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+}
+
+.screen img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.phones {
+  display: flex;
+  justify-content: center;
+  gap: 24px;
+}
+
+.phones img {
+  display: block;
+  width: min(46%, 250px);
+  height: auto;
+  border: 1px solid var(--line-strong);
+  border-radius: 26px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
+}
+
+.phones img:nth-child(2) {
+  margin-top: 36px;
+}
+
+/* A code sample in a window frame. */
 
 .app-frame {
   background: linear-gradient(180deg, #0b1420, #070d16);
@@ -488,184 +522,6 @@ html {
   padding: 3px 8px;
 }
 
-.af-post {
-  display: grid;
-  grid-template-columns: 36px 1fr;
-  gap: 10px;
-  padding: 12px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--panel);
-}
-
-.af-avatar {
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-  font-weight: 800;
-  font-size: 14px;
-  color: #08111f;
-  background: linear-gradient(135deg, var(--accent), var(--accent-2));
-}
-
-.af-avatar.alt {
-  background: linear-gradient(135deg, var(--accent-2), var(--ok));
-}
-
-.af-avatar.big {
-  width: 64px;
-  height: 64px;
-  font-size: 24px;
-  border: 3px solid var(--bg);
-  margin-top: 0;
-}
-
-.af-name {
-  margin: 0;
-  font-size: 13.5px;
-  font-weight: 650;
-}
-
-.af-name span {
-  font-weight: 400;
-  color: var(--muted);
-  font-size: 12px;
-}
-
-.af-text {
-  margin: 6px 0 0;
-  font-size: 14px;
-  color: #dbe6f5;
-  line-height: 1.45;
-}
-
-.af-meta {
-  margin: 6px 0 0;
-  font-family: var(--mono);
-  font-size: 10.5px;
-  letter-spacing: 0.04em;
-  color: var(--muted);
-}
-
-.af-media {
-  margin-top: 8px;
-  height: 86px;
-  border-radius: 8px;
-  background:
-    radial-gradient(120px 80px at 30% 20%, rgba(125, 211, 252, 0.35), transparent 70%),
-    linear-gradient(120deg, #2b3f5c, #16283f);
-  border: 1px solid var(--line);
-}
-
-.app-chat .af-thread {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  flex: 1;
-}
-
-.af-msg {
-  max-width: 82%;
-  padding: 9px 12px;
-  border-radius: 12px;
-  background: var(--panel-2);
-  border: 1px solid var(--line);
-}
-
-.af-msg.out {
-  align-self: flex-end;
-  background: rgba(196, 161, 255, 0.14);
-  border-color: rgba(196, 161, 255, 0.45);
-}
-
-.af-msg p {
-  margin: 4px 0 0;
-  font-size: 13.5px;
-  color: #dbe6f5;
-}
-
-.af-who {
-  font-family: var(--mono);
-  font-size: 10px;
-  color: var(--muted);
-  letter-spacing: 0.04em;
-}
-
-.af-compose {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 10px 12px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  color: var(--muted);
-  font-size: 13px;
-  background: var(--panel);
-}
-
-.af-toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: auto;
-}
-
-.af-toolbar span {
-  font-family: var(--mono);
-  font-size: 11px;
-  padding: 4px 8px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  color: var(--muted);
-  background: var(--panel);
-}
-
-.af-actions {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding-top: 10px;
-  border-top: 1px solid var(--line);
-}
-
-.af-count {
-  font-family: var(--mono);
-  font-size: 11px;
-  color: var(--muted);
-}
-
-.af-post-btn {
-  font-size: 13px;
-  font-weight: 650;
-  padding: 7px 14px;
-  border-radius: 8px;
-  color: #08111f;
-  background: linear-gradient(118deg, var(--accent), var(--accent-2));
-}
-
-.app-profile {
-  padding: 0;
-  gap: 0;
-}
-
-.af-banner {
-  height: 96px;
-  background:
-    radial-gradient(200px 120px at 20% 20%, rgba(196, 161, 255, 0.4), transparent 70%),
-    linear-gradient(120deg, #1c2f4a, #101c2c);
-  border-bottom: 1px solid var(--line);
-}
-
-.af-profile {
-  padding: 16px 18px 18px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
 .app-json pre {
   margin: 0;
   font-size: 11.5px;
@@ -696,6 +552,10 @@ html {
 
 .closing-links a:hover {
   color: var(--text);
+}
+
+.closing-legal a + a {
+  margin-left: 18px;
 }
 
 .legal-credit {
@@ -833,4 +693,23 @@ html {
     display: block;
     margin: 6px 0 0;
   }
+}
+
+/* Sections take the height of their content: a short section must not leave an
+   empty screen before the next one. */
+main > section {
+  min-height: 0;
+  padding: clamp(56px, 7vw, 96px) 0;
+}
+
+.install-note {
+  margin-top: 24px;
+}
+
+/* Text that follows a row of cards needs air above it. */
+.wrap > div + p,
+.wrap > div + .prose,
+.wrap > .prose + .prose,
+.wrap > .prose + .doc {
+  margin-top: 24px;
 }

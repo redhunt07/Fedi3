@@ -81,11 +81,11 @@ export const faqGrid = (items) => `<div class="faq-grid">${items.map((f) =>
 const FAQ_ICONS = [
   ['ActivityPub', '<circle cx="12" cy="12" r="2.6"/><circle cx="4.5" cy="5" r="2"/><circle cx="19.5" cy="5" r="2"/><circle cx="4.5" cy="19" r="2"/><circle cx="19.5" cy="19" r="2"/><path d="M6.2 6.4l3.4 3.4M17.8 6.4l-3.4 3.4M6.2 17.6l3.4-3.4M17.8 17.6l-3.4-3.4"/>'],
   ['Peer-to-peer', '<circle cx="6" cy="12" r="3"/><circle cx="18" cy="12" r="3"/><path d="M9 12h6"/>'],
-  ['Chat cifrata', '<rect x="4" y="5" width="16" height="12" rx="3"/><path d="M8 17l-2 3"/><path d="M9.5 9.5l2 2 3-3"/>'],
+  ['chat', '<rect x="4" y="5" width="16" height="12" rx="3"/><path d="M8 17l-2 3"/><path d="M9.5 9.5l2 2 3-3"/>'],
   ['Relay', '<circle cx="12" cy="12" r="8"/><path d="M4 12h16M12 4c3 3 3 13 0 16M12 4c-3 3-3 13 0 16"/>'],
 ];
-export const faqVisual = () => `<ul class="faq-icons" aria-hidden="true">${FAQ_ICONS.map(([label, svg]) =>
-  `<li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${svg}</svg><span>${label}</span></li>`).join('')}</ul>`;
+export const faqVisual = (lang = 'it') => `<ul class="faq-icons" aria-hidden="true">${FAQ_ICONS.map(([label, svg]) =>
+  `<li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${svg}</svg><span>${label === 'chat' ? (lang === 'en' ? 'Encrypted chat' : 'Chat cifrata') : label}</span></li>`).join('')}</ul>`;
 
 export const verdict = ({ left, right }) => `<div class="verdict" data-ui>
 <div class="verdict-col yes"><h3>${esc(left.title)}</h3><ul>${left.items.map((i) => `<li>${i}</li>`).join('')}</ul></div>
@@ -99,7 +99,7 @@ export const relayList = (relays, label) => `<ul class="relay-list">${relays.map
 export const featureList = (items) => `<div class="feature-list">${items.map((i) =>
   `<div class="feature"><h3>${esc(i.title)}</h3><p>${i.text}</p></div>`).join('')}</div>`;
 
-// Two columns: words on the left, the product's own screen on the right. This
+// Two columns: words on the left, a screenshot of the client on the right. This
 // is the shape every section of the home page uses, so the page shows the
 // client instead of describing it.
 export const splitBlock = ({ copy, visual }) => `<div class="split">
@@ -107,46 +107,17 @@ export const splitBlock = ({ copy, visual }) => `<div class="split">
 <div class="split-visual">${visual}</div>
 </div>`;
 
-// ---------------------------------------------------------------- app frames
-// Live HTML fragments of the Fedi3 client: a reader sees a real screen, not a
-// drawing. Their strings are the product's UI, not the page copy.
+// ---------------------------------------------------------------- client screens
+// Screenshots of the real client with demonstration accounts. They are produced
+// by app/tool/screenshots; do not replace them with drawings of the interface.
 
-const frameHead = (title, badge) => `<div class="af-head"><span class="af-title">${title}</span><span class="af-badge">${badge}</span></div>`;
+export const screen = (name, alt) => `<figure class="screen" data-visual><img src="${attr(base(`assets/img/${name}.webp`))}" alt="${attr(alt)}" loading="lazy" width="1440" height="810"></figure>`;
 
-export const appFrame = (kind) => {
-  if (kind === 'chat') {
-    return `<div class="app-frame app-chat" data-ui data-visual>
-${frameHead('Chat', 'cifrata end-to-end')}
-<div class="af-thread">
-  <div class="af-msg in"><span class="af-who">Panormus · 10:24</span><p>Ci sei per una chiamata?</p></div>
-  <div class="af-msg out"><span class="af-who">tu · 10:25</span><p>Sì, ti chiamo adesso dal client.</p></div>
-  <div class="af-msg in"><span class="af-who">Panormus · 10:26</span><p>La chiave resta sul dispositivo.</p></div>
-</div>
-<div class="af-compose"><span>Scrivi un messaggio…</span><span class="af-lock">🔒</span></div>
-</div>`;
-  }
-  if (kind === 'composer') {
-    return `<div class="app-frame app-composer" data-ui data-visual>
-${frameHead('Nuovo post', 'Pubblico · Federato')}
-<p class="af-text">Oggi provo Fedi3: account sul dispositivo, federazione con il Fediverso, nessuna istanza da affittare.</p>
-<div class="af-toolbar"><span>B</span><span>I</span><span>MFM</span><span>Emoji</span><span>Media</span></div>
-<div class="af-actions"><span class="af-count">280</span><span class="af-post-btn">Pubblica</span></div>
-</div>`;
-  }
-  if (kind === 'profile') {
-    return `<div class="app-frame app-profile" data-ui data-visual>
-<div class="af-banner"></div>
-<div class="af-profile">
-  <span class="af-avatar big">R</span>
-  <p class="af-name">RedHunt07 <span>@redhunt07@fedi3.redhunt07.ovh</span></p>
-  <p class="af-text">Client del Fediverso su ActivityPub. Account e chiavi sul dispositivo.</p>
-  <p class="af-meta">128 follower · 42 post · relay fedi3.redhunt07.ovh</p>
-</div>
-</div>`;
-  }
-  if (kind === 'json') {
-    return `<div class="app-frame app-json" data-ui data-visual>
-${frameHead('Attore ActivityPub', 'JSON-LD')}
+export const phones = (items) => `<div class="phones" data-visual>${items.map(([name, alt]) =>
+  `<img src="${attr(base(`assets/img/${name}.webp`))}" alt="${attr(alt)}" loading="lazy" width="540" height="1170">`).join('')}</div>`;
+
+export const actorJson = (title) => `<div class="app-frame app-json" data-ui data-visual>
+<div class="af-head"><span class="af-title">${esc(title)}</span><span class="af-badge">JSON-LD</span></div>
 <pre><code>{
   "@context": "https://www.w3.org/ns/activitystreams",
   "type": "Person",
@@ -156,27 +127,6 @@ ${frameHead('Attore ActivityPub', 'JSON-LD')}
   "publicKey": { "id": "#main-key" }
 }</code></pre>
 </div>`;
-  }
-  return `<div class="app-frame app-timeline" data-ui data-visual>
-${frameHead('Timeline', 'Federated')}
-<div class="af-post">
-  <span class="af-avatar">R</span>
-  <div>
-    <p class="af-name">RedHunt07 <span>@redhunt07 · 14 ore</span></p>
-    <p class="af-text">Ciao mondo! Primo post federato dal core locale.</p>
-    <p class="af-meta">1 reazione · ActivityPub · relay online</p>
-  </div>
-</div>
-<div class="af-post">
-  <span class="af-avatar alt">P</span>
-  <div>
-    <p class="af-name">Panormus <span>@panormus@fedi3.palermo.nohost.me</span></p>
-    <p class="af-text">Test con immagine dal Fediverso.</p>
-    <div class="af-media"></div>
-  </div>
-</div>
-</div>`;
-};
 
 export const networkVisual = (lang = 'it') => {
   const en = lang === 'en';
@@ -251,7 +201,7 @@ function softwareNode(lang) {
     applicationSubCategory: 'Fediverse client',
     operatingSystem: 'Linux, Windows, Android',
     softwareVersion: VERSION,
-    softwareRequirements: 'Windows x64, Linux x86_64, Android arm64-v8a/x86_64',
+    softwareRequirements: 'Windows x64, Linux x86_64, Android arm64-v8a/armeabi-v7a/x86_64',
     downloadUrl: LATEST,
     installUrl: abs(lang === 'it' ? 'it/download/' : 'download/'),
     license: 'https://www.gnu.org/licenses/agpl-3.0.html',
@@ -260,7 +210,16 @@ function softwareNode(lang) {
     publisher: { '@id': `${SITE}/#org` },
     author: { '@id': `${SITE}/#org` },
     screenshot: [abs('assets/img/desktop-timeline.webp'), abs('assets/img/desktop-chat.webp')],
-    featureList: [
+    featureList: lang === 'en' ? [
+      'Fediverse client on ActivityPub',
+      'Account and signing keys on the device',
+      'End-to-end encrypted chat with hybrid post-quantum keys',
+      'Audio and video calls and live broadcasts',
+      'Peer-to-peer delivery without a server',
+      'Federation with Mastodon and Misskey instances',
+      'Optional public relay for offline delivery',
+      'Free software under AGPL-3.0-only',
+    ] : [
       'Client del Fediverso su ActivityPub',
       'Account e chiavi di firma sul dispositivo',
       'Chat cifrata end-to-end con chiamate audio e video',
@@ -310,11 +269,11 @@ function articleNode(page) {
     description: page.description,
     inLanguage: page.lang,
     datePublished: '2026-11-15',
-    dateModified: page.modified || '2026-12-21',
+    dateModified: page.modified || '2026-12-22',
     author: { '@id': `${SITE}/#org` },
     publisher: { '@id': `${SITE}/#org` },
     mainEntityOfPage: abs(page.slug),
-    image: abs(page.ogImage || 'assets/og/fedi3-fediverso.png'),
+    image: abs(page.ogImage || `assets/og/fedi3-fediverse-${page.lang}.png`),
     about: page.about || ['Fediverso', 'ActivityPub', 'Fedi3'],
   };
 }
@@ -349,7 +308,7 @@ function pageNode(page) {
     inLanguage: page.lang,
     isPartOf: { '@id': `${SITE}/#website` },
     about: { '@id': `${SITE}/#app` },
-    primaryImageOfPage: abs(page.ogImage || 'assets/og/fedi3-fediverso.png'),
+    primaryImageOfPage: abs(page.ogImage || `assets/og/fedi3-fediverse-${page.lang}.png`),
     speakable: {
       '@type': 'SpeakableSpecification',
       cssSelector: ['h1', '.brief p', '.lead'],
@@ -368,7 +327,7 @@ export function schemaFor(page) {
 
 export function head(page) {
   const canonical = abs(page.slug);
-  const og = abs(page.ogImage || 'assets/og/fedi3-fediverso.png');
+  const og = abs(page.ogImage || `assets/og/fedi3-fediverse-${page.lang}.png`);
   const alternates = page.alt ? [
     `<link rel="alternate" hreflang="it" href="${attr(abs(page.alt.it))}">`,
     `<link rel="alternate" hreflang="en" href="${attr(abs(page.alt.en))}">`,

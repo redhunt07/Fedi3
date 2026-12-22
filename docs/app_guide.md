@@ -59,25 +59,28 @@ and an "Online" status is shown to others as "Busy" until you leave.
 
 ## Screenshots
 
-Desktop client (Linux AppImage, English UI):
+The images come from the real client with demonstration accounts. To regenerate
+them see [website.md](website.md#screenshots).
 
-| Timeline | Federated | Chat |
+Desktop client:
+
+| Home feed | Chat | Notifications |
 | :---: | :---: | :---: |
-| <img src="assets/screenshots/desktop-timeline.png" width="360" alt="Fedi3 desktop timeline"> | <img src="assets/screenshots/desktop-federated.png" width="360" alt="Fedi3 desktop federated timeline"> | <img src="assets/screenshots/desktop-chat.png" width="360" alt="Fedi3 desktop end-to-end encrypted chat"> |
-| **Search** | **Notifications** | **Profile** |
-| <img src="assets/screenshots/desktop-search.png" width="360" alt="Fedi3 desktop search"> | <img src="assets/screenshots/desktop-notifications.png" width="360" alt="Fedi3 desktop notifications"> | <img src="assets/screenshots/desktop-profile.png" width="360" alt="Fedi3 desktop profile"> |
-| **Relays** | **Settings** | **Composer** |
-| <img src="assets/screenshots/desktop-relays.png" width="360" alt="Fedi3 desktop relays"> | <img src="assets/screenshots/desktop-settings.png" width="360" alt="Fedi3 desktop settings"> | <img src="assets/screenshots/desktop-composer.png" width="360" alt="Fedi3 desktop composer"> |
+| <img src="assets/screenshots/desktop-timeline.png" width="360" alt="Fedi3: Home feed"> | <img src="assets/screenshots/desktop-chat.png" width="360" alt="Fedi3: Chat"> | <img src="assets/screenshots/desktop-notifications.png" width="360" alt="Fedi3: Notifications"> |
+| **Profile** | **Composer** | **Relays** |
+| <img src="assets/screenshots/desktop-profile.png" width="360" alt="Fedi3: Profile"> | <img src="assets/screenshots/desktop-composer.png" width="360" alt="Fedi3: Composer"> | <img src="assets/screenshots/desktop-relays.png" width="360" alt="Fedi3: Relays"> |
+| **Settings** |  |  |
+| <img src="assets/screenshots/desktop-settings.png" width="360" alt="Fedi3: Settings"> |  |  |
 
 Android client:
 
-| Timeline | Chat | Profile |
+| Home feed | Chat list | Conversation |
 | :---: | :---: | :---: |
-| <img src="assets/screenshots/android-timeline.png" width="220" alt="Fedi3 Android timeline"> | <img src="assets/screenshots/android-chat-conversation.png" width="220" alt="Fedi3 Android chat"> | <img src="assets/screenshots/android-profile.png" width="220" alt="Fedi3 Android profile"> |
-| **Chat list** | **Settings** | |
-| <img src="assets/screenshots/android-chat.png" width="220" alt="Fedi3 Android chat list"> | <img src="assets/screenshots/android-settings.png" width="220" alt="Fedi3 Android settings"> | |
+| <img src="assets/screenshots/android-timeline.png" width="220" alt="Fedi3: Home feed"> | <img src="assets/screenshots/android-chat.png" width="220" alt="Fedi3: Chat list"> | <img src="assets/screenshots/android-chat-conversation.png" width="220" alt="Fedi3: Conversation"> |
+| **Profile** | **Settings** |  |
+| <img src="assets/screenshots/android-profile.png" width="220" alt="Fedi3: Profile"> | <img src="assets/screenshots/android-settings.png" width="220" alt="Fedi3: Settings"> |  |
 
-Animated tour of the desktop client:
+Animated tour:
 
 ![Fedi3 desktop tour](assets/screenshots/fedi3-desktop-tour.gif)
 
@@ -175,15 +178,16 @@ The configuration is saved atomically in the app data directory, with `600` perm
 
 Every change to the configuration restarts the core and waits for it to be ready. If the new value does not work, the app restores the previous configuration.
 
-## Installing Android 0.11.11
+## Installing on Android
 
-From the [v0.11.11 release](https://github.com/redhunt07/Fedi3/releases/tag/v0.11.11), download
-`app-arm64-v8a-release.apk` for 64-bit ARM phones or
-`app-x86_64-release.apk` for x86_64 emulators and verify its SHA256 against
-`checksums.txt`. These are sideload builds signed with the local debug key,
-not Play Store distributions. Updating an existing installation requires the
-same certificate. Export a backup from settings first if you need to change
-certificates and reinstall. 32-bit ARM devices are unsupported.
+From the [latest release](https://github.com/redhunt07/Fedi3/releases/latest), download the APK for your device:
+`app-arm64-v8a-release.apk` for 64-bit phones, `app-armeabi-v7a-release.apk` for
+older 32-bit ARM phones (from 0.12.10) or `app-x86_64-release.apk` for emulators.
+Verify its SHA256 against `checksums.txt`.
+
+These packages are signed with the project's debug certificate and are not Play
+Store distributions. An update must carry the same certificate. If you have to
+change certificate and reinstall, export a backup and save the recovery key first.
 
 ## Android build and emulator
 

@@ -1,6 +1,6 @@
 # Piano di implementazione — evoluzione dello stack P2P
 
-**Riferimento:** `docs/it/p2p_reference_review.md` (revisione architetturale).
+**Riferimento:** `docs/it/design/p2p_reference_review.md` (revisione architetturale).
 **Stato:** piano approvato il 17 novembre 2026. F1 completata nel codice: 3.1,
 3.2 e 3.3 implementati con test (79 test relay e 302 test app verdi). La
 verifica su dispositivi reali è completa per TURN, condivisione schermo e
