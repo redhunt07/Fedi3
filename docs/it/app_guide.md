@@ -1,0 +1,274 @@
+# Guida all'app FEDI3
+
+FEDI3 è composta da due parti che girano sulla tua macchina:
+
+- l'**app** Flutter, che è l'interfaccia;
+- il **core** Rust locale, che gestisce identità, crittografia, cache e federazione.
+
+Il core ascolta su `127.0.0.1` ed è protetto da un token interno generato automaticamente. Il relay è opzionale: senza relay puoi comunque usare P2P e chat, ma non sei raggiungibile dalle istanze del fediverso tradizionale.
+
+## Storie e Reel
+
+Le storie sono nel vassoio in cima alla Home, la tua storia per prima: tocca un autore per aprire il
+player a schermo intero. Le storie video durano quanto il video, tenendo
+premuto si mette in pausa e scorrendo si passa all'autore successivo. Le storie
+degli altri hanno un like e una risposta privata, inviata come messaggio
+diretto. La sezione **Reel** (seconda nella barra laterale desktop, Ctrl+8) è
+un feed verticale a schermo intero: tocca per l'audio, tieni premuto per la
+pausa, doppio tocco per il like e usa la colonna laterale per commentare,
+condividere o seguire; su desktop funzionano anche le frecce e M. Sul telefono
+il pulsante **Crea** nella barra della Home pubblica un post, una storia, un
+reel o una diretta, e il cuore apre le notifiche. Android e iOS pubblicano una
+storia (foto/video) o un reel (video), da un file oppure con il registratore
+video; il core desktop rifiuta la pubblicazione
+visuale. Il composer iniziale pubblica contenuti pubblici, con un limite di 20 MiB.
+Le storie scadono nei feed Fedi3 dopo 24 ore; server esterni e copie in cache
+possono conservare il contenuto. Anche i reel lasciano la sezione Reel dopo 24 ore, e
+restano nella galleria **Media** del profilo dell'autore. Né le storie né i reel
+compaiono nelle timeline o tra i post di un profilo.
+
+Il trasporto usa il normale Create(Note) ActivityPub di Fedi3 con
+`fedi3MediaKind` (`story` o `reel`), un allegato multimediale e
+`expiresAt` RFC 3339 generato dal core per le storie. Si utilizzano la
+consegna P2P/relay e il backend media configurati, senza il server InstaPub.
+I client tradizionali possono mostrare questi oggetti come post normali;
+l'interoperabilità nativa con gli oggetti Story/Video di InstaPub e l'editor
+completo con effetti e musica non sono ancora implementati.
+
+## Dirette
+
+Avvia una diretta con **Diretta** dal pulsante Crea (**+**). Scegli
+**Fotocamera**, oppure **Schermo + fotocamera** per trasmettere lo schermo del
+PC o del telefono con la fotocamera in un piccolo riquadro. Chi trasmette può
+trascinare il riquadro ovunque, renderlo rotondo o quadrato, oppure
+nasconderlo; gli spettatori lo vedono nella stessa posizione. Le dirette sono
+riservate ai follower per impostazione predefinita e accolgono fino a 20
+spettatori. Il video passa dall'SFU di chi trasmette e non è cifrato end-to-end;
+chat e reazioni sì. Su Android la cattura dello schermo chiede il permesso di
+sistema e mostra una notifica di condivisione per tutta la durata della diretta.
+Nelle sessioni Linux Wayland la cattura dello schermo è nera; la fotocamera
+funziona.
+
+Quando la diretta finisce, chi la guarda vede **Diretta terminata** con il
+pulsante **Chiudi**.
+
+Il core registra la diretta in parti da circa 30 secondi, da telefono e da PC.
+Quando la termini, scegli **Condividi nella storia** per pubblicare fino ai
+primi 30 minuti come parti di storia, che ripropongono commenti e reazioni nello
+stesso momento, oppure **Elimina**. La diretta dello schermo viene registrata
+senza il riquadro della fotocamera.
+
+L'editor di storie e reel si apre sulla fotocamera: tocca il pulsante di scatto
+per una foto, tienilo premuto per registrare fino a 60 secondi, doppio tocco per
+cambiare fotocamera, e usa flash, galleria e la scelta Storia/Reel.
+
+Durante una chiamata, una diretta, una storia o un reel Fedi3 è in modalità
+occupato: nuovi messaggi in chat, annunci e aggiornamenti suonano senza banner
+e lo stato "Online" appare agli altri come "Occupato" finché non esci.
+
+## Screenshot
+
+Le immagini vengono dal client reale con account dimostrativi. Per rigenerarle
+vedi [website.md](website.md#screenshot).
+
+Client desktop:
+
+| Feed | Chat | Notifiche |
+| :---: | :---: | :---: |
+| <img src="../assets/screenshots/desktop-timeline.png" width="360" alt="Fedi3: Feed"> | <img src="../assets/screenshots/desktop-chat.png" width="360" alt="Fedi3: Chat"> | <img src="../assets/screenshots/desktop-notifications.png" width="360" alt="Fedi3: Notifiche"> |
+| **Profilo** | **Composer** | **Relay** |
+| <img src="../assets/screenshots/desktop-profile.png" width="360" alt="Fedi3: Profilo"> | <img src="../assets/screenshots/desktop-composer.png" width="360" alt="Fedi3: Composer"> | <img src="../assets/screenshots/desktop-relays.png" width="360" alt="Fedi3: Relay"> |
+| **Impostazioni** |  |  |
+| <img src="../assets/screenshots/desktop-settings.png" width="360" alt="Fedi3: Impostazioni"> |  |  |
+
+Client Android:
+
+| Feed | Elenco chat | Conversazione |
+| :---: | :---: | :---: |
+| <img src="../assets/screenshots/android-timeline.png" width="220" alt="Fedi3: Feed"> | <img src="../assets/screenshots/android-chat.png" width="220" alt="Fedi3: Elenco chat"> | <img src="../assets/screenshots/android-chat-conversation.png" width="220" alt="Fedi3: Conversazione"> |
+| **Profilo** | **Impostazioni** |  |
+| <img src="../assets/screenshots/android-profile.png" width="220" alt="Fedi3: Profilo"> | <img src="../assets/screenshots/android-settings.png" width="220" alt="Fedi3: Impostazioni"> |  |
+
+Tour animato:
+
+![Tour di Fedi3](../assets/screenshots/fedi3-tour.gif)
+
+## Primo avvio
+
+1. Apri l'app e scegli **Crea nuovo account**.
+2. Scrivi uno **username**: lettere minuscole, cifre e `_`, da 1 a 64 caratteri. Non può essere cambiato senza migrare l'account.
+3. Lascia il **relay** com'è: l'app sceglie il più veloce dell'[elenco condiviso](relay_directory.md). Puoi prenderne un altro dalla lista, oppure usare **Usa impostazioni relay personalizzate** per il tuo. Se il relay è chiuso ai nuovi account, o il nome è già preso, l'app lo dice prima di creare qualcosa.
+4. Salva. L'app attende che il core sia in ascolto; se non parte, l'errore appare nella stessa schermata.
+5. **Chi seguire** propone le persone del tuo relay ed elenchi per argomento. Nessuno viene seguito finché non confermi. La pagina resta nelle **Impostazioni** e nella Home vuota.
+
+Gli elenchi vengono da [`starter-packs/`](../../starter-packs/README.md) nel repository, dove chiunque può proporre una modifica.
+
+## Inviti
+
+**Impostazioni > Invita qualcuno**, o il pulsante QR sul tuo profilo, dà un link
+(`https://<relay>/invite/<utente>`) e il suo codice QR. Il link contiene solo il
+tuo indirizzo pubblico: non dà accesso al tuo account e non scade.
+
+Chi lo apre trova una pagina con i download e il pulsante **Apri in Fedi3**. Un
+account nuovo creato dall'invito usa il tuo relay e ti trova già selezionato tra
+le persone da seguire; chi ha già un account vede il tuo profilo. Su Android il
+pulsante apre l'app. Sul computer scegli **Ho un invito** nella schermata di
+benvenuto e incolla il link.
+
+La pagina è servita dal relay, che deve avere una versione che la include. Se non
+ce l'ha, l'app lo dice prima che tu condivida il link.
+
+## Marchio
+
+Il marchio di Fedi3 è la F neon retrò su un globo orbitale. Compare nella
+schermata di benvenuto e nella shell, ed è l'icona di avvio su desktop, Android,
+iOS, macOS e Windows.
+
+## Salvataggio della configurazione
+
+La configurazione viene salvata in modo atomico nella directory dati dell'app, con permessi `600` su POSIX. Se il file è corrotto, l'app prova a recuperarlo dal backup e, se non ci riesce, ti avvisa invece di sovrascrivere silenziosamente.
+
+## Timeline
+
+- La Home è un unico feed con tutti i post che ti arrivano.
+- Il pulsante filtri sceglie la fonte: tutto, gli account che segui, Scopri (post pubblici da Fedi3 e dal fediverso), solo la rete Fedi3 o solo i server federati. Lo stesso menu tiene solo media, risposte, boost o menzioni.
+- I filtri attivi compaiono sopra i post; tocca la **x** per toglierli. Al riavvio dell'app il feed riparte da tutto.
+- Il badge in alto a destra in un post mostra la piattaforma del server dell'autore, ognuna con il suo colore, e il nome dell'istanza. Tienilo premuto, o passaci sopra con il mouse, per la versione e l'indirizzo. L'app chiede una volta a ogni server il suo NodeInfo pubblico e conserva la risposta sul dispositivo per 7 giorni; un server che non risponde non ha badge.
+- Le azioni (like, boost, risposta, elimina) sono disponibili dal menu della nota.
+- La fonte Federata raccoglie i post pubblici degli account seguiti, comprese le richieste di follow in attesa; la fonte Seguiti li mostra solo dopo l'accettazione.
+- Le pagine profilo tengono i post dell'account e uniscono i post pubblici già nella cache del core locale, ignorando le attività di un'altra identità.
+- I media si aprono nel viewer integrato: swipe per navigare, tap per il toggle audio.
+
+## Pubblicare
+
+- Il composer accetta testo, media e visibilità (pubblico, non in elenco, follower, diretto).
+- Il testo viene sempre convertito in HTML con escaping: i caratteri `<`, `>`, `&`, `"` e `'` non rompono il rendering né aprono injection.
+- La sintassi MFM (`**grassetto**`, `:emoji:`) è supportata.
+- Le note dirette non compaiono nella outbox pubblica.
+
+## Chat
+
+- Le chat sono 1:1 o di gruppo. La consegna preferisce il circuito P2P; quando non è disponibile l'envelope viene inviato via HTTPS al percorso del peer sul relay (`/users/<nome>/_fedi3/chat/inbox`), così la chat funziona anche nelle installazioni solo-relay. In entrambi i casi il contenuto resta cifrato end-to-end.
+- I messaggi della chat usano AES-256-GCM con chiavi per messaggio derivate da uno scambio ibrido X25519 + ML-KEM-768 ([dettagli](post_quantum.md)), o da Kyber768 con i contatti non aggiornati, tramite HKDF-SHA256 e firme RSA-SHA256. Il relay non vede il contenuto della chat. RSA-OAEP è usato separatamente per envelope di compatibilità/spool.
+- I file della chat vengono cifrati sul dispositivo con una nuova chiave AES-256-GCM per ogni file e salvati nel backend media configurato. La chiave viaggia solo dentro il messaggio cifrato, nel frammento dell'indirizzo del file, quindi il gestore dello storage vede un file opaco e la sua dimensione. Il core locale lo decifra a un indirizzo loopback firmato; l'app permette di salvare il file, mai di copiare quell'indirizzo. I contatti non aggiornati vedono un file che non riescono ad aprire finché non aggiornano. I file inviati prima di questa versione restano non cifrati.
+- **Verifica sicurezza**, nel menu di una chat diretta, mostra un numero uguale da entrambe le parti e il suo codice QR. Confrontalo di persona o in chiamata, oppure inquadra il codice del contatto, e segna il contatto come verificato; la scelta vale anche sugli altri tuoi dispositivi.
+- L'app avvisa quando la chiave di un contatto cambia, per esempio dopo una reinstallazione. Se il contatto era verificato, i messaggi restano in attesa sul tuo dispositivo finché non verifichi o accetti la nuova chiave.
+- Supporta reazioni, file, GIF e stato di lettura.
+- Il servizio notifiche dichiara `remoteMessaging` su Android 14+ (con fallback a `dataSync`
+  sotto): Android 15 limita i foreground service `dataSync` a sei ore al giorno.
+- Su Android il backup delle impostazioni viene scritto in un file JSON temporaneo
+  e passato al pannello di condivisione di sistema (File, Drive, mail); gli appunti
+  restano come fallback quando la condivisione non è disponibile.
+- Seguire qualcuno importa anche i suoi post pubblici recenti nella timeline home;
+  i peer Fedi3 vengono interrogati tramite il relay come i server classici.
+- Gli envelope di chat per un membro offline vengono accodati nel core del mittente
+  e ritentati finché gira (backoff limitato); il destinatario deduplica per message id.
+- Le animazioni decorative (alone di presenza, anello di selezione, marchio)
+  girano per pochi cicli e poi si fermano: una schermata statica non viene
+  ridisegnata a 60fps, quindi la CPU in idle resta vicina a zero.
+- Le notifiche di attività, chat e chiamata usano tre suoni distinti inclusi nell'app, basati sui toni di messaggio, menzione e squillo di Discord.
+  Le notifiche di attività sono emesse anche dalla shell, così arrivano nel
+  pannello di notifica mentre l'utente è su un'altra scheda.
+  (`res/raw/fedi3_activity`, `fedi3_chat`, `fedi3_call`).
+- Le chiamate in arrivo suonano con una notifica di sistema mentre l'app è in background;
+  il prompt di chiamata si apre appena l'app torna in primo piano.
+- La condivisione schermo richiede un foreground service `mediaProjection` su Android.
+  Android 14+ rifiuta l'avvio tipizzato finché l'app-op della proiezione non esiste,
+  quindi il servizio parte come `dataSync` mentre il dialogo di consenso è aperto e
+  passa a `mediaProjection` appena l'utente accetta. Su MIUI/HyperOS il flusso ha due
+  passaggi (consenso, poi scelta dell'app da condividere); il servizio viene fermato
+  quando la condivisione termina.
+  l'app avvia `ScreenShareService` prima di chiedere la proiezione e lo ferma alla fine.
+- Le chiamate usano WebRTC tra client. Android richiede `ACCESS_NETWORK_STATE` e `ACCESS_WIFI_STATE`: senza questi permessi il network monitor di WebRTC lancia un'eccezione e manda in crash il processo alla prima chiamata.
+- Le chiamate richiedono un relay TURN raggiungibile quando un interlocutore è dietro una VPN o un NAT dell'operatore: STUN scopre solo gli indirizzi e non può ritrasmettere i media. Il client ricava gli endpoint `turn:` dall'host del relay quando sono configurate le credenziali ICE, e il relay pubblica il proprio pool coturn agli account autenticati (`FEDI3_RELAY_TURN_*`). Offerte e risposte includono i candidati raccolti in una breve finestra; un percorso media fallito avvia fino a due riavvii ICE automatici e poi propone «Riprova». Il signaling può concludersi mentre i media non passano: la schermata di chiamata mostra lo stato ICE, non solo «risposta ricevuta».
+- Su desktop, **Impostazioni > Audio** permette di scegliere microfono e uscita usati dalle chiamate e di provarli. Il test del microfono registra cinque secondi con un indicatore di livello e riproduce la registrazione sull'uscita scelta; il test dell'uscita riproduce un breve tono senza cambiare l'audio predefinito di sistema. Un dispositivo mancante ricade sul predefinito al momento della chiamata. Su Linux l'AppImage usa lo stack GStreamer e PulseAudio/PipeWire dell'host per riproduzione e routing; installa `gstreamer` con i plugin base/good e `pipewire-pulse` o `pulseaudio`. La condivisione schermo mantiene il microfono e aggiunge l'audio di sistema del PC come seconda traccia, così l'interlocutore sente entrambi. L'audio di sistema viene preso dall'uscita predefinita: se non hai scelto un'uscita della chiamata, l'app sposta la chiamata su un altro dispositivo per la durata della condivisione, così l'interlocutore non risente la propria voce attraverso il loopback; un'uscita scelta esplicitamente viene mantenuta. Il video della webcam rispetta il formato nativo invece di essere tagliato alla forma del riquadro. Su Android e iOS le videochiamate hanno un pulsante per passare dalla fotocamera frontale a quella posteriore.
+- Foto, file, note vocali e videomessaggi si inviano nella chat. Un messaggio può contenere solo l'allegato, senza testo. Gli allegati audio si riproducono in linea con barra di avanzamento e durata; i videomessaggi mostrano un poster e si riproducono nella bolla. Le note video vengono registrate solo video (la voce è coperta dalle note audio) perché altrimenti il muxer Android scrive file vuoti; una registrazione vuota viene scartata con un messaggio chiaro invece di caricare un body vuoto. Un invio fallito conserva la bozza e mostra l'errore con l'azione Riprova.
+- La creazione di un gruppo lo annuncia ai membri scelti con un payload di sistema (elenco membri e titolo), così ogni partecipante riceve la conversazione prima del primo messaggio. Gli eventi di gruppo (creato, rinominato, membro aggiunto/rimosso, uscita, eliminazione) compaiono come avvisi centrati nella conversazione.
+- Solo i gruppi si possono rinominare; le chat dirette mostrano sempre l'handle dell'altra persona. I ruoli sono owner/admin/member e le azioni sui messaggi (reagisci, rispondi, inoltra, fissa, modifica, elimina) sono disponibili con una pressione prolungata.
+- Limite noto: non c'è *forward secrecy*. Se una chiave privata viene compromessa, i messaggi passati diventano leggibili.
+
+## Notifiche
+
+- Le notifiche sono locali; non serve un servizio push esterno.
+- Su Android serve il permesso `POST_NOTIFICATIONS` (richiesto all'avvio) e il permesso `INTERNET`.
+- Android mantiene attivo un servizio in primo piano mentre l'app è in background. Il servizio ospita un motore Flutter headless che interroga lo spool chat del relay e avvia il core locale solo quando c'è qualcosa da consegnare; il core pubblica le notifiche di chat, chiamate e attività e si ferma di nuovo dopo un periodo di quiete, quindi nessun core o swarm P2P resta attivo in idle. Si controlla in **Impostazioni > Sicurezza > Notifiche in background**; durante l'esecuzione viene mostrata una piccola notifica persistente.
+- UnifiedPush (quando il relay espone un provider push) copre il caso in cui Android recupera il processo.
+- La lista delle notifiche si aggiorna in testa senza azzerare quelle già lette.
+
+## Impostazioni
+
+- **Sicurezza > Blocco dell'app**: un PIN da 4 a 8 cifre, e l'impronta o il volto dove il dispositivo li ha, chiesto all'avvio e dopo il tempo che scegli. Finché è attivo le notifiche non mostrano il testo dei messaggi. Copre l'interfaccia; non cifra i file sul disco, che restano protetti dal sistema. Un PIN dimenticato non si può reimpostare: reinstalla e accedi con la chiave di recupero o da un altro dispositivo.
+- **Sicurezza**: token del relay, rotazione della chiave, visibilità del profilo.
+- **Privacy**: consenso alla telemetria (opzionale), cache dei media, blocco per dominio.
+- **Moderazione**: account bloccati, account silenziati e server bloccati, ognuno con il pulsante per annullare la scelta. Blocca, silenzia e segnala sono nel menu di ogni post, profilo, reel e chat diretta. Il blocco chiude i follow nei due sensi e ferma post, messaggi e chiamate; il silenziamento nasconde solo post e avvisi. La segnalazione arriva agli amministratori del tuo relay e, per gli account di altri server, anche ai loro.
+- **Rimuovi l'account da questo dispositivo**: chiede conferma. Salva prima la chiave di recupero (**Impostazioni > Sicurezza**).
+- **Backup**: esporta e importa configurazione e preferenze come file JSON cifrato (AES-GCM, passphrase di almeno 12 caratteri). Il backup **non** contiene la chiave privata: quella vive nella directory dati del core e va salvata separatamente se vuoi poter migrare.
+- **Lingua**: italiano e inglese.
+
+Ogni modifica alla configurazione riavvia il core e attende che sia pronto. Se il nuovo valore non funziona, l'app ripristina la configurazione precedente.
+
+## Installazione su Android
+
+Dall'[ultima release](https://github.com/redhunt07/Fedi3/releases/latest) scarica l'APK per il tuo dispositivo:
+`app-arm64-v8a-release.apk` per i telefoni a 64 bit, `app-armeabi-v7a-release.apk`
+per i vecchi telefoni ARM a 32 bit (dalla 0.12.10) o `app-x86_64-release.apk` per
+gli emulatori. Verifica lo SHA256 con `checksums.txt`.
+
+Questi pacchetti sono firmati con il certificato debug del progetto e non sono
+distribuzioni Play Store. Un aggiornamento deve avere lo stesso certificato. Se devi
+cambiare certificato e reinstallare, esporta prima un backup e salva la chiave di
+recupero.
+
+## Build Android ed emulatore
+
+- `scripts/build_android.sh debug` e `profile` compilano il core per ARM a 32 bit (`armeabi-v7a`), ARM64 e x86_64.
+- `scripts/build_android.sh release` produce tre APK separati. Usare ARM64 sui telefoni con sistema operativo a 64 bit, ARMv7 sui firmware a 32 bit e x86_64 sugli emulatori. La build singola si avvia con `scripts/build_android.sh release armeabi-v7a`. La pipeline verifica le librerie ELF e include tutte e tre le varianti nei checksum. Senza `android/key.properties` la firma usa la chiave debug.
+- Compatibilità legacy: vedere [la procedura di verifica Redmi 7](android_legacy.md). Il supporto ARM32 è una nuova variante da verificare su hardware reale prima della distribuzione.
+- Le librerie native rimaste da una build precedente vengono rimosse prima di ogni build, così un APK di release non trasporta ABI pensate solo per l'emulatore.
+- Requisiti: Android SDK, NDK 28.2.13676358 e un JDK 17 completo (`javac` è necessario; il solo JRE fa fallire la build Gradle).
+- Android non espone la directory `HOME`, quindi l'app salva la configurazione nella directory di supporto dell'app e passa un `data_dir` esplicito al core. Entrambi i percorsi restano nella sandbox dell'app.
+- Emulatore: avvia un AVD `x86_64` ed esegui `flutter run -d emulator-5554` (oppure installa l'APK di debug con `adb install`). L'APK di debug contiene già il core x86_64.
+- Il relay registra un username alla prima connessione del tunnel. Se l'username esiste già con un altro token, il tunnel viene rifiutato: usa un nuovo username o ruota il token tramite l'API admin del relay.
+- Misure su build di release (emulatore x86_64, 4 GB di RAM): avvio a freddo circa 0,5 s, PSS circa 130 MB in primo piano e 145 MB con il servizio di notifiche in background, CPU in background circa 0,2% di un core. Il thread raster di Flutter segnala circa il 50% di CPU sull'emulatore perché il guest usa il rendering software; quel valore non è rappresentativo di un dispositivo reale con GPU.
+
+## Problemi comuni
+
+| Sintomo | Causa probabile | Rimedio |
+|---|---|---|
+| "Core non avviato" | porta occupata o username non valido | cambia il bind o correggi lo username |
+| Timeline vuota | relay non raggiungibile o token errato | verifica il token nelle impostazioni |
+| Nessuna federazione in ingresso | dominio pubblico non risolve verso il relay | controlla DNS e il tunnel |
+| Spinner infinito | il core non risponde | l'app rileva il guasto entro pochi secondi e tenta il riavvio |
+| Media non visibili | backend media del relay non configurato | controlla `FEDI3_RELAY_MEDIA_BACKEND` |
+| Messaggio di chat fermo sull'orologio | peer irraggiungibile sia via P2P sia via relay | controlla il tunnel del peer e `fedi3.log` nella directory dati del core |
+
+La diagnostica nativa del core viene aggiunta a `fedi3.log` nella directory dati del core (accanto a `fedi3.db`); su Android è l'unico posto dove i log del core sono visibili.
+
+Per il relay vedi [deploy_relay.md](deploy_relay.md) e [troubleshooting.md](troubleshooting.md). Per compilare l'app da sorgente vedi [build_linux.md](build_linux.md).
+
+### Credenziali e portachiavi Linux
+
+Le build Linux richiedono `libsecret` e un Secret Service attivo nella sessione
+utente, per esempio GNOME Keyring oppure KWallet con il servizio Secret Service
+abilitato. Per compilare, installare `libsecret-1-dev` e `libjsoncpp-dev` su
+Debian/Ubuntu, oppure `libsecret` e `jsoncpp` su Arch.
+
+Se il portachiavi è bloccato o non disponibile, Fedi3 mostra una schermata di
+recupero: sbloccare il portachiavi e premere **Riprova**. Il programma conserva
+configurazione e account e non propone la creazione di un nuovo profilo in
+questa condizione. Un JSON danneggiato viene segnalato separatamente. Non
+cancellare `config.json` per risolvere un problema del portachiavi.
+
+La cache privata in chiaro `background_config.json` serve solo all'engine del
+servizio Android quando il Keystore non è disponibile a quell'engine. I client
+desktop non la usano per aggirare un portachiavi bloccato. Le vecchie copie
+desktop, compreso l'eventuale file temporaneo, vengono eliminate dopo l'accesso
+riuscito al portachiavi; se questo è indisponibile restano conservate per il
+recupero, senza essere caricate.
+
+## Compilazione su Linux
+
+Il codice nativo di tray e finestra viene compilato anche durante i test Flutter.
+Su Debian o Ubuntu installa `libgtk-3-dev libx11-dev libxi-dev` insieme ai
+prerequisiti Flutter e media esistenti (`libmpv-dev`). Sono dipendenze di build;
+le librerie GTK/X11/Xi a runtime arrivano dal sistema o dal runtime Flatpak.

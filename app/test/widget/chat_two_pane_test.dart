@@ -1,0 +1,75 @@
+/*
+ * SPDX-FileCopyrightText: 2026 RedHunt07 - FEDI3 Project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+import 'package:fedi3/core/core_http.dart';
+import 'package:fedi3/ui/screens/chat_screen.dart';
+import 'package:fedi3/ui/screens/chat_thread_screen.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../support/fake_core.dart';
+import '../support/fake_http.dart';
+import '../support/pump_app.dart';
+import '../support/test_config.dart';
+
+Map<String, dynamic> _thread(String id, String title) => {
+      'thread_id': id,
+      'kind': 'group',
+      'title': title,
+      'created_at_ms': 1000,
+      'updated_at_ms': 2000,
+      'last_message_ms': 2000,
+      'last_message_preview': 'hello from $title',
+    };
+
+Future<void> _pumpChat(WidgetTester tester, Size size) async {
+  await setUpPumpEnv(tester);
+  await tester.binding.setSurfaceSize(size);
+  addTearDown(() => tester.binding.setSurfaceSize(null));
+  final client = FakeHttpClient(defaultResponse: FakeHttpResponse(body: '{}'));
+  client.json('GET', '/_fedi3/chat/threads', {
+    'items': [_thread('t1', 'Alpha group'), _thread('t2', 'Beta group')],
+    'next': null,
+  });
+  client.json(
+      'GET', '/_fedi3/chat/threads/t1', {'items': <dynamic>[], 'next': null});
+  CoreHttp.useTestClient(client);
+  addTearDown(CoreHttp.reset);
+  final app =
+      buildTestAppState(config: buildTestConfig(), core: FakeCoreRuntime());
+  await app.startCore();
+  await pumpScreen(tester, ChatScreen(appState: app));
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  testWidgets('wide windows open the conversation next to the list',
+      (tester) async {
+    await _pumpChat(tester, const Size(1200, 800));
+    expect(find.text('Select a conversation to read it here.'), findsOneWidget);
+    // The list keeps readable titles instead of collapsing to a sliver.
+    expect(tester.getSize(find.text('Alpha group')).width, greaterThan(80));
+    await tester.runAsync(() async {
+      await tester.tap(find.text('Alpha group'));
+      for (var i = 0; i < 50; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+        await tester.pump();
+        if (find.byType(ChatThreadScreen).evaluate().isNotEmpty) break;
+      }
+    });
+    await tester.pump();
+    expect(find.byType(ChatThreadScreen), findsOneWidget);
+    // Still one page: the list stays visible beside the conversation.
+    expect(find.text('Beta group'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('phones keep the list as a full page', (tester) async {
+    await _pumpChat(tester, const Size(390, 844));
+    expect(find.text('Select a conversation to read it here.'), findsNothing);
+    expect(find.byType(FloatingActionButton), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+}
