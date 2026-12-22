@@ -53,8 +53,10 @@ would introduce generation loss. The pipeline sniffs the container and codec
 and video data unchanged. Efficient codecs are recognised as such; PCM/WAV payloads are kept as
 uploaded and can be converted by the capture settings.
 
-On Android the app converts videos before it encrypts or uploads them
-(`VideoCompressor.kt`, Media3 Transformer with the hardware codecs of the phone):
+On Android and Linux the app converts videos before it encrypts or uploads them. Android uses
+Media3 Transformer with the hardware codecs of the phone (`VideoCompressor.kt`); Linux
+uses the encoding mode of libmpv, already needed for playback, with the x264 or OpenH264
+encoder of the system (`mpv_video_converter.dart`):
 
 - H.264 and AAC in MP4, the only format that every platform reached by a post plays;
 - 720p at 2.5 Mbps, or 1080p at 5 Mbps with **Settings > Appearance & language > Quality of the
@@ -62,9 +64,11 @@ On Android the app converts videos before it encrypts or uploads them
 - fewer bits for long videos, so that they fit the 20 MiB upload limit, down to
   700 kbps (about three minutes);
 - a video that is already H.264/AAC in MP4 and light enough is sent as it is, and so
-  is one that the phone cannot convert, within the limit.
+  is one that the device cannot convert, within the limit. On Linux the converted file is
+  opened again before it is sent, because libmpv leaves out a track when its encoder is
+  missing.
 
-Desktop clients do not convert videos yet. The parts of a recorded live stay VP8.
+Windows clients do not convert videos yet. The parts of a recorded live stay VP8.
 
 Capture settings use efficient codecs explicitly:
 
@@ -212,6 +216,7 @@ necessary; the app's repeated-tap guard only prevents concurrent app requests.
   including the `?thumb=1` route and quota accounting.
 - `flutter test test/unit/media_codec_policy_test.dart`: preview URL and call
   policy constants/constraints.
+- `flutter test test/unit/mpv_video_converter_test.dart` (Linux): a real conversion.
 - `flutter test test/unit/web_video_test.dart`: direct video/HLS URL resolution
   without downloading the payload.
 - Poster tests: `video_poster_is_stored_and_served_as_preview` (core) and

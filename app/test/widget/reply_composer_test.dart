@@ -127,7 +127,7 @@ void main() {
         ['video']);
     expect(tester.takeException(), isNull);
     // Android would first convert the clip with real files.
-  }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+  }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
   testWidgets('failed upload never publishes a reply without its attachment',
       (tester) async {
