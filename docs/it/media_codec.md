@@ -2,8 +2,9 @@
 
 Fedi3 applica una politica di codec e compressione a ogni tipo di media. La
 regola è sempre "comprimere solo quando non degrada il media": l'originale
-salvato resta intatto oppure viene ricodificato in modo lossless o ad alta
-qualità, e le anteprime sono file derivati che non lo sostituiscono mai.
+salvato resta com'è oppure viene ricodificato in modo lossless o ad alta
+qualità, e le anteprime sono file derivati che non lo sostituiscono mai. I metadati
+privati sono sempre rimossi (vedi [Metadati privati](#metadati-privati)).
 
 ## Upload
 
@@ -14,19 +15,21 @@ magic bytes e MIME type e applica il profilo corrispondente.
 ### Immagini
 
 - PNG/GIF/WebP statiche: ricodificate in WebP lossless solo se almeno il 10%
-  più piccole. I pixel restano identici; GIF/WebP/APNG animate sono mantenute
-  byte per byte per non perdere l'animazione; i media animati non hanno
+  più piccole. I pixel restano identici; GIF/WebP/APNG animate non sono mai
+  ricodificate per non perdere l'animazione; i media animati non hanno
   un'anteprima statica, quindi le tile della timeline continuano a caricare
   l'originale animato.
 - AVIF/HEIC/HEIF (immagini ISO-BMFF) sono accettate così come sono: le feature
-  del decoder non sono abilitate, quindi vengono salvate invariate senza
-  anteprima derivata.
-- JPEG: ricodificate a qualità 92 solo se più piccole. Questo rimuove anche i
-  metadati EXIF/GPS e in genere risparmia il 20-40% sugli originali della
+  del decoder non sono abilitate, quindi vengono salvate senza
+  ricodifica né anteprima derivata.
+- JPEG: ricodificate a qualità 92 solo se almeno il 10% più piccole. In genere si
+  risparmia il 20-40% sugli originali della
   fotocamera. La qualità è visivamente lossless per le foto.
 - Le immagini oltre 4096 px sul lato più lungo vengono ridimensionate con un
   filtro Lanczos prima del salvataggio. Il limite è sopra qualsiasi dimensione
   di visualizzazione.
+- Il profilo colore RGB (ICC) dell'originale resta nell'immagine ricodificata e
+  nell'anteprima, così le foto a gamma ampia mantengono i colori.
 - Ogni immagine riceve un placeholder blurhash e un'anteprima derivata (lato
   massimo 960 px: JPEG qualità 85 per le foto, WebP lossless per grafica e
   screenshot).
@@ -35,7 +38,8 @@ magic bytes e MIME type e applica il profilo corrispondente.
 
 Audio e video sono già compressi dallo stack di cattura, quindi ricodificarli
 introdurrebbe perdita generazionale. La pipeline riconosce container e codec
-(H.264/HEVC/VP8/VP9/AV1, Opus/AAC/MP3/Vorbis/FLAC) e mantiene i byte invariati.
+(H.264/HEVC/VP8/VP9/AV1, Opus/AAC/MP3/Vorbis/FLAC) e mantiene invariati i dati
+audio e video.
 I codec efficienti vengono riconosciuti come tali; i payload PCM/WAV restano
 come caricati e possono essere convertiti dalle impostazioni di cattura.
 
@@ -45,6 +49,29 @@ Le impostazioni di cattura usano codec efficienti in modo esplicito:
   terzo del precedente payload 128 kbps stereo);
 - note video: 720p30 acquisite con l'encoder hardware della piattaforma;
 - chiamate: Opus a 48 kHz mono con FEC in banda, vedere sotto.
+
+### Metadati privati
+
+Posizione GPS, fotocamera, autore, date e miniature incorporate sono rimossi da ogni
+foto e video prima del salvataggio, anche quando il media non viene ricodificato:
+
+- JPEG: EXIF, XMP, IPTC, commenti e tutto ciò che segue l'immagine (i filmati delle
+  foto in movimento). Restano la rotazione e il profilo colore.
+- PNG e WebP: blocchi EXIF, XMP e di testo.
+- HEIC e AVIF: gli elementi EXIF e XMP.
+- MP4, MOV e 3GP: i blocchi `udta`, `meta` e XMP, e le tracce di metadati in cui le
+  action cam registrano la posizione. I file audio mantengono titolo, artista e
+  copertina, e perdono la posizione.
+
+I file ISO-BMFF sono azzerati sul posto, quindi i dati multimediali non si spostano.
+GIF, WebM, Matroska, tracce di sottotitoli e documenti come i PDF non sono modificati.
+
+### Connessioni lente
+
+Un upload ha 30 secondi più il tempo per trasferire il file a 64 KiB/s (60 secondi
+più lo stesso tempo nell'app), invece di un limite fisso. I download dei media usano
+la stessa regola per il file più grande e si fermano quando un server non invia nulla
+per 20 secondi.
 
 ## Anteprime e banda
 

@@ -10,6 +10,7 @@
 //! high-quality JPEG (quality 92, which also strips EXIF/GPS metadata).
 //! Animated images are passed through untouched so the animation survives.
 
+use crate::metadata::strip_private_metadata;
 use crate::policy::{
     IMAGE_MAX_EDGE, JPEG_REENCODE_QUALITY, MIN_IMAGE_SAVING_RATIO, THUMB_JPEG_QUALITY,
     THUMB_MAX_EDGE,
@@ -17,7 +18,7 @@ use crate::policy::{
 use anyhow::{Context, Result};
 use image::codecs::jpeg::JpegEncoder;
 use image::codecs::webp::WebPEncoder;
-use image::{DynamicImage, ExtendedColorType, ImageDecoder, ImageFormat};
+use image::{DynamicImage, ExtendedColorType, ImageDecoder, ImageEncoder, ImageFormat};
 use std::io::Cursor;
 
 /// Hard cap on a single decoded image dimension (guards decompression bombs).
@@ -56,8 +57,8 @@ pub struct Thumbnail {
 
 #[derive(Debug, Clone)]
 pub struct ImageOutput {
-    /// Bytes to persist: either the untouched original or the smaller
-    /// high-quality re-encode.
+    /// Bytes to persist: either the original without its private metadata or the
+    /// smaller high-quality re-encode.
     pub bytes: Vec<u8>,
     pub mime: String,
     /// Extension for the stored file, without the leading dot.
@@ -66,7 +67,7 @@ pub struct ImageOutput {
     pub height: u32,
     pub blurhash: Option<String>,
     pub thumb: Option<Thumbnail>,
-    /// True when the original is an animated image kept byte-for-byte.
+    /// True when the original is an animated image, which is never re-encoded.
     pub animated: bool,
     /// True when `bytes` is a re-encoded version of the upload.
     pub transcoded: bool,
@@ -77,6 +78,12 @@ pub struct ImageOutput {
 /// EXIF orientation is applied before any re-encode, so a rotated camera photo
 /// keeps its correct orientation after the metadata is stripped.
 pub fn decode_image_limited(bytes: &[u8]) -> Result<DynamicImage> {
+    decode_with_profile(bytes).map(|(img, _)| img)
+}
+
+/// Also returns the colour profile. Without it, photos from wide-gamut cameras would
+/// look dull once re-encoded.
+fn decode_with_profile(bytes: &[u8]) -> Result<(DynamicImage, Option<Vec<u8>>)> {
     let mut reader = image::ImageReader::new(Cursor::new(bytes));
     reader = reader.with_guessed_format().context("guess image format")?;
     let mut limits = image::Limits::default();
@@ -88,9 +95,15 @@ pub fn decode_image_limited(bytes: &[u8]) -> Result<DynamicImage> {
     let orientation = decoder
         .orientation()
         .unwrap_or(image::metadata::Orientation::NoTransforms);
+    // Output is always RGB: a CMYK or grey profile would not describe it.
+    let profile = decoder
+        .icc_profile()
+        .ok()
+        .flatten()
+        .filter(|icc| icc.get(16..20) == Some(b"RGB "));
     let mut img = DynamicImage::from_decoder(decoder).context("decode image")?;
     img.apply_orientation(orientation);
-    Ok(img)
+    Ok((img, profile))
 }
 
 pub fn image_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
@@ -134,7 +147,8 @@ pub fn encode_image(
         ImageFormat::Png => png_is_animated(bytes),
         _ => false,
     };
-    let img = decode_image_limited(bytes)?;
+    let (img, profile) = decode_with_profile(bytes)?;
+    let profile = profile.as_deref();
     let (orig_w, orig_h) = (img.width(), img.height());
     if orig_w == 0 || orig_h == 0 {
         anyhow::bail!("empty image dimensions");
@@ -154,21 +168,21 @@ pub fn encode_image(
     let thumb = if animated {
         None
     } else {
-        build_thumbnail(&working, format, opts)
+        build_thumbnail(&working, profile, format, opts)
     };
 
     let (out_bytes, out_mime, out_ext, transcoded) = if animated {
         (
-            bytes.to_vec(),
+            strip_private_metadata(bytes.to_vec()),
             source_mime.to_string(),
             source_ext.to_string(),
             false,
         )
     } else {
         let candidate = match format {
-            ImageFormat::Jpeg => encode_jpeg(&working, opts.jpeg_quality),
+            ImageFormat::Jpeg => encode_jpeg(&working, profile, opts.jpeg_quality),
             ImageFormat::Png | ImageFormat::Gif | ImageFormat::WebP => {
-                encode_webp_lossless(&working)
+                encode_webp_lossless(&working, profile)
             }
             _ => None,
         };
@@ -184,7 +198,7 @@ pub fn encode_image(
                 (candidate, mime.to_string(), ext.to_string(), true)
             }
             _ => (
-                bytes.to_vec(),
+                strip_private_metadata(bytes.to_vec()),
                 source_mime.to_string(),
                 source_ext.to_string(),
                 false,
@@ -218,7 +232,7 @@ fn saves_enough(original: usize, candidate: usize, ratio: f64) -> bool {
     (candidate as f64) <= (original as f64) * ratio
 }
 
-fn encode_jpeg(img: &DynamicImage, quality: u8) -> Option<Vec<u8>> {
+fn encode_jpeg(img: &DynamicImage, profile: Option<&[u8]>, quality: u8) -> Option<Vec<u8>> {
     let rgb = img.to_rgb8();
     let (w, h) = rgb.dimensions();
     if w == 0 || h == 0 || w > 65535 || h > 65535 {
@@ -226,26 +240,33 @@ fn encode_jpeg(img: &DynamicImage, quality: u8) -> Option<Vec<u8>> {
     }
     let mut out = Vec::new();
     let mut encoder = JpegEncoder::new_with_quality(&mut out, quality);
+    if let Some(icc) = profile {
+        encoder.set_icc_profile(icc.to_vec()).ok()?;
+    }
     encoder
         .encode(rgb.as_raw(), w, h, ExtendedColorType::Rgb8)
         .ok()?;
     Some(out)
 }
 
-fn encode_webp_lossless(img: &DynamicImage) -> Option<Vec<u8>> {
+fn encode_webp_lossless(img: &DynamicImage, profile: Option<&[u8]>) -> Option<Vec<u8>> {
     let (w, h) = (img.width(), img.height());
     if w == 0 || h == 0 {
         return None;
     }
     let mut out = Vec::new();
+    let mut encoder = WebPEncoder::new_lossless(&mut out);
+    if let Some(icc) = profile {
+        encoder.set_icc_profile(icc.to_vec()).ok()?;
+    }
     if img.color().has_alpha() {
         let rgba = img.to_rgba8();
-        WebPEncoder::new_lossless(&mut out)
+        encoder
             .encode(rgba.as_raw(), w, h, ExtendedColorType::Rgba8)
             .ok()?;
     } else {
         let rgb = img.to_rgb8();
-        WebPEncoder::new_lossless(&mut out)
+        encoder
             .encode(rgb.as_raw(), w, h, ExtendedColorType::Rgb8)
             .ok()?;
     }
@@ -254,6 +275,7 @@ fn encode_webp_lossless(img: &DynamicImage) -> Option<Vec<u8>> {
 
 fn build_thumbnail(
     img: &DynamicImage,
+    profile: Option<&[u8]>,
     source: ImageFormat,
     opts: &ImageOptions,
 ) -> Option<Thumbnail> {
@@ -273,11 +295,14 @@ fn build_thumbnail(
     let photographic = matches!(source, ImageFormat::Jpeg | ImageFormat::WebP);
     let (bytes, mime) = if photographic && !resized.color().has_alpha() {
         (
-            encode_jpeg(&resized, opts.thumb_jpeg_quality)?,
+            encode_jpeg(&resized, profile, opts.thumb_jpeg_quality)?,
             "image/jpeg".to_string(),
         )
     } else {
-        (encode_webp_lossless(&resized)?, "image/webp".to_string())
+        (
+            encode_webp_lossless(&resized, profile)?,
+            "image/webp".to_string(),
+        )
     };
     Some(Thumbnail {
         bytes,
@@ -310,7 +335,7 @@ pub fn normalize_poster(bytes: &[u8]) -> Result<Vec<u8>> {
     } else {
         img
     };
-    encode_jpeg(&resized, crate::policy::THUMB_JPEG_QUALITY)
+    encode_jpeg(&resized, None, crate::policy::THUMB_JPEG_QUALITY)
         .ok_or_else(|| anyhow::anyhow!("poster encode failed"))
 }
 
@@ -491,8 +516,49 @@ mod tests {
             assert_eq!(out.mime, "image/jpeg");
             assert!(out.bytes.len() < jpeg.len());
         } else {
-            assert_eq!(out.bytes, jpeg);
+            assert_eq!(out.bytes, strip_private_metadata(jpeg));
         }
+    }
+
+    #[test]
+    fn the_colour_profile_survives_a_reencode() {
+        let mut icc = vec![0u8; 128];
+        icc[16..20].copy_from_slice(b"RGB ");
+        let img = decode_image_limited(&jpeg_bytes(640, 480)).unwrap();
+        let mut png = Vec::new();
+        let mut encoder = image::codecs::png::PngEncoder::new(&mut png);
+        encoder.set_icc_profile(icc.clone()).unwrap();
+        encoder
+            .write_image(img.to_rgb8().as_raw(), 640, 480, ExtendedColorType::Rgb8)
+            .unwrap();
+        let sources = [encode_jpeg(&img, Some(&icc), 100).unwrap(), png];
+        for source in sources {
+            let opts = ImageOptions {
+                min_saving_ratio: f64::MAX,
+                ..Default::default()
+            };
+            let out = encode_image(&source, None, &opts).unwrap();
+            assert!(out.transcoded);
+            for bytes in [&out.bytes, &out.thumb.unwrap().bytes] {
+                assert_eq!(decode_with_profile(bytes).unwrap().1.as_ref(), Some(&icc));
+            }
+        }
+    }
+
+    #[test]
+    fn a_photo_that_is_not_reencoded_still_loses_its_metadata() {
+        let small = jpeg_with_exif_orientation(6);
+        let opts = ImageOptions {
+            min_saving_ratio: 0.0,
+            ..Default::default()
+        };
+        let mut photo = small.clone();
+        photo.extend_from_slice(b"GPS");
+        let out = encode_image(&photo, None, &opts).unwrap();
+        assert!(!out.transcoded);
+        assert!(!out.bytes.ends_with(b"GPS"));
+        assert_eq!((out.width, out.height), (10, 20));
+        assert_eq!(image_dimensions(&out.bytes), Some((10, 20)));
     }
 
     #[test]

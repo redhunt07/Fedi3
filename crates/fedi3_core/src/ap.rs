@@ -1407,8 +1407,9 @@ async fn prepare_upload(
 
     // H-05 + media codec: every image is validated, decoded with bounded limits and
     // re-encoded only when that saves space without degrading the media. Audio and
-    // video are sniffed and kept byte-for-byte (they are already compressed by the
-    // capture stack), so the codec policy never introduces generation loss.
+    // video are kept as they are (they are already compressed by the capture stack),
+    // so the codec policy never introduces generation loss. Every file loses its GPS
+    // position and other private metadata.
     let sniffed = fedi3_media::sniff(&bytes, Some(&effective_media_type));
     let mut image_output: Option<fedi3_media::ImageOutput> = None;
     if sniffed.kind == fedi3_media::MediaKind::Image && !fedi3_media::is_bmff_image(&bytes) {
@@ -1446,7 +1447,11 @@ async fn prepare_upload(
                 Some(encoded.mime.clone()),
             )
         }
-        None => (bytes.clone(), filename.clone(), content_type.clone()),
+        None => (
+            fedi3_media::strip_private_metadata(bytes),
+            filename.clone(),
+            content_type.clone(),
+        ),
     };
 
     Ok(PreparedUpload {
@@ -1720,7 +1725,7 @@ async fn load_encrypted(
 
     let mut found = None;
     if state.post_delivery_mode != PostDeliveryMode::P2pOnly {
-        match crate::net_policy::get_checked(&source.url, HeaderMap::new()).await {
+        match crate::net_policy::get_checked_media(&source.url).await {
             Ok(resp) if resp.status().is_success() => {
                 found = Some(
                     crate::net_policy::read_capped(resp, crate::net_policy::MAX_MEDIA_BYTES)
@@ -1990,6 +1995,7 @@ async fn relay_upload_and_cache(
         .header("Authorization", format!("Bearer {}", token))
         .header("X-Filename", filename)
         .header(header::CONTENT_TYPE, &media_type)
+        .timeout(crate::net_policy::transfer_timeout(bytes.len()))
         .body(bytes.to_vec())
         .send()
         .await
@@ -2329,7 +2335,7 @@ async fn fetch_and_cache_media(
         if !relay_first && state.p2p_relay_fallback.as_secs() > 0 {
             sleep(state.p2p_relay_fallback).await;
         }
-        if let Ok(resp) = crate::net_policy::get_checked(url, HeaderMap::new()).await {
+        if let Ok(resp) = crate::net_policy::get_checked_media(url).await {
             let status = resp.status();
             let headers = resp.headers().clone();
             if status.is_success() {

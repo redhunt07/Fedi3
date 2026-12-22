@@ -2,8 +2,9 @@
 
 Fedi3 applies a codec and compression policy to every media kind. The rule is
 always "compress only when it cannot degrade the media": the stored original is
-either untouched or re-encoded losslessly/high-quality, and previews are derived
-files that never replace it.
+either kept as it is or re-encoded losslessly/high-quality, and previews are derived
+files that never replace it. Private metadata is always removed (see
+[Private metadata](#private-metadata)).
 
 ## Uploads
 
@@ -14,16 +15,18 @@ its magic bytes and MIME type and then applies the matching profile.
 ### Images
 
 - PNG/GIF/static WebP: re-encoded to lossless WebP only when that is at least
-  10% smaller. Pixels are preserved exactly; animated GIF/WebP/APNG are kept
-  byte-for-byte so the animation survives; animated media has no static
+  10% smaller. Pixels are preserved exactly; animated GIF/WebP/APNG are never
+  re-encoded so the animation survives; animated media has no static
   preview, so feed tiles keep loading the animated original.
 - AVIF/HEIC/HEIF (ISO-BMFF images) are accepted as-is: the decoder features are
-  not enabled, so they are stored unchanged without a derived preview.
-- JPEG: re-encoded at quality 92 only when that is smaller. This also strips
-  EXIF/GPS metadata and typically saves 20-40% on camera originals. The quality
+  not enabled, so they are stored without re-encoding or a derived preview.
+- JPEG: re-encoded at quality 92 only when that is at least 10% smaller. It
+  typically saves 20-40% on camera originals. The quality
   is visually lossless for photos.
 - Images larger than 4096 px on the longest edge are downscaled with a Lanczos
   filter before storage. The cap is above any display size.
+- The RGB colour profile (ICC) of the original is kept in the re-encoded image and
+  in the preview, so wide-gamut photos keep their colours.
 - Every image gets a blurhash placeholder and a derived preview (longest edge
   960 px: JPEG quality 85 for photos, lossless WebP for graphics/screenshots).
 
@@ -31,8 +34,8 @@ its magic bytes and MIME type and then applies the matching profile.
 
 Audio and video are already compressed by the capture stack, so re-encoding
 would introduce generation loss. The pipeline sniffs the container and codec
-(H.264/HEVC/VP8/VP9/AV1, Opus/AAC/MP3/Vorbis/FLAC) and keeps the bytes
-unchanged. Efficient codecs are recognised as such; PCM/WAV payloads are kept as
+(H.264/HEVC/VP8/VP9/AV1, Opus/AAC/MP3/Vorbis/FLAC) and keeps the audio
+and video data unchanged. Efficient codecs are recognised as such; PCM/WAV payloads are kept as
 uploaded and can be converted by the capture settings.
 
 Capture settings use efficient codecs explicitly:
@@ -41,6 +44,28 @@ Capture settings use efficient codecs explicitly:
   third of the previous 128 kbps stereo payload);
 - video notes: 720p30 captured through the platform hardware encoder;
 - calls: Opus at 48 kHz mono with in-band FEC, see below.
+
+### Private metadata
+
+GPS position, camera, author, dates and embedded thumbnails are removed from every
+photo and video before it is stored, also when the media itself is not re-encoded:
+
+- JPEG: EXIF, XMP, IPTC, comments and anything after the picture (motion photo
+  clips). The rotation and the colour profile stay.
+- PNG and WebP: EXIF, XMP and text blocks.
+- HEIC and AVIF: the EXIF and XMP items.
+- MP4, MOV and 3GP: `udta`, `meta` and XMP blocks, and the timed metadata tracks
+  where action cameras record the position. Audio files keep title, artist and
+  cover, and lose the position.
+
+ISO-BMFF files are blanked in place, so the media data does not move. GIF, WebM,
+Matroska, subtitle tracks and documents such as PDF are not changed.
+
+### Slow connections
+
+An upload has 30 seconds plus the time to move the file at 64 KiB/s (60 seconds plus
+the same time in the app), instead of a fixed limit. Downloads of media use the
+same rule for the largest file and stop when a server sends nothing for 20 seconds.
 
 ## Previews and bandwidth
 
