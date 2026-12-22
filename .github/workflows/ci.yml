@@ -121,6 +121,10 @@ jobs:
         env:
           FEDI3_TEST_POSTGRES_URL: postgres://fedi3:test-only-ci-password@127.0.0.1:5432/audit_quota
         run: cargo test -p fedi3_relay postgres_media_quota_reservation_is_atomic --locked -- --ignored
+      - name: Verify note visibility and deletion on PostgreSQL
+        env:
+          FEDI3_TEST_POSTGRES_URL: postgres://fedi3:test-only-ci-password@127.0.0.1:5432/audit_quota
+        run: cargo test -p fedi3_relay postgres_note_visibility_matches_sqlite --locked -- --ignored
 
   flutter:
     name: Flutter (${{ matrix.job }})

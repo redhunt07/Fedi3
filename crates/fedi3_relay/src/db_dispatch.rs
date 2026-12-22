@@ -695,9 +695,14 @@ impl DbDispatch {
         let id = id.to_owned();
         self.run(move |db| db.get_media_item(&username, &id)).await
     }
-    pub(super) async fn upsert_relay_note(&self, note: &RelayNoteIndex) -> Result<()> {
+    pub(super) async fn upsert_relay_note(
+        &self,
+        note: &RelayNoteIndex,
+        from_author: bool,
+    ) -> Result<bool> {
         let note = note.clone();
-        self.run(move |db| db.upsert_relay_note(&note)).await
+        self.run(move |db| db.upsert_relay_note(&note, from_author))
+            .await
     }
     pub(super) async fn search_relay_notes(
         &self,

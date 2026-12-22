@@ -147,6 +147,13 @@ CREATE INDEX IF NOT EXISTS idx_relay_notes_created ON relay_notes(created_at_ms 
 CREATE INDEX IF NOT EXISTS idx_relay_notes_actor ON relay_notes(actor_id);
 CREATE INDEX IF NOT EXISTS idx_relay_notes_published ON relay_notes(published_ms DESC);
 
+CREATE TABLE IF NOT EXISTS relay_note_tombstones (
+  note_id TEXT PRIMARY KEY,
+  deleted_at_ms BIGINT NOT NULL,
+  signed BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_relay_note_tombstones_deleted ON relay_note_tombstones(deleted_at_ms DESC);
+
 CREATE TABLE IF NOT EXISTS relay_note_tags (
   note_id TEXT NOT NULL,
   tag TEXT NOT NULL,

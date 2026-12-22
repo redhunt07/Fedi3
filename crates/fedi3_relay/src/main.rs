@@ -59,6 +59,7 @@ mod db_dispatch;
 mod device_sync;
 mod landing;
 mod media_store;
+mod note_visibility;
 mod operations;
 mod receipt_db;
 mod receipts;
@@ -387,6 +388,7 @@ struct TunnelRequest {
 enum MeiliItem {
     User(MeiliUserDoc),
     Note(MeiliNoteDoc),
+    DeleteNotes(Vec<String>),
 }
 
 struct MeiliIndexer {
@@ -420,6 +422,14 @@ impl MeiliIndexer {
                                     notes.clear();
                                 }
                             }
+                            MeiliItem::DeleteNotes(ids) => {
+                                // Keep the order: a pending write must not follow the deletion.
+                                let _ = search.upsert_notes(&notes).await;
+                                notes.clear();
+                                if let Err(e) = search.delete_notes(&ids).await {
+                                    warn!("{e:#}");
+                                }
+                            }
                         }
                     }
                     _ = ticker.tick() => {
@@ -444,6 +454,10 @@ impl MeiliIndexer {
 
     fn enqueue_note(&self, doc: MeiliNoteDoc) {
         let _ = self.tx.try_send(MeiliItem::Note(doc));
+    }
+
+    fn delete_notes(&self, ids: Vec<String>) {
+        let _ = self.tx.try_send(MeiliItem::DeleteNotes(ids));
     }
 }
 
@@ -474,6 +488,10 @@ impl SearchCache {
         } else {
             None
         }
+    }
+
+    async fn clear_notes(&self) {
+        self.notes.write().await.clear();
     }
 
     async fn set_users(&self, key: String, value: serde_json::Value) {
@@ -937,6 +955,39 @@ impl MeiliSearch {
         Ok(())
     }
 
+    async fn delete_notes(&self, ids: &[String]) -> Result<()> {
+        let resp = self
+            .req(
+                reqwest::Method::POST,
+                &format!("/indexes/{}/documents/delete-batch", self.notes_index),
+            )
+            .json(ids)
+            .send()
+            .await?;
+        anyhow::ensure!(
+            resp.status().is_success(),
+            "meili delete notes failed: {}",
+            resp.status()
+        );
+        Ok(())
+    }
+
+    async fn delete_all_notes(&self) -> Result<()> {
+        let resp = self
+            .req(
+                reqwest::Method::DELETE,
+                &format!("/indexes/{}/documents", self.notes_index),
+            )
+            .send()
+            .await?;
+        anyhow::ensure!(
+            resp.status().is_success(),
+            "meili delete all notes failed: {}",
+            resp.status()
+        );
+        Ok(())
+    }
+
     async fn upsert_users(&self, docs: &[MeiliUserDoc]) -> Result<()> {
         if docs.is_empty() {
             return Ok(());
@@ -1382,6 +1433,12 @@ async fn main() {
     }
 
     tokio::spawn(operations::retry_push_worker(state.clone()));
+    let purge_state = state.clone();
+    tokio::spawn(async move {
+        if let Err(e) = note_visibility::purge_private_notes(&purge_state).await {
+            error!("private note cleanup failed, it runs again at the next start: {e:#}");
+        }
+    });
     let cleanup_state = state.clone();
     let spool_ttl_secs = cleanup_state.cfg.spool_ttl_secs;
     let webrtc_ttl_secs = cleanup_state.cfg.webrtc_signal_ttl_secs;
@@ -1442,6 +1499,10 @@ async fn main() {
                     db.cleanup_relay_notes(cleanup_state.cfg.relay_notes_ttl_secs)
                         .await,
                 ),
+                ("relay_note_tombstones", {
+                    let ttl = cleanup_state.cfg.relay_notes_ttl_secs;
+                    db.run(move |db| db.cleanup_note_tombstones(ttl)).await
+                }),
                 (
                     "peer_registry",
                     db.cleanup_peer_registry(cleanup_state.cfg.peer_registry_ttl_secs)
@@ -4663,6 +4724,8 @@ async fn forward_to_peer(
         return None;
     }
     let mut url = format!("{}{}", relay_url.trim_end_matches('/'), path);
+    // Callers pass the query with its leading `?`, as the tunnel expects it.
+    let query = query.trim_start_matches('?');
     if !query.is_empty() {
         url.push('?');
         url.push_str(query);
@@ -4839,9 +4902,10 @@ async fn forward_to_user_inner(
                     let body = if kind == "outbox" {
                         let base = user_base_url(&state.cfg, &user);
                         let actor_url = format!("{}/users/{user}", base.trim_end_matches('/'));
-                        filter_expired_outbox(
+                        let visible = filter_expired_outbox(
                             normalize_outbox_actors(&json, &actor_url).unwrap_or(json),
-                        )
+                        );
+                        note_visibility::without_deleted_items(&state, visible).await
                     } else {
                         json
                     };
@@ -5074,15 +5138,28 @@ async fn forward_to_user_inner(
                         };
                         state.meili_index_user(doc);
                     }
-                } else if let Some(kind) = collection_kind_from_path(&user, path) {
-                    let _ = db.upsert_collection_cache(&user, kind, &actor_json).await;
+                } else if let Some(kind) = collection_kind_from_path(&user, path).filter(|_| {
+                    !note_visibility::request_is_authenticated(&headers)
+                        && !query.contains("cursor=")
+                }) {
+                    // A signed answer can hold followers-only posts, while this copy is
+                    // served to anyone when the user is offline. Later pages would replace
+                    // the newest posts with older ones.
+                    let copy = if kind == "outbox" {
+                        note_visibility::public_outbox(&actor_json)
+                    } else {
+                        Some(actor_json)
+                    };
+                    if let Some(copy) = copy {
+                        let _ = db.upsert_collection_cache(&user, kind, &copy).await;
+                    }
                     if kind == "outbox" {
-                        if let Ok(v) = serde_json::from_str::<serde_json::Value>(&actor_json) {
-                            for note in extract_notes_from_value(&v) {
-                                if let Some(idx) = note_to_index(&note) {
-                                    let _ = db.upsert_relay_note(&idx).await;
-                                }
-                            }
+                        if let Ok(page) = serde_json::from_slice(
+                            &B64.decode(resp.body_b64.as_bytes()).unwrap_or_default(),
+                        ) {
+                            note_visibility::OutboxScan::default()
+                                .index_page(&state, &user, &page)
+                                .await;
                         }
                     }
                 }
@@ -5344,6 +5421,17 @@ async fn shared_inbox(
             .into_response();
     }
 
+    // Before the recipient checks: most servers address a deletion only to the public
+    // collection, which names no local user.
+    let is_delete = match note_visibility::apply_signed_delete(&state, &verified_actor, &body).await
+    {
+        Ok(is_delete) => is_delete,
+        Err(e) => {
+            error!("relay note deletion failed: {e:#}");
+            return (StatusCode::SERVICE_UNAVAILABLE, "deletion not applied").into_response();
+        }
+    };
+
     let users = match extract_users_from_activity(&body) {
         Ok(v) => v,
         Err(e) => return (StatusCode::BAD_REQUEST, format!("bad json: {e}")).into_response(),
@@ -5359,6 +5447,9 @@ async fn shared_inbox(
         }
         local
     };
+    if users.is_empty() && is_delete {
+        return (StatusCode::ACCEPTED, "accepted").into_response();
+    }
     if users.is_empty() {
         return (StatusCode::BAD_REQUEST, "no local recipients").into_response();
     }
@@ -5406,9 +5497,7 @@ async fn shared_inbox(
     let mut delivered = 0u32;
     let mut spooled = 0u32;
     let mut duplicate = 0u32;
-    if let Err(e) = index_activity_bytes_for_search(&state, &body).await {
-        error!("relay search index failed: {e}");
-    }
+    note_visibility::index_signed_activity(&state, &verified_actor, &body).await;
 
     for user in &users {
         // Dedupe per (activity_id, recipient): sender retries must not deliver
@@ -5493,37 +5582,6 @@ fn extract_activity_id(body: &Bytes) -> Option<String> {
         .filter(|s| !s.is_empty())
 }
 
-async fn index_activity_bytes_for_search(state: &AppState, body: &Bytes) -> Result<()> {
-    let v: serde_json::Value = match serde_json::from_slice(body) {
-        Ok(v) => v,
-        Err(_) => return Ok(()),
-    };
-    let notes = extract_notes_from_value(&v);
-    if notes.is_empty() {
-        return Ok(());
-    }
-    let mut meili_docs = Vec::new();
-    let db = state.db.clone();
-    for note in notes {
-        if let Some(idx) = note_to_index(&note) {
-            let _ = db.upsert_relay_note(&idx).await;
-            meili_docs.push(MeiliNoteDoc {
-                id: meili_doc_id(&idx.note_id),
-                note_json: idx.note_json.clone(),
-                content_text: idx.content_text.clone(),
-                content_html: idx.content_html.clone(),
-                tags: idx.tags.clone(),
-                created_at_ms: idx.created_at_ms,
-            });
-        }
-    }
-    drop(db);
-    for doc in meili_docs {
-        state.meili_index_note(doc);
-    }
-    Ok(())
-}
-
 async fn run_outbox_index_once(state: &AppState) -> Result<()> {
     let mut offset = 0u32;
     let batch = 200u32;
@@ -5555,38 +5613,28 @@ async fn run_outbox_index_once(state: &AppState) -> Result<()> {
 }
 
 async fn index_outbox_for_user(state: &AppState, user: &str) -> Result<()> {
+    // Offline users are answered from the cached page, which says nothing about
+    // the notes that are missing from it.
+    let was_online = state.tunnels.read().await.contains_key(user);
+    let mut scan = note_visibility::OutboxScan::default();
     let mut next_url: Option<String> = Some(outbox_first_page_url(state, user));
     let mut pages = 0u32;
+    let mut failed = false;
     while let Some(url) = next_url.take() {
         if pages >= state.cfg.outbox_index_pages.max(1) {
+            next_url = Some(url);
             break;
         }
         pages += 1;
         let Some(value) = fetch_json_url(state, &url).await else {
+            failed = true;
             break;
         };
-        let mut meili_docs = Vec::new();
-        for note in extract_notes_from_value(&value) {
-            if let Some(idx) = note_to_index(&note) {
-                let db = state.db.clone();
-                let _ = db.upsert_relay_note(&idx).await;
-                meili_docs.push(MeiliNoteDoc {
-                    id: meili_doc_id(&idx.note_id),
-                    note_json: idx.note_json.clone(),
-                    content_text: idx.content_text.clone(),
-                    content_html: idx.content_html.clone(),
-                    tags: idx.tags.clone(),
-                    created_at_ms: idx.created_at_ms,
-                });
-            }
-        }
-        for doc in meili_docs {
-            state.meili_index_note(doc);
-        }
+        scan.index_page(state, user, &value).await;
         next_url = next_url_from_collection(state, user, &value);
-        if next_url.is_none() {
-            break;
-        }
+    }
+    if was_online && !failed && state.tunnels.read().await.contains_key(user) {
+        scan.remove_missing(state, user, next_url.is_none()).await?;
     }
     let db = state.db.clone();
     let _ = db.upsert_outbox_index_state(user, true).await;
@@ -7394,6 +7442,9 @@ struct RelaySyncNoteItem {
 struct RelaySyncNotesResponse {
     items: Vec<RelaySyncNoteItem>,
     next: Option<String>,
+    /// Notes removed since `since`. Older relays do not send it.
+    #[serde(default)]
+    deleted: Vec<String>,
 }
 
 async fn relay_search_notes(
@@ -7467,12 +7518,18 @@ async fn relay_search_notes(
             Err(e) => return (StatusCode::BAD_GATEWAY, format!("db error: {e}")).into_response(),
         }
     };
-    let items: Vec<serde_json::Value> = page
+    let mut items: Vec<serde_json::Value> = page
         .items
         .into_iter()
         .filter_map(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
-        .filter(|note| !relay_story_expired(note))
+        .filter(|note| !relay_story_expired(note) && note_visibility::is_public(note))
         .collect();
+    let deleted = note_visibility::tombstoned(
+        &state,
+        items.iter().filter_map(note_visibility::note_id).collect(),
+    )
+    .await;
+    items.retain(|note| note_visibility::note_id(note).is_none_or(|id| !deleted.contains(&id)));
     let total = match state.cfg.search_total_mode {
         SearchTotalMode::Exact => page.total,
         SearchTotalMode::Approx => items.len() as u64,
@@ -7518,15 +7575,26 @@ async fn relay_sync_notes(
         .filter_map(|(note_json, created_at_ms)| {
             serde_json::from_str::<serde_json::Value>(&note_json)
                 .ok()
+                .filter(note_visibility::is_public)
                 .map(|note| RelaySyncNoteItem {
                     note,
                     created_at_ms,
                 })
         })
         .collect::<Vec<_>>();
+    // Once per sync: the following pages carry a cursor.
+    let deleted = if q.cursor.is_none() {
+        match db.run(move |db| db.relay_note_tombstones(q.since)).await {
+            Ok(v) => v,
+            Err(e) => return (StatusCode::BAD_GATEWAY, format!("db error: {e}")).into_response(),
+        }
+    } else {
+        Vec::new()
+    };
     axum::Json(RelaySyncNotesResponse {
         items,
         next: page.next,
+        deleted,
     })
     .into_response()
 }
@@ -9043,6 +9111,8 @@ async fn sync_relay_notes(state: &AppState, relay_url: &str) -> Result<()> {
                 break;
             }
         };
+        // First the deletions: a note in the same answer was published again.
+        note_visibility::apply_peer_deletions(state, relay_url, data.deleted).await;
         if data.items.is_empty() {
             break;
         }
@@ -9052,7 +9122,8 @@ async fn sync_relay_notes(state: &AppState, relay_url: &str) -> Result<()> {
                 max_seen = item.created_at_ms;
             }
             if let Some(indexed) = note_to_index(&item.note) {
-                let _ = db.upsert_relay_note(&indexed).await;
+                let from_home = note_visibility::relay_hosts_note(relay_url, &indexed.note_id);
+                let _ = db.upsert_relay_note(&indexed, from_home).await;
             }
         }
         drop(db);
@@ -9105,7 +9176,7 @@ fn extract_notes_from_value(value: &serde_json::Value) -> Vec<serde_json::Value>
                 out.push(value.clone());
                 return out;
             }
-            if ty == "Create" || ty == "Announce" {
+            if ty == "Create" || ty == "Update" || ty == "Announce" {
                 if let Some(obj) = map.get("object") {
                     if let serde_json::Value::Object(obj_map) = obj {
                         let inner = if obj_map.get("type").and_then(|t| t.as_str()) == Some("Note")
@@ -9116,7 +9187,12 @@ fn extract_notes_from_value(value: &serde_json::Value) -> Vec<serde_json::Value>
                         };
                         if let Some(note) = inner {
                             if note.get("type").and_then(|t| t.as_str()) == Some("Note") {
-                                out.push(note.clone());
+                                // A boost's audience says nothing about the boosted note.
+                                out.push(if ty == "Announce" {
+                                    note.clone()
+                                } else {
+                                    note_visibility::with_activity_audience(note, map)
+                                });
                                 return out;
                             }
                         }
@@ -9178,13 +9254,14 @@ fn filter_expired_outbox(json: String) -> String {
         return json;
     };
     filter_expired_stories(&mut value);
+    note_visibility::retain_public_items(&mut value);
     value.to_string()
 }
 
 #[test]
 fn visual_relay_preserves_live_metadata_and_filters_expired_cached_outbox() {
     let story = serde_json::json!({"id":"https://example.test/story","type":"Note",
-        "fedi3MediaKind":"story","expiresAt":"2999-01-01T00:00:00Z","attachment":[{"mediaType":"image/jpeg","url":"https://example.test/p.jpg"}]});
+        "to":["https://www.w3.org/ns/activitystreams#Public"],"fedi3MediaKind":"story","expiresAt":"2999-01-01T00:00:00Z","attachment":[{"mediaType":"image/jpeg","url":"https://example.test/p.jpg"}]});
     let indexed = note_to_index(&story).unwrap();
     assert_eq!(
         serde_json::from_str::<serde_json::Value>(&indexed.note_json).unwrap(),
@@ -9202,8 +9279,16 @@ fn visual_relay_preserves_live_metadata_and_filters_expired_cached_outbox() {
     assert_eq!(filtered["next"], body["next"]);
 }
 
+fn published_ms(note: &serde_json::Value) -> Option<i64> {
+    note.get("published")
+        .and_then(|v| v.as_str())
+        .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
+        .map(|dt| dt.timestamp_millis())
+}
+
+/// Search and peer sync are public, so only public notes are indexed.
 fn note_to_index(note: &serde_json::Value) -> Option<RelayNoteIndex> {
-    if relay_story_expired(note) {
+    if relay_story_expired(note) || !note_visibility::is_public(note) {
         return None;
     }
     let id = note
@@ -9219,11 +9304,7 @@ fn note_to_index(note: &serde_json::Value) -> Option<RelayNoteIndex> {
         .get("attributedTo")
         .and_then(|v| v.as_str())
         .map(|s| s.trim().to_string());
-    let published_ms = note
-        .get("published")
-        .and_then(|v| v.as_str())
-        .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
-        .map(|dt| dt.timestamp_millis());
+    let published_ms = published_ms(note);
     let content_html = note
         .get("content")
         .or_else(|| note.get("name"))
@@ -10529,6 +10610,40 @@ mod tests {
         server.abort();
     }
 
+    #[tokio::test]
+    async fn peer_forward_keeps_the_query_intact() {
+        let (mut state, _dir) = test_state(test_cfg()).await;
+        state.cfg.allow_private_remote_fetch = true;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            let app = Router::new().route(
+                "/users/alice/outbox",
+                get(|RawQuery(query): RawQuery| async move { query.unwrap_or_default() }),
+            );
+            axum::serve(listener, app).await.unwrap();
+        });
+        state.db.upsert_remote_user("alice", &url).await.unwrap();
+        for (sent, expected) in [("?page=true&limit=5", "page=true&limit=5"), ("", "")] {
+            let response = forward_to_peer(
+                &state,
+                "alice",
+                &Method::GET,
+                "/users/alice/outbox",
+                sent,
+                &HeaderMap::new(),
+                &Bytes::new(),
+            )
+            .await
+            .unwrap();
+            let body = axum::body::to_bytes(response.into_body(), 1024)
+                .await
+                .unwrap();
+            assert_eq!(body, expected);
+        }
+        server.abort();
+    }
+
     #[test]
     fn uploaded_media_must_match_mime_and_svg_is_disabled() {
         assert!(!media_type_allowed("image/svg+xml"));
@@ -11813,7 +11928,7 @@ mod tests {
             created_at_ms: old,
             tags: Vec::new(),
         };
-        db.upsert_relay_note(&note).unwrap();
+        db.upsert_relay_note(&note, true).unwrap();
 
         assert_eq!(db.cleanup_admin_audit(1).unwrap(), 1);
         assert_eq!(db.cleanup_peer_registry(1).unwrap(), 1);
@@ -11848,7 +11963,7 @@ mod tests {
                 created_at_ms: now_ms(),
                 tags: Vec::new(),
             };
-            db.upsert_relay_note(&note).unwrap();
+            db.upsert_relay_note(&note, true).unwrap();
         }
         let page = db
             .search_relay_notes("100%", "", 10, None, None, SearchTotalMode::Exact)
