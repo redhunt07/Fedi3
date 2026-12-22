@@ -59,6 +59,29 @@ class NoteAttachment {
   /// Alt text (ActivityPub `name`).
   final String? description;
 
+  static final _fileName = RegExp(
+      r'^[^\n]{1,255}\.(jpe?g|png|gif|webp|avif|hei[cf]|bmp|svg|mp4|m4v|mov|'
+      r'webm|mkv|ogv|mp3|m4a|ogg|oga|opus|wav|aac|flac|pdf)$',
+      caseSensitive: false);
+
+  /// Text to show with the media. Some servers fill `name` with the file name
+  /// when the author wrote nothing: that is not a caption.
+  String? get caption {
+    final text = description?.trim() ?? '';
+    return text.isEmpty || _fileName.hasMatch(text) ? null : text;
+  }
+
+  /// ActivityPub attachment, for notes rebuilt from the parsed model.
+  Map<String, dynamic> toJson() => {
+        'type': 'Document',
+        'url': url,
+        'mediaType': mediaType,
+        if (description != null) 'name': description,
+        if (width != null) 'width': width,
+        if (height != null) 'height': height,
+        if (blurhash != null) 'blurhash': blurhash,
+      };
+
   /// Width / height when both are known and positive.
   double? get aspectRatio {
     final w = width, h = height;

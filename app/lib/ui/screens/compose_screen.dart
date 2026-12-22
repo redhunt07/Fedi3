@@ -23,6 +23,7 @@ import '../widgets/rich_composer.dart';
 import '../../state/emoji_recent_store.dart';
 import '../../state/direct_recipient_store.dart';
 import '../../utils/mfm_codec.dart';
+import '../widgets/media_caption_field.dart';
 import '../widgets/video_progress.dart';
 
 class ComposeScreen extends StatefulWidget {
@@ -386,43 +387,57 @@ class _ComposeScreenState extends State<ComposeScreen> {
                       const SizedBox(height: 8),
                       for (var i = 0; i < _media.length; i++)
                         Card(
-                          child: ListTile(
-                            title: Text(_media[i].name),
-                            subtitle: Text(
-                              _media[i].coreMediaId == null
-                                  ? context.l10n.composeNotUploaded
-                                  : context.l10n
-                                      .composeMediaId(_media[i].coreMediaId!),
+                          key: ObjectKey(_media[i]),
+                          child: Column(children: [
+                            ListTile(
+                              leading: MediaThumb(
+                                  bytes: _media[i].bytes, name: _media[i].name),
+                              title: Text(_media[i].name),
+                              subtitle: Text(
+                                _media[i].coreMediaId == null
+                                    ? context.l10n.composeNotUploaded
+                                    : context.l10n
+                                        .composeMediaId(_media[i].coreMediaId!),
+                              ),
+                              trailing: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  IconButton(
+                                    tooltip: 'Move up',
+                                    onPressed: _posting || i == 0
+                                        ? null
+                                        : () => setState(
+                                            () => _swapMedia(i, i - 1)),
+                                    icon: const Icon(Icons.keyboard_arrow_up),
+                                  ),
+                                  IconButton(
+                                    tooltip: 'Move down',
+                                    onPressed:
+                                        _posting || i == _media.length - 1
+                                            ? null
+                                            : () => setState(
+                                                () => _swapMedia(i, i + 1)),
+                                    icon: const Icon(Icons.keyboard_arrow_down),
+                                  ),
+                                  IconButton(
+                                    icon: const Icon(Icons.close),
+                                    onPressed: _posting
+                                        ? null
+                                        : () =>
+                                            setState(() => _media.removeAt(i)),
+                                  ),
+                                ],
+                              ),
                             ),
-                            trailing: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                IconButton(
-                                  tooltip: 'Move up',
-                                  onPressed: _posting || i == 0
-                                      ? null
-                                      : () =>
-                                          setState(() => _swapMedia(i, i - 1)),
-                                  icon: const Icon(Icons.keyboard_arrow_up),
-                                ),
-                                IconButton(
-                                  tooltip: 'Move down',
-                                  onPressed: _posting || i == _media.length - 1
-                                      ? null
-                                      : () =>
-                                          setState(() => _swapMedia(i, i + 1)),
-                                  icon: const Icon(Icons.keyboard_arrow_down),
-                                ),
-                                IconButton(
-                                  icon: const Icon(Icons.close),
-                                  onPressed: _posting
-                                      ? null
-                                      : () =>
-                                          setState(() => _media.removeAt(i)),
-                                ),
-                              ],
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                              child: MediaCaptionField(
+                                initialValue: _media[i].caption,
+                                enabled: !_posting,
+                                onChanged: (v) => _media[i].caption = v,
+                              ),
                             ),
-                          ),
+                          ]),
                         ),
                     ],
                   ],
@@ -599,9 +614,11 @@ class _ComposeScreenState extends State<ComposeScreen> {
     });
     try {
       final mediaIds = <String>[];
+      final captions = <String>[];
       for (final m in _media) {
         if (m.coreMediaId != null) {
           mediaIds.add(m.coreMediaId!);
+          captions.add(m.caption);
           continue;
         }
         final resp = await MediaUploadService.upload(api,
@@ -610,6 +627,7 @@ class _ComposeScreenState extends State<ComposeScreen> {
         if (id != null && id.isNotEmpty) {
           m.coreMediaId = id;
           mediaIds.add(id);
+          captions.add(m.caption);
         }
       }
       // D4/H-62: the outbox content is text/html, so plain text must be
@@ -619,6 +637,7 @@ class _ComposeScreenState extends State<ComposeScreen> {
         content: content,
         public: _visibility == 'public',
         mediaIds: mediaIds,
+        mediaCaptions: captions,
         summary: _cwEnabled ? _cw.text : null,
         sensitive: _sensitive,
         visibility: _visibility,
@@ -711,6 +730,7 @@ class _PickedMedia {
   final String name;
   final Uint8List bytes;
   String? coreMediaId;
+  String caption = '';
 }
 
 class _SubmitComposeIntent extends Intent {

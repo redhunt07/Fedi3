@@ -1060,12 +1060,7 @@ class _NoteCardState extends State<NoteCard> {
       return raw;
     }
     if (note.attachments.isEmpty) return null;
-    return note.attachments
-        .map((a) => {
-              'url': a.url,
-              'mediaType': a.mediaType,
-            })
-        .toList();
+    return note.attachments.map((a) => a.toJson()).toList();
   }
 
   Future<_NoteAudience?> _resolveAudience(CoreApi api, Note note) async {
@@ -1350,12 +1345,7 @@ class _NoteCardState extends State<NoteCard> {
         'published': note.published,
         if (note.inReplyTo.isNotEmpty) 'inReplyTo': note.inReplyTo,
         'attachment': [
-          for (final a in note.attachments)
-            {
-              'type': 'Document',
-              'url': a.url,
-              'mediaType': a.mediaType,
-            }
+          for (final a in note.attachments) a.toJson(),
         ],
         'tag': [
           for (final tag in note.hashtags) {'type': 'Hashtag', 'name': '#$tag'}
@@ -2048,7 +2038,8 @@ class _AttachmentsGrid extends StatelessWidget {
 
     if (count == 1) {
       final a = display.first;
-      return InlineMediaTile(
+      final caption = a.caption;
+      final tile = InlineMediaTile(
         url: resolveUrl(a.url),
         mediaType: a.mediaType,
         aspectRatio: a.aspectRatio,
@@ -2060,6 +2051,29 @@ class _AttachmentsGrid extends StatelessWidget {
         autoplay: autoplay,
         muted: muted,
         poster: true,
+      );
+      if (caption == null) return tile;
+      final theme = Theme.of(context);
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          tile,
+          // The viewer shows the whole text of long captions.
+          InkWell(
+            borderRadius: BorderRadius.circular(8),
+            onTap: () => onOpen(attachments.indexOf(a)),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(4, 6, 4, 2),
+              child: Text(
+                caption,
+                maxLines: 4,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.bodySmall
+                    ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+              ),
+            ),
+          ),
+        ],
       );
     }
 
@@ -2079,6 +2093,11 @@ class _AttachmentsGrid extends StatelessWidget {
                 mediaType: display[i].mediaType,
                 blurhash: display[i].blurhash,
                 description: display[i].description,
+                // The last tile may carry the "+N" of the hidden media.
+                caption:
+                    i == display.length - 1 && items.length > display.length
+                        ? null
+                        : display[i].caption,
                 cacheWidth: (350 * dpr).round(),
                 borderRadius: 12,
                 onOpen: () => onOpen(attachments.indexOf(display[i])),

@@ -137,11 +137,12 @@ La configurazione viene salvata in modo atomico nella directory dati dell'app, c
 - Le azioni (like, boost, risposta, elimina) sono disponibili dal menu della nota.
 - La fonte Federata raccoglie i post pubblici degli account seguiti, comprese le richieste di follow in attesa; la fonte Seguiti li mostra solo dopo l'accettazione.
 - Le pagine profilo tengono i post dell'account e uniscono i post pubblici già nella cache del core locale, ignorando le attività di un'altra identità.
-- I media si aprono nel viewer integrato: swipe per navigare, tap per il toggle audio.
+- I media si aprono nel viewer integrato: swipe per navigare, tap per il toggle audio. La didascalia compare per intero sotto il media.
 
 ## Pubblicare
 
 - Il composer accetta testo, media e visibilità (pubblico, non in elenco, follower, diretto).
+- Ogni media allegato può avere una didascalia fino a 1500 caratteri. Viene pubblicata come `name` ActivityPub dell'allegato, quindi le altre piattaforme la ricevono come descrizione del media (testo alternativo su Mastodon). Le descrizioni ricevute compaiono come didascalie, tranne quelle che ripetono solo il nome del file.
 - Il testo viene sempre convertito in HTML con escaping: i caratteri `<`, `>`, `&`, `"` e `'` non rompono il rendering né aprono injection.
 - La sintassi MFM (`**grassetto**`, `:emoji:`) è supportata.
 - Le note dirette non compaiono nella outbox pubblica.
