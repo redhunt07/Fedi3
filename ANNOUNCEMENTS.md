@@ -4,6 +4,10 @@ Official updates from the maintainers. This page is read directly from the Git
 repository and the client checks it periodically. The Italian counterpart is
 [ANNOUNCEMENTS.it.md](ANNOUNCEMENTS.it.md).
 
+## 2026-12-22 — Fedi3 0.12.12
+
+Fedi3 0.12.12 is available for Linux, Windows and Android. The GPS position and other private metadata are now removed from every photo and video you send; before, some files kept them. Videos are converted before they are sent, so they use less data and play everywhere, photos are lighter, and Android sends HEIC photos as JPEG. Uploads no longer stop after 15 seconds on slow connections. Files already published are not changed: delete and publish again a photo that shows a place you want to keep private. Accounts stay the same; relay operators update the relay first. APKs retain the existing channel’s debug certificate. [Release and downloads](https://github.com/redhunt07/Fedi3/releases/tag/v0.12.12) · [Notes and limitations](docs/releases/v0.12.12.md).
+
 ## 2026-12-22 — Fedi3 0.12.11
 
 Fedi3 0.12.11 is available for Linux, Windows and Android. Invite friends with a link or a QR code; a new account only needs a username and starts with people to follow. Photos, videos, voice notes and files sent in chat are now end-to-end encrypted, the app warns when a contact's security key changes, and a PIN or fingerprint can lock the app. Watched stories stay watched on all your devices, and posts show the platform and server of their author. Contacts need 0.12.11 to open new chat files. Accounts and profiles stay the same; relay operators update the relay first. APKs retain the existing channel’s debug certificate. [Release and downloads](https://github.com/redhunt07/Fedi3/releases/tag/v0.12.11) · [Notes and limitations](docs/releases/v0.12.11.md).

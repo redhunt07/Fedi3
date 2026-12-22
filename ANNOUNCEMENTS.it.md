@@ -4,6 +4,10 @@ Aggiornamenti ufficiali dai maintainer. Questa pagina è letta direttamente dal
 repository Git e il client la controlla periodicamente. La controparte inglese è
 [ANNOUNCEMENTS.md](ANNOUNCEMENTS.md).
 
+## 2026-12-22 — Fedi3 0.12.12
+
+Fedi3 0.12.12 è disponibile per Linux, Windows e Android. La posizione GPS e gli altri metadati privati sono ora tolti da ogni foto e video che invii; prima alcuni file li mantenevano. I video sono convertiti prima dell'invio, così consumano meno dati e si vedono ovunque, le foto sono più leggere e Android invia le HEIC come JPEG. Gli invii non si fermano più dopo 15 secondi sulle connessioni lente. I file già pubblicati non cambiano: elimina e ripubblica una foto che mostra un luogo che vuoi tenere privato. Gli account restano gli stessi; chi gestisce un relay lo aggiorna per primo. Gli APK mantengono il certificato debug del canale esistente. [Release e download](https://github.com/redhunt07/Fedi3/releases/tag/v0.12.12) · [Note e limiti](docs/releases/v0.12.12.md).
+
 ## 2026-12-22 — Fedi3 0.12.11
 
 Fedi3 0.12.11 è disponibile per Linux, Windows e Android. Inviti gli amici con un link o un codice QR; per un nuovo account basta un nome utente e si parte con persone da seguire. Foto, video, note vocali e file inviati in chat sono ora cifrati end-to-end, l'app avvisa se cambia la chiave di sicurezza di un contatto e si può bloccare con PIN o impronta. Le storie viste restano viste su tutti i dispositivi e i post mostrano piattaforma e server dell'autore. Per aprire i nuovi file della chat anche i contatti devono avere la 0.12.11. Account e profili restano gli stessi; chi gestisce un relay lo aggiorna per primo. Gli APK mantengono il certificato debug del canale esistente. [Release e download](https://github.com/redhunt07/Fedi3/releases/tag/v0.12.11) · [Note e limiti](docs/releases/v0.12.11.md).
