@@ -1961,6 +1961,29 @@ class CoreApi {
     );
   }
 
+  /// Stories and reels watched on any device of the account.
+  Future<List<String>> fetchStoriesSeen() async {
+    final resp = await _request(
+      method: 'GET',
+      uri: _internal('/_fedi3/stories/seen'),
+      headers: _jsonHeaders,
+      okStatus: const {200},
+    );
+    final items = _decodeMap(resp, 'stories seen')['items'];
+    return items is List ? items.whereType<String>().toList() : const [];
+  }
+
+  Future<void> markStoriesSeen(List<String> ids) async {
+    await _request(
+      method: 'POST',
+      uri: _internal('/_fedi3/stories/seen'),
+      headers: _jsonHeaders,
+      body: jsonEncode({'ids': ids}),
+      anySuccess: false,
+      okStatus: const {200},
+    );
+  }
+
   /// Calls running on the account's other devices, by title.
   Future<List<String>> fetchCallsOnOtherDevices() async {
     final resp = await _request(

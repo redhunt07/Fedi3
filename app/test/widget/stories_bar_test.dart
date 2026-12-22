@@ -5,9 +5,12 @@
 
 import 'dart:convert';
 
+import 'package:fedi3/core/core_api.dart';
 import 'package:fedi3/core/core_http.dart';
+import 'package:fedi3/state/story_seen_store.dart';
 import 'package:fedi3/ui/screens/story_viewer_screen.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 
 import '../support/fake_core.dart';
@@ -150,5 +153,81 @@ void main() {
     expect(find.bySemanticsLabel('Reel by rita'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a restart keeps what was watched and opens the new story',
+      (tester) async {
+    await setUpPumpEnv(tester);
+    StorySeenStore.clear();
+    addTearDown(StorySeenStore.clear);
+    final stored = <String>{
+      'https://other.test/users/ann/story/1',
+      'https://other.test/users/ann/story/2',
+    };
+    final client = FakeHttpClient();
+    client.handler = (request) {
+      if (request.url.path == '/_fedi3/stories/seen' &&
+          request.method == 'POST') {
+        final body = jsonDecode((request as http.Request).body) as Map;
+        stored.addAll((body['ids'] as List).cast<String>());
+        return FakeHttpResponse(body: '{"ok":true}');
+      }
+      return FakeHttpResponse(
+          body: jsonEncode(switch (request.url.path) {
+        '/_fedi3/stories/seen' => {'items': stored.toList()},
+        '/_fedi3/timeline/stories' => {
+            'items': [
+              visual('ann', 'story', const Duration(minutes: 1), id: '3'),
+              visual('ann', 'story', const Duration(hours: 1), id: '2'),
+              visual('ann', 'story', const Duration(hours: 2), id: '1'),
+            ]
+          },
+        _ => {'items': []},
+      }));
+    };
+    CoreHttp.useTestClient(client);
+    addTearDown(CoreHttp.reset);
+    final app =
+        buildTestAppState(config: buildTestConfig(), core: FakeCoreRuntime());
+    await app.startCore();
+    await pumpScreen(tester, Scaffold(body: StoriesBar(appState: app)));
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    await tester.tap(find.text('ann'));
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    // Only the new one was opened, and the core knows it was watched.
+    final sent = [
+      for (final r in client.requestsFor('POST', '/_fedi3/stories/seen'))
+        ...(jsonDecode((r as http.Request).body)['ids'] as List)
+    ];
+    expect(sent, ['https://other.test/users/ann/story/3']);
+    expect(stored, hasLength(3));
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  test('what the core could not store is stored later, per account', () async {
+    StorySeenStore.clear();
+    addTearDown(StorySeenStore.clear);
+    final client = FakeHttpClient()
+      ..json('GET', '/_fedi3/stories/seen', {
+        'items': ['other-device']
+      })
+      ..json('POST', '/_fedi3/stories/seen', {}, statusCode: 503);
+    CoreHttp.useTestClient(client);
+    addTearDown(CoreHttp.reset);
+    final api = CoreApi(config: buildTestConfig());
+    await StorySeenStore.add('here', api: api);
+    client.json('POST', '/_fedi3/stories/seen', {'ok': true});
+    await StorySeenStore.load(api);
+    expect(jsonDecode(client.lastBody), {
+      'ids': ['here']
+    });
+    expect(StorySeenStore.contains('other-device'), isTrue);
+
+    StorySeenStore.clear();
+    expect(StorySeenStore.contains('here'), isFalse);
   });
 }

@@ -18,6 +18,7 @@ import '../services/app_activity.dart';
 import '../services/telemetry_service.dart';
 import 'config_store.dart';
 import 'moderation_store.dart';
+import 'story_seen_store.dart';
 import 'peer_presence_store.dart';
 import 'prefs_store.dart';
 
@@ -283,6 +284,7 @@ class AppState extends ChangeNotifier {
   Future<void> clearConfig() async {
     _config = null;
     ModerationStore.instance.clear();
+    StorySeenStore.clear();
     ConfigStore.clear();
     PeerPresenceStore.instance.stop();
     notifyListeners();

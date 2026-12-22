@@ -1009,6 +1009,7 @@ fn run_core(
         let state = ApState {
             conference,
             devices: Arc::default(),
+            stories_seen: Arc::default(),
             live,
             max_body_bytes,
             cfg: {
@@ -1222,6 +1223,10 @@ fn run_core(
         }
 
         shutdown_handles.push(crate::device_activity::start_worker(
+            state.clone(),
+            shutdown_rx.clone(),
+        ));
+        shutdown_handles.push(crate::story_seen::start_worker(
             state.clone(),
             shutdown_rx.clone(),
         ));

@@ -385,6 +385,9 @@ pub async fn store_incoming_payload(
     if payload.op == crate::device_activity::OP {
         return crate::device_activity::handle_inbound(state, env, payload);
     }
+    if payload.op == crate::story_seen::OP {
+        return crate::story_seen::handle_inbound(state, env, payload);
+    }
     if payload.op == "call" {
         if let Some(action) = payload.action.as_deref() {
             if crate::live::LiveWire::is_live(action) {
@@ -1104,10 +1107,11 @@ fn schedule_hybrid_rescan(state: &ApState) -> Result<()> {
     state.social.set_local_meta(CHAT_SPOOL_AFTER_META, "0")
 }
 
-/// Live signals and device activity travel as chat envelopes but never become
+/// Live signals, device activity and watched stories travel as chat envelopes but never become
 /// part of a conversation.
 pub(crate) fn is_ephemeral(payload: &ChatPayload) -> bool {
     payload.op == crate::device_activity::OP
+        || payload.op == crate::story_seen::OP
         || (payload.op == "call"
             && payload
                 .action

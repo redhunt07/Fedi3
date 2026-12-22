@@ -3084,6 +3084,34 @@ paths:
           description: OK
         '400':
           description: Attività non valida
+  /_fedi3/stories/seen:
+    get:
+      security: [{internalToken: []}]
+      tags: [core]
+      summary: Storie e reel già visti su qualsiasi dispositivo dell'account
+      description: items elenca gli id delle note viste negli ultimi 30 giorni, dalla più recente.
+      responses:
+        '200':
+          description: OK
+    post:
+      security: [{internalToken: []}]
+      tags: [core]
+      summary: Segna storie e reel come visti
+      description: Il core conserva l'elenco e lo invia cifrato agli altri dispositivi dell'account. L'evento UI stories_seen avvisa quando arriva quello di un altro dispositivo.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ids]
+              properties:
+                ids: {type: array, maxItems: 200, items: {type: string}}
+      responses:
+        '200':
+          description: OK
+        '400':
+          description: Troppi id o JSON non valido
   /_fedi3/live/start:
     post:
       security: [{internalToken: []}]

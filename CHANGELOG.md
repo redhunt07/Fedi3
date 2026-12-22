@@ -5,6 +5,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+- Stories: what you have watched stays watched after closing the app and on your other devices, reels in the tray included. When someone adds a story, their ring lights up again and opens from the new one.
+
 ## [0.12.10] - 2026-12-22
 
 - Notifications: a like, reaction or boost shows the text of your post instead of its address, reactions show the emoji used, and a tap opens the post (tap the avatar for the profile). When the post has been deleted the notification says so.
