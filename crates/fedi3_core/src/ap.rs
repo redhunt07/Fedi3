@@ -4007,6 +4007,21 @@ fn timeline_values(state: &ApState, raw_items: Vec<Vec<u8>>) -> Vec<serde_json::
     out
 }
 
+/// Entries of the text timelines. Stories, reels and lives have their own
+/// feeds and stay out, also when somebody boosts them.
+fn post_values(state: &ApState, raw_items: Vec<Vec<u8>>) -> Vec<serde_json::Value> {
+    let mut items = timeline_values(state, raw_items);
+    items.retain(|activity| !is_visual_post(activity));
+    items
+}
+
+fn is_visual_post(activity: &serde_json::Value) -> bool {
+    activity
+        .pointer("/object/fedi3MediaKind")
+        .or_else(|| activity.pointer("/object/object/fedi3MediaKind"))
+        .is_some()
+}
+
 async fn global_timeline(state: &ApState, req: Request<Body>) -> Response<Body> {
     let (parts, _body) = req.into_parts();
     if let Err(resp) = require_internal(state, &parts.headers) {
@@ -4033,7 +4048,7 @@ async fn global_timeline(state: &ApState, req: Request<Body>) -> Response<Body> 
     let total = page.total;
     let next = page.next;
     let raw: Vec<Vec<u8>> = page.items.into_iter().map(|it| it.activity_json).collect();
-    let items = timeline_values(state, raw);
+    let items = post_values(state, raw);
     axum::Json(serde_json::json!({
       "total": total,
       "items": items,
@@ -4083,7 +4098,7 @@ async fn discover_timeline(state: &ApState, req: Request<Body>) -> Response<Body
         .collect();
     axum::Json(serde_json::json!({
         "total": page.total,
-        "items": timeline_values(state, raw),
+        "items": post_values(state, raw),
         "next": page.next,
     }))
     .into_response()
@@ -4401,7 +4416,7 @@ async fn timeline_federated(state: &ApState, req: Request<Body>) -> Response<Bod
     let total = page.total;
     let next = page.next;
     let raw: Vec<Vec<u8>> = page.items.into_iter().map(|it| it.activity_json).collect();
-    let items = timeline_values(state, raw);
+    let items = post_values(state, raw);
     axum::Json(serde_json::json!({
       "total": total,
       "items": items,
@@ -4436,7 +4451,7 @@ async fn timeline_home(state: &ApState, req: Request<Body>) -> Response<Body> {
     let total = page.total;
     let next = page.next;
     let raw: Vec<Vec<u8>> = page.items.into_iter().map(|it| it.activity_json).collect();
-    let items = timeline_values(state, raw);
+    let items = post_values(state, raw);
     axum::Json(serde_json::json!({
       "total": total,
       "items": items,
@@ -4471,7 +4486,7 @@ async fn timeline_unified(state: &ApState, req: Request<Body>) -> Response<Body>
     let total = page.total;
     let next = page.next;
     let raw: Vec<Vec<u8>> = page.items.into_iter().map(|it| it.activity_json).collect();
-    let items = timeline_values(state, raw);
+    let items = post_values(state, raw);
     axum::Json(serde_json::json!({
       "total": total,
       "items": items,

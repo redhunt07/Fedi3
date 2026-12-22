@@ -157,6 +157,22 @@ fn record_key(data: &BTreeMap<String, Value>, pk: &[String], salt: &str) -> Resu
         .concat(),
     ))
 }
+/// When a device last read an object. It belongs to that device: taken for an edit, it
+/// made two devices send each other the same posts for ever, because every arrival
+/// refreshed the screen and every refresh read the posts again.
+const ACCESS_TIME: &str = "last_access_ms";
+
+/// Gives a row the access time of the stored revision, so that only real edits differ.
+/// The field stays in the record because older versions write and compare it.
+fn ignore_access_time(data: &mut BTreeMap<String, Value>, stored: &str) -> Result<()> {
+    if data.contains_key(ACCESS_TIME) {
+        let mut stored: BTreeMap<String, Value> = serde_json::from_str(stored)?;
+        if let Some(value) = stored.remove(ACCESS_TIME) {
+            data.insert(ACCESS_TIME.into(), value);
+        }
+    }
+    Ok(())
+}
 fn own_sql(alias: &str) -> String {
     format!("EXISTS(SELECT 1 FROM local_meta m WHERE m.key='owned_actor:' || COALESCE(NULLIF({alias}.actor_id,''),CASE WHEN json_valid(CAST({alias}.object_json AS TEXT)) THEN json_extract(CAST({alias}.object_json AS TEXT),'$.attributedTo') END))")
 }
@@ -325,14 +341,13 @@ pub fn capture(db: &SocialDb) -> Result<()> {
             } else {
                 vec![data]
             };
-            for data in rows {
+            for mut data in rows {
                 let key = if table == "profile" {
                     sha256(format!("profile:{}", data.keys().next().unwrap()).as_bytes())
                 } else {
                     record_key(&data, &pk, &salt)?
                 };
                 found.insert((table.to_string(), key.clone()));
-                let raw = serde_json::to_string(&data)?;
                 let old: Option<(String, bool)> = tx
                     .query_row(
                         "SELECT data,deleted FROM account_replica WHERE kind=?1 AND key=?2",
@@ -340,6 +355,10 @@ pub fn capture(db: &SocialDb) -> Result<()> {
                         |r| Ok((r.get(0)?, r.get(1)?)),
                     )
                     .optional()?;
+                if let Some((stored, _)) = &old {
+                    ignore_access_time(&mut data, stored)?;
+                }
+                let raw = serde_json::to_string(&data)?;
                 if old
                     .as_ref()
                     .is_some_and(|(s, deleted)| s == &raw && !*deleted)
@@ -524,7 +543,10 @@ pub fn apply(db: &SocialDb, record: &Record) -> Result<bool> {
     // Capture a local write racing this download in the same transaction.
     // Without this check a row committed after capture() could be overwritten
     // before its local revision was recorded.
-    let actual = actual_row(&tx, record)?;
+    let mut actual = actual_row(&tx, record)?;
+    if let (Some(actual), Some((_, _, stored, _))) = (&mut actual, &old) {
+        ignore_access_time(actual, stored)?;
+    }
     let raw_actual = actual.as_ref().map(serde_json::to_string).transpose()?;
     let local_changed = match &old {
         Some((_, _, raw, deleted)) => {
@@ -570,6 +592,15 @@ pub fn apply(db: &SocialDb, record: &Record) -> Result<bool> {
         tx.commit()?;
         return Ok(false);
     }
+    // A device that was not updated still sends its reads: nothing to show for them.
+    let changed = match &old {
+        Some((_, _, stored, deleted)) if record.kind == "objects" => {
+            let mut data = record.data.clone();
+            ignore_access_time(&mut data, stored)?;
+            *deleted != record.deleted || serde_json::to_string(&data)? != *stored
+        }
+        _ => true,
+    };
     if record.kind == "profile" {
         ensure!(!record.deleted && record.data.len() == 1, "invalid profile");
         let field = record.data.keys().next().unwrap();
@@ -641,7 +672,7 @@ pub fn apply(db: &SocialDb, record: &Record) -> Result<bool> {
                 .collect::<Result<Vec<_>>>()?;
             let updates = keys
                 .iter()
-                .filter(|k| !pk.contains(k))
+                .filter(|k| !pk.contains(k) && *k != ACCESS_TIME)
                 .map(|k| format!("\"{k}\"=excluded.\"{k}\""))
                 .collect::<Vec<_>>();
             tx.execute(
@@ -674,7 +705,7 @@ pub fn apply(db: &SocialDb, record: &Record) -> Result<bool> {
     }
     tx.execute("INSERT INTO account_replica VALUES(?1,?2,?3,?4,?5,?6,0) ON CONFLICT(kind,key) DO UPDATE SET clock=excluded.clock,device=excluded.device,deleted=excluded.deleted,data=excluded.data,dirty=0",params![record.kind,record.key,record.clock,record.device,record.deleted,serde_json::to_string(&record.data)?])?;
     tx.commit()?;
-    Ok(true)
+    Ok(changed)
 }
 fn encryption_key(pem: &str) -> [u8; 32] {
     use sha2::{Digest, Sha256};
@@ -1226,6 +1257,62 @@ mod tests {
         remote.clock = pending.clock + 100;
         assert!(!apply(&db, &remote).unwrap());
         assert!(records(&db, true, 0).unwrap()[0].deleted);
+    }
+    #[test]
+    fn reading_a_post_is_not_an_edit() {
+        let (_a, a) = db("reader-a");
+        let (_b, b) = db("reader-b");
+        let run = |db: &SocialDb, sql: &str| {
+            db.connect().unwrap().execute(sql, []).unwrap();
+        };
+        for db in [&a, &b] {
+            db.set_local_meta("owned_actor:https://me.example/users/alice", "1")
+                .unwrap();
+        }
+        run(&a, "INSERT INTO objects(object_id,created_at_ms,updated_at_ms,deleted,object_json,actor_id,size_bytes,last_access_ms) VALUES('https://me.example/1',1,1,0,'{}','https://me.example/users/alice',2,1)");
+        capture(&a).unwrap();
+        let first = records(&a, true, 0).unwrap().remove(0);
+        assert_eq!(first.kind, "objects");
+        assert!(apply(&b, &first).unwrap());
+        run(&a, "UPDATE account_replica SET dirty=0");
+
+        // Both devices read the post: nobody has anything to send.
+        run(&a, "UPDATE objects SET last_access_ms=50");
+        run(&b, "UPDATE objects SET last_access_ms=60");
+        for db in [&a, &b] {
+            capture(db).unwrap();
+            assert!(records(db, true, 0).unwrap().is_empty());
+        }
+
+        // A device that was not updated sends its read: stored, but nothing to show.
+        let mut read = first.clone();
+        read.clock = now() + 100;
+        read.device = "old-version".into();
+        read.data.insert(ACCESS_TIME.into(), 70.into());
+        assert!(!apply(&b, &read).unwrap());
+        capture(&b).unwrap();
+        assert!(records(&b, true, 0).unwrap().is_empty());
+
+        // An edit still travels, and leaves the reader's own access time alone.
+        run(
+            &a,
+            "UPDATE objects SET object_json='{\"content\":\"new\"}',updated_at_ms=2",
+        );
+        apply(&a, &read).unwrap();
+        capture(&a).unwrap();
+        let edit = records(&a, true, 0).unwrap().remove(0);
+        assert!(apply(&b, &edit).unwrap());
+        let (json, access): (String, i64) = b
+            .connect()
+            .unwrap()
+            .query_row(
+                "SELECT CAST(object_json AS TEXT),last_access_ms FROM objects",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert!(json.contains("new"));
+        assert_eq!(access, 60);
     }
     #[test]
     fn disjoint_edits_deletions_and_replays_converge_without_echo() {

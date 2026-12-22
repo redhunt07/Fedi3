@@ -59,6 +59,10 @@ class _ProfileScreenState extends State<ProfileScreen> with VisiblePolling {
   ActorProfile? _profile;
   String? _error;
   bool _loading = false;
+
+  /// The first load and the ones asked for with the button show a spinner.
+  bool _showLoading = false;
+  bool _pagesLoaded = false;
   List<Map<String, dynamic>> _outbox = const [];
   String? _outboxNext;
   bool _loadingMore = false;
@@ -87,12 +91,9 @@ class _ProfileScreenState extends State<ProfileScreen> with VisiblePolling {
             !AppActivity.foreground) {
           return;
         }
-        _accountDebounce?.cancel();
-        _accountDebounce = Timer(const Duration(milliseconds: 300), () {
-          if (mounted && !_loading) {
-            unawaited(_load(force: true));
-          }
-        });
+        _scheduleRefresh(_profile != null &&
+            _isSelf(_profile!) &&
+            (event.kind == 'account' || event.kind == 'outbox'));
       }, onError: (_) {});
     }
     ModerationStore.instance.addListener(_onModeration);
@@ -128,29 +129,59 @@ class _ProfileScreenState extends State<ProfileScreen> with VisiblePolling {
     } catch (_) {}
   }
 
-  Future<void> _load({bool force = false}) async {
-    setState(() {
-      _loading = true;
-      _error = null;
+  /// Every post that reaches the core sends an event, whoever wrote it. The
+  /// page follows its own changes at once, and the others once a minute.
+  void _scheduleRefresh(bool now) {
+    if (_accountDebounce?.isActive ?? false) {
+      if (!now) return;
+      _accountDebounce!.cancel();
+    }
+    final wait = _refreshEvery - DateTime.now().difference(_loadedAt);
+    _accountDebounce =
+        Timer(now || wait < _refreshDebounce ? _refreshDebounce : wait, () {
+      if (mounted && !_loading && AppActivity.foreground) {
+        unawaited(_load(refresh: true));
+      }
     });
+  }
+
+  static const _refreshDebounce = Duration(milliseconds: 300);
+  static const _refreshEvery = Duration(minutes: 1);
+  DateTime _loadedAt = DateTime.now();
+
+  /// A [refresh] works behind the page: no spinner, and what is shown stays
+  /// until the new content is complete.
+  Future<void> _load({bool refresh = false}) async {
+    _loadedAt = DateTime.now();
+    if (refresh) {
+      _loading = true;
+    } else {
+      setState(() {
+        _loading = _showLoading = true;
+        _pagesLoaded = false;
+        _error = null;
+      });
+    }
     try {
-      final p = force
+      final p = refresh
           ? await ActorRepository.instance.refreshActor(widget.actorUrl)
           : await ActorRepository.instance.getActor(widget.actorUrl);
       if (!mounted) return;
+      if (refresh && p == null) return;
       setState(() => _profile = p);
       unawaited(_refreshRelations());
       if (p != null) {
         final cached = await _cachedActorActivities(p.id);
         if (!mounted) return;
         // Show persisted content even when the remote server is unavailable.
-        setState(() => _outbox = cached);
+        if (!refresh || p.outbox.isEmpty) setState(() => _outbox = cached);
         if (p.outbox.isEmpty) return;
         final page = await ActorRepository.instance.fetchOutboxPage(p.outbox,
             limit: 20, config: widget.appState.config);
         if (!mounted) return;
-        final remote =
-            page.items.where((a) => _sameActor(_activityActor(a), p.id));
+        final remote = page.items
+            .where((a) => _sameActor(_activityActor(a), p.id))
+            .toList();
         final merged = <Map<String, dynamic>>[];
         final seen = <String>{};
         for (final a in [...remote, ...cached]) {
@@ -159,17 +190,26 @@ class _ProfileScreenState extends State<ProfileScreen> with VisiblePolling {
           if (id.isNotEmpty && !seen.add(id)) continue;
           merged.add(a);
         }
+        // Older pages already opened stay in place.
+        final paged = refresh && _pagesLoaded;
+        if (paged) {
+          final dates = remote.map(_published).toList()..sort();
+          merged.addAll(_outbox.where((a) =>
+              (dates.isEmpty || _published(a).compareTo(dates.first) < 0) &&
+              seen.add(_noteMap(a)?['id']?.toString() ?? '${a['id']}')));
+        }
         merged.sort((a, b) => _published(b).compareTo(_published(a)));
         setState(() {
           _outbox = merged;
-          _outboxNext = page.next;
+          if (!paged) _outboxNext = page.next;
         });
       }
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || refresh) return;
       setState(() => _error = e.toString());
     } finally {
-      if (mounted) setState(() => _loading = false);
+      _loading = false;
+      if (mounted && !refresh) setState(() => _showLoading = false);
     }
   }
 
@@ -235,7 +275,7 @@ class _ProfileScreenState extends State<ProfileScreen> with VisiblePolling {
         title: Text(_profile?.displayName ?? widget.actorUrl),
         actions: [
           IconButton(
-              onPressed: _loading ? null : _load,
+              onPressed: _showLoading ? null : _load,
               icon: const Icon(Icons.refresh)),
           if (_profile != null && !_isSelf(_profile!))
             PopupMenuButton<Object>(
@@ -358,9 +398,9 @@ class _ProfileScreenState extends State<ProfileScreen> with VisiblePolling {
                 ),
               ),
             ],
-            if (_profile == null && !_loading)
+            if (_profile == null && !_showLoading)
               Center(child: Text(context.l10n.listNoItems)),
-            if (_loading)
+            if (_showLoading)
               const Center(
                   child: Padding(
                       padding: EdgeInsets.all(16),
@@ -530,10 +570,13 @@ class _ProfileScreenState extends State<ProfileScreen> with VisiblePolling {
       final irt = (note['inReplyTo'] as String?)?.trim() ?? '';
       final attachment = note['attachment'];
       final hasMedia = NoteAttachment.parseList(attachment).isNotEmpty;
+      final kind = (note['fedi3MediaKind'] as String?) ?? '';
+      // The profile keeps its own reels, in the gallery only.
+      final reel = kind == 'reel' && a['type'] == 'Create';
       return switch (_profileTab) {
-        0 => irt.isEmpty,
-        1 => irt.isNotEmpty,
-        _ => hasMedia,
+        0 => irt.isEmpty && kind.isEmpty,
+        1 => irt.isNotEmpty && kind.isEmpty,
+        _ => hasMedia && (kind.isEmpty || reel),
       };
     }).toList(growable: false);
   }
@@ -556,6 +599,7 @@ class _ProfileScreenState extends State<ProfileScreen> with VisiblePolling {
               .where((a) => seen.add(a['id']?.toString())),
         ];
         _outboxNext = page.next;
+        _pagesLoaded = true;
       });
     } catch (_) {
       // keep current page on failure

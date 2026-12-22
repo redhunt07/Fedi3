@@ -148,16 +148,23 @@ mod inbox_claim_tests {
     fn visual_feed_filters_before_pagination_and_keeps_equal_timestamps() {
         let dir = crate::test_support::TempDir::new("visual-feed");
         let db = SocialDb::open(dir.path().join("social.db")).unwrap();
-        for (id, ts, kind) in [
-            ("reel-a", 10, "reel"),
-            ("reel-b", 10, "reel"),
-            ("story", 15, "story"),
-            ("expired-story", 19, "story"),
-            ("plain", 20, ""),
+        let now = now_ms();
+        let day = 86_400_000;
+        let recent = "2999-01-01T00:00:00Z";
+        for (id, ts, kind, published) in [
+            ("reel-a", now - 10, "reel", recent),
+            ("reel-b", now - 10, "reel", recent),
+            // Published more than a day ago, but received only now.
+            ("late-reel", now - 5, "reel", "2000-01-01T00:00:00Z"),
+            ("old-reel", now - day - 1, "reel", recent),
+            ("story", now - 7, "story", recent),
+            ("expired-story", now - 6, "story", recent),
+            ("plain", now, "", recent),
         ] {
             let activity = serde_json::json!({
                 "id": id, "type": "Create",
                 "object": {"id": format!("object-{id}"), "type":"Note", "fedi3MediaKind":kind,
+                    "published": published,
                     "expiresAt": if id == "expired-story" {"2000-01-01T00:00:00Z"} else {"2999-01-01T00:00:00Z"}}
             });
             db.store_outbox_at(id, ts, serde_json::to_vec(&activity).unwrap())
@@ -1740,6 +1747,10 @@ impl SocialDb {
                 THEN json_extract(CAST(activity_json AS TEXT), '$.type') = 'Create'
                  AND json_extract(CAST(activity_json AS TEXT), '$.object.fedi3MediaKind') = ?2
                  AND (?2 != 'story' OR julianday(json_extract(CAST(activity_json AS TEXT), '$.object.expiresAt')) > julianday('now'))
+                 -- A reel leaves the feed a day after it was published, or received
+                 -- when its date is in the future.
+                 AND (?2 != 'reel' OR (created_at_ms > ?6
+                   AND julianday(json_extract(CAST(activity_json AS TEXT), '$.object.published')) > julianday('now', '-1 day')))
                 ELSE 0 END
               GROUP BY activity_id
             )
@@ -1753,7 +1764,8 @@ impl SocialDb {
             kind,
             cursor_ms,
             cursor_id,
-            limit as i64 + 1
+            limit as i64 + 1,
+            now_ms() - 86_400_000
         ])?;
         let mut items = Vec::new();
         while let Some(row) = rows.next()? {

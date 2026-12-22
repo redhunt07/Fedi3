@@ -6410,12 +6410,6 @@ abstract class AppLocalizations {
   /// **'Add to your story'**
   String get storiesAddStory;
 
-  /// No description provided for @storiesReelOf.
-  ///
-  /// In en, this message translates to:
-  /// **'Reel by {name}'**
-  String storiesReelOf(String name);
-
   /// No description provided for @chatVerifiedBadge.
   ///
   /// In en, this message translates to:

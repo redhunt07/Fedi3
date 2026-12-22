@@ -1595,14 +1595,6 @@
   "feedBackToTop": "Torna all'inizio",
   "storiesYourStory": "La tua storia",
   "storiesAddStory": "Aggiungi alla tua storia",
-  "storiesReelOf": "Reel di {name}",
-  "@storiesReelOf": {
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
   "chatVerifiedBadge": "Cifrata end-to-end · Verificata",
   "verifyTitle": "Verifica sicurezza",
   "verifyAction": "Verifica",

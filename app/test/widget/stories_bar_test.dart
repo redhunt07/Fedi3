@@ -107,18 +107,7 @@ void main() {
     };
   }
 
-  test('the tray keeps the newest recent reel of each author', () {
-    final reels = TrayReel.fromActivities([
-      visual('ann', 'reel', const Duration(hours: 5), id: 'old'),
-      visual('ann', 'reel', const Duration(hours: 1), id: 'new'),
-      visual('ben', 'reel', const Duration(days: 30)),
-      visual('cat', 'story', const Duration(hours: 1)),
-    ]);
-    expect([for (final r in reels) r.note.id],
-        ['https://other.test/users/ann/reel/new']);
-  });
-
-  testWidgets('stories and reels share the tray, newest first', (tester) async {
+  testWidgets('the tray holds stories only, what is new first', (tester) async {
     await setUpPumpEnv(tester);
     final client = FakeHttpClient();
     client.handler = (request) => FakeHttpResponse(
@@ -147,10 +136,10 @@ void main() {
     }
     double x(String name) => tester.getTopLeft(find.text(name)).dx;
     // This account, then what is new, then what was already watched.
-    expect(x('Create'), lessThan(x('rita')));
-    expect(x('rita'), lessThan(x('sara')));
+    expect(x('Create'), lessThan(x('sara')));
     expect(x('sara'), lessThan(x('seen')));
-    expect(find.bySemanticsLabel('Reel by rita'), findsOneWidget);
+    expect(find.text('rita'), findsNothing);
+    expect(client.requestsFor('GET', '/_fedi3/timeline/reels'), isEmpty);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
   });
@@ -205,6 +194,56 @@ void main() {
     ];
     expect(sent, ['https://other.test/users/ann/story/3']);
     expect(stored, hasLength(3));
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('closing a story twice leaves the home page in place',
+      (tester) async {
+    await setUpPumpEnv(tester);
+    addTearDown(StorySeenStore.clear);
+    final client = FakeHttpClient();
+    client.handler = (request) => FakeHttpResponse(
+            body: jsonEncode(switch (request.url.path) {
+          '/_fedi3/timeline/stories' => {
+              'items': [visual('ann', 'story', const Duration(minutes: 1))]
+            },
+          _ => {'items': []},
+        }));
+    CoreHttp.useTestClient(client);
+    addTearDown(CoreHttp.reset);
+    final app =
+        buildTestAppState(config: buildTestConfig(), core: FakeCoreRuntime());
+    await app.startCore();
+    await pumpScreen(tester, Scaffold(body: StoriesBar(appState: app)));
+    Future<void> settle() async {
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    // A double click on the close button.
+    await settle();
+    await tester.tap(find.text('ann'));
+    await settle();
+    final close = tester.widget<IconButton>(
+        find.widgetWithIcon(IconButton, Icons.close_rounded));
+    close.onPressed!();
+    await tester.pump(const Duration(milliseconds: 50));
+    close.onPressed!();
+    await settle();
+    expect(find.byType(StoriesBar), findsOneWidget);
+
+    // The story ends while it is being closed.
+    await tester.tap(find.text('ann'));
+    await settle();
+    await tester.pump(const Duration(milliseconds: 5350));
+    tester
+        .widget<IconButton>(
+            find.widgetWithIcon(IconButton, Icons.close_rounded))
+        .onPressed!();
+    await settle();
+    expect(find.byType(StoriesBar), findsOneWidget);
+    expect(find.byType(StoryViewerScreen), findsNothing);
     await tester.pumpWidget(const SizedBox());
   });
 

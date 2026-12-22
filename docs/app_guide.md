@@ -9,7 +9,7 @@ The core listens on `127.0.0.1` and is protected by an automatically generated i
 
 ## Stories and reels
 
-Stories and recent reels sit in the tray on top of Home, your own story first;
+Stories sit in the tray on top of Home, your own story first;
 tap an author to open the full-screen player. Video stories last as long as the video, holding pauses, and swiping
 turns to the next author. Other people's stories have a like and a private
 reply, sent as a direct message. The **Reels** tab (second in the desktop
@@ -21,7 +21,9 @@ notifications. Android and iOS can publish a photo/video story or a video reel,
 from a file or the video recorder; the desktop core rejects visual publishing.
 The initial composer uses public visibility and the existing media limit (20 MiB).
 Stories expire in Fedi3 feeds 24 hours after publication; external servers and
-cached copies may retain their media. Reels do not expire automatically.
+cached copies may retain their media. Reels leave the Reels section after 24 hours
+too, and stay in the **Media** gallery of their author's profile. Neither appears
+in the timelines or among the posts of a profile.
 
 Transport uses Fedi3's normal ActivityPub Create(Note) with
 `fedi3MediaKind` (`story` or `reel`), one media attachment, and a

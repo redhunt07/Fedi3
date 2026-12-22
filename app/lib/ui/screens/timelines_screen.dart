@@ -856,9 +856,9 @@ class _TimelineListState extends State<_TimelineList> with VisiblePolling {
   bool _isTimelineItem(Map<String, dynamic> activity) {
     final type = (activity['type'] as String?)?.trim() ?? '';
     if (type != 'Create' && type != 'Announce') return false;
-    // Stories and lives belong to the tray.
+    // Stories and lives belong to the tray, reels to their own section.
     final note = TimelineItem.tryFromActivity(activity)?.note;
-    if (note != null && (note.isStory || note.isLive)) return false;
+    if (note?.isVisual ?? false) return false;
 
     final obj = activity['object'];
     if (obj is Map) {

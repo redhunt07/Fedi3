@@ -1690,14 +1690,6 @@
   "feedBackToTop": "Back to top",
   "storiesYourStory": "Your story",
   "storiesAddStory": "Add to your story",
-  "storiesReelOf": "Reel by {name}",
-  "@storiesReelOf": {
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
   "chatVerifiedBadge": "End-to-end encrypted · Verified",
   "verifyTitle": "Verify security",
   "verifyAction": "Verify",

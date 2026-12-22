@@ -8,7 +8,7 @@ Linux, Windows and Android; iOS and macOS packages are not published yet.
 
 ## What does the client look like?
 
-Home is a single feed with stories and reels on top. On a computer a sidebar opens
+Home is a single feed with stories on top. On a computer a sidebar opens
 Reels, Search, Chat, Notifications, Relays, Settings and Account; on a phone the
 main sections are in the bottom bar. See the
 [screenshots in the app guide](app_guide.md#screenshots).

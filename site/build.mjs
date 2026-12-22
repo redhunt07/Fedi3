@@ -259,6 +259,13 @@ write('sitemap.xml', sitemap);
 
 const feedEntries = [
   {
+    title: 'Fedi3 0.12.12: foto e video più leggeri e senza posizione GPS',
+    link: `${REPO}/releases/tag/v0.12.12`,
+    date: '2026-12-22',
+    updated: '2026-12-22T20:00:00Z',
+    summary: 'La posizione GPS e gli altri metadati privati sono tolti da ogni foto e video inviato. Video convertiti in H.264 su Android, Linux e Windows, foto più leggere, HEIC inviate come JPEG da Android e invii che non si interrompono sulle connessioni lente.',
+  },
+  {
     title: 'Fedi3 0.12.11: inviti, file della chat cifrati e blocco dell\'app',
     link: `${REPO}/releases/tag/v0.12.11`,
     date: '2026-12-22',
