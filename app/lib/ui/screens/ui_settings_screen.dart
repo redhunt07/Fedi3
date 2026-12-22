@@ -8,7 +8,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/l10n_ext.dart';
 import '../../model/ui_prefs.dart';
-import '../../services/video_compressor.dart';
 import '../../state/app_state.dart';
 import 'emoji_palette_screen.dart';
 import 'gif_settings_screen.dart';
@@ -53,18 +52,16 @@ class UiSettingsScreen extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 10),
-              if (VideoCompressor.supported) ...[
-                Card(
-                  child: ListTile(
-                    title: Text(context.l10n.mediaQualityTitle),
-                    subtitle:
-                        Text(_mediaQualityLabel(context, prefs.mediaQuality)),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => _pickMediaQuality(context),
-                  ),
+              Card(
+                child: ListTile(
+                  title: Text(context.l10n.mediaQualityTitle),
+                  subtitle:
+                      Text(_mediaQualityLabel(context, prefs.mediaQuality)),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => _pickMediaQuality(context),
                 ),
-                const SizedBox(height: 10),
-              ],
+              ),
+              const SizedBox(height: 10),
               Card(
                 child: ListTile(
                   title: Text(context.l10n.uiTheme),

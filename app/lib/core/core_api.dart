@@ -731,11 +731,13 @@ class CoreApi {
       );
 
   /// Uploads a chat file; the core encrypts it before it leaves the device.
-  /// With [poster] the image is the preview of a video.
+  /// With [poster] the image is the preview of a video. For [quality] see
+  /// [uploadMedia].
   Future<Map<String, dynamic>> uploadChatMedia({
     required Uint8List bytes,
     required String filename,
     bool poster = false,
+    String? quality,
   }) async {
     final resp = await _request(
       method: 'POST',
@@ -744,6 +746,7 @@ class CoreApi {
         ..._internalHeaders,
         'X-Filename': encodeHeaderValue(filename),
         'Content-Type': lookupMimeType(filename) ?? 'application/octet-stream',
+        if (quality != null) 'X-Fedi3-Quality': quality,
       },
       body: bytes,
       timeout: CoreHttp.transferTimeout(bytes.length),
@@ -1536,9 +1539,12 @@ class CoreApi {
     );
   }
 
+  /// With [quality] `standard` the core shrinks photos to 2048 px; otherwise it
+  /// keeps them up to 4096 px.
   Future<Map<String, dynamic>> uploadMedia({
     required Uint8List bytes,
     required String filename,
+    String? quality,
   }) async {
     final user = Uri.encodeComponent(config.username.trim());
     final uri = _localOrRelay('/users/$user/media');
@@ -1550,6 +1556,7 @@ class CoreApi {
         ..._internalHeaders,
         'X-Filename': encodeHeaderValue(filename),
         'Content-Type': mime,
+        if (quality != null) 'X-Fedi3-Quality': quality,
       },
       body: bytes,
       timeout: CoreHttp.transferTimeout(bytes.length),

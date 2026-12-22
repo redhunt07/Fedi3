@@ -9,6 +9,7 @@ import 'package:fedi3/core/core_api.dart';
 import 'package:fedi3/core/core_http.dart';
 import 'package:fedi3/model/ui_prefs.dart';
 import 'package:fedi3/services/media_upload_service.dart';
+import 'package:fedi3/services/photo_converter.dart';
 import 'package:fedi3/services/video_compressor.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -48,6 +49,7 @@ void main() {
     MediaUploadService.quality = MediaQuality.standard;
     messenger.setMockMethodCallHandler(paths, null);
     messenger.setMockMethodCallHandler(VideoCompressor.channel, null);
+    messenger.setMockMethodCallHandler(PhotoConverter.channel, null);
     CoreHttp.reset();
     temp.deleteSync(recursive: true);
   });
@@ -86,6 +88,39 @@ void main() {
     expect(client.lastHeader('X-Filename'), 'b.mov');
     expect(client.lastBody.length, 6);
     expect(temp.listSync(), isEmpty);
+  });
+
+  test('HEIC and AVIF photos are converted when the phone can', () async {
+    final heic = Uint8List.fromList([0, 0, 0, 24, ...'ftypheic'.codeUnits, 0]);
+    final edges = <int>[];
+    Uint8List? jpeg = Uint8List.fromList([0xff, 0xd8]);
+    messenger.setMockMethodCallHandler(PhotoConverter.channel, (call) async {
+      edges.add((call.arguments as Map)['maxEdge'] as int);
+      return jpeg;
+    });
+    Future<void> send(String name) =>
+        MediaUploadService.upload(CoreApi(config: buildTestConfig()),
+            bytes: heic, filename: name);
+
+    await send('IMG_1.HEIC');
+    expect(client.lastHeader('X-Filename'), 'IMG_1.jpg');
+    expect(client.lastHeader('Content-Type'), 'image/jpeg');
+    expect(client.lastHeader('X-Fedi3-Quality'), 'standard');
+    expect(client.lastBody.length, 2);
+
+    MediaUploadService.quality = MediaQuality.high;
+    jpeg = null;
+    await send('IMG_1.HEIC');
+    expect(client.lastHeader('X-Filename'), 'IMG_1.HEIC');
+    expect(client.lastHeader('X-Fedi3-Quality'), 'high');
+    expect(client.lastBody.length, heic.length);
+    expect(edges, [2048, 4096]);
+
+    // An MP4 starts in the same way.
+    expect(
+        PhotoConverter.handles(
+            Uint8List.fromList([0, 0, 0, 24, ...'ftypisom'.codeUnits])),
+        isFalse);
   });
 
   test('a file that stays too large is not sent', () async {

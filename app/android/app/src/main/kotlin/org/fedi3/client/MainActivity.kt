@@ -9,10 +9,12 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterFragmentActivity() {
     private val channelName = "org.fedi3.client/keepalive"
     private var videoCompressor: VideoCompressor? = null
+    private var photoConverter: PhotoConverter? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         videoCompressor = VideoCompressor(this, flutterEngine.dartExecutor.binaryMessenger)
+        photoConverter = PhotoConverter(flutterEngine.dartExecutor.binaryMessenger)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -48,6 +50,8 @@ class MainActivity : FlutterFragmentActivity() {
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         videoCompressor?.dispose()
         videoCompressor = null
+        photoConverter?.dispose()
+        photoConverter = null
         super.cleanUpFlutterEngine(flutterEngine)
     }
 

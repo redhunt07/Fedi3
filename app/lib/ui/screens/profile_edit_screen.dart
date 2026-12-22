@@ -14,6 +14,7 @@ import '../../core/core_api.dart';
 import '../../l10n/l10n_ext.dart';
 import '../../model/core_config.dart';
 import '../../services/actor_repository.dart';
+import '../../services/media_upload_service.dart';
 import '../../state/app_state.dart';
 import '../theme/ui_tokens.dart';
 import '../widgets/fedi3_ui.dart';
@@ -644,7 +645,8 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
     try {
       final bytes = await file.readAsBytes();
       final name = file.path.split(RegExp(r'[\\/]+')).last;
-      final resp = await CoreApi(config: _cfg).uploadMedia(
+      final resp = await MediaUploadService.upload(
+        CoreApi(config: _cfg),
         bytes: bytes,
         filename: name.isEmpty ? 'upload.bin' : name,
       );

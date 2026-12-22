@@ -101,19 +101,19 @@ abstract class AppLocalizations {
   /// No description provided for @mediaQualityTitle.
   ///
   /// In en, this message translates to:
-  /// **'Quality of the videos you send'**
+  /// **'Quality of the photos and videos you send'**
   String get mediaQualityTitle;
 
   /// No description provided for @mediaQualityStandard.
   ///
   /// In en, this message translates to:
-  /// **'Standard: 720p, lighter and faster'**
+  /// **'Standard: lighter and faster'**
   String get mediaQualityStandard;
 
   /// No description provided for @mediaQualityHigh.
   ///
   /// In en, this message translates to:
-  /// **'High: 1080p'**
+  /// **'High: more detail, larger files'**
   String get mediaQualityHigh;
 
   /// No description provided for @mediaPreparingVideo.
