@@ -5,6 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+- Photos, videos, voice notes and files sent in chat are end-to-end encrypted: each file has its own key, which travels only inside the message, and the relay stores an opaque file (`/_fedi3/chat/media`). Contacts must update to open them; files sent before stay as they were.
+- The app warns when the security key of a contact changes. **Verify security**, in the menu of a direct chat, compares a number or a QR code; messages to a verified contact whose key changed wait until you verify or accept the new one (`/_fedi3/chat/contact_keys`). Verifications are shared between linked devices.
+- App lock with a PIN, and with fingerprint or face where available (**Settings > Security**). While it is on, notifications do not show the text of messages.
+
 ## [0.12.10] - 2026-12-22
 
 - Notifications: a like, reaction or boost shows the text of your post instead of its address, reactions show the emoji used, and a tap opens the post (tap the avatar for the profile). When the post has been deleted the notification says so.

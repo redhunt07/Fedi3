@@ -169,8 +169,8 @@ sudo bash scripts/install_server.sh
 - Il core ascolta su loopback per impostazione predefinita e richiede un token interno.
 - Le richieste in uscita bloccano gli indirizzi privati e limitano redirect e dimensioni.
 
-Conta conoscere anche i limiti: la chat non ha forward secrecy, gli allegati media non
-sono cifrati end-to-end e chi ospita una diretta può accedere ad audio e video.
+Conta conoscere anche i limiti: la chat non ha forward secrecy, foto e video dei
+post non sono cifrati end-to-end e chi ospita una diretta può accedere ad audio e video.
 [Crittografia post-quantum](docs/it/post_quantum.md) elenca con precisione che cosa è protetto.
 
 Segnala le vulnerabilità in privato, come descritto in [SECURITY.md](SECURITY.md).

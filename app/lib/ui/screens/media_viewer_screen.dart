@@ -3,19 +3,17 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import 'dart:io' show Platform;
-
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
-import 'package:file_selector/file_selector.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../l10n/l10n_ext.dart';
 import '../../model/note_models.dart';
-import '../../core/core_http.dart';
 import '../../state/app_state.dart';
+import '../utils/chat_media_url.dart';
 import '../utils/open_url.dart';
 import '../utils/media_url.dart';
+import '../utils/save_media.dart';
 import '../widgets/fedi_media_player.dart';
 
 class MediaViewerScreen extends StatefulWidget {
@@ -76,32 +74,37 @@ class _MediaViewerScreenState extends State<MediaViewerScreen> {
   @override
   Widget build(BuildContext context) {
     final current = _items[_index];
+    // The address of an encrypted chat file contains its key: it can be saved
+    // as a file, not passed around as a link.
+    final private = isPrivateMediaUrl(current.url);
 
     return Scaffold(
       appBar: AppBar(
         backgroundColor: Colors.black,
         foregroundColor: Colors.white,
         actions: [
-          IconButton(
-            tooltip: context.l10n.copy,
-            onPressed: () async {
-              await Clipboard.setData(ClipboardData(text: current.url));
-              if (!context.mounted) return;
-              ScaffoldMessenger.of(context)
-                  .showSnackBar(SnackBar(content: Text(context.l10n.copied)));
-            },
-            icon: const Icon(Icons.content_copy),
-          ),
+          if (!private)
+            IconButton(
+              tooltip: context.l10n.copy,
+              onPressed: () async {
+                await Clipboard.setData(ClipboardData(text: current.url));
+                if (!context.mounted) return;
+                ScaffoldMessenger.of(context)
+                    .showSnackBar(SnackBar(content: Text(context.l10n.copied)));
+              },
+              icon: const Icon(Icons.content_copy),
+            ),
           IconButton(
             tooltip: context.l10n.mediaDownload,
             onPressed: () => _downloadCurrent(current),
             icon: const Icon(Icons.download),
           ),
-          IconButton(
-            tooltip: context.l10n.mediaShare,
-            onPressed: () => Share.share(current.url),
-            icon: const Icon(Icons.share),
-          ),
+          if (!private)
+            IconButton(
+              tooltip: context.l10n.mediaShare,
+              onPressed: () => Share.share(current.url),
+              icon: const Icon(Icons.share),
+            ),
           IconButton(
             tooltip: _autoplay
                 ? context.l10n.mediaAutoplayOn
@@ -126,11 +129,12 @@ class _MediaViewerScreenState extends State<MediaViewerScreen> {
             },
             icon: Icon(_muted ? Icons.volume_off : Icons.volume_up),
           ),
-          IconButton(
-            tooltip: context.l10n.mediaOpenInBrowser,
-            onPressed: () => openUrlExternal(current.url),
-            icon: const Icon(Icons.open_in_new),
-          ),
+          if (!private)
+            IconButton(
+              tooltip: context.l10n.mediaOpenInBrowser,
+              onPressed: () => openUrlExternal(current.url),
+              icon: const Icon(Icons.open_in_new),
+            ),
         ],
       ),
       backgroundColor: Colors.black,
@@ -187,43 +191,11 @@ class _MediaViewerScreenState extends State<MediaViewerScreen> {
     );
   }
 
-  Future<void> _downloadCurrent(NoteAttachment item) async {
-    final url = resolveLocalMediaUrl(widget.appState.config, item.url).trim();
-    if (url.isEmpty) return;
-    final uri = Uri.tryParse(url);
-    final name = (uri == null || uri.pathSegments.isEmpty)
-        ? 'media'
-        : Uri.decodeComponent(uri.pathSegments.last);
-    try {
-      final resp = await CoreHttp.client
-          .get(Uri.parse(url))
-          .timeout(CoreHttp.totalTimeout);
-      if (resp.statusCode < 200 || resp.statusCode >= 300) {
-        throw StateError('download failed: ${resp.statusCode}');
-      }
-      final file =
-          XFile.fromData(resp.bodyBytes, mimeType: item.mediaType, name: name);
-      if (Platform.isAndroid || Platform.isIOS) {
-        // M-31: getSaveLocation is not implemented on mobile; sharing the XFile
-        // saves it through the platform share sheet instead.
-        await Share.shareXFiles([file], text: name);
-      } else {
-        final loc = await getSaveLocation(suggestedName: name);
-        final path = loc?.path;
-        if (path == null || path.isEmpty) return;
-        await file.saveTo(path);
-      }
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.mediaDownloaded)),
+  Future<void> _downloadCurrent(NoteAttachment item) => saveMediaFile(
+        context,
+        url: resolveLocalMediaUrl(widget.appState.config, item.url),
+        mediaType: item.mediaType,
       );
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.mediaDownloadFailed(e.toString()))),
-      );
-    }
-  }
 
   void _precacheAround(int idx) {
     for (final i in [idx - 1, idx + 1]) {

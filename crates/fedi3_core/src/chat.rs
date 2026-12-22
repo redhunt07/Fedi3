@@ -119,6 +119,9 @@ pub struct ChatAttachment {
     pub width: Option<u32>,
     pub height: Option<u32>,
     pub blurhash: Option<String>,
+    /// Encrypted preview of an encrypted file (see `chat_media`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thumb: Option<String>,
 }
 
 pub fn ensure_chat_keys(state: &ApState) -> Result<()> {
@@ -226,6 +229,12 @@ pub async fn verify_bundle(state: &ApState, bundle: &ChatBundle) -> Result<()> {
             &B64.decode(pq.signature_b64.as_bytes())?,
         )
         .context("hybrid key signature")?;
+    }
+    if !is_local_actor(state, &bundle.actor) {
+        let key = crate::contact_keys::observe(state, &bundle.actor, &public_key_pem)?;
+        if key.held() {
+            return Err(crate::contact_keys::KeyHeld(key.actor).into());
+        }
     }
     Ok(())
 }
@@ -384,6 +393,9 @@ pub async fn store_incoming_payload(
     let local_actor = local_actor(state);
     if payload.op == crate::device_activity::OP {
         return crate::device_activity::handle_inbound(state, env, payload);
+    }
+    if payload.op == crate::contact_keys::OP {
+        return crate::contact_keys::handle_inbound(state, env, payload);
     }
     if payload.op == "call" {
         if let Some(action) = payload.action.as_deref() {
@@ -1108,6 +1120,7 @@ fn schedule_hybrid_rescan(state: &ApState) -> Result<()> {
 /// part of a conversation.
 pub(crate) fn is_ephemeral(payload: &ChatPayload) -> bool {
     payload.op == crate::device_activity::OP
+        || payload.op == crate::contact_keys::OP
         || (payload.op == "call"
             && payload
                 .action
@@ -1657,6 +1670,10 @@ async fn verify_envelope(state: &ApState, env: &ChatEnvelope) -> Result<()> {
             .public_key_pem
     };
     verify_bytes_rsa_sha256(&public_key_pem, &bytes, &sig)?;
+    // What a contact with a new key writes is still shown, next to the warning.
+    if !is_local_actor(state, &env.sender_actor) {
+        crate::contact_keys::observe(state, &env.sender_actor, &public_key_pem)?;
+    }
     Ok(())
 }
 

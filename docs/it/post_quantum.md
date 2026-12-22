@@ -25,7 +25,8 @@ insieme a ML-KEM-768 (FIPS 203). Un attaccante deve rompere entrambi.
   post-quantum. Le richieste che ripiegano su un canale dati WebRTC hanno lo stesso
   limite.
 - Il relay legge le attività federate quando arrivano e le conserva per un core offline
-  cifrate con RSA-OAEP. I media conservati dal relay non sono cifrati end-to-end.
+  cifrate con RSA-OAEP. I media dei post non sono cifrati end-to-end; i file
+  inviati in chat sì, e il relay ne vede solo la dimensione.
 - Le richieste HTTPS fatte direttamente dall'app Flutter usano la libreria TLS della
   piattaforma.
 - La chat non ha un ratchet: chi ottiene le chiavi di un dispositivo può leggere i

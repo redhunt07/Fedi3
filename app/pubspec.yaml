@@ -53,6 +53,8 @@ dependencies:
   window_manager: ^0.7.0
   tray_manager: ^0.9.0
   camera: ^0.12.2
+  local_auth: ^3.0.4
+  local_auth_android: ^2.4.0
 
 dev_dependencies:
   file_selector_platform_interface: ^2.7.0

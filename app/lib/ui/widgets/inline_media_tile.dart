@@ -6,6 +6,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/l10n_ext.dart';
+import '../utils/chat_media_url.dart';
 import '../utils/media_url.dart';
 import '../utils/open_url.dart';
 import '../utils/blurhash_color.dart';
@@ -75,7 +76,8 @@ class _InlineMediaTileState extends State<InlineMediaTile> {
   /// query and would stream the whole video just to fail image decoding.
   bool get _hasFedi3MediaPath {
     final path = Uri.tryParse(widget.url.trim())?.path ?? '';
-    return RegExp(r'/users/[^/]+/media/[^/]+$').hasMatch(path);
+    return isPrivateMediaUrl(widget.url) ||
+        RegExp(r'/users/[^/]+/media/[^/]+$').hasMatch(path);
   }
 
   bool get _isGenericMediaType {
@@ -280,17 +282,18 @@ class _InlineMediaTileState extends State<InlineMediaTile> {
                 ),
               ),
             ),
-            Align(
-              alignment: Alignment.topLeft,
-              child: Padding(
-                padding: const EdgeInsets.all(6),
-                child: IconButton(
-                  tooltip: context.l10n.mediaOpenInBrowser,
-                  onPressed: () => openUrlExternal(url),
-                  icon: const Icon(Icons.open_in_new, color: Colors.white),
+            if (!isPrivateMediaUrl(url))
+              Align(
+                alignment: Alignment.topLeft,
+                child: Padding(
+                  padding: const EdgeInsets.all(6),
+                  child: IconButton(
+                    tooltip: context.l10n.mediaOpenInBrowser,
+                    onPressed: () => openUrlExternal(url),
+                    icon: const Icon(Icons.open_in_new, color: Colors.white),
+                  ),
                 ),
               ),
-            ),
           ],
         ),
       ),

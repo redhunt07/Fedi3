@@ -106,6 +106,15 @@ Out of scope:
   shared secrets and authenticates envelopes with RSA-SHA256 signatures. There
   is no full ratcheting or forward-secrecy guarantee. RSA-OAEP wraps keys for
   compatibility HTTP envelopes and offline relay spool, not the chat KEM.
+- Files sent in chat are sealed on the device with AES-256-GCM and one random key
+  per file, which travels only inside the encrypted message. The storage sees the
+  size of the file. Media in posts is public or access-controlled, not encrypted.
+- Contact keys are remembered at first use. A change is shown in the chat; for a
+  contact the user verified (safety number or QR code) it also holds outgoing
+  messages until the user accepts it.
+- The optional **app lock** (PIN, biometrics) covers the interface of an unlocked
+  device. It is not encryption at rest: whoever can read the data directory can
+  read the keys and the messages in it.
 - The relay stores tokens as SHA-256 hashes; admin access requires a bearer token
   of at least 32 characters.
 - **Identity anchor (optional)**: the actor `id`/`url`/key can live on a separate

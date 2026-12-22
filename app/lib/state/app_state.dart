@@ -14,6 +14,7 @@ import '../core/core_http.dart';
 import '../core/fedi3_core.dart';
 import '../model/core_config.dart';
 import '../model/ui_prefs.dart';
+import '../services/app_lock.dart';
 import '../services/app_activity.dart';
 import '../services/telemetry_service.dart';
 import 'config_store.dart';
@@ -284,6 +285,7 @@ class AppState extends ChangeNotifier {
     _config = null;
     ModerationStore.instance.clear();
     ConfigStore.clear();
+    AppLock.instance.clear();
     PeerPresenceStore.instance.stop();
     notifyListeners();
   }

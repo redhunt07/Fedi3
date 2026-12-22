@@ -9,9 +9,11 @@ import 'package:flutter/services.dart';
 import '../../l10n/l10n_ext.dart';
 import '../../model/core_config.dart';
 import '../../state/app_state.dart';
+import '../../services/app_lock.dart';
 import '../../services/background_service.dart';
 import '../../services/identity_sync.dart';
 import '../../services/mobile_push_service.dart';
+import '../widgets/app_lock_settings.dart';
 import '../widgets/background_service_settings.dart';
 import '../widgets/mobile_push_settings.dart';
 import '../theme/ui_tokens.dart';
@@ -58,6 +60,8 @@ class _SecuritySettingsScreenState extends State<SecuritySettingsScreen> {
       body: ListView(
         padding: const EdgeInsets.all(UiTokens.padScreen),
         children: [
+          AppLockSettings(lock: AppLock.instance),
+          const SizedBox(height: 16),
           if (MobilePushService.supported) const MobilePushSettings(),
           if (BackgroundService.supported) const BackgroundServiceSettings(),
           if (_status != null)

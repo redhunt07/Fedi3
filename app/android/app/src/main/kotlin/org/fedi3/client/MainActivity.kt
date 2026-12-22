@@ -1,11 +1,12 @@
 package org.fedi3.client
 
 import android.os.Build
-import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
-class MainActivity : FlutterActivity() {
+// A FragmentActivity because the fingerprint prompt needs one.
+class MainActivity : FlutterFragmentActivity() {
     private val channelName = "org.fedi3.client/keepalive"
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {

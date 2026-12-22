@@ -6229,6 +6229,246 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Reel by {name}'**
   String storiesReelOf(String name);
+
+  /// No description provided for @chatVerifiedBadge.
+  ///
+  /// In en, this message translates to:
+  /// **'End-to-end encrypted · Verified'**
+  String get chatVerifiedBadge;
+
+  /// No description provided for @verifyTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Verify security'**
+  String get verifyTitle;
+
+  /// No description provided for @verifyAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Verify'**
+  String get verifyAction;
+
+  /// No description provided for @verifyDismiss.
+  ///
+  /// In en, this message translates to:
+  /// **'Got it'**
+  String get verifyDismiss;
+
+  /// No description provided for @verifyExplain.
+  ///
+  /// In en, this message translates to:
+  /// **'Compare this number with the one {name} sees, in person or on a call, or scan their QR code. If they are the same, nobody can read your conversation.'**
+  String verifyExplain(String name);
+
+  /// No description provided for @verifyScan.
+  ///
+  /// In en, this message translates to:
+  /// **'Scan their QR code'**
+  String get verifyScan;
+
+  /// No description provided for @verifyScanHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Point the camera at the code {name} sees under Verify security.'**
+  String verifyScanHint(String name);
+
+  /// No description provided for @verifyMark.
+  ///
+  /// In en, this message translates to:
+  /// **'Mark as verified'**
+  String get verifyMark;
+
+  /// No description provided for @verifyRemove.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove verification'**
+  String get verifyRemove;
+
+  /// No description provided for @verifyDone.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} is verified.'**
+  String verifyDone(String name);
+
+  /// No description provided for @verifyMismatch.
+  ///
+  /// In en, this message translates to:
+  /// **'The codes do not match. Do not share private information with {name} until you have found out why, for example by asking in person.'**
+  String verifyMismatch(String name);
+
+  /// No description provided for @verifyOtherContact.
+  ///
+  /// In en, this message translates to:
+  /// **'This code belongs to another account, not to {name}.'**
+  String verifyOtherContact(String name);
+
+  /// No description provided for @verifyUnknownCode.
+  ///
+  /// In en, this message translates to:
+  /// **'This is not a Fedi3 verification code.'**
+  String get verifyUnknownCode;
+
+  /// No description provided for @verifyChanged.
+  ///
+  /// In en, this message translates to:
+  /// **'The security key of {name} changed. It usually means that they reinstalled Fedi3. To be sure that nobody is in between, verify it.'**
+  String verifyChanged(String name);
+
+  /// No description provided for @verifyChangedHeld.
+  ///
+  /// In en, this message translates to:
+  /// **'The security key of {name}, whom you had verified, changed. Your messages wait until you verify or accept it.'**
+  String verifyChangedHeld(String name);
+
+  /// No description provided for @verifyAccept.
+  ///
+  /// In en, this message translates to:
+  /// **'Accept without verifying'**
+  String get verifyAccept;
+
+  /// No description provided for @verifyAcceptTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Accept the new key?'**
+  String get verifyAcceptTitle;
+
+  /// No description provided for @verifyAcceptBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Do it only if {name} told you that they reinstalled Fedi3 or changed device. The waiting messages will be sent.'**
+  String verifyAcceptBody(String name);
+
+  /// No description provided for @verifyUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'The security key of this contact is not available now. Check the connection and try again.'**
+  String get verifyUnavailable;
+
+  /// No description provided for @verifyFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Not saved. Try again.'**
+  String get verifyFailed;
+
+  /// No description provided for @appLockTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'App lock'**
+  String get appLockTitle;
+
+  /// No description provided for @appLockHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Ask for a PIN to open Fedi3 on this device.'**
+  String get appLockHint;
+
+  /// No description provided for @appLockForgetWarning.
+  ///
+  /// In en, this message translates to:
+  /// **'If you forget the PIN you will have to reinstall Fedi3 and sign in with the recovery key or with another device. Save the recovery key first.'**
+  String get appLockForgetWarning;
+
+  /// No description provided for @appLockBiometric.
+  ///
+  /// In en, this message translates to:
+  /// **'Unlock with fingerprint or face'**
+  String get appLockBiometric;
+
+  /// No description provided for @appLockChange.
+  ///
+  /// In en, this message translates to:
+  /// **'Change PIN'**
+  String get appLockChange;
+
+  /// No description provided for @appLockAfter.
+  ///
+  /// In en, this message translates to:
+  /// **'Lock after leaving the app'**
+  String get appLockAfter;
+
+  /// No description provided for @appLockNow.
+  ///
+  /// In en, this message translates to:
+  /// **'Immediately'**
+  String get appLockNow;
+
+  /// No description provided for @appLockMinutes.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{After 1 minute} other{After {count} minutes}}'**
+  String appLockMinutes(int count);
+
+  /// No description provided for @appLockEnter.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter your PIN'**
+  String get appLockEnter;
+
+  /// No description provided for @appLockCurrent.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter the current PIN'**
+  String get appLockCurrent;
+
+  /// No description provided for @appLockChoose.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a PIN with at least 4 digits'**
+  String get appLockChoose;
+
+  /// No description provided for @appLockRepeat.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter the PIN again'**
+  String get appLockRepeat;
+
+  /// No description provided for @appLockDifferent.
+  ///
+  /// In en, this message translates to:
+  /// **'The PINs do not match. Start again.'**
+  String get appLockDifferent;
+
+  /// No description provided for @appLockWrong.
+  ///
+  /// In en, this message translates to:
+  /// **'Wrong PIN'**
+  String get appLockWrong;
+
+  /// No description provided for @appLockWait.
+  ///
+  /// In en, this message translates to:
+  /// **'Too many attempts. Try again in {seconds} s.'**
+  String appLockWait(int seconds);
+
+  /// No description provided for @appLockReason.
+  ///
+  /// In en, this message translates to:
+  /// **'Unlock Fedi3'**
+  String get appLockReason;
+
+  /// No description provided for @appLockForgot.
+  ///
+  /// In en, this message translates to:
+  /// **'Forgot your PIN?'**
+  String get appLockForgot;
+
+  /// No description provided for @appLockForgotBody.
+  ///
+  /// In en, this message translates to:
+  /// **'For your safety the PIN cannot be reset. Reinstall Fedi3, then sign in with the recovery key or link this device from another one.'**
+  String get appLockForgotBody;
+
+  /// No description provided for @appLockDelete.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete'**
+  String get appLockDelete;
+
+  /// No description provided for @appLockNext.
+  ///
+  /// In en, this message translates to:
+  /// **'Continue'**
+  String get appLockNext;
 }
 
 class _AppLocalizationsDelegate

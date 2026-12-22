@@ -133,7 +133,9 @@ La configurazione viene salvata in modo atomico nella directory dati dell'app, c
 
 - Le chat sono 1:1 o di gruppo. La consegna preferisce il circuito P2P; quando non è disponibile l'envelope viene inviato via HTTPS al percorso del peer sul relay (`/users/<nome>/_fedi3/chat/inbox`), così la chat funziona anche nelle installazioni solo-relay. In entrambi i casi il contenuto resta cifrato end-to-end.
 - I messaggi della chat usano AES-256-GCM con chiavi per messaggio derivate da uno scambio ibrido X25519 + ML-KEM-768 ([dettagli](post_quantum.md)), o da Kyber768 con i contatti non aggiornati, tramite HKDF-SHA256 e firme RSA-SHA256. Il relay non vede il contenuto della chat. RSA-OAEP è usato separatamente per envelope di compatibilità/spool.
-- I file allegati alle chat vengono caricati separatamente nel backend media configurato senza cifratura end-to-end. Il payload cifrato della chat protegge URL e metadati, non i byte dei file. Chi ottiene un URL media può scaricarlo; il gestore dello storage può leggere il file.
+- I file della chat vengono cifrati sul dispositivo con una nuova chiave AES-256-GCM per ogni file e salvati nel backend media configurato. La chiave viaggia solo dentro il messaggio cifrato, nel frammento dell'indirizzo del file, quindi il gestore dello storage vede un file opaco e la sua dimensione. Il core locale lo decifra a un indirizzo loopback firmato; l'app permette di salvare il file, mai di copiare quell'indirizzo. I contatti non aggiornati vedono un file che non riescono ad aprire finché non aggiornano. I file inviati prima di questa versione restano non cifrati.
+- **Verifica sicurezza**, nel menu di una chat diretta, mostra un numero uguale da entrambe le parti e il suo codice QR. Confrontalo di persona o in chiamata, oppure inquadra il codice del contatto, e segna il contatto come verificato; la scelta vale anche sugli altri tuoi dispositivi.
+- L'app avvisa quando la chiave di un contatto cambia, per esempio dopo una reinstallazione. Se il contatto era verificato, i messaggi restano in attesa sul tuo dispositivo finché non verifichi o accetti la nuova chiave.
 - Supporta reazioni, file, GIF e stato di lettura.
 - Il servizio notifiche dichiara `remoteMessaging` su Android 14+ (con fallback a `dataSync`
   sotto): Android 15 limita i foreground service `dataSync` a sei ore al giorno.
@@ -178,6 +180,7 @@ La configurazione viene salvata in modo atomico nella directory dati dell'app, c
 
 ## Impostazioni
 
+- **Sicurezza > Blocco dell'app**: un PIN da 4 a 8 cifre, e l'impronta o il volto dove il dispositivo li ha, chiesto all'avvio e dopo il tempo che scegli. Finché è attivo le notifiche non mostrano il testo dei messaggi. Copre l'interfaccia; non cifra i file sul disco, che restano protetti dal sistema. Un PIN dimenticato non si può reimpostare: reinstalla e accedi con la chiave di recupero o da un altro dispositivo.
 - **Sicurezza**: token del relay, rotazione della chiave, visibilità del profilo.
 - **Privacy**: consenso alla telemetria (opzionale), cache dei media, blocco per dominio.
 - **Moderazione**: account bloccati, account silenziati e server bloccati, ognuno con il pulsante per annullare la scelta. Blocca, silenzia e segnala sono nel menu di ogni post, profilo, reel e chat diretta. Il blocco chiude i follow nei due sensi e ferma post, messaggi e chiamate; il silenziamento nasconde solo post e avvisi. La segnalazione arriva agli amministratori del tuo relay e, per gli account di altri server, anche ai loro.

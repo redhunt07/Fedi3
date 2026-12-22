@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'dart:ui' show AppExitResponse;
 import '../services/app_activity.dart';
+import '../services/app_lock.dart';
 import '../services/mobile_push_service.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter_localizations/flutter_localizations.dart'
@@ -20,6 +21,7 @@ import '../l10n/gen/app_localizations.dart';
 import 'screens/first_run_screen.dart';
 import 'shell.dart';
 import 'theme/misskey_theme.dart';
+import 'widgets/app_lock_gate.dart';
 import 'widgets/auto_start_core.dart';
 
 class AppRoot extends StatefulWidget {
@@ -31,7 +33,7 @@ class AppRoot extends StatefulWidget {
   State<AppRoot> createState() => _AppRootState();
 }
 
-class _AppRootState extends State<AppRoot> {
+class _AppRootState extends State<AppRoot> with WidgetsBindingObserver {
   late final AppLifecycleListener _lifecycle;
   AppState get appState => widget.appState;
 
@@ -57,6 +59,8 @@ class _AppRootState extends State<AppRoot> {
   @override
   void initState() {
     super.initState();
+    // Before MaterialApp registers its own observer, to be asked first.
+    WidgetsBinding.instance.addObserver(this);
     _lifecycle = AppLifecycleListener(onStateChange: (state) {
       AppActivity.update(state);
       MobilePushService.instance.setForeground(AppActivity.foreground);
@@ -86,11 +90,17 @@ class _AppRootState extends State<AppRoot> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _lifecycle.dispose();
     AppActivity.update(AppLifecycleState.resumed);
     unawaited(appState.stopCore());
     super.dispose();
   }
+
+  /// The back button must not close the pages hidden by the lock screen.
+  @override
+  Future<bool> didPopRoute() async =>
+      appState.config != null && AppLock.instance.locked;
 
   @override
   Widget build(BuildContext context) {
@@ -119,7 +129,12 @@ class _AppRootState extends State<AppRoot> {
             final mq = MediaQuery.of(context);
             return MediaQuery(
               data: mq.copyWith(textScaler: TextScaler.linear(prefs.textScale)),
-              child: child ?? const SizedBox.shrink(),
+              child: AppLockGate(
+                lock: AppLock.instance,
+                active: appState.config != null,
+                inCall: () => appState.coreHeld,
+                child: child ?? const SizedBox.shrink(),
+              ),
             );
           },
           home: appState.config == null
