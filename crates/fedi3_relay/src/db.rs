@@ -219,6 +219,13 @@ CREATE INDEX IF NOT EXISTS forward_receipts_created ON forward_receipts(created_
             CREATE INDEX IF NOT EXISTS idx_relay_notes_actor ON relay_notes(actor_id);
             CREATE INDEX IF NOT EXISTS idx_relay_notes_published ON relay_notes(published_ms DESC);
 
+            CREATE TABLE IF NOT EXISTS relay_note_tombstones (
+              note_id TEXT PRIMARY KEY,
+              deleted_at_ms INTEGER NOT NULL,
+              signed INTEGER NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_relay_note_tombstones_deleted ON relay_note_tombstones(deleted_at_ms DESC);
+
             CREATE TABLE IF NOT EXISTS relay_note_tags (
               note_id TEXT NOT NULL,
               tag TEXT NOT NULL,
@@ -3057,12 +3064,33 @@ CREATE INDEX IF NOT EXISTS forward_receipts_created ON forward_receipts(created_
         }
     }
 
-    pub(super) fn upsert_relay_note(&self, note: &RelayNoteIndex) -> Result<()> {
+    /// Stores a public note unless it was deleted. `from_author` is true when the note
+    /// comes from its author or home server: it can then lift a deletion that was only
+    /// inferred, never one the author signed. Returns whether the note was stored.
+    pub(super) fn upsert_relay_note(
+        &self,
+        note: &RelayNoteIndex,
+        from_author: bool,
+    ) -> Result<bool> {
         let published_ms = note.published_ms.unwrap_or(note.created_at_ms);
         match self.driver {
             DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                conn.execute(
+                let mut conn = self.open_sqlite_conn()?;
+                let tx =
+                    conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+                if from_author {
+                    tx.execute(
+                        "DELETE FROM relay_note_tombstones WHERE note_id=?1 AND signed=0",
+                        params![note.note_id],
+                    )?;
+                }
+                if tx
+                    .prepare("SELECT 1 FROM relay_note_tombstones WHERE note_id=?1")?
+                    .exists(params![note.note_id])?
+                {
+                    return Ok(false);
+                }
+                tx.execute(
                     "INSERT INTO relay_notes(note_id, actor_id, published_ms, content_text, content_html, note_json, created_at_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)\n             ON CONFLICT(note_id) DO UPDATE SET\n               actor_id=excluded.actor_id,\n               published_ms=excluded.published_ms,\n               content_text=excluded.content_text,\n               content_html=excluded.content_html,\n               note_json=excluded.note_json",
                     params![
                         note.note_id,
@@ -3074,7 +3102,6 @@ CREATE INDEX IF NOT EXISTS forward_receipts_created ON forward_receipts(created_
                         note.created_at_ms
                     ],
                 )?;
-                let tx = conn.unchecked_transaction()?;
                 tx.execute(
                     "DELETE FROM relay_note_tags WHERE note_id=?1",
                     params![note.note_id],
@@ -3086,11 +3113,26 @@ CREATE INDEX IF NOT EXISTS forward_receipts_created ON forward_receipts(created_
                     )?;
                 }
                 tx.commit()?;
-                Ok(())
+                Ok(true)
             }
             DbDriver::Postgres => {
                 let mut conn = self.open_pg_conn()?;
                 let mut tx = conn.transaction()?;
+                if from_author {
+                    tx.execute(
+                        "DELETE FROM relay_note_tombstones WHERE note_id=$1 AND signed=0",
+                        &[&note.note_id],
+                    )?;
+                }
+                if tx
+                    .query_opt(
+                        "SELECT 1 FROM relay_note_tombstones WHERE note_id=$1",
+                        &[&note.note_id],
+                    )?
+                    .is_some()
+                {
+                    return Ok(false);
+                }
                 let params: &[&(dyn ToSql + Sync)] = &[
                     &note.note_id,
                     &note.actor_id,
@@ -3115,7 +3157,7 @@ CREATE INDEX IF NOT EXISTS forward_receipts_created ON forward_receipts(created_
                     )?;
                 }
                 tx.commit()?;
-                Ok(())
+                Ok(true)
             }
         }
     }
@@ -3153,7 +3195,7 @@ CREATE INDEX IF NOT EXISTS forward_receipts_created ON forward_receipts(created_
                 SELECT COUNT(*)
                 FROM relay_note_tags t
                 JOIN relay_notes n ON n.note_id = t.note_id
-                WHERE lower(t.tag) LIKE ?1 ESCAPE '\\'
+                WHERE lower(t.tag) LIKE ?1 ESCAPE '\'
                 "#,
                             params![tag_like],
                             |r| r.get(0),
@@ -3182,7 +3224,7 @@ CREATE INDEX IF NOT EXISTS forward_receipts_created ON forward_receipts(created_
                     SELECT n.note_json, n.created_at_ms
                     FROM relay_note_tags t
                     JOIN relay_notes n ON n.note_id = t.note_id
-                    WHERE lower(t.tag) LIKE ?1 ESCAPE '\\' AND n.created_at_ms > ?2
+                    WHERE lower(t.tag) LIKE ?1 ESCAPE '\' AND n.created_at_ms > ?2
                     ORDER BY n.created_at_ms DESC
                     LIMIT ?3
                     "#,
@@ -3194,7 +3236,7 @@ CREATE INDEX IF NOT EXISTS forward_receipts_created ON forward_receipts(created_
                     SELECT n.note_json, n.created_at_ms
                     FROM relay_note_tags t
                     JOIN relay_notes n ON n.note_id = t.note_id
-                    WHERE lower(t.tag) LIKE ?1 ESCAPE '\\' AND n.created_at_ms < ?2
+                    WHERE lower(t.tag) LIKE ?1 ESCAPE '\' AND n.created_at_ms < ?2
                     ORDER BY n.created_at_ms DESC
                     LIMIT ?3
                     "#,
@@ -3206,7 +3248,7 @@ CREATE INDEX IF NOT EXISTS forward_receipts_created ON forward_receipts(created_
                     SELECT n.note_json, n.created_at_ms
                     FROM relay_note_tags t
                     JOIN relay_notes n ON n.note_id = t.note_id
-                    WHERE lower(t.tag) LIKE ?1 ESCAPE '\\'
+                    WHERE lower(t.tag) LIKE ?1 ESCAPE '\'
                     ORDER BY n.created_at_ms DESC
                     LIMIT ?2
                     "#,
@@ -3859,7 +3901,7 @@ CREATE INDEX IF NOT EXISTS forward_receipts_created ON forward_receipts(created_
                     r#"
             SELECT tag, count
             FROM relay_tag_counts
-            WHERE lower(tag) LIKE ?1 ESCAPE '\\'
+            WHERE lower(tag) LIKE ?1 ESCAPE '\'
             ORDER BY count DESC
             LIMIT ?2
             "#,
@@ -3880,7 +3922,7 @@ CREATE INDEX IF NOT EXISTS forward_receipts_created ON forward_receipts(created_
                     r#"
             SELECT tag, count
             FROM relay_tag_counts
-            WHERE lower(tag) LIKE $1 ESCAPE '\\'
+            WHERE lower(tag) LIKE $1 ESCAPE '\'
             ORDER BY count DESC
             LIMIT $2
             "#,

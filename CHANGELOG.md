@@ -6,6 +6,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ## [Unreleased]
 
 - Captions: every photo, video or file attached to a post or a reply can have its own caption. It appears with the media in the feed and in full in the viewer, and reaches the other platforms as the media description (alt text on Mastodon). Descriptions written on other platforms are shown in the same way.
+- Relay: search, synchronization between relays and the profile copy shown while you are offline contain only public and unlisted posts. Anything else stored by earlier versions is removed when the updated relay starts.
+- Relay: deleted posts also disappear from relay search and from the other relays, instead of staying up to 30 days.
+- Relay: fix hashtag suggestions, hashtag search on SQLite and the paging of profiles read through another relay. The profile of an offline user shows the newest posts.
 
 ## [0.12.12] - 2026-12-22
 

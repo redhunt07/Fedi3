@@ -775,7 +775,7 @@ async fn search_notes_uses_db_backend_and_escapes_like() {
                 "n1",
                 "100% off",
                 "<b>marker</b>",
-                r#"{"id":"n1","type":"Note"}"#,
+                r#"{"id":"n1","type":"Note","to":"https://www.w3.org/ns/activitystreams#Public"}"#,
                 chrono::Utc::now().timestamp_millis()
             ],
         )

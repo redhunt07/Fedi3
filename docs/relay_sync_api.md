@@ -31,7 +31,8 @@ Response:
       "created_at_ms": 1790000000000
     }
   ],
-  "next": "1789990000000"
+  "next": "1789990000000",
+  "deleted": ["https://relay.example.com/users/alice/objects/def"]
 }
 ```
 
@@ -39,6 +40,16 @@ Response:
 When both `since` and `cursor` are sent, `since` wins. The relay mesh uses this
 endpoint to synchronize public notes between peer relays; see
 [decentralization.md](decentralization.md#3-relay-mesh).
+
+`deleted` lists up to 500 notes removed since `since`, newest first; it is empty on
+pages requested with `cursor`. A peer removes only notes hosted by the relay that
+reports them. Relays without this field are still accepted.
+
+Only notes addressed to the public collection (public and unlisted) are stored,
+searched and synchronized. A relay forgets a note when its author sends a signed
+`Delete`, or when the note is missing from the outbox of an online local user.
+Notes stored by earlier versions without this check are removed once, at the first
+start.
 
 The endpoint is described in [`openapi.yaml`](openapi.yaml) under
 `/_fedi3/relay/sync/notes`.
