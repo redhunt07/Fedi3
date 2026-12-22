@@ -75,4 +75,80 @@ void main() {
     expect(find.textContaining('On a call'), findsNothing);
     await tester.pumpWidget(const SizedBox());
   });
+
+  Map<String, dynamic> visual(String user, String kind, Duration age,
+      {String id = '1'}) {
+    final at = DateTime.now().toUtc().subtract(age);
+    final actor = 'https://other.test/users/$user';
+    return {
+      'id': '$actor/$kind/$id/create',
+      'type': 'Create',
+      'actor': actor,
+      'object': {
+        'id': '$actor/$kind/$id',
+        'type': 'Note',
+        'attributedTo': actor,
+        'content': '',
+        'published': at.toIso8601String(),
+        'fedi3MediaKind': kind,
+        if (kind == 'story')
+          'expiresAt': at.add(const Duration(days: 1)).toIso8601String(),
+        'attachment': [
+          {
+            'type': kind == 'story' ? 'Image' : 'Video',
+            'mediaType': kind == 'story' ? 'image/jpeg' : 'video/mp4',
+            'url': '$actor/$kind/$id/media',
+          }
+        ],
+      },
+    };
+  }
+
+  test('the tray keeps the newest recent reel of each author', () {
+    final reels = TrayReel.fromActivities([
+      visual('ann', 'reel', const Duration(hours: 5), id: 'old'),
+      visual('ann', 'reel', const Duration(hours: 1), id: 'new'),
+      visual('ben', 'reel', const Duration(days: 30)),
+      visual('cat', 'story', const Duration(hours: 1)),
+    ]);
+    expect([for (final r in reels) r.note.id],
+        ['https://other.test/users/ann/reel/new']);
+  });
+
+  testWidgets('stories and reels share the tray, newest first', (tester) async {
+    await setUpPumpEnv(tester);
+    final client = FakeHttpClient();
+    client.handler = (request) => FakeHttpResponse(
+            body: jsonEncode(switch (request.url.path) {
+          '/_fedi3/timeline/stories' => {
+              'items': [
+                visual('sara', 'story', const Duration(hours: 3)),
+                visual('seen', 'story', const Duration(minutes: 1)),
+              ]
+            },
+          '/_fedi3/timeline/reels' => {
+              'items': [visual('rita', 'reel', const Duration(hours: 1))]
+            },
+          _ => {'items': []},
+        }));
+    CoreHttp.useTestClient(client);
+    addTearDown(CoreHttp.reset);
+    StorySeenStore.add('https://other.test/users/seen/story/1');
+    final app =
+        buildTestAppState(config: buildTestConfig(), core: FakeCoreRuntime());
+    await app.startCore();
+    await pumpScreen(tester, Scaffold(body: StoriesBar(appState: app)),
+        textScale: 2);
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    double x(String name) => tester.getTopLeft(find.text(name)).dx;
+    // This account, then what is new, then what was already watched.
+    expect(x('Create'), lessThan(x('rita')));
+    expect(x('rita'), lessThan(x('sara')));
+    expect(x('sara'), lessThan(x('seen')));
+    expect(find.bySemanticsLabel('Reel by rita'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
 }

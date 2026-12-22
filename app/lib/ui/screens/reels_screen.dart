@@ -26,6 +26,7 @@ import '../widgets/account_moderation.dart';
 import '../utils/media_url.dart';
 import 'note_detail_screen.dart';
 import 'profile_screen.dart';
+import 'story_viewer_screen.dart';
 import 'visual_feed_screen.dart';
 
 bool get _canPublishReels => Platform.isAndroid || Platform.isIOS;
@@ -41,6 +42,7 @@ class ReelsScreen extends StatefulWidget {
     required this.appState,
     this.active = true,
     this.standalone = false,
+    this.initial,
   });
 
   final AppState appState;
@@ -50,6 +52,9 @@ class ReelsScreen extends StatefulWidget {
 
   /// Pushed as its own route (with a back button) instead of a shell tab.
   final bool standalone;
+
+  /// Reel played first, before the rest of the feed (opened from the tray).
+  final Map<String, dynamic>? initial;
 
   @override
   State<ReelsScreen> createState() => _ReelsScreenState();
@@ -75,6 +80,7 @@ class _ReelsScreenState extends State<ReelsScreen> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    if (widget.initial case final initial?) _items.add(initial);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && widget.active) unawaited(_load(reset: true));
     });
@@ -125,7 +131,8 @@ class _ReelsScreenState extends State<ReelsScreen> with WidgetsBindingObserver {
       }
       final api = CoreApi(config: cfg);
       final fresh = <Map<String, dynamic>>[];
-      final seen = reset
+      // The first load keeps the reel the screen was opened on.
+      final seen = reset && _loaded
           ? <String>{}
           : {
               for (final a in _items)
@@ -160,7 +167,7 @@ class _ReelsScreenState extends State<ReelsScreen> with WidgetsBindingObserver {
       } while (fresh.isEmpty && cursor != null && pages < 5);
       if (!mounted || generation != _generation) return;
       setState(() {
-        if (reset) {
+        if (reset && _loaded) {
           _items.clear();
           _deleted.clear();
           _index = 0;
@@ -423,6 +430,10 @@ class _ReelsScreenState extends State<ReelsScreen> with WidgetsBindingObserver {
     if (posted == true && mounted) await _load(reset: true);
   }
 
+  /// The tray of the home dims the reels already watched.
+  void _markSeen(Note note) => WidgetsBinding.instance
+      .addPostFrameCallback((_) => StorySeenStore.add(note.id));
+
   void _step(int delta) {
     if (!_pages.hasClients) return;
     final target =
@@ -512,6 +523,7 @@ class _ReelsScreenState extends State<ReelsScreen> with WidgetsBindingObserver {
                     final activity = items[index];
                     final note = TimelineItem.tryFromActivity(activity)!.note;
                     unawaited(_loadMyLike(note));
+                    if (playing && index == _index) _markSeen(note);
                     return _ReelPage(
                       key: ValueKey(note.id),
                       appState: widget.appState,

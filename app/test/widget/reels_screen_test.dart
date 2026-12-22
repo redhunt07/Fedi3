@@ -5,6 +5,7 @@
 
 import 'package:fedi3/core/core_http.dart';
 import 'package:fedi3/ui/screens/reels_screen.dart';
+import 'package:fedi3/ui/screens/story_viewer_screen.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -37,6 +38,54 @@ void main() {
     // Reels are published from the phone app only.
     expect(find.text('Create a reel'), findsNothing);
     expect(find.byIcon(Icons.photo_camera_outlined), findsNothing);
+
+    await tester.pumpWidget(const SizedBox());
+    app.dispose();
+  });
+
+  testWidgets('a reel opened from the tray comes before the feed',
+      (tester) async {
+    await setUpPumpEnv(tester);
+    // Sensitive reels stay covered, so no player opens in the test.
+    Map<String, dynamic> reel(String user) => {
+          'id': 'https://other.test/users/$user/a/1',
+          'type': 'Create',
+          'actor': 'https://other.test/users/$user',
+          'object': {
+            'id': 'https://other.test/users/$user/n/1',
+            'type': 'Note',
+            'attributedTo': 'https://other.test/users/$user',
+            'content': 'caption of $user',
+            'sensitive': true,
+            'published': '2026-01-01T00:00:00Z',
+            'fedi3MediaKind': 'reel',
+            'attachment': [
+              {
+                'type': 'Video',
+                'mediaType': 'video/mp4',
+                'url': 'https://other.test/$user.mp4'
+              }
+            ],
+          },
+        };
+    final client = FakeHttpClient()
+      ..json('GET', '/_fedi3/timeline/reels', {
+        'items': [reel('ann'), reel('ben')]
+      });
+    CoreHttp.useTestClient(client);
+    addTearDown(CoreHttp.reset);
+    final app =
+        buildTestAppState(config: buildTestConfig(), core: FakeCoreRuntime());
+    await app.startCore();
+    await pumpScreen(tester,
+        ReelsScreen(appState: app, standalone: true, initial: reel('ben')));
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(client.requestsFor('GET', '/_fedi3/timeline/reels'), hasLength(1));
+    expect(find.text('caption of ben').hitTestable(), findsOneWidget);
+    expect(find.text('caption of ann').hitTestable(), findsNothing);
+    expect(StorySeenStore.contains('https://other.test/users/ben/n/1'), isTrue);
 
     await tester.pumpWidget(const SizedBox());
     app.dispose();

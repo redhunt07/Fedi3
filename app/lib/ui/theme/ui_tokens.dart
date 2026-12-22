@@ -12,7 +12,6 @@ class UiTokens {
   static const double desktopBreakpoint = 1000;
   static const double contentMaxWidth = 720;
   static const double rightSidebarWidth = 312;
-  static const double timelineColumnWidth = 420;
   static const double railWidth = 84;
   static const double railWidthExpanded = 248;
 

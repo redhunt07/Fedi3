@@ -5,6 +5,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+- One home feed instead of four timelines: Home, Following, Discover and Federated are now sources in the filter button (Everything, Following, Discover, Fedi3 network, Federated), next to the media, reply, boost and mention filters. The filters in use stay in sight above the posts, each with a button that removes it. The desktop column layout, which showed the four timelines side by side, is gone.
+- New home bar: create on the left, the name in the middle (tap it to go back to the top), filters and the activity heart on the right. The first section is now called Home.
+- The stories tray shows stories and reels together, with larger rings: your own story first with a "+" to add to it, then the lives, then what you have not watched yet. A reel shows its first frame and opens the reels from there; the tray keeps the newest reel of each author for 7 days. Lives start from the create button.
 - Hybrid post-quantum encryption (X25519 + ML-KEM-768) for chat, the account state kept by the relay, chat history between devices and P2P requests; HTTPS connections of the core and the relay offer X25519MLKEM768 first. The previous formats stay in use with contacts and devices that are not updated. Update the relay first, then every device ([docs/post_quantum.md](docs/post_quantum.md)).
 - New identity recovery key that does not depend on RSA alone. Saved keys keep working until you create the new one in the Security settings, also after changing relay. A device with other chat keys than the rest of the account corrects itself.
 - Lossless compression before encryption for chat, account state and P2P requests, with padding that hides the length of messages; gzip for HTTP responses.

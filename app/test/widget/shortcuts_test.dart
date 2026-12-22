@@ -30,7 +30,7 @@ Future<AppState> _runningApp() async {
 }
 
 void main() {
-  testWidgets('AW-40 Ctrl+2 opens Search and Ctrl+1 returns to Timeline',
+  testWidgets('AW-40 Ctrl+2 opens Search and Ctrl+1 returns to Home',
       (tester) async {
     await setUpPumpEnv(tester);
     CoreHttp.useTestClient(FakeHttpClient(
@@ -86,7 +86,7 @@ void main() {
     await tester.pump();
     await tester.pump();
 
-    expect(_tooltip('Timeline (Ctrl+1)'), findsWidgets);
+    expect(_tooltip('Home (Ctrl+1)'), findsWidgets);
     expect(_tooltip('Search (Ctrl+2)'), findsWidgets);
     expect(_tooltip('Relays (Ctrl+5)'), findsWidgets);
     expect(_tooltip('Settings (Ctrl+6)'), findsWidgets);
@@ -117,7 +117,7 @@ void main() {
     await tester.pump();
 
     expect(find.byType(NavigationBar), findsOneWidget);
-    expect(_tooltip('Timeline (Ctrl+1)'), findsWidgets);
+    expect(_tooltip('Home (Ctrl+1)'), findsWidgets);
     expect(_tooltip('Search (Ctrl+2)'), findsWidgets);
     expect(_tooltip('Chat (Ctrl+3)'), findsWidgets);
     expect(_tooltip('Reels (Ctrl+8)'), findsWidgets);

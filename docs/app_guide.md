@@ -9,8 +9,8 @@ The core listens on `127.0.0.1` and is protected by an automatically generated i
 
 ## Stories and reels
 
-Stories sit in the tray on top of Home; tap an author to open the full-screen
-player. Video stories last as long as the video, holding pauses, and swiping
+Stories and recent reels sit in the tray on top of Home, your own story first;
+tap an author to open the full-screen player. Video stories last as long as the video, holding pauses, and swiping
 turns to the next author. Other people's stories have a like and a private
 reply, sent as a direct message. The **Reels** tab (second in the desktop
 sidebar, Ctrl+8) is a full-screen vertical feed: tap to mute, hold to pause,
@@ -32,7 +32,7 @@ interop and a full effects/music editor are not implemented.
 
 ## Live broadcasts
 
-Start a live with **Go live** in the stories tray. Choose **Camera**, or
+Start a live with **Live** in the create button (**+**). Choose **Camera**, or
 **Screen + camera** to stream the PC screen or the phone display with the
 camera as a small bubble. The broadcaster can drag the bubble anywhere, switch
 it between round and square, or hide it; viewers see it in the same place.
@@ -103,10 +103,11 @@ The configuration is saved atomically in the app data directory, with `600` perm
 
 ## Timeline
 
-- Federated, local and "following" timelines are separate.
-- Quick filters let you see only media, only replies or only boosts.
+- Home is a single feed with every post that reaches you.
+- The filter button chooses the source: everything, accounts you follow, Discover (public posts from Fedi3 and the fediverse), the Fedi3 network only, or federated servers only. The same menu keeps only media, replies, boosts or mentions.
+- The filters in use are shown above the posts; tap their **x** to remove them. The feed starts again from everything when the app restarts.
 - Actions (like, boost, reply, delete) are available from the note menu.
-- The federated timeline polls public posts from followed accounts, including pending follow requests; the home timeline shows them only after the follow is accepted.
+- The Federated source polls public posts from followed accounts, including pending follow requests; the Following source shows them only after the follow is accepted.
 - Profile pages keep the posts authored by that account and merge the public posts cached by the local core, ignoring activities from another identity.
 - Media open in the integrated viewer: swipe to navigate, tap to toggle audio.
 
