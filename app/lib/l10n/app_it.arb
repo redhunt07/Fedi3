@@ -1,0 +1,1540 @@
+{
+  "@@locale": "it",
+  "visualFileTooLarge": "Il file supera il limite di 20 MiB. Seleziona un video più breve o compresso.",
+  "visualTitle": "Storie e Reel",
+  "visualStories": "Storie",
+  "visualReels": "Reel",
+  "visualEmpty": "Nessun contenuto visivo disponibile",
+  "visualMore": "Carica altro",
+  "visualDiscussion": "Apri discussione",
+  "visualExpired": "Questa storia è scaduta",
+  "visualNewReel": "Nuovo reel",
+  "visualStoryPublicHint": "Foto o video pubblico. La storia scompare dai feed di Fedi3 dopo 24 ore.",
+  "visualReelPublicHint": "Video pubblico. I reel restano disponibili fino alla rimozione.",
+  "visualPickGallery": "Galleria",
+  "visualRecordVideo": "Registra video",
+  "visualPickStoryHint": "Scegli una foto o un video",
+  "visualPickReelHint": "Scegli un video",
+  "visualCaption": "Didascalia (facoltativa)",
+  "visualCameraDenied": "Consenti l'accesso a fotocamera e microfono nelle impostazioni di sistema per scattare da qui.",
+  "visualCameraUnavailable": "Fotocamera non disponibile. Puoi comunque scegliere dalla galleria.",
+  "visualCameraRetry": "Riprova",
+  "visualFlash": "Flash",
+  "visualFlipCamera": "Cambia fotocamera",
+  "visualShutterHintStory": "Tocca per una foto, tieni premuto per un video",
+  "visualShutterHintReel": "Tocca o tieni premuto per registrare",
+  "visualRetake": "Rifai",
+  "visualShareStory": "La tua storia",
+  "visualShareReel": "Condividi",
+  "visualStopRecording": "Ferma registrazione",
+  "visualTakePhoto": "Scatta foto",
+  "appTitle": "Fedi3",
+  "navTimeline": "Home",
+  "navCompose": "Componi",
+  "navNotifications": "Notifiche",
+  "navSearch": "Cerca",
+  "navChat": "Chat",
+  "settingsRelaysHint": "Scegli i relay, scopri i peer e controlla la connettività.",
+  "navRelays": "Relay",
+  "navSettings": "Impostazioni",
+  "save": "Salva",
+  "cancel": "Annulla",
+  "ok": "OK",
+  "err": "Errore: {error}",
+  "@err": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "copy": "Copia",
+  "copied": "Copiato",
+  "enabled": "Attivo",
+  "disabled": "Disattivo",
+  "coreAuthErrorTitle": "Autenticazione del core non riuscita",
+  "coreAuthErrorHint": "Verifica il token interno nelle impostazioni di sicurezza. Se hai avviato un core di sviluppo separato, usa lo stesso token oppure arrestalo e avvia il core dall’app.",
+  "networkErrorTitle": "Problema di rete",
+  "networkErrorHint": "Controlla la connessione e riprova.",
+  "networkErrorRetry": "Riprova",
+  "coreOnline": "Core online",
+  "coreOffline": "Core offline",
+  "searchTitle": "Cerca",
+  "searchHint": "Cerca post, utenti, hashtag",
+  "searchTabPosts": "Post",
+  "searchTabUsers": "Utenti",
+  "searchTabHashtags": "Hashtag",
+  "searchEmpty": "Scrivi per cercare",
+  "searchRecent": "Ricerche recenti",
+  "searchClearHistory": "Cancella cronologia",
+  "searchNoResults": "Nessun risultato",
+  "searchShowingFor": "Risultati per",
+  "searchSourceAll": "Tutti",
+  "searchSourceLocal": "Locale",
+  "searchSourceRelay": "Relay",
+  "searchTagCount": "{count} post",
+  "@searchTagCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chatTitle": "Chat",
+  "chatThreadTitle": "Conversazione",
+  "chatNewTitle": "Nuova chat",
+  "chatNewTooltip": "Avvia una nuova chat",
+  "chatNewMissingFields": "Aggiungi destinatari e un messaggio.",
+  "chatNewFailed": "Creazione chat non riuscita.",
+  "chatRecipients": "Destinatari",
+  "chatRecipientsHint": "es. @alice@example.com, https://server/users/bob",
+  "chatMessage": "Messaggio",
+  "chatMessageHint": "Scrivi un messaggio…",
+  "chatCreate": "Crea",
+  "chatSend": "Invia",
+  "chatRefresh": "Aggiorna",
+  "chatThreadsEmpty": "Nessuna chat",
+  "chatE2eBadge": "Cifrata end-to-end",
+  "announcementsTitle": "Annunci",
+  "announcementsSubtitle": "Aggiornamenti ufficiali dai maintainer",
+  "announcementsEmpty": "Nessun annuncio disponibile.",
+  "announcementsRefresh": "Aggiorna",
+  "announcementsNewAlert": "Nuovi annunci dai maintainer",
+  "announcementsOpen": "Apri",
+  "announcementsOffline": "Impossibile raggiungere il repository: mostro l’ultima copia salvata.",
+  "announcementsSource": "Sorgente Git",
+  "announcementsLastSync": "Ultimo controllo: {when}",
+  "@announcementsLastSync": {
+    "placeholders": {
+      "when": {
+        "type": "String"
+      }
+    }
+  },
+  "announcementsMarkRead": "Segna come letti",
+  "chatSelectThreadHint": "Seleziona una conversazione per leggerla qui.",
+  "chatEmptyHint": "Le conversazioni cifrate end-to-end appariranno qui.",
+  "chatEmpty": "Nessun messaggio",
+  "chatNoMessages": "Nessun messaggio",
+  "chatDirectMessage": "Messaggio diretto",
+  "chatGroup": "Chat di gruppo",
+  "chatMessageDeleted": "Messaggio eliminato",
+  "chatMessageEmpty": "Messaggio vuoto",
+  "chatEdit": "Modifica",
+  "chatDelete": "Elimina",
+  "chatEditTitle": "Modifica messaggio",
+  "chatDeleteTitle": "Elimina messaggio",
+  "chatDeleteHint": "Questo rimuoverà il messaggio per tutti.",
+  "chatSave": "Salva",
+  "chatNewDmTab": "Messaggio",
+  "chatNewGroupTab": "Gruppo",
+  "chatNewSearchHint": "Cerca tra i contatti reciproci",
+  "chatNewMutualEmpty": "Nessun contatto reciproco",
+  "chatNewMutualHint": "Segui qualcuno e fatti seguire per iniziare una chat.",
+  "chatNewSortTitle": "Ordina",
+  "chatNewSortInteractions": "Interazioni",
+  "chatNewSortAlpha": "A-Z",
+  "chatNewInteractions": "Interazioni: {count}",
+  "@chatNewInteractions": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chatNewGroupName": "Nome del gruppo",
+  "chatNewGroupNameHint": "Es. Team progetto",
+  "chatNewCreateGroup": "Crea gruppo",
+  "chatNewSelectedCount": "{count} selezionati",
+  "@chatNewSelectedCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chatNewGroupDefault": "Gruppo",
+  "chatRoleOwner": "Proprietario",
+  "chatRoleAdmin": "Amministratore",
+  "chatRoleMember": "Membro",
+  "chatRoleChange": "Cambia ruolo",
+  "callAudio": "Chiamata audio",
+  "callVideo": "Chiamata video",
+  "callIncoming": "Chiamata in arrivo",
+  "callIncomingVideo": "Videochiamata",
+  "callIncomingAudio": "Chiamata audio",
+  "callAccept": "Accetta",
+  "callDecline": "Rifiuta",
+  "chatAudioNote": "Nota audio",
+  "chatVideoNote": "Video messaggio",
+  "chatSendNote": "Invia nota",
+  "callNoPermission": "Permesso microfono negato",
+  "callMute": "Microfono",
+  "callUnmute": "Riattiva microfono",
+  "callCamera": "Fotocamera",
+  "callScreenShare": "Condividi schermo",
+  "callEnd": "Termina",
+  "callConnecting": "Connessione…",
+  "callWaiting": "In attesa…",
+  "callNoAnswer": "Nessuna risposta",
+  "chatSearchAllTitle": "Cerca nelle chat",
+  "chatSearchAllHint": "Cerca in tutte le conversazioni",
+  "chatSearchTooltip": "Cerca nei messaggi",
+  "chatSearchHint": "Cerca nella chat",
+  "chatSearchNoResults": "Nessun messaggio trovato",
+  "chatForward": "Inoltra",
+  "chatForwardTitle": "Inoltra a…",
+  "chatForwarded": "Messaggio inoltrato",
+  "chatMediaFallback": "Allegato",
+  "chatNewMessage": "Nuovo messaggio",
+  "chatNewMessageBody": "Hai ricevuto un nuovo messaggio.",
+  "chatOpen": "Apri",
+  "chatGif": "GIF",
+  "chatGifSearchHint": "Cerca GIF…",
+  "chatGifEmpty": "Nessuna GIF trovata",
+  "chatGifMissingKey": "Aggiungi una API key GIF nelle impostazioni per abilitare la ricerca.",
+  "chatEdited": "modificato",
+  "chatRecordingEmpty": "Non è stato registrato nulla. Riprova.",
+  "chatStatusPending": "In attesa",
+  "chatStatusQueued": "In coda",
+  "chatStatusSent": "Inviato",
+  "chatStatusDelivered": "Consegnato",
+  "chatStatusSeenAll": "Letto da tutti",
+  "chatStatusSeen": "Visto",
+  "chatReply": "Rispondi",
+  "chatReplyClear": "Annulla risposta",
+  "chatReplyAttachment": "Allegato",
+  "chatReplyUnknown": "Messaggio originale",
+  "chatMembers": "Membri",
+  "chatRename": "Rinomina chat",
+  "chatRenameHint": "Nuovo titolo chat",
+  "chatAddMember": "Aggiungi membro",
+  "chatAddMemberHint": "Cerca o incolla un actor",
+  "chatRemoveMember": "Rimuovi membro",
+  "chatReact": "Reagisci",
+  "chatDeleteThread": "Elimina chat",
+  "chatDeleteThreadHint": "La chat verrà rimossa dal tuo dispositivo.",
+  "chatDeleteGroup": "Elimina gruppo",
+  "chatDeleteGroupHint": "Il gruppo verrà eliminato per tutti i membri.",
+  "chatLeaveGroup": "Esci dal gruppo",
+  "chatLeaveGroupHint": "Il gruppo resterà disponibile per gli altri membri.",
+  "chatMoreActions": "Altre azioni",
+  "chatPin": "Fissa chat",
+  "chatUnpin": "Rimuovi fissata",
+  "chatPinMessage": "Fissa messaggio",
+  "chatUnpinMessage": "Rimuovi messaggio fissato",
+  "chatPinned": "Messaggio fissato",
+  "chatPinnedMessage": "MESSAGGIO FISSATO",
+  "chatUnpinned": "Messaggio rimosso dai fissati",
+  "chatInviteLink": "Copia link invito",
+  "chatInviteCopied": "Link invito copiato",
+  "chatJoinTitle": "Unisciti a un gruppo",
+  "chatJoinHint": "Incolla il link invito (fedi3://chat/...)",
+  "chatJoinAction": "Unisciti",
+  "chatJoinInvalid": "Link invito non valido",
+  "chatJoinSuccess": "Sei entrato nel gruppo",
+  "chatTyping": "{name} sta scrivendo…",
+  "@chatTyping": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "chatTypingMany": "{names} stanno scrivendo…",
+  "@chatTypingMany": {
+    "placeholders": {
+      "names": {
+        "type": "String"
+      }
+    }
+  },
+  "coreStart": "Avvia core",
+  "coreStop": "Ferma core",
+  "timelineEmptyHint": "Segui persone o esplora il Fediverso per riempire questa timeline.",
+  "listNoItems": "Nessun elemento",
+  "listEnd": "Fine",
+  "listLoadMore": "Carica altro",
+  "timelineNewPosts": "{count} nuovi post",
+  "@timelineNewPosts": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "timelineShowNewPosts": "Mostra",
+  "timelineShowNewPostsHint": "Clicca per mostrare senza ricaricare",
+  "timelineRefreshTitle": "Aggiorna",
+  "timelineRefreshHint": "Recupera ciò che è stato pubblicato mentre eri offline",
+  "activityBoost": "Boost",
+  "activityReply": "Rispondi",
+  "activityLike": "Mi piace",
+  "activityReact": "Reazione",
+  "activityReplyTitle": "Rispondi",
+  "activityReplyHint": "Scrivi una risposta…",
+  "activityCancel": "Annulla",
+  "activitySend": "Invia",
+  "activityUnsupported": "Elemento non supportato",
+  "activityViewRaw": "Mostra raw",
+  "activityHideRaw": "Nascondi raw",
+  "noteInReplyTo": "In risposta a",
+  "noteBoostedBy": "Boost di {name}",
+  "@noteBoostedBy": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "noteThreadTitle": "Thread",
+  "noteThreadUp": "In risposta a",
+  "noteShowThread": "Mostra thread",
+  "noteHideThread": "Nascondi thread",
+  "noteLoadingThread": "Caricamento…",
+  "noteShowReplies": "Mostra risposte",
+  "noteHideReplies": "Nascondi risposte",
+  "noteLoadingReplies": "Caricamento risposte…",
+  "noteReactionLoading": "Caricamento reazioni…",
+  "noteReactionAdd": "Aggiungi reazione",
+  "noteContentWarning": "Contenuto sensibile",
+  "noteShowContent": "Mostra",
+  "noteHideContent": "Nascondi",
+  "noteActions": "Azioni",
+  "noteEdit": "Modifica",
+  "noteDelete": "Elimina",
+  "noteDeleted": "Nota eliminata",
+  "noteEditTitle": "Modifica nota",
+  "noteEditContentHint": "Modifica contenuto",
+  "noteEditSummaryHint": "Avviso contenuto (opzionale)",
+  "noteSensitiveLabel": "Contenuto sensibile",
+  "noteEditSave": "Salva",
+  "noteEditMissingAudience": "Destinatario mancante",
+  "noteDeleteTitle": "Elimina nota",
+  "noteDeleteHint": "Sei sicuro di voler eliminare questa nota?",
+  "noteDeleteConfirm": "Elimina",
+  "noteDeleteMissingAudience": "Destinatario mancante",
+  "timeAgoJustNow": "adesso",
+  "timeAgoMinutes": "{count,plural,=1{1 minuto fa}other{{count} minuti fa}}",
+  "@timeAgoMinutes": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "timeAgoHours": "{count,plural,=1{1 ora fa}other{{count} ore fa}}",
+  "@timeAgoHours": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "timeAgoDays": "{count,plural,=1{1 giorno fa}other{{count} giorni fa}}",
+  "@timeAgoDays": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "timeAgoMonths": "{count,plural,=1{1 mese fa}other{{count} mesi fa}}",
+  "@timeAgoMonths": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "timeAgoYears": "{count,plural,=1{1 anno fa}other{{count} anni fa}}",
+  "@timeAgoYears": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "firstRunTitle": "Benvenuto",
+  "firstRunIntro": "Il tuo social, sul tuo dispositivo. Federato, privato, solo tuo.",
+  "firstRunLoginTitle": "Ho già un account",
+  "firstRunLoginHint": "Accedi con un account Fedi3 che hai già configurato.",
+  "firstRunCreateTitle": "Crea nuovo account",
+  "firstRunCreateHint": "Crea la tua identità in pochi secondi, ti guidiamo passo passo.",
+  "firstRunRelayPreviewTitle": "Anteprima rete relay",
+  "firstRunRelayPreviewRelays": "Relay",
+  "firstRunRelayPreviewPeers": "Peer",
+  "firstRunRelayPreviewEmpty": "Nessun dato disponibile",
+  "firstRunRelayPreviewError": "Impossibile caricare l'anteprima relay.",
+  "relayDirectoryTitle": "Directory relay",
+  "relayDirectoryHint": "Relay pubblicati in relays/relays.json, ordinati per la latenza misurata da questo dispositivo.",
+  "relayDirectoryRefresh": "Aggiorna",
+  "relayDirectoryMeasuring": "Misura della latenza…",
+  "relayDirectoryEmpty": "Nessun relay disponibile",
+  "relayDirectoryError": "Directory non disponibile: {error}",
+  "@relayDirectoryError": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "relayDirectoryAddYours": "Aggiungi il tuo relay",
+  "relayDirectoryUse": "Usa",
+  "relayDirectoryRank": "#{rank}",
+  "@relayDirectoryRank": {
+    "placeholders": {
+      "rank": {
+        "type": "int"
+      }
+    }
+  },
+  "relayDirectoryTapHint": "Tocca un relay per usarlo.",
+  "relayLatencyMs": "{ms} ms",
+  "@relayLatencyMs": {
+    "placeholders": {
+      "ms": {
+        "type": "int"
+      }
+    }
+  },
+  "relayLatencyOffline": "non raggiungibile",
+  "relayLatencyTlsMismatch": "host TLS non corrispondente",
+  "relayLatencyTlsCertificate": "certificato TLS non valido",
+  "relayLatencyTimeout": "timeout",
+  "relayLatencyHttpError": "errore HTTP",
+  "relayLatencyNetworkError": "errore di rete",
+  "relayLatencyMeasuredAt": "Misurata alle {time}",
+  "@relayLatencyMeasuredAt": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "onboardingCreateTitle": "Crea account",
+  "onboardingCreateIntro": "Compila i campi necessari. Il core verrà avviato automaticamente dopo il salvataggio.",
+  "onboardingLoginTitle": "Login",
+  "onboardingLoginIntro": "Inserisci i campi del tuo setup esistente. Il core verrà avviato automaticamente dopo il salvataggio.",
+  "onboardingImportBackup": "Importa backup JSON",
+  "onboardingRelaySelect": "Selezione relay",
+  "onboardingRelayDiscover": "Scopri",
+  "onboardingRelayDiscovering": "Ricerca…",
+  "onboardingRelayListHint": "Scegli un relay dalla lista condivisa o inseriscilo manualmente.",
+  "onboardingRelayPick": "Seleziona un relay",
+  "onboardingRelayCustom": "Usa impostazioni relay personalizzate",
+  "onboardingAdvanced": "Impostazioni avanzate",
+  "onboardingRecoveryTitle": "Codice di recupero",
+  "onboardingInstanceUrl": "URL istanza (https://...)",
+  "onboardingRecoveryCode": "Codice di recupero (relay token)",
+  "onboardingConnect": "Connetti",
+  "onboardingManualConfig": "Configura manualmente",
+  "onboardingRecoveryHint": "Conserva questi codici: ti servono per accedere alla tua identità su un altro dispositivo o dopo un ripristino.",
+  "onboardingCopy": "Copia",
+  "composeTitle": "Componi",
+  "composeCharCount": "{used}/{max}",
+  "@composeCharCount": {
+    "placeholders": {
+      "used": {
+        "type": "int"
+      },
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "composeCoreNotRunning": "Core non avviato: vai in {settings} e premi {start}.",
+  "@composeCoreNotRunning": {
+    "placeholders": {
+      "settings": {
+        "type": "String"
+      },
+      "start": {
+        "type": "String"
+      }
+    }
+  },
+  "composeWhatsHappening": "Scrivi cosa pensi.",
+  "composePublic": "Pubblico",
+  "composePublicHint": "Se off: solo follower",
+  "backgroundServiceTitle": "Notifiche in background",
+  "backgroundServiceHint": "Mantiene le notifiche attive mentre l'app è in background. Fedi3 si risveglia solo quando arriva qualcosa di nuovo, quindi nessun core o swarm P2P resta attivo in idle. Viene mostrata una piccola notifica persistente.",
+  "backgroundServiceRunning": "Servizio attivo",
+  "backgroundServiceIdle": "Servizio in pausa (app in primo piano)",
+  "backgroundServiceNotificationBody": "Controllo nuove attività",
+  "composeAddMediaTitle": "Aggiungi media",
+  "composeAddMediaHint": "Immagini, video o audio",
+  "composeDropMediaTitle": "Trascina qui i tuoi media",
+  "composeDropMediaHint": "Immagini, video o audio — oppure scegli i file",
+  "composeChooseFiles": "Scegli file",
+  "composeAddMediaPath": "Aggiungi media (path)",
+  "replyRemoveAttachment": "Rimuovi allegato",
+  "composeAddMedia": "Allega media",
+  "composeDropHere": "Trascina qui i file per allegare",
+  "composeClearDraft": "Svuota bozza",
+  "composeDraftSaved": "Bozza salvata",
+  "composeDraftRestored": "Bozza ripristinata",
+  "composeDraftCleared": "Bozza eliminata",
+  "composeDraftResumeTooltip": "Riprendi bozza",
+  "composeDraftDeleteTooltip": "Elimina bozza",
+  "composeQuickHint": "Cosa succede nel Fediverso?",
+  "translationTitle": "Traduzione",
+  "translationHint": "Impostazioni DeepL o DeepLX",
+  "translationProviderLabel": "Provider",
+  "translationProviderDeepL": "DeepL",
+  "translationProviderDeepLX": "DeepLX",
+  "translationAuthKeyLabel": "Chiave API",
+  "translationAuthKeyHint": "Chiave API DeepL",
+  "translationUseProLabel": "Account Pro",
+  "translationUseProHint": "Usa api.deepl.com invece di api-free.deepl.com",
+  "translationDeepLXUrlLabel": "Endpoint DeepLX",
+  "translationDeepLXUrlHint": "https://api.deeplx.org/translate",
+  "translationTimeoutLabel": "Timeout",
+  "translationTimeoutValue": "{seconds, plural, one {# secondo} other {# secondi}}",
+  "@translationTimeoutValue": {
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
+  "translationTargetLabel": "Lingua di destinazione: {lang}",
+  "@translationTargetLabel": {
+    "placeholders": {
+      "lang": {
+        "type": "String"
+      }
+    }
+  },
+  "noteTranslate": "Traduci",
+  "noteShowTranslation": "Mostra traduzione",
+  "noteShowOriginal": "Mostra originale",
+  "noteTranslatedFrom": "Tradotto da {lang}",
+  "@noteTranslatedFrom": {
+    "placeholders": {
+      "lang": {
+        "type": "String"
+      }
+    }
+  },
+  "noteTranslateFailed": "Traduzione non riuscita: {error}",
+  "@noteTranslateFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "composePost": "Pubblica",
+  "composeAttachments": "Allegati",
+  "composeMediaId": "mediaId={id}",
+  "@composeMediaId": {
+    "placeholders": {
+      "id": {
+        "type": "String"
+      }
+    }
+  },
+  "composeFileFallback": "file",
+  "composeMediaFilePathLabel": "Percorso file media (desktop/dev)",
+  "composeMediaFilePathHint": "C:\\\\path\\\\img.png oppure /home/user/img.png",
+  "composeNotUploaded": "Non caricato",
+  "composeQueuedOk": "OK: in coda per la consegna",
+  "composeErrEmptyContent": "ERR: contenuto vuoto",
+  "composeErrUnableReadFile": "ERR: impossibile leggere il file: {error}",
+  "@composeErrUnableReadFile": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "composeErrUnablePickFile": "ERR: selezione file fallita: {error}",
+  "@composeErrUnablePickFile": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "composeErrInvalidMediaType": "ERR: tipo media non valido: {type}",
+  "@composeErrInvalidMediaType": {
+    "placeholders": {
+      "type": {
+        "type": "String"
+      }
+    }
+  },
+  "composeErrGeneric": "ERR: {error}",
+  "@composeErrGeneric": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsTitle": "Impostazioni",
+  "settingsCore": "Core",
+  "settingsCoreRunning": "In esecuzione (handle={handle})",
+  "@settingsCoreRunning": {
+    "placeholders": {
+      "handle": {
+        "type": "int"
+      }
+    }
+  },
+  "settingsCoreStopped": "Fermo",
+  "savedTitle": "Salvati",
+  "savedHint": "Disponibili anche offline",
+  "savedEmptyTitle": "Nessun post salvato",
+  "savedEmptyHint": "Tocca il segnalibro su un post per ritrovarlo qui.",
+  "savedRefresh": "Aggiorna salvati",
+  "settingsAccount": "Account",
+  "settingsFollowSection": "Follow / Unfollow",
+  "settingsActorUrlLabel": "Actor URL (https://...)",
+  "settingsFollow": "Segui",
+  "settingsUnfollow": "Non seguire più",
+  "settingsAdvancedDev": "Avanzate",
+  "settingsAdvancedDevHint": "Start/Stop + status migrazione",
+  "profileEditTitle": "Profilo",
+  "profileEditAction": "Modifica profilo",
+  "profileLoadMore": "Carica altri",
+  "profileEditHint": "Profilo pubblico, avatar, banner, campi",
+  "profileDisplayName": "Nome visualizzato",
+  "profileBio": "Bio",
+  "profileFollowers": "Follower",
+  "profileFollowing": "Seguiti",
+  "profileAvatar": "Avatar",
+  "profileBanner": "Banner",
+  "profilePickFile": "Scegli file",
+  "profileFilePathHint": "Percorso file (desktop)",
+  "profileUpload": "Carica",
+  "profileUploadOk": "OK: caricato",
+  "profileSave": "Salva",
+  "profileSavedOk": "OK: salvato (core riavviato)",
+  "profileErrSave": "Salvataggio fallito: {error}",
+  "@profileErrSave": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "profileErrUpload": "Upload fallito: {error}",
+  "@profileErrUpload": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "profileErrCoreNotRunning": "Core non avviato.",
+  "profileFieldsTitle": "Campi profilo",
+  "profileFieldAdd": "Aggiungi campo",
+  "profileFieldEdit": "Modifica campo",
+  "profileFieldName": "Nome",
+  "profileFieldValue": "Valore",
+  "profileFieldNameEmpty": "(vuoto)",
+  "privacyTitle": "Privacy",
+  "privacyHint": "Chi può seguirti",
+  "privacyLockedAccount": "Account privato (approvazione follow manuale)",
+  "privacyLockedAccountHint": "Se attivo, le richieste di follow richiedono approvazione.",
+  "telemetrySectionTitle": "Diagnostica",
+  "telemetryEnabled": "Diagnostica locale",
+  "telemetryEnabledHint": "Salva errori e informazioni sulle prestazioni su questo dispositivo. Nessun invio automatico: puoi esportare il log manualmente.",
+  "telemetryMonitoringEnabled": "Monitoraggio client (debug/staging)",
+  "telemetryMonitoringHint": "Mantieni un log diagnostico locale per il troubleshooting.",
+  "telemetryOpen": "Apri diagnostica",
+  "telemetryTitle": "Diagnostica",
+  "telemetryRefresh": "Aggiorna",
+  "telemetryExport": "Esporta",
+  "telemetryExportEmpty": "Nessuna diagnostica da esportare",
+  "telemetryClear": "Svuota",
+  "telemetryEmpty": "Nessuna diagnostica",
+  "securityTitle": "Sicurezza",
+  "securityHint": "Notifiche, chiave di recupero e token",
+  "securityInternalToken": "Token interno",
+  "securityInternalTokenHint": "Usato per proteggere gli endpoint interni",
+  "securityRegenerate": "Rigenera",
+  "securityHintInternalEndpoints": "Tieni questo token privato. Se esposto, altri nella tua rete potrebbero chiamare endpoint interni.",
+  "moderationTitle": "Moderazione",
+  "moderationHintTitle": "Account bloccati, silenziati e server bloccati",
+  "networkingTitle": "Rete",
+  "networkingHintTitle": "Relay e collegamenti diretti tra dispositivi",
+  "networkingRelay": "Relay public base URL",
+  "networkingRelayWs": "Relay WebSocket",
+  "networkingBind": "Bind locale",
+  "networkingP2p": "P2P",
+  "networkingRelaysTitle": "Discovery relay",
+  "networkingRelaysCount": "{count} relay noti",
+  "@networkingRelaysCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "networkingRelaysEmpty": "Nessun relay",
+  "networkingRelayDirectoryTitle": "Directory relay condivisa",
+  "networkingRelayDirectoryHint": "Ordinati per latenza misurata da questo dispositivo. Aggiorna per riprovare.",
+  "relayAdminTitle": "Relay admin",
+  "relayAdminHint": "Gestisci utenti relay e audit",
+  "relayAdminRelayWsLabel": "Relay WS",
+  "relayAdminTokenLabel": "Token admin",
+  "relayAdminTokenHint": "Incolla token admin",
+  "relayAdminTokenMissing": "Aggiungi un token admin per usare il relay admin.",
+  "relayAdminUsers": "Utenti",
+  "relayAdminAudit": "Audit",
+  "relayAdminRegister": "Registra",
+  "relayAdminRegisterHint": "username (es. alice)",
+  "relayAdminUsername": "Username",
+  "relayAdminGenerateToken": "Genera token",
+  "relayAdminRotate": "Ruota token",
+  "relayAdminEnable": "Abilita",
+  "relayAdminDisable": "Disabilita",
+  "relayAdminDelete": "Elimina",
+  "relayAdminAuditFailed": "Fallito",
+  "relayAdminUserEnabled": "Attivo",
+  "relayAdminUserDisabled": "Disattivo",
+  "relayAdminUserSearchHint": "Cerca utenti…",
+  "relayAdminDeleteConfirm": "Eliminare l'utente {username}?",
+  "@relayAdminDeleteConfirm": {
+    "placeholders": {
+      "username": {
+        "type": "String"
+      }
+    }
+  },
+  "relayAdminAuditExport": "Esporta audit",
+  "relayAdminAuditExported": "Audit esportato: {path}",
+  "@relayAdminAuditExported": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "relayAdminAuditSearchHint": "Cerca audit…",
+  "relayAdminAuditFailedOnly": "Solo falliti",
+  "relayAdminAuditReverse": "Ordine inverso",
+  "relayAdminUsersCount": "Utenti: {count}",
+  "@relayAdminUsersCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "relayAdminUsersDisabledCount": "Disattivi: {count}",
+  "@relayAdminUsersDisabledCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "relayAdminAuditLast": "Ultimo audit",
+  "networkingRelaysError": "Sync relay non riuscita",
+  "networkingApRelays": "ActivityPub relays",
+  "networkingApRelaysEmpty": "Nessun AP relay configurato",
+  "networkingEditAccount": "Modifica account/networking",
+  "networkingHint": "Alcune modifiche richiedono il riavvio del core.",
+  "networkingAnchorTitle": "Identità (anchor)",
+  "networkingAnchorLabel": "URL anchor dell'identità",
+  "networkingAnchorHint": "Lascia vuoto per mantenere l'identità sul relay. Imposta un dominio statico (es. https://alice.example) per separare l'identità dal relay.",
+  "networkingAnchorInvalid": "URL non valido: usa http:// o https:// senza slash finale.",
+  "networkingAnchorSave": "Salva anchor",
+  "backupTitle": "Backup",
+  "backupHint": "Esporta/importa profilo e impostazioni Fedi3",
+  "backupExportTitle": "Esporta",
+  "backupExportHint": "Crea un backup JSON (config + preferenze UI).",
+  "backupExportSave": "Salva file backup",
+  "backupExportCopy": "Copia JSON backup",
+  "backupExportOk": "OK: copiato negli appunti",
+  "backupExportSaved": "OK: file backup salvato",
+  "backupImportTitle": "Importa",
+  "backupImportHint": "Incolla qui un backup JSON esportato in precedenza.",
+  "backupImportApply": "Importa ora",
+  "backupImportFile": "Importa da file",
+  "backupImportOk": "OK: importato (core riavviato)",
+  "backupErr": "Errore backup: {error}",
+  "@backupErr": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "statusRelay": "Relay",
+  "statusP2p": "P2P",
+  "statusMailbox": "Mailbox",
+  "statusWebrtc": "WebRTC",
+  "statusRelayRtt": "R",
+  "statusP2pRtt": "P",
+  "statusMailboxRtt": "M",
+  "statusRelayTraffic": "R ↑/↓",
+  "statusP2pTraffic": "P ↑/↓",
+  "statusMailboxTraffic": "M ↑/↓",
+  "statusWebrtcTraffic": "W ↑/↓",
+  "statusCoreStoppedShort": "core off",
+  "statusUnknownShort": "?",
+  "presenceChangeTooltip": "Cambia stato",
+  "suggestedTitle": "Account suggeriti",
+  "suggestedHint": "Persone attive nel Fediverso che potresti seguire",
+  "trendingTitle": "Scopri",
+  "trendingHint": "Hashtag in tendenza nel Fediverso",
+  "presenceTitle": "Stato",
+  "presenceHint": "Scegli come apparire agli altri.",
+  "presenceOnline": "Online",
+  "presenceBusy": "Occupato",
+  "presenceAfk": "AFK",
+  "presenceOffline": "Offline",
+  "statusConnectedShort": "on",
+  "statusDisconnectedShort": "off",
+  "statusNoPeersShort": "0/0",
+  "settingsOk": "OK",
+  "settingsErr": "ERR: {error}",
+  "@settingsErr": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "relaysTitle": "Relay",
+  "relaysCurrent": "Relay attuale",
+  "relaysOnlineUsers": "Utenti online",
+  "relaysOnlinePeers": "Peer online",
+  "relaysTotalUsers": "Utenti conosciuti",
+  "relaysPeersSeen": "Peer visti",
+  "relaysRelayCount": "Relay nella mesh",
+  "relaysViewRaw": "Mostra telemetria grezza",
+  "relaysTelemetry": "Telemetria",
+  "relaysKnown": "Relay conosciuti",
+  "relaysLastSeenLabel": "Visto l'ultima volta {time}",
+  "relaysLastSeen": "last_seen={ms}",
+  "@relaysLastSeen": {
+    "placeholders": {
+      "ms": {
+        "type": "String"
+      }
+    }
+  },
+  "relaysPeersTitle": "Peer conosciuti",
+  "relaysPeersSearchHint": "Cerca peer",
+  "relaysPeersEmpty": "Nessun peer trovato",
+  "relaysRecommended": "Consigliato",
+  "relaysLatency": "Latenza: {ms} ms",
+  "@relaysLatency": {
+    "placeholders": {
+      "ms": {
+        "type": "int"
+      }
+    }
+  },
+  "relaysCoverageTitle": "Copertura ricerca",
+  "relaysCoverageUsers": "{indexed}/{total} utenti indicizzati",
+  "@relaysCoverageUsers": {
+    "placeholders": {
+      "indexed": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "relaysCoverageLast": "Ultima indicizzazione: {ms}",
+  "@relaysCoverageLast": {
+    "placeholders": {
+      "ms": {
+        "type": "String"
+      }
+    }
+  },
+  "onboardingTitle": "Setup Fedi3",
+  "onboardingIntro": "Crea la tua istanza locale e collegala a un relay (per compatibilità con le istanze legacy).",
+  "onboardingUsername": "Username",
+  "onboardingDomain": "Domain (handle: user@domain)",
+  "onboardingRelayPublicUrl": "Relay public URL (https://relay... oppure http://127.0.0.1:8787)",
+  "onboardingRelayWs": "Relay WS (wss://... oppure ws://127.0.0.1:8787)",
+  "onboardingRelayToken": "Relay token",
+  "onboardingBind": "Local bind (host:port)",
+  "onboardingInternalToken": "Internal token (UI ↔ core)",
+  "onboardingEnableP2p": "Abilita P2P",
+  "onboardingSave": "Salva e apri app",
+  "onboardingRelayTokenTooShort": "Relay token troppo corto (min 16 caratteri).",
+  "editAccountTitle": "Modifica account",
+  "editAccountSave": "Salva",
+  "editAccountCoreRunningWarning": "Core in esecuzione: verrà fermato automaticamente prima di salvare per evitare incoerenze.",
+  "editAccountRelayPublicUrl": "Relay public URL (https://relay.example.com)",
+  "editAccountRelayWs": "Relay WS (wss://relay.example.com)",
+  "editAccountRegenerateInternal": "Rigenera internal token",
+  "devCoreTitle": "Controlli core (dev)",
+  "devCoreConfigSaved": "Config (salvata)",
+  "devCoreStart": "Avvia",
+  "devCoreStop": "Ferma",
+  "devCoreFetchMigration": "Leggi status migrazione",
+  "devCoreVersion": "Versione core: {version}",
+  "@devCoreVersion": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "devCoreNotLoaded": "Core non caricato: {error}",
+  "@devCoreNotLoaded": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "notificationsTitle": "Notifiche",
+  "notificationsEmpty": "Nessuna notifica",
+  "notificationsToday": "Oggi",
+  "notificationsYesterday": "Ieri",
+  "notificationsEarlier": "Precedenti",
+  "notificationsCoreNotRunning": "Core non avviato.",
+  "notificationsGeneric": "Notifica",
+  "notificationsFollow": "Nuovo follower",
+  "notificationsFollowAccepted": "Follow accettato",
+  "notificationsFollowRejected": "Follow rifiutato",
+  "notificationsLike": "Ha messo Mi piace al tuo post",
+  "notificationsReact": "Ha reagito al tuo post",
+  "notificationsBoost": "Ha boostato il tuo post",
+  "notificationsMentionOrReply": "Menzione / risposta",
+  "notificationsPostNoText": "Post senza testo",
+  "notificationsPostUnavailable": "Questo post non è più disponibile",
+  "uiSettingsTitle": "Aspetto e lingua",
+  "uiSettingsHint": "Tema, lingua, densità, dimensione testo",
+  "uiLanguage": "Lingua",
+  "uiLanguageSystem": "Default sistema",
+  "uiTheme": "Tema",
+  "uiThemeSystem": "Sistema",
+  "uiThemeLight": "Chiaro",
+  "uiThemeDark": "Scuro",
+  "uiDensity": "Densità",
+  "uiDensityNormal": "Normale",
+  "uiDensityCompact": "Compatta",
+  "uiAccent": "Colore accento",
+  "uiFontSize": "Dimensione testo",
+  "uiFontSizeHint": "Influisce su tutta l'app",
+  "gifSettingsTitle": "GIF",
+  "gifSettingsHint": "API key Giphy",
+  "gifProviderLabel": "Provider",
+  "gifProviderHint": "Usa una API key personale per abilitare la ricerca.",
+  "gifProviderTenor": "Tenor",
+  "gifProviderGiphy": "Giphy",
+  "gifApiKeyLabel": "API key",
+  "gifApiKeyHint": "Incolla la API key di Giphy",
+  "gifSettingsDefaultHint": "Puoi usare la key predefinita di Giphy per ora.",
+  "gifSettingsUseDefault": "Usa key predefinita",
+  "composeContentWarningTitle": "Content warning",
+  "composeContentWarningHint": "Nascondi il contenuto dietro un avviso",
+  "composeContentWarningTextLabel": "Testo avviso",
+  "composeSensitiveMediaTitle": "Media sensibili",
+  "composeSensitiveMediaHint": "Segna i media come sensibili",
+  "composeEmojiButton": "Emoji",
+  "composeMfmCheatsheet": "MFM cheatsheet",
+  "composerBlockStyle": "Stile blocco",
+  "composerParagraph": "Paragrafo",
+  "composerH1": "Titolo 1",
+  "composerH2": "Titolo 2",
+  "composerH3": "Titolo 3",
+  "composerQuote": "Citazione",
+  "composerFont": "Carattere",
+  "composerSans": "Sans serif",
+  "composerSerif": "Serif",
+  "composerMono": "Monospazio",
+  "composerSize": "Dimensione",
+  "composerSizeS": "Piccolo",
+  "composerSizeL": "Grande",
+  "composerSizeXL": "Molto grande",
+  "composerAlignLeft": "Allinea a sinistra",
+  "composerAlignCenter": "Centra",
+  "composerAlignRight": "Allinea a destra",
+  "composerUndo": "Annulla",
+  "composerRedo": "Ripeti",
+  "composerEdit": "Modifica",
+  "composerPreview": "Anteprima",
+  "composerBold": "Grassetto",
+  "composerItalic": "Corsivo",
+  "composerStrike": "Barrato",
+  "composerCode": "Codice",
+  "composerLink": "Link",
+  "composerBulletList": "Elenco puntato",
+  "composerNumberedList": "Elenco numerato",
+  "composerDivider": "Separatore",
+  "composerEmoji": "Emoji",
+  "composerStats": "{words} parole · {chars} caratteri · {minutes} min di lettura",
+  "@composerStats": {
+    "placeholders": {
+      "words": {
+        "type": "int"
+      },
+      "chars": {
+        "type": "int"
+      },
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "composerPreviewMode": "Anteprima live",
+  "composerPreviewEmpty": "Scrivi qualcosa per vedere l’anteprima.",
+  "composerInsertLink": "Inserisci link",
+  "composerLinkUrl": "URL",
+  "composerInsert": "Inserisci",
+  "composeMfmCheatsheetTitle": "MFM cheatsheet",
+  "composeMfmCheatsheetBody": "**grassetto** -> grassetto\n*corsivo* -> corsivo\n~~barrato~~ -> barrato\n`codice` -> codice in linea\n#tag -> hashtag\n:emoji: -> emoji personalizzata\nA capo: nuova linea",
+  "close": "Chiudi",
+  "trayShow": "Apri Fedi3",
+  "trayQuit": "Chiudi Fedi3",
+  "trayTooltip": "Fedi3 resta in esecuzione in background",
+  "composeVisibilityTitle": "Visibilità",
+  "composeVisibilityHint": "Chi può vedere questo post",
+  "composeVisibilityPublic": "Pubblico",
+  "composeVisibilityHome": "Home",
+  "composeVisibilityFollowers": "Solo follower",
+  "composeVisibilityDirect": "Diretto",
+  "composeVisibilityDirectLabel": "Destinatario diretto",
+  "composeVisibilityDirectHint": "@utente@host o URL attore",
+  "composeVisibilityDirectMissing": "Serve un destinatario diretto",
+  "composeExpand": "Scrivi un post",
+  "composeExpandTitle": "Editor",
+  "uiEmojiPaletteTitle": "Palette emoji",
+  "uiEmojiPaletteHint": "Modifica emoji rapide",
+  "emojiPaletteAddLabel": "Aggiungi emoji",
+  "emojiPaletteAddHint": "😀 o :shortcode:",
+  "emojiPaletteAddButton": "Aggiungi",
+  "emojiPaletteEmpty": "Nessuna emoji.",
+  "emojiPickerTitle": "Emoji",
+  "emojiPickerClose": "Chiudi",
+  "emojiPickerSearchLabel": "Cerca",
+  "emojiPickerSearchHint": "Emoji o :shortcode:",
+  "emojiPickerPalette": "Palette",
+  "emojiPickerRecent": "Recenti",
+  "emojiPickerCommon": "Comuni",
+  "emojiPickerCustom": "Emoji custom",
+  "reactionPickerTitle": "Reazioni",
+  "reactionPickerClose": "Chiudi",
+  "reactionPickerSearchLabel": "Cerca o personalizza",
+  "reactionPickerSearchHint": "Emoji o :shortcode:",
+  "reactionPickerRecent": "Recenti",
+  "reactionPickerCommon": "Comuni",
+  "reactionPickerNoteEmojis": "Emoji della nota",
+  "reactionPickerGlobalEmojis": "Emoji globali",
+  "uiEmojiPickerTitle": "Selettore emoji",
+  "uiEmojiPickerSizeLabel": "Dimensione",
+  "uiEmojiPickerColumnsLabel": "Colonne",
+  "uiEmojiPickerStyleLabel": "Stile emoji custom",
+  "uiEmojiPickerStyleImage": "Immagine",
+  "uiEmojiPickerStyleText": "Testo",
+  "uiEmojiPickerPresetLabel": "Preset",
+  "uiEmojiPickerPresetCompact": "Compatto",
+  "uiEmojiPickerPresetComfort": "Comodo",
+  "uiEmojiPickerPresetLarge": "Grande",
+  "uiEmojiPickerPreviewLabel": "Anteprima",
+  "p2pRelayReserveLabel": "P2P relay reserve (multiaddr, una per riga)",
+  "postDeliveryModeLabel": "Modalità consegna post",
+  "postDeliveryP2pRelay": "P2P + Relay (fallback dopo 5s)",
+  "postDeliveryP2pOnly": "Solo P2P (mai relay)",
+  "webrtcSectionTitle": "WebRTC (ICE/TURN)",
+  "webrtcSectionHint": "Usa TURN/STUN come fallback P2P (consigliato)",
+  "webrtcAutofill": "Auto-popola ICE da relay",
+  "conferenceBadge": "Media instradati dall'host · non cifrati end-to-end",
+  "conferenceSectionTitle": "Conferenze scalabili (SFU)",
+  "conferenceSectionHint": "Le chiamate di gruppo instradano i media tramite l'host invece di una mesh completa: meno upload, ma i media non sono cifrati end-to-end",
+  "webrtcIceUrlsLabel": "WebRTC ICE URLs (una per riga)",
+  "webrtcIceUsernameLabel": "WebRTC ICE username",
+  "webrtcIceCredentialLabel": "WebRTC ICE credential",
+  "fileTypeJson": "JSON",
+  "notificationsMarkAllRead": "Segna tutto come letto",
+  "notificationsFilterAll": "Tutte",
+  "notificationsFilterMentions": "Menzioni",
+  "notificationsFilterReactions": "Reazioni",
+  "notificationsFilterFollows": "Follow",
+  "notificationsFilterBoosts": "Boost",
+  "notificationsFilterLikes": "Like",
+  "notificationsFollowedBack": "Follow restituito",
+  "notificationsFollowBack": "Segui anche tu",
+  "notificationsFollowBackFailed": "Follow restituito fallito: {error}",
+  "@notificationsFollowBackFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "notificationsReply": "Rispondi",
+  "timelineFiltersTooltip": "Filtri",
+  "timelineFiltersTitle": "Filtri",
+  "timelineFilterMedia": "Media",
+  "timelineFilterReply": "Risposte",
+  "timelineFilterBoost": "Boost",
+  "timelineFilterMention": "Menzioni",
+  "mediaDownload": "Scarica",
+  "mediaShare": "Condividi",
+  "mediaAutoplayOn": "Riproduzione automatica attiva",
+  "mediaAutoplayOff": "Riproduzione automatica disattivata",
+  "mediaMuted": "Muto",
+  "mediaSoundOn": "Audio attivo",
+  "mediaOpenInBrowser": "Apri nel browser",
+  "mediaDownloaded": "Scaricato",
+  "mediaDownloadFailed": "Download fallito: {error}",
+  "@mediaDownloadFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "noteThreadMuted": "Thread silenziato",
+  "noteUnmute": "Riattiva audio",
+  "activityNotificationTitle": "Nuova attività",
+  "activityNotificationBody": "Hai nuova attività su Fedi3.",
+  "noteMoreActions": "Altre azioni",
+  "noteBookmark": "Salva",
+  "noteUnbookmark": "Rimuovi dai salvati",
+  "notePin": "Fissa",
+  "noteUnpin": "Rimuovi fissaggio",
+  "noteMute": "Silenzia thread",
+  "noteCopyLink": "Copia link",
+  "noteLinkCopied": "Link copiato",
+  "noteUsers": "Utenti",
+  "noteReactionsTitle": "Reazioni {label}",
+  "@noteReactionsTitle": {
+    "placeholders": {
+      "label": {
+        "type": "String"
+      }
+    }
+  },
+  "semanticsAvatar": "Avatar",
+  "semanticsMedia": "Allegato media",
+  "onboardingErrUsername": "Lo username deve avere 1-64 caratteri: lettere, cifre o underscore.",
+  "onboardingErrDomain": "Inserisci un dominio valido (es. example.com).",
+  "onboardingErrPublicUrl": "L'URL pubblico deve essere un URL http(s) assoluto.",
+  "onboardingErrRelayWs": "L'URL WebSocket del relay deve iniziare con ws:// o wss://.",
+  "onboardingErrBind": "L'indirizzo di bind deve essere host:porta (es. 127.0.0.1:8788).",
+  "settingsFollowRequests": "Richieste di seguirti",
+  "settingsFollowRequestsHint": "Approva o rifiuta chi vuole seguire questo account bloccato.",
+  "followRequestsTitle": "Richieste di seguirti",
+  "followRequestsEmpty": "Nessuna richiesta in attesa.",
+  "followRequestsApprove": "Approva",
+  "followRequestsReject": "Rifiuta",
+  "followRequestsApproved": "Approvato {handle}",
+  "@followRequestsApproved": {
+    "placeholders": {
+      "handle": {
+        "type": "String"
+      }
+    }
+  },
+  "followRequestsRejected": "Rifiutato {handle}",
+  "@followRequestsRejected": {
+    "placeholders": {
+      "handle": {
+        "type": "String"
+      }
+    }
+  },
+  "followRequestsLoadFailed": "Impossibile caricare le richieste di follow: {error}",
+  "@followRequestsLoadFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "followRequestsCoreStopped": "Avvia il core per vedere le richieste di follow.",
+  "networkingDiscoveryTitle": "Scoperta dei peer",
+  "networkingPublicDiscovery": "Usa la rete pubblica IPFS per trovare peer",
+  "networkingPublicDiscoveryHint": "Bootstrap e ricerca aggiuntivi. I messaggi Fedi3 non vengono salvati in IPFS.",
+  "networkingPeerExchange": "Ricorda i peer e scambia contatti firmati",
+  "networkingPeerExchangeHint": "Ricollega i peer conosciuti e aiuta la rete Fedi3 a crescere. Gli annunci pubblici espongono gli indirizzi di rete.",
+  "networkingBootstrapLabel": "Nodi bootstrap Fedi3 indipendenti",
+  "networkingBootstrapHint": "Un multiindirizzo libp2p per riga. Le modifiche riavviano il core locale.",
+  "profileImagesTitle": "Immagini profilo",
+  "profileImageDropHint": "Trascina qui un'immagine o clicca per sceglierla",
+  "profilePasteImage": "Incolla immagine",
+  "profileRemoveImage": "Rimuovi immagine",
+  "profileDetailsTitle": "Dettagli profilo",
+  "backupScopeWarning": "Backup cifrato delle impostazioni: non include identità crittografica, messaggi o media. Per trasferire la stessa identità occorre anche una copia protetta della cartella dati del core. Conserva la passphrase separatamente.",
+  "backupPassphrase": "Passphrase (almeno 12 caratteri)",
+  "configRecoveryTitle": "Configurazione non disponibile",
+  "keyringUnavailableHint": "Sblocca il portachiavi di sistema e premi Riprova. Su Linux serve un servizio Secret Service attivo (GNOME Keyring o KWallet) e libsecret. La configurazione esistente è conservata.",
+  "corruptConfigHint": "Impossibile leggere la configurazione e la sua copia di sicurezza. Ripristina una copia valida del file, poi premi Riprova. I dati esistenti sono conservati.",
+  "clientUpdatesTitle": "Aggiornamenti del client",
+  "clientUpdatesHint": "Controlla le release ufficiali. I download vengono verificati prima dell’installazione.",
+  "clientUpdatesCheck": "Controlla aggiornamenti",
+  "clientUpdatesAvailable": "È disponibile la versione {version}",
+  "@clientUpdatesAvailable": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "clientUpdatesVersion": "Versione installata: {version}",
+  "@clientUpdatesVersion": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "clientUpdatesCurrent": "Non sono disponibili release stabili più recenti.",
+  "clientUpdatesRelease": "Apri release",
+  "clientUpdatesDownload": "Scarica aggiornamento verificato",
+  "clientUpdatesVerified": "Download completato. SHA256 verificato.",
+  "clientUpdatesManual": "Chiudi Fedi3 prima di sostituire l’applicazione installata con il nuovo pacchetto. Conserva i dati del profilo. Su mobile, usa la fonte di installazione o lo store.",
+  "clientUpdatesInstall": "Installa aggiornamento AppImage",
+  "clientUpdatesFolder": "Apri cartella download",
+  "clientUpdatesRestart": "Aggiornamento installato. Chiudi e riapri Fedi3 per usarlo. La precedente AppImage è salvata con il suffisso .previous.",
+  "chatGroupCreated": "Gruppo creato",
+  "chatGroupRenamed": "Gruppo rinominato",
+  "chatMemberAdded": "Membro aggiunto",
+  "chatMemberRemoved": "Membro rimosso",
+  "chatMemberLeft": "Membro uscito",
+  "chatThreadDeleted": "Chat eliminata",
+  "chatSendFailed": "Invio non riuscito: {error}",
+  "retry": "Riprova",
+  "@chatSendFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "audioSettingsTitle": "Audio",
+  "audioSettingsHint": "Scegli il microfono e l’uscita audio usati dalle chiamate su questo PC, poi provali.",
+  "audioInputTitle": "Microfono",
+  "audioInputHint": "Sorgente audio per le chiamate.",
+  "audioOutputTitle": "Uscita audio",
+  "audioOutputHint": "Cuffie o altoparlanti per le chiamate.",
+  "audioSystemDefault": "Predefinito di sistema",
+  "audioDeviceMissing": "Dispositivo non disponibile (verrà usato il predefinito)",
+  "audioNoDevices": "Nessun dispositivo rilevato.",
+  "audioRefresh": "Aggiorna elenco",
+  "audioTestMic": "Testa microfono",
+  "audioStopTest": "Ferma",
+  "audioTestMicHint": "Registra 5 secondi con il microfono scelto e riproduce la registrazione sull’uscita scelta.",
+  "audioDefaultMicHint": "Il dispositivo scelto non è raggiungibile dal registratore: uso il predefinito.",
+  "audioTestOutput": "Riproduci tono di prova",
+  "audioTestOutputHint": "Riproduce un suono sull’uscita scelta senza cambiare l’audio di sistema.",
+  "audioAppliedHint": "Le modifiche valgono per le prossime chiamate. Se un dispositivo non è disponibile, la chiamata usa il predefinito.",
+  "audioScreenShareHint": "Durante la condivisione schermo l’audio di sistema viene preso dall’uscita predefinita. Se non hai scelto un’uscita della chiamata, l’app la sposta su un altro dispositivo così l’interlocutore non risente la propria voce.",
+  "callSwitchCamera": "Cambia fotocamera",
+  "callSwitchCameraFailed": "Impossibile cambiare fotocamera.",
+  "onboardingLoginWithQr": "Accedi con QR",
+  "pairingTitle": "Mostra QR per un altro dispositivo",
+  "pairingIntro": "Questo dispositivo esporta l’account già connesso. Sull’altro dispositivo apri Login → Accedi con QR per leggere questo codice. Scade dopo 10 minuti. Non creare un altro account.",
+  "pairingRegenerate": "Nuovo codice",
+  "pairingWaiting": "QR pronto. Scansionalo con il dispositivo che vuoi collegare.",
+  "pairingPreparing": "Preparazione del codice QR…",
+  "pairingLoginFirst": "Accedi prima su questo dispositivo.",
+  "pairingExpired": "Il codice di accoppiamento è scaduto. Generane uno nuovo.",
+  "pairingInvalidUrl": "Questo account non ha un relay configurato, quindi l’accesso con QR non è disponibile.",
+  "pairingError": "Impossibile preparare il codice QR: {error}",
+  "@pairingError": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "linkDeviceTitle": "Accedi con QR",
+  "linkDeviceIntro": "Scansiona il codice QR mostrato dal dispositivo già connesso a questo account.",
+  "linkDeviceSuccess": "Accesso eseguito. Sincronizzazione…",
+  "linkDeviceExpired": "Il codice QR è scaduto. Chiedine uno nuovo al dispositivo connesso.",
+  "linkDeviceInvalidCode": "Questo codice QR non è un codice di accoppiamento Fedi3.",
+  "linkDeviceError": "Impossibile accedere: {error}",
+  "@linkDeviceError": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "linkDeviceUnsupported": "La scansione con fotocamera è disponibile solo su Android e iOS.",
+  "settingsLinkDevice": "Collega un nuovo dispositivo",
+  "settingsLinkDeviceHint": "Aggiungi questo account su un altro telefono o computer.",
+  "networkingDeviceSync": "Sincronizza l’attività tra dispositivi",
+  "networkingDeviceSyncHint": "Replica chat, conferme di lettura e segnalazione delle chiamate su ogni client collegato a questo account.",
+  "pairingAuthenticationRejected": "Il relay ha rifiutato il token dell’account di questo dispositivo. Questa schermata genera un QR; per leggere quello mostrato dal PC usa Login → Accedi con QR sul telefono. Conserva i dati esistenti e genera il codice da un dispositivo già connesso.",
+  "statsTitle": "Statistiche",
+  "statsCodec": "Codec",
+  "statsResolution": "Risoluzione",
+  "statsFps": "Frame/s",
+  "statsBitrate": "Bitrate",
+  "statsBuffer": "Buffer",
+  "statsLatency": "Latenza",
+  "statsJitter": "Jitter",
+  "statsLoss": "Pacchetti persi",
+  "statsRoute": "Percorso",
+  "statsRouteDirect": "P2P diretto",
+  "statsRouteNat": "P2P via NAT",
+  "statsRouteRelay": "Relay TURN",
+  "statsPeers": "Peer",
+  "statsWaiting": "In attesa di dati…",
+  "liveNoViewers": "Ancora nessuno sta guardando.",
+  "liveChatHint": "Aggiungi un commento…",
+  "liveViewersTitle": "{count,plural,=1{1 spettatore}other{{count} spettatori}}",
+  "liveGoLive": "Vai in diretta",
+  "liveBadge": "LIVE",
+  "liveYourLive": "La tua diretta",
+  "liveOwnThisDevice": "Sei in diretta da questo dispositivo. Apri Fedi3 su un altro dispositivo per guardarla.",
+  "callOnOtherDevice": "In chiamata su un altro dispositivo: {title}",
+  "liveTitleHint": "Aggiungi un titolo (facoltativo)",
+  "liveFollowersOnly": "Solo i miei follower possono guardare",
+  "liveStart": "Inizia la diretta",
+  "liveEnd": "Termina",
+  "liveEndConfirm": "Terminare la diretta per tutti?",
+  "liveJoined": "si è unito",
+  "liveConnecting": "Connessione…",
+  "liveFull": "La diretta ha raggiunto il numero massimo di spettatori.",
+  "liveForbidden": "Solo i follower possono guardare questa diretta.",
+  "liveHostLost": "La connessione con chi trasmette si è interrotta.",
+  "liveCameraError": "Fotocamera o microfono non disponibili.",
+  "liveSwitchCamera": "Cambia fotocamera",
+  "liveSourceCamera": "Fotocamera",
+  "liveSourceScreen": "Schermo + fotocamera",
+  "liveScreenError": "Cattura dello schermo non disponibile.",
+  "livePipShowHide": "Mostra o nascondi la fotocamera",
+  "livePipRound": "Fotocamera rotonda",
+  "livePipSquare": "Fotocamera quadrata",
+  "livePipHint": "Trascina la fotocamera dove vuoi",
+  "liveStartFailed": "Impossibile avviare la diretta: {error}",
+  "liveIsLive": "{name} è in diretta",
+  "liveSend": "Invia",
+  "liveWatchFailed": "Impossibile aprire la diretta: {error}",
+  "navReels": "Reels",
+  "reelsTitle": "Reels",
+  "reelsEmpty": "Ancora nessun reel",
+  "reelsEmptyHint": "Qui compaiono i reel delle persone che segui e della rete.",
+  "reelsCreate": "Crea un reel",
+  "reelsLike": "Mi piace",
+  "reelsComments": "Commenti",
+  "reelsShare": "Condividi",
+  "reelsMore": "Altro",
+  "reelsMute": "Disattiva audio",
+  "reelsUnmute": "Attiva audio",
+  "reelsFollow": "Segui",
+  "reelsCopyLink": "Copia link",
+  "reelsViewProfile": "Vedi profilo",
+  "reelsShowSensitive": "Mostra",
+  "createTitle": "Crea",
+  "createPost": "Post",
+  "createPostHint": "Testo, foto e video nel feed",
+  "createStory": "Storia",
+  "createStoryHint": "Visibile per 24 ore",
+  "createReel": "Reel",
+  "createReelHint": "Video verticale per la sezione Reels",
+  "createLive": "Diretta",
+  "createLiveHint": "Trasmetti ora ai tuoi follower",
+  "createMobileOnly": "Storie e reel si pubblicano dall'app per telefono.",
+  "storyReplyHint": "Invia un messaggio…",
+  "storyReplySent": "Messaggio inviato",
+  "storyLike": "Mi piace",
+  "liveReplayBadge": "REPLICA",
+  "liveEndedTitle": "La tua diretta è terminata",
+  "liveReplayShare": "Condividi nella storia",
+  "liveReplayDiscard": "Elimina",
+  "liveReplayDone": "Fine",
+  "liveReplaySaved": "La diretta è nella tua storia",
+  "liveReplayNoRecording": "Questo dispositivo non ha potuto registrare la diretta.",
+  "storyReplyTo": "Rispondi a {name}…",
+  "liveReplayInfo": "{minutes} min · {megabytes} MB, con commenti e reazioni. Resta nella tua storia per 24 ore.",
+  "liveReplayUploading": "Salvataggio nella storia… {done}/{total}",
+  "liveReplayFailed": "Impossibile salvare la diretta: {error}",
+  "liveReplayLimit": "Vengono conservati solo i primi {minutes} minuti.",
+  "liveReplayPart": "Replica della diretta · parte {part} di {parts}",
+  "undo": "Annulla",
+  "accountMute": "Silenzia {name}",
+  "@accountMute": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "accountUnmute": "Riattiva {name}",
+  "@accountUnmute": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "accountBlock": "Blocca {name}",
+  "@accountBlock": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "accountUnblock": "Sblocca {name}",
+  "@accountUnblock": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "accountReport": "Segnala",
+  "accountMutedDone": "{name} è silenziato. Non vedrai più i suoi post.",
+  "@accountMutedDone": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "accountUnmutedDone": "{name} non è più silenziato.",
+  "@accountUnmutedDone": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "accountBlockedDone": "{name} è bloccato.",
+  "@accountBlockedDone": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "accountUnblockedDone": "{name} non è più bloccato.",
+  "@accountUnblockedDone": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "accountBlockConfirm": "Bloccare {name}?",
+  "@accountBlockConfirm": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "accountBlockHint": "Non potrà seguirti, scriverti o chiamarti, e non vedrai i suoi post. Se vi seguite, smetterete di seguirvi. Non riceverà alcun avviso.",
+  "accountBlockAction": "Blocca",
+  "accountUnblockAction": "Sblocca",
+  "accountUnmuteAction": "Riattiva",
+  "accountBlockedNotice": "Hai bloccato questo account.",
+  "accountMutedNotice": "Hai silenziato questo account. I suoi post non compaiono nei tuoi feed.",
+  "reportTitle": "Segnala {name}",
+  "@reportTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "reportHint": "La segnalazione arriva agli amministratori. L'app non avvisa la persona segnalata.",
+  "reportReasonSpam": "Spam o truffa",
+  "reportReasonHarassment": "Molestie o odio",
+  "reportReasonViolence": "Violenza o minacce",
+  "reportReasonNudity": "Nudità o contenuti sessuali",
+  "reportReasonFalse": "Informazioni false o identità rubata",
+  "reportReasonOther": "Altro",
+  "reportDetailsHint": "Aggiungi dettagli (facoltativo)",
+  "reportAlsoBlock": "Blocca anche questo account",
+  "reportSend": "Invia segnalazione",
+  "reportSent": "Segnalazione inviata. Grazie.",
+  "moderationBlockedAccounts": "Account bloccati",
+  "moderationMutedAccounts": "Account silenziati",
+  "moderationBlockedServers": "Server bloccati",
+  "moderationNoBlockedAccounts": "Nessun account bloccato. Per bloccare qualcuno apri il menu di un post o di un profilo.",
+  "moderationNoMutedAccounts": "Nessun account silenziato.",
+  "moderationNoBlockedServers": "Nessun server bloccato.",
+  "moderationAddServer": "Blocca un server",
+  "moderationAddServerHint": "Non riceverai più nulla da questo server. Usa *.example.com per includere i sottodomini.",
+  "moderationServerField": "Nome del server, per esempio example.com",
+  "moderationIntro": "Gli account bloccati non possono contattarti. Quelli silenziati sì, ma non vedi i loro post né i loro avvisi.",
+  "moderationCoreStopped": "Vai online per gestire i blocchi.",
+  "liveEndedViewer": "Diretta terminata",
+  "liveEndedBy": "La diretta di {name} è terminata.",
+  "@liveEndedBy": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "liveEndedClose": "Chiudi",
+  "liveUnavailable": "Diretta non disponibile",
+  "resetAppTitle": "Rimuovere l'account da questo dispositivo?",
+  "resetAppHint": "Esci da {handle} su questo dispositivo. Per rientrare serve la chiave di recupero o un altro dispositivo collegato: il solo backup delle impostazioni non basta.",
+  "@resetAppHint": {
+    "placeholders": {
+      "handle": {
+        "type": "String"
+      }
+    }
+  },
+  "resetAppBackup": "Vedi la chiave di recupero",
+  "resetAppAction": "Rimuovi account",
+  "settingsLogout": "Rimuovi l'account da questo dispositivo",
+  "settingsLogoutHint": "Salva prima la chiave di recupero",
+  "settingsServerConfig": "Server e connessione",
+  "settingsDevicesSection": "Dispositivi e sincronizzazione",
+  "pairingScanned": "Codice letto",
+  "pairingScannedHint": "L'altro dispositivo sta entrando nel tuo account e copiando le chat. Puoi chiudere questa pagina.",
+  "relayAdminReports": "Segnalazioni",
+  "relayAdminBlocks": "Blocchi",
+  "relayReportsNone": "Nessuna segnalazione da esaminare.",
+  "relayReportsNoneClosed": "Nessuna segnalazione gestita.",
+  "relayReportsOpen": "Da esaminare",
+  "relayReportsClosed": "Gestite",
+  "relayReportBy": "Segnalato da {user}, {time}",
+  "@relayReportBy": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      },
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "relayReportBlock": "Blocca su questo relay",
+  "relayReportClose": "Segna come gestita",
+  "relayBlocksNone": "Nessun blocco su questo relay.",
+  "relayBlocksHint": "Nessuno su questo relay riceve nulla da questi account e server.",
+  "relayBlocksField": "Nome del server o indirizzo del profilo",
+  "feedSourceAll": "Tutto",
+  "feedSourceAllHint": "Tutti i post che ti arrivano, da ogni fonte",
+  "feedSourceFollowing": "Seguiti",
+  "feedSourceFollowingHint": "Gli account che segui e i tuoi post",
+  "feedSourceDiscover": "Scopri",
+  "feedSourceDiscoverHint": "Post pubblici da Fedi3 e dal fediverso",
+  "feedSourceFedi3": "Rete Fedi3",
+  "feedSourceFedi3Hint": "Post pubblici scambiati direttamente tra utenti Fedi3",
+  "feedSourceFediverse": "Federata",
+  "feedSourceFediverseHint": "Post pubblici da Mastodon, Misskey e altri server",
+  "feedFiltersSource": "Fonte",
+  "feedFiltersContent": "Mostra solo",
+  "feedFiltersReset": "Azzera",
+  "feedFiltersRemove": "Togli filtro",
+  "feedBackToTop": "Torna all'inizio",
+  "storiesYourStory": "La tua storia",
+  "storiesAddStory": "Aggiungi alla tua storia",
+  "storiesReelOf": "Reel di {name}",
+  "@storiesReelOf": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  }
+}

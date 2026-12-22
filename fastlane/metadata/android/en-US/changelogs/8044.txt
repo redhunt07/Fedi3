@@ -1,0 +1,1 @@
+Stories and reels: mobile publishing, desktop viewing, and 24-hour story expiration. Existing Fedi3 P2P and relay transport.
