@@ -589,7 +589,7 @@ class _LiveScreenState extends State<LiveScreen> with BusyScreen {
       await _endWithReplay();
       return;
     }
-    if (!mounted) return;
+    if (!mounted || ModalRoute.of(context)?.isCurrent == false) return;
     // PopScope still holds the canPop value of the last build, so maybePop
     // would be refused again and the host could never leave. Pop directly:
     // dispose() stops the broadcast.
@@ -678,6 +678,8 @@ class _LiveScreenState extends State<LiveScreen> with BusyScreen {
   }
 
   void _leave() {
+    // A second tap while the screen fades out would close the page below.
+    if (ModalRoute.of(context)?.isCurrent == false) return;
     if (_publishing) {
       // The upload goes on in the background.
       _closing = true;

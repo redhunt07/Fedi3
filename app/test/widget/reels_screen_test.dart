@@ -43,11 +43,10 @@ void main() {
     app.dispose();
   });
 
-  testWidgets('a reel opened from the tray comes before the feed',
-      (tester) async {
+  testWidgets('the section shows the reels of the last day', (tester) async {
     await setUpPumpEnv(tester);
     // Sensitive reels stay covered, so no player opens in the test.
-    Map<String, dynamic> reel(String user) => {
+    Map<String, dynamic> reel(String user, int hours) => {
           'id': 'https://other.test/users/$user/a/1',
           'type': 'Create',
           'actor': 'https://other.test/users/$user',
@@ -57,7 +56,10 @@ void main() {
             'attributedTo': 'https://other.test/users/$user',
             'content': 'caption of $user',
             'sensitive': true,
-            'published': '2026-01-01T00:00:00Z',
+            'published': DateTime.now()
+                .toUtc()
+                .subtract(Duration(hours: hours))
+                .toIso8601String(),
             'fedi3MediaKind': 'reel',
             'attachment': [
               {
@@ -70,21 +72,27 @@ void main() {
         };
     final client = FakeHttpClient()
       ..json('GET', '/_fedi3/timeline/reels', {
-        'items': [reel('ann'), reel('ben')]
+        'items': [reel('ann', 25), reel('ben', 23)]
       });
     CoreHttp.useTestClient(client);
     addTearDown(CoreHttp.reset);
     final app =
         buildTestAppState(config: buildTestConfig(), core: FakeCoreRuntime());
     await app.startCore();
-    await pumpScreen(tester,
-        ReelsScreen(appState: app, standalone: true, initial: reel('ben')));
+    await pumpScreen(tester, ReelsScreen(appState: app));
     for (var i = 0; i < 5; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
     expect(client.requestsFor('GET', '/_fedi3/timeline/reels'), hasLength(1));
     expect(find.text('caption of ben').hitTestable(), findsOneWidget);
-    expect(find.text('caption of ann').hitTestable(), findsNothing);
+    // Nothing darkens the video: text and icons carry their own shadow.
+    expect(
+        find.byWidgetPredicate((w) =>
+            w is DecoratedBox &&
+            w.decoration is BoxDecoration &&
+            (w.decoration as BoxDecoration).gradient != null),
+        findsNothing);
+    expect(find.text('caption of ann', skipOffstage: false), findsNothing);
     expect(StorySeenStore.contains('https://other.test/users/ben/n/1'), isTrue);
 
     await tester.pumpWidget(const SizedBox());

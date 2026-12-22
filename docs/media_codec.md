@@ -72,6 +72,11 @@ encoder of the system (`mpv_video_converter.dart`); Windows uses its own codecs
 Windows converts HEVC and VP8/VP9 videos only when the matching extension of the Microsoft
 Store is installed; otherwise the original is sent. The parts of a recorded live stay VP8.
 
+Phones store portrait videos as landscape pictures plus a rotation. The Android converter
+writes them upright. On Linux and Windows the player turns the others with a filter
+(`video_player.dart`), because the software renderer of libmpv closes the app when it
+receives a rotated picture.
+
 Capture settings use efficient codecs explicitly:
 
 - audio notes: AAC-LC, 48 kHz, mono, 96 kbps (transparent for voice and about a

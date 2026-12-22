@@ -77,6 +77,11 @@ Windows converte i video HEVC e VP8/VP9 solo quando è installata l'estensione
 corrispondente del Microsoft Store; altrimenti parte l'originale. Le parti di una diretta registrata
 restano VP8.
 
+I telefoni salvano i video verticali come immagini orizzontali più una rotazione. Il
+convertitore Android li scrive già dritti. Su Linux e Windows il player gira gli altri con
+un filtro (`video_player.dart`), perché il renderer software di libmpv chiude l'app quando
+riceve un'immagine ruotata.
+
 Le impostazioni di cattura usano codec efficienti in modo esplicito:
 
 - note audio: AAC-LC, 48 kHz, mono, 96 kbps (trasparente per la voce e circa un

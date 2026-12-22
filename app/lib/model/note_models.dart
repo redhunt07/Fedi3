@@ -159,6 +159,18 @@ class Note {
   bool get isExpired =>
       isStory && (expiresAt == null || !expiresAt!.isAfter(DateTime.now()));
 
+  /// Stories, reels and lives have their own places and never enter a timeline.
+  bool get isVisual => isStory || isReel || isLive;
+
+  /// The Reels section shows a reel for a day; afterwards it only stays in the
+  /// media gallery of its author's profile.
+  bool get isRecentReel =>
+      isReel &&
+      (DateTime.tryParse(published)
+              ?.add(const Duration(hours: 24))
+              .isAfter(DateTime.now()) ??
+          false);
+
   static List<String> parseHashtags(dynamic tags) {
     if (tags == null) return const [];
     final out = <String>[];

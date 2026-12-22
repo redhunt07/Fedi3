@@ -66,6 +66,41 @@ class _InlineMediaTileState extends State<InlineMediaTile> {
   // decode work for every tile.
   bool _showPlayer = false;
 
+  /// What the tile shows until its first frame: the colour of the media, and
+  /// a spinner, so that a slow server does not look like an empty post.
+  Widget _waiting(BuildContext context, ImageChunkEvent? progress) {
+    final total = progress?.expectedTotalBytes;
+    return Container(
+      color: _placeholder(context),
+      height: widget.aspectRatio == null ? 180 : null,
+      width: double.infinity,
+      alignment: Alignment.center,
+      child: SizedBox.square(
+        dimension: 28,
+        child: CircularProgressIndicator(
+          strokeWidth: 2.5,
+          value: progress != null && total != null && total > 0
+              ? progress.cumulativeBytesLoaded / total
+              : null,
+        ),
+      ),
+    );
+  }
+
+  /// Until the first byte arrives there is no loading progress either, and
+  /// the image paints nothing.
+  Widget _firstFrame(
+      BuildContext context, Widget child, int? frame, bool wasSync) {
+    if (wasSync) return child;
+    if (frame == null) return _waiting(context, null);
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: 1),
+      duration: const Duration(milliseconds: 180),
+      builder: (_, opacity, child) => Opacity(opacity: opacity, child: child),
+      child: child,
+    );
+  }
+
   Color _placeholder(BuildContext context) =>
       blurhashAverageColor(widget.blurhash) ??
       Theme.of(context).colorScheme.surfaceContainerHighest;
@@ -173,24 +208,9 @@ class _InlineMediaTileState extends State<InlineMediaTile> {
             fit: BoxFit.cover,
             cacheWidth: widget.cacheWidth,
             filterQuality: FilterQuality.low,
-            frameBuilder: (context, child, frame, wasSync) {
-              if (wasSync) return child;
-              // Fade in over the placeholder colour, as the big apps do.
-              return AnimatedOpacity(
-                opacity: frame == null ? 0 : 1,
-                duration: const Duration(milliseconds: 180),
-                child: child,
-              );
-            },
-            loadingBuilder: (context, child, progress) {
-              if (progress == null) return child;
-              return ColoredBox(
-                color: _placeholder(context),
-                child: ratio == null
-                    ? const SizedBox(height: 180, width: double.infinity)
-                    : const SizedBox.expand(),
-              );
-            },
+            frameBuilder: _firstFrame,
+            loadingBuilder: (context, child, progress) =>
+                progress == null ? child : _waiting(context, progress),
             errorBuilder: (_, __, ___) {
               final preview = thumbUrl(url);
               if (preview != url) {
@@ -202,6 +222,9 @@ class _InlineMediaTileState extends State<InlineMediaTile> {
                   fit: BoxFit.cover,
                   cacheWidth: widget.cacheWidth,
                   filterQuality: FilterQuality.low,
+                  frameBuilder: _firstFrame,
+                  loadingBuilder: (context, child, progress) =>
+                      progress == null ? child : _waiting(context, progress),
                   errorBuilder: (_, __, ___) => Container(
                     color:
                         Theme.of(context).colorScheme.surfaceContainerHighest,
