@@ -80,8 +80,8 @@ loopback by default.
 
 **Client**
 
-- Home, following, discover and federated timelines with media, reply and boost
-  filters; profile pages with banner, avatar, fields and paginated posts.
+- A single home feed with filters by source (following, discover, Fedi3 network,
+  federated) and by media, replies, boosts and mentions; profile pages with banner, avatar, fields and paginated posts.
 - Composer with MFM formatting, content warnings, sensitive-media flags and
   multi-media attachments; visibility controls for public, unlisted, followers
   and direct notes.

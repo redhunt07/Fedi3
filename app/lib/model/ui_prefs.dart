@@ -28,7 +28,6 @@ class UiPrefs {
     required this.lastChatSeenMs,
     required this.chatThreadSeenMs,
     required this.pinnedChatThreads,
-    required this.desktopUseColumns,
     required this.mediaAutoplay,
     required this.mediaMuted,
     required this.emojiPickerScale,
@@ -57,7 +56,6 @@ class UiPrefs {
   final int lastChatSeenMs;
   final Map<String, int> chatThreadSeenMs;
   final List<String> pinnedChatThreads;
-  final bool desktopUseColumns;
   final bool mediaAutoplay;
   final bool mediaMuted;
   final double emojiPickerScale;
@@ -88,7 +86,6 @@ class UiPrefs {
         lastChatSeenMs: 0,
         chatThreadSeenMs: {},
         pinnedChatThreads: [],
-        desktopUseColumns: false,
         mediaAutoplay: true,
         mediaMuted: false,
         emojiPickerScale: 1.0,
@@ -118,7 +115,6 @@ class UiPrefs {
     int? lastChatSeenMs,
     Map<String, int>? chatThreadSeenMs,
     List<String>? pinnedChatThreads,
-    bool? desktopUseColumns,
     bool? mediaAutoplay,
     bool? mediaMuted,
     double? emojiPickerScale,
@@ -148,7 +144,6 @@ class UiPrefs {
       lastChatSeenMs: lastChatSeenMs ?? this.lastChatSeenMs,
       chatThreadSeenMs: chatThreadSeenMs ?? this.chatThreadSeenMs,
       pinnedChatThreads: pinnedChatThreads ?? this.pinnedChatThreads,
-      desktopUseColumns: desktopUseColumns ?? this.desktopUseColumns,
       mediaAutoplay: mediaAutoplay ?? this.mediaAutoplay,
       mediaMuted: mediaMuted ?? this.mediaMuted,
       emojiPickerScale: emojiPickerScale ?? this.emojiPickerScale,
@@ -180,7 +175,6 @@ class UiPrefs {
         'lastChatSeenMs': lastChatSeenMs,
         'chatThreadSeenMs': chatThreadSeenMs,
         'pinnedChatThreads': pinnedChatThreads,
-        'desktopUseColumns': desktopUseColumns,
         'mediaAutoplay': mediaAutoplay,
         'mediaMuted': mediaMuted,
         'emojiPickerScale': emojiPickerScale,
@@ -293,9 +287,6 @@ class UiPrefs {
               .where((e) => e.isNotEmpty)
               .toList()
           : const [],
-      desktopUseColumns: raw['desktopUseColumns'] == null
-          ? UiPrefs.defaults().desktopUseColumns
-          : raw['desktopUseColumns'] == true,
       mediaAutoplay: raw['mediaAutoplay'] == null
           ? UiPrefs.defaults().mediaAutoplay
           : raw['mediaAutoplay'] == true,

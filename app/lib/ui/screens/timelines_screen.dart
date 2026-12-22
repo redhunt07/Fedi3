@@ -1,4 +1,3 @@
-import '../utils/app_sheet.dart';
 import '../../services/app_activity.dart';
 /*
  * SPDX-FileCopyrightText: 2026 RedHunt07 - FEDI3 Project
@@ -12,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/core_api.dart';
 import '../../l10n/l10n_ext.dart';
 import '../../model/core_config.dart';
+import '../../model/note_models.dart';
 import '../../services/actor_repository.dart';
 import '../../services/core_event_stream.dart';
 import '../../state/app_state.dart';
@@ -19,6 +19,7 @@ import 'search_screen.dart';
 import 'story_viewer_screen.dart';
 import '../widgets/create_sheet.dart';
 import '../widgets/fedi3_ui.dart';
+import '../widgets/feed_filters.dart';
 import '../widgets/network_error_card.dart';
 import '../widgets/status_avatar.dart';
 import '../widgets/timeline_activity_card.dart';
@@ -38,19 +39,25 @@ class TimelinesScreen extends StatefulWidget {
   State<TimelinesScreen> createState() => _TimelinesScreenState();
 }
 
-class _TimelinesScreenState extends State<TimelinesScreen>
-    with SingleTickerProviderStateMixin {
-  late final TabController _tabs = TabController(length: 4, vsync: this);
-  late final List<GlobalKey<_TimelineListState>> _listKeys =
-      List.generate(4, (_) => GlobalKey<_TimelineListState>());
+class _TimelinesScreenState extends State<TimelinesScreen> {
+  final ValueNotifier<FeedFilters> _filters =
+      ValueNotifier<FeedFilters>(const FeedFilters());
+
+  /// One list per source, so changing source starts from a clean state.
+  final Map<FeedSource, GlobalKey<_TimelineListState>> _listKeys = {
+    for (final source in FeedSource.values) source: GlobalKey(),
+  };
   StreamSubscription<CoreEvent>? _streamSub;
   Timer? _streamDebounce;
   Timer? _streamRetry;
   CoreConfig? _streamConfig;
-  final ScrollController _columnsScroll = ScrollController();
+  bool _syncing = false;
 
   /// Bumped after creating something, so the stories tray reloads.
   int _storiesGeneration = 0;
+
+  _TimelineListState? get _list =>
+      _listKeys[_filters.value.source]?.currentState;
 
   Future<void> _create() async {
     final kind = await showCreateSheet(context, widget.appState);
@@ -58,64 +65,125 @@ class _TimelinesScreenState extends State<TimelinesScreen>
     setState(() => _storiesGeneration++);
   }
 
-  Widget _storiesBar() => StoriesBar(
-        key: ValueKey('stories-$_storiesGeneration'),
-        appState: widget.appState,
-      );
+  /// Pulls what the fediverse servers published while the app was offline.
+  Future<void> _sync(CoreApi api) async {
+    if (_syncing) return;
+    setState(() => _syncing = true);
+    try {
+      await api.triggerLegacySync(pages: 10, itemsPerActor: 400);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(context.l10n.settingsErr(e.toString()))));
+      }
+    }
+    if (!mounted) return;
+    setState(() => _syncing = false);
+    await _list?._refresh();
+  }
 
   @override
   void dispose() {
     _streamDebounce?.cancel();
     _streamRetry?.cancel();
     _streamSub?.cancel();
-    _columnsScroll.dispose();
-    _tabs.dispose();
+    _filters.dispose();
     super.dispose();
   }
 
-  Widget _timelineTabs(BuildContext context) {
-    final narrow = MediaQuery.sizeOf(context).width < 720;
-    final tabs = TabBar(
-      controller: _tabs,
-      isScrollable: narrow,
-      tabAlignment: narrow ? TabAlignment.start : TabAlignment.fill,
-      dividerColor: Colors.transparent,
-      labelPadding: const EdgeInsets.symmetric(horizontal: 14),
-      tabs: [
-        Tooltip(
-          message: context.l10n.timelineHomeTooltip,
-          child: Tab(text: context.l10n.timelineTabHome),
-        ),
-        Tooltip(
-          message: context.l10n.timelineLocalTooltip,
-          child: Tab(text: context.l10n.timelineTabFollowing),
-        ),
-        Tooltip(
-          message: context.l10n.timelineSocialTooltip,
-          child: Tab(text: context.l10n.timelineTabDiscover),
-        ),
-        Tooltip(
-          message: context.l10n.timelineFederatedTooltip,
-          child: Tab(text: context.l10n.timelineTabFederated),
-        ),
-      ],
-    );
-    // The tab strip lines up with the post column instead of spanning the
-    // whole window on desktop.
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        border: Border(
-          bottom:
-              BorderSide(color: Theme.of(context).colorScheme.outlineVariant),
-        ),
-      ),
-      child: Align(
-        alignment: narrow ? Alignment.centerLeft : Alignment.center,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: UiTokens.contentMaxWidth),
-          child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: narrow ? 4 : 16),
-            child: tabs,
+  /// Create on the left, the name in the middle, filters and activity on the
+  /// right. On wide windows the bar lines up with the post column.
+  Widget _header(BuildContext context, CoreApi api, {required bool isWide}) {
+    final l = context.l10n;
+    final unread = widget.appState.unreadNotifications;
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: UiTokens.contentMaxWidth),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6),
+          child: NavigationToolbar(
+            leading: Center(
+              widthFactor: 1,
+              child: IconButton(
+                tooltip: l.createTitle,
+                onPressed: _create,
+                icon: const Icon(Icons.add_rounded, size: 30),
+              ),
+            ),
+            middle: Tooltip(
+              message: l.feedBackToTop,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(10),
+                onTap: () => _list?.scrollToTop(),
+                child: Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  child: Text(
+                    l.appTitle,
+                    style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: -0.8,
+                        ),
+                  ),
+                ),
+              ),
+            ),
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (isWide) ...[
+                  IconButton(
+                    tooltip: l.searchTitle,
+                    onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => SearchScreen(appState: widget.appState),
+                      ),
+                    ),
+                    icon: const Icon(Icons.search_rounded, size: 26),
+                  ),
+                  IconButton(
+                    tooltip: l.timelineRefreshHint,
+                    onPressed: widget.appState.isRunning && !_syncing
+                        ? () => _sync(api)
+                        : null,
+                    icon: _syncing
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.refresh_rounded, size: 26),
+                  ),
+                ],
+                IconButton(
+                  tooltip: l.timelineFiltersTooltip,
+                  onPressed: () => showFeedFilters(
+                    context,
+                    filters: _filters,
+                    onSync: widget.appState.isRunning && !_syncing
+                        ? () => _sync(api)
+                        : null,
+                  ),
+                  icon: Badge(
+                    isLabelVisible: _filters.value.isActive,
+                    smallSize: 9,
+                    backgroundColor: Theme.of(context).colorScheme.primary,
+                    child: const Icon(Icons.tune_rounded, size: 26),
+                  ),
+                ),
+                if (!isWide && widget.onOpenNotifications != null)
+                  IconButton(
+                    tooltip: l.navNotifications,
+                    onPressed: widget.onOpenNotifications,
+                    icon: Badge(
+                      isLabelVisible: unread > 0,
+                      label: Text(unread > 99 ? '99+' : '$unread'),
+                      child:
+                          const Icon(Icons.favorite_border_rounded, size: 28),
+                    ),
+                  ),
+              ],
+            ),
           ),
         ),
       ),
@@ -124,219 +192,55 @@ class _TimelinesScreenState extends State<TimelinesScreen>
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: widget.appState,
+    return ListenableBuilder(
+      listenable: Listenable.merge([widget.appState, _filters]),
       builder: (context, _) {
         final cfg = widget.appState.config!;
         final api = CoreApi(config: cfg);
         _ensureStream(cfg);
         final isWide =
-            MediaQuery.of(context).size.width >= UiTokens.desktopBreakpoint;
-        final useColumns = isWide && widget.appState.prefs.desktopUseColumns;
-
+            MediaQuery.sizeOf(context).width >= UiTokens.desktopBreakpoint;
+        final filters = _filters.value;
         return Scaffold(
           appBar: AppBar(
-            title: InkWell(
-              borderRadius: BorderRadius.circular(10),
-              onTap: () {
-                final idx = _tabs.index;
-                if (idx >= 0 && idx < _listKeys.length) {
-                  _listKeys[idx].currentState?.scrollToTop();
-                }
-              },
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                child: Text(context.l10n.timelineTitle),
-              ),
+            automaticallyImplyLeading: false,
+            titleSpacing: 0,
+            title: SizedBox(
+              height: kToolbarHeight,
+              child: _header(context, api, isWide: isWide),
             ),
-            bottom: isWide
-                ? (useColumns
-                    ? null
-                    : PreferredSize(
-                        preferredSize: Size.fromHeight(
-                            48 * MediaQuery.textScalerOf(context).scale(1) + 4),
-                        child: _timelineTabs(context)))
-                : PreferredSize(
-                    preferredSize: Size.fromHeight(
-                        48 * MediaQuery.textScalerOf(context).scale(1) + 4),
-                    child: _timelineTabs(context)),
-            actions: [
-              // Create (post, story, reel, live) and the activity heart;
-              // search has its own tab on phones.
-              IconButton(
-                tooltip: context.l10n.createTitle,
-                onPressed: _create,
-                icon: const Icon(Icons.add_box_outlined, size: 26),
-              ),
-              if (!isWide && widget.onOpenNotifications != null)
-                IconButton(
-                  tooltip: context.l10n.navNotifications,
-                  onPressed: widget.onOpenNotifications,
-                  icon: Badge(
-                    isLabelVisible: widget.appState.unreadNotifications > 0,
-                    label: Text(widget.appState.unreadNotifications > 99
-                        ? '99+'
-                        : '${widget.appState.unreadNotifications}'),
-                    child: const Icon(Icons.favorite_border_rounded, size: 26),
-                  ),
-                ),
-              if (isWide)
-                IconButton(
-                  tooltip: context.l10n.searchTitle,
-                  onPressed: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => SearchScreen(appState: widget.appState),
-                    ),
-                  ),
-                  icon: const Icon(Icons.search_rounded),
-                ),
-              if (isWide)
-                IconButton(
-                  tooltip: useColumns
-                      ? context.l10n.timelineLayoutTabs
-                      : context.l10n.timelineLayoutColumns,
-                  onPressed: () async {
-                    await widget.appState.updatePrefs((current) =>
-                        current.copyWith(
-                            desktopUseColumns: !current.desktopUseColumns));
-                  },
-                  icon: Icon(useColumns
-                      ? Icons.view_agenda_outlined
-                      : Icons.view_week_outlined),
-                ),
-            ],
-          ),
-          body: isWide
-              ? (useColumns
-                  ? Scrollbar(
-                      controller: _columnsScroll,
-                      thumbVisibility: true,
-                      child: SingleChildScrollView(
-                        controller: _columnsScroll,
-                        scrollDirection: Axis.horizontal,
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 20, vertical: 16),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            _TimelineList(
-                              key: _listKeys[0],
-                              appState: widget.appState,
-                              api: api,
-                              kind: 'unified',
-                              headerTitle: context.l10n.timelineTabHome,
-                              headerTooltip: context.l10n.timelineHomeTooltip,
-                              constrainWidth: false,
-                              header: _storiesBar(),
-                            ),
-                            const SizedBox(width: 16),
-                            _TimelineList(
-                              key: _listKeys[1],
-                              appState: widget.appState,
-                              api: api,
-                              kind: 'home',
-                              headerTitle: context.l10n.timelineTabFollowing,
-                              headerTooltip: context.l10n.timelineLocalTooltip,
-                              constrainWidth: false,
-                            ),
-                            const SizedBox(width: 16),
-                            _TimelineList(
-                              key: _listKeys[2],
-                              appState: widget.appState,
-                              api: api,
-                              kind: 'discover',
-                              headerTitle: context.l10n.timelineTabDiscover,
-                              headerTooltip: context.l10n.timelineSocialTooltip,
-                              constrainWidth: false,
-                              header: _ExploreHeader(appState: widget.appState),
-                            ),
-                            const SizedBox(width: 16),
-                            _TimelineList(
-                              key: _listKeys[3],
-                              appState: widget.appState,
-                              api: api,
-                              kind: 'federated',
-                              headerTitle: context.l10n.timelineTabFederated,
-                              headerTooltip:
-                                  context.l10n.timelineFederatedTooltip,
-                              constrainWidth: false,
-                            ),
-                          ],
-                        ),
-                      ),
-                    )
-                  : _tabbedLists(api, exploreHeader: true))
-              : _tabbedLists(api, exploreHeader: false),
-        );
-      },
-    );
-  }
-
-  /// Tab pages are kept alive; only the visible one gets tickers, which also
-  /// pauses the hidden tabs' polling (see [VisiblePolling]).
-  Widget _tabbedLists(CoreApi api, {required bool exploreHeader}) {
-    Widget tab(int index, Widget child) => ListenableBuilder(
-          listenable: _tabs,
-          builder: (context, child) =>
-              TickerMode(enabled: _tabs.index == index, child: child!),
-          child: child,
-        );
-    return TabBarView(
-      controller: _tabs,
-      children: [
-        tab(
-          0,
-          _TimelineList(
-            key: _listKeys[0],
-            appState: widget.appState,
-            api: api,
-            kind: 'unified',
-            headerTitle: context.l10n.timelineTabHome,
-            headerTooltip: context.l10n.timelineHomeTooltip,
-            constrainWidth: true,
-            header: _storiesBar(),
-          ),
-        ),
-        tab(
-          1,
-          _TimelineList(
-            key: _listKeys[1],
-            appState: widget.appState,
-            api: api,
-            kind: 'home',
-            headerTitle: context.l10n.timelineTabFollowing,
-            headerTooltip: context.l10n.timelineLocalTooltip,
-            constrainWidth: true,
-          ),
-        ),
-        tab(
-          2,
-          _TimelineList(
-            key: _listKeys[2],
-            appState: widget.appState,
-            api: api,
-            kind: 'discover',
-            headerTitle: context.l10n.timelineTabDiscover,
-            headerTooltip: context.l10n.timelineSocialTooltip,
-            constrainWidth: true,
-            header: exploreHeader
-                ? _ExploreHeader(appState: widget.appState)
+            bottom: _syncing && !isWide
+                ? const PreferredSize(
+                    preferredSize: Size.fromHeight(2),
+                    child: LinearProgressIndicator(minHeight: 2),
+                  )
                 : null,
           ),
-        ),
-        tab(
-          3,
-          _TimelineList(
-            key: _listKeys[3],
+          body: _TimelineList(
+            key: _listKeys[filters.source],
             appState: widget.appState,
             api: api,
-            kind: 'federated',
-            headerTitle: context.l10n.timelineTabFederated,
-            headerTooltip: context.l10n.timelineFederatedTooltip,
-            constrainWidth: true,
+            source: filters.source,
+            content: filters.content,
+            onRefresh: () => setState(() => _storiesGeneration++),
+            header: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                StoriesBar(
+                  key: ValueKey('stories-$_storiesGeneration'),
+                  appState: widget.appState,
+                ),
+                ActiveFeedFilters(filters: _filters),
+                if (isWide && filters.source == FeedSource.discover)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: _ExploreHeader(appState: widget.appState),
+                  ),
+              ],
+            ),
           ),
-        ),
-      ],
+        );
+      },
     );
   }
 
@@ -364,9 +268,7 @@ class _TimelinesScreenState extends State<TimelinesScreen>
       }
       _streamDebounce?.cancel();
       _streamDebounce = Timer(const Duration(milliseconds: 250), () {
-        for (final k in _listKeys) {
-          k.currentState?.pollNewFromStream();
-        }
+        _list?.pollNewFromStream();
       });
     }, onError: (_) => _scheduleStreamRetry(), onDone: _scheduleStreamRetry);
   }
@@ -408,7 +310,7 @@ class _ExploreHeaderState extends State<_ExploreHeader> with VisiblePolling {
     super.initState();
     _load();
     // Trends and suggestions change slowly: refresh every few minutes, and
-    // only while the Discover tab is on screen.
+    // only while the header is on screen.
     _suggestionsPoll = visiblePeriodic(const Duration(minutes: 3), _load);
   }
 
@@ -692,30 +594,28 @@ class _TimelineList extends StatefulWidget {
     super.key,
     required this.appState,
     required this.api,
-    required this.kind,
-    required this.headerTitle,
-    required this.headerTooltip,
-    required this.constrainWidth,
-    this.header,
+    required this.source,
+    required this.content,
+    required this.onRefresh,
+    required this.header,
   });
 
   final AppState appState;
   final CoreApi api;
-  final String kind;
-  final String headerTitle;
-  final String headerTooltip;
-  final bool constrainWidth;
-  final Widget? header;
+  final FeedSource source;
+  final Set<FeedContent> content;
+
+  /// Called when the user pulls the feed down.
+  final VoidCallback onRefresh;
+  final Widget header;
 
   @override
   State<_TimelineList> createState() => _TimelineListState();
 }
 
-class _TimelineListState extends State<_TimelineList>
-    with AutomaticKeepAliveClientMixin, VisiblePolling {
+class _TimelineListState extends State<_TimelineList> with VisiblePolling {
   String? _cursor;
   bool _loading = false;
-  bool _syncing = false;
   String? _error;
   final _items = <Map<String, dynamic>>[];
   final _knownIds = <String>{};
@@ -726,15 +626,8 @@ class _TimelineListState extends State<_TimelineList>
   StreamSubscription<bool>? _activity;
   Timer? _retry;
   bool _showScrollTop = false;
-  bool _filterMedia = false;
-  bool _filterReplies = false;
-  bool _filterBoosts = false;
-  bool _filterMentions = false;
   late bool _lastRunning;
   late final VoidCallback _appStateListener;
-
-  @override
-  bool get wantKeepAlive => true;
 
   @override
   void onVisibleAgain() => _pollNew();
@@ -807,22 +700,6 @@ class _TimelineListState extends State<_TimelineList>
     await _loadMore();
   }
 
-  Future<void> _forceSyncAndRefresh() async {
-    if (_syncing) return;
-    setState(() {
-      _syncing = true;
-      _error = null;
-    });
-    try {
-      await widget.api.triggerLegacySync(pages: 10, itemsPerActor: 400);
-    } catch (e) {
-      if (mounted) setState(() => _error = e.toString());
-    } finally {
-      if (mounted) setState(() => _syncing = false);
-    }
-    await _refresh();
-  }
-
   Future<void> _loadMore() async {
     if (_loading) return;
     if (!widget.appState.isRunning) return;
@@ -831,7 +708,8 @@ class _TimelineListState extends State<_TimelineList>
       _error = null;
     });
     try {
-      final resp = await widget.api.fetchTimeline(widget.kind, cursor: _cursor);
+      final resp = await widget.api
+          .fetchTimeline(widget.source.timeline, cursor: _cursor);
       final items = (resp['items'] as List<dynamic>? ?? [])
           .whereType<Map>()
           .map((m) => m.cast<String, dynamic>())
@@ -864,7 +742,8 @@ class _TimelineListState extends State<_TimelineList>
     if (!widget.appState.isRunning) return;
     _polling = true;
     try {
-      final resp = await widget.api.fetchTimeline(widget.kind, limit: 20);
+      final resp =
+          await widget.api.fetchTimeline(widget.source.timeline, limit: 20);
       final items = (resp['items'] as List<dynamic>? ?? [])
           .whereType<Map>()
           .map((m) => m.cast<String, dynamic>())
@@ -976,6 +855,9 @@ class _TimelineListState extends State<_TimelineList>
   bool _isTimelineItem(Map<String, dynamic> activity) {
     final type = (activity['type'] as String?)?.trim() ?? '';
     if (type != 'Create' && type != 'Announce') return false;
+    // Stories and lives belong to the tray.
+    final note = TimelineItem.tryFromActivity(activity)?.note;
+    if (note != null && (note.isStory || note.isLive)) return false;
 
     final obj = activity['object'];
     if (obj is Map) {
@@ -1001,176 +883,27 @@ class _TimelineListState extends State<_TimelineList>
 
   @override
   Widget build(BuildContext context) {
-    super.build(context);
     final filtered = _items.where(_matchesFilters).toList(growable: false);
     final pendingCount = _pending.where(_matchesFilters).length;
     final list = RefreshIndicator(
-      onRefresh: _refresh,
+      onRefresh: () {
+        widget.onRefresh();
+        return _refresh();
+      },
       child: ListView.builder(
-        key: PageStorageKey('timeline-${widget.kind}'),
         controller: _scroll,
-        padding:
-            // Room for the compose button so it never covers the last post.
-            EdgeInsets.fromLTRB(16, widget.constrainWidth ? 4 : 16, 16, 96),
+        // Room for the last post to scroll clear of the bottom edge.
+        padding: const EdgeInsets.only(bottom: 96),
         scrollCacheExtent: const ScrollCacheExtent.pixels(1200),
         addAutomaticKeepAlives: false,
         itemCount: filtered.length + 3,
-        itemBuilder: (context, index) {
-          if (index == 0) {
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Container(
-                  padding:
-                      EdgeInsets.only(bottom: widget.constrainWidth ? 2 : 10),
-                  margin:
-                      EdgeInsets.only(bottom: widget.constrainWidth ? 6 : 10),
-                  decoration: BoxDecoration(
-                    border: Border(
-                      bottom: BorderSide(
-                        color: Theme.of(context).colorScheme.outlineVariant,
-                      ),
-                    ),
-                  ),
-                  child: IconButtonTheme(
-                    data: const IconButtonThemeData(
-                      style: ButtonStyle(
-                        minimumSize: WidgetStatePropertyAll(Size(36, 36)),
-                        iconSize: WidgetStatePropertyAll(20),
-                        visualDensity: VisualDensity.compact,
-                      ),
-                    ),
-                    child: Row(
-                      children: [
-                        if (!widget.constrainWidth) ...[
-                          Container(
-                            width: 8,
-                            height: 8,
-                            decoration: const BoxDecoration(
-                              shape: BoxShape.circle,
-                              gradient: LinearGradient(
-                                colors: [
-                                  Color(UiTokens.brandViolet),
-                                  Color(UiTokens.brandCyan),
-                                ],
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Tooltip(
-                            message: widget.headerTooltip,
-                            child: Text(
-                              widget.headerTitle,
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .titleSmall
-                                  ?.copyWith(fontWeight: FontWeight.w800),
-                            ),
-                          ),
-                        ],
-                        const Spacer(),
-                        IconButton(
-                          tooltip: context.l10n.timelineFiltersTooltip,
-                          onPressed: () => _showFilters(context),
-                          icon: const Icon(Icons.filter_alt_outlined),
-                        ),
-                        IconButton(
-                          tooltip: context.l10n.timelineRefreshHint,
-                          onPressed: widget.appState.isRunning && !_syncing
-                              ? _forceSyncAndRefresh
-                              : null,
-                          icon: _syncing
-                              ? const SizedBox(
-                                  width: 18,
-                                  height: 18,
-                                  child:
-                                      CircularProgressIndicator(strokeWidth: 2),
-                                )
-                              : const Icon(Icons.refresh),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                if (widget.header != null) widget.header!,
-              ],
-            );
-          }
-          if (index == 1) {
-            if (pendingCount > 0) {
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: Card(
-                  child: ListTile(
-                    title: Text(context.l10n.timelineNewPosts(pendingCount)),
-                    subtitle: Text(context.l10n.timelineShowNewPostsHint),
-                    trailing: FilledButton(
-                      onPressed: _applyPending,
-                      child: Text(context.l10n.timelineShowNewPosts),
-                    ),
-                  ),
-                ),
-              );
-            }
-            if (_error != null) {
-              return NetworkErrorCard(
-                message: _error,
-                onRetry: _refresh,
-                compact: true,
-              );
-            }
-            if (filtered.isEmpty && !_loading) {
-              return Padding(
-                padding: const EdgeInsets.symmetric(vertical: 24),
-                child: EmptyState(
-                  icon: Icons.dynamic_feed_rounded,
-                  title: context.l10n.listNoItems,
-                  message: context.l10n.timelineEmptyHint,
-                ),
-              );
-            }
-            if (filtered.isEmpty && _loading) {
-              return const Column(
-                children: [
-                  _TimelineSkeletonCard(),
-                  SizedBox(height: 12),
-                  _TimelineSkeletonCard(),
-                  SizedBox(height: 12),
-                  _TimelineSkeletonCard(),
-                ],
-              );
-            }
-            return const SizedBox.shrink();
-          }
-          if (index == filtered.length + 2) {
-            if (filtered.isEmpty && !_loading && _cursor == null) {
-              return const SizedBox.shrink();
-            }
-            return Padding(
-              padding: const EdgeInsets.symmetric(vertical: 12),
-              child: Center(
-                child: _loading
-                    ? const CircularProgressIndicator()
-                    : OutlinedButton(
-                        onPressed: _cursor == null ? null : _loadMore,
-                        child: Text(_cursor == null
-                            ? context.l10n.listEnd
-                            : context.l10n.listLoadMore),
-                      ),
+        itemBuilder: (context, index) => index == 0
+            // The tray runs edge to edge; the posts keep a margin.
+            ? widget.header
+            : Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: _item(context, index, filtered, pendingCount),
               ),
-            );
-          }
-          final item = filtered[index - 2];
-          return Padding(
-            key: ValueKey(
-                _activityId(item).isNotEmpty ? _activityId(item) : index),
-            padding: const EdgeInsets.only(bottom: 12),
-            child: TimelineActivityCard(
-              appState: widget.appState,
-              activity: item,
-            ),
-          );
-        },
       ),
     );
 
@@ -1178,42 +911,11 @@ class _TimelineListState extends State<_TimelineList>
       scale: _showScrollTop ? 1 : 0,
       duration: const Duration(milliseconds: 150),
       child: FloatingActionButton.small(
-        heroTag: 'toTop-${widget.kind}',
+        heroTag: 'toTop-${widget.source.name}',
         onPressed: _showScrollTop ? scrollToTop : null,
         child: const Icon(Icons.keyboard_arrow_up),
       ),
     );
-
-    if (!widget.constrainWidth) {
-      return SizedBox(
-        width: UiTokens.timelineColumnWidth,
-        child: Stack(
-          children: [
-            list,
-            if (pendingCount > 0 && _scroll.hasClients && _scroll.offset > 120)
-              Positioned(
-                left: 12,
-                right: 12,
-                top: 12,
-                child: Card(
-                  child: ListTile(
-                    title: Text(context.l10n.timelineNewPosts(pendingCount)),
-                    trailing: FilledButton(
-                      onPressed: _applyPending,
-                      child: Text(context.l10n.timelineShowNewPosts),
-                    ),
-                  ),
-                ),
-              ),
-            Positioned(
-              right: 12,
-              bottom: 12,
-              child: fab,
-            ),
-          ],
-        ),
-      );
-    }
 
     return Align(
       alignment: Alignment.topCenter,
@@ -1248,13 +950,86 @@ class _TimelineListState extends State<_TimelineList>
     );
   }
 
-  bool _matchesFilters(Map<String, dynamic> activity) {
-    if (!_filterMedia &&
-        !_filterReplies &&
-        !_filterBoosts &&
-        !_filterMentions) {
-      return true;
+  Widget _item(BuildContext context, int index,
+      List<Map<String, dynamic>> filtered, int pendingCount) {
+    if (index == 1) {
+      if (pendingCount > 0) {
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: Card(
+            child: ListTile(
+              title: Text(context.l10n.timelineNewPosts(pendingCount)),
+              subtitle: Text(context.l10n.timelineShowNewPostsHint),
+              trailing: FilledButton(
+                onPressed: _applyPending,
+                child: Text(context.l10n.timelineShowNewPosts),
+              ),
+            ),
+          ),
+        );
+      }
+      if (_error != null) {
+        return NetworkErrorCard(
+          message: _error,
+          onRetry: _refresh,
+          compact: true,
+        );
+      }
+      if (filtered.isEmpty && !_loading) {
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 24),
+          child: EmptyState(
+            icon: Icons.dynamic_feed_rounded,
+            title: context.l10n.listNoItems,
+            message: context.l10n.timelineEmptyHint,
+          ),
+        );
+      }
+      if (filtered.isEmpty && _loading) {
+        return const Column(
+          children: [
+            _TimelineSkeletonCard(),
+            SizedBox(height: 12),
+            _TimelineSkeletonCard(),
+            SizedBox(height: 12),
+            _TimelineSkeletonCard(),
+          ],
+        );
+      }
+      return const SizedBox.shrink();
     }
+    if (index == filtered.length + 2) {
+      if (filtered.isEmpty && !_loading && _cursor == null) {
+        return const SizedBox.shrink();
+      }
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 12),
+        child: Center(
+          child: _loading
+              ? const CircularProgressIndicator()
+              : OutlinedButton(
+                  onPressed: _cursor == null ? null : _loadMore,
+                  child: Text(_cursor == null
+                      ? context.l10n.listEnd
+                      : context.l10n.listLoadMore),
+                ),
+        ),
+      );
+    }
+    final item = filtered[index - 2];
+    return Padding(
+      key: ValueKey(_activityId(item).isNotEmpty ? _activityId(item) : index),
+      padding: const EdgeInsets.only(bottom: 12),
+      child: TimelineActivityCard(
+        appState: widget.appState,
+        activity: item,
+      ),
+    );
+  }
+
+  bool _matchesFilters(Map<String, dynamic> activity) {
+    final wanted = widget.content;
+    if (wanted.isEmpty) return true;
     final type = (activity['type'] as String?)?.trim() ?? '';
     final obj = activity['object'];
     Map<String, dynamic>? noteMap;
@@ -1282,62 +1057,11 @@ class _TimelineListState extends State<_TimelineList>
         : false;
     final isBoost = type == 'Announce';
 
-    if (_filterMedia && !hasMedia) return false;
-    if (_filterReplies && inReplyTo.isEmpty) return false;
-    if (_filterBoosts && !isBoost) return false;
-    if (_filterMentions && !hasMentions) return false;
+    if (wanted.contains(FeedContent.media) && !hasMedia) return false;
+    if (wanted.contains(FeedContent.replies) && inReplyTo.isEmpty) return false;
+    if (wanted.contains(FeedContent.boosts) && !isBoost) return false;
+    if (wanted.contains(FeedContent.mentions) && !hasMentions) return false;
     return true;
-  }
-
-  void _showFilters(BuildContext context) {
-    showAppSheet(
-      context: context,
-      builder: (context) {
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                        child: Text(context.l10n.timelineFiltersTitle,
-                            style:
-                                const TextStyle(fontWeight: FontWeight.w800))),
-                    IconButton(
-                      tooltip: context.l10n.close,
-                      onPressed: () => Navigator.of(context).pop(),
-                      icon: const Icon(Icons.close),
-                    ),
-                  ],
-                ),
-                SwitchListTile(
-                  title: Text(context.l10n.timelineFilterMedia),
-                  value: _filterMedia,
-                  onChanged: (v) => setState(() => _filterMedia = v),
-                ),
-                SwitchListTile(
-                  title: Text(context.l10n.timelineFilterReply),
-                  value: _filterReplies,
-                  onChanged: (v) => setState(() => _filterReplies = v),
-                ),
-                SwitchListTile(
-                  title: Text(context.l10n.timelineFilterBoost),
-                  value: _filterBoosts,
-                  onChanged: (v) => setState(() => _filterBoosts = v),
-                ),
-                SwitchListTile(
-                  title: Text(context.l10n.timelineFilterMention),
-                  value: _filterMentions,
-                  onChanged: (v) => setState(() => _filterMentions = v),
-                ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
   }
 }
 

@@ -34,9 +34,6 @@ class AppLocalizationsIt extends AppLocalizations {
   String get visualExpired => 'Questa storia è scaduta';
 
   @override
-  String get visualNewStory => 'Nuova storia';
-
-  @override
   String get visualNewReel => 'Nuovo reel';
 
   @override
@@ -105,7 +102,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get appTitle => 'Fedi3';
 
   @override
-  String get navTimeline => 'Timeline';
+  String get navTimeline => 'Home';
 
   @override
   String get navCompose => 'Componi';
@@ -172,31 +169,10 @@ class AppLocalizationsIt extends AppLocalizations {
   String get networkErrorRetry => 'Riprova';
 
   @override
-  String get timelineTitle => 'Timeline';
-
-  @override
-  String get timelineTabHome => 'Home';
-
-  @override
-  String get timelineTabLocal => 'Locale';
-
-  @override
-  String get timelineTabFollowing => 'Seguiti';
-
-  @override
-  String get timelineTabDiscover => 'Scopri';
-
-  @override
   String get coreOnline => 'Core online';
 
   @override
   String get coreOffline => 'Core offline';
-
-  @override
-  String get timelineTabSocial => 'Sociale';
-
-  @override
-  String get timelineTabFederated => 'Federata';
 
   @override
   String get searchTitle => 'Cerca';
@@ -664,28 +640,6 @@ class AppLocalizationsIt extends AppLocalizations {
   }
 
   @override
-  String get timelineHomeTooltip =>
-      'Timeline Generica (P2P rete globale + Legacy). Mostra anche interazioni in ingresso/uscita con utenti che non segui e non ti seguono.';
-
-  @override
-  String get timelineLocalTooltip =>
-      'Timeline Follower/Follow (P2P + Legacy). Solo profili con cui hai relazione follow/follower.';
-
-  @override
-  String get timelineSocialTooltip =>
-      'Timeline Sociale (P2P). Contenuti best-effort diffusi via gossip/DHT (scoperta peer oltre i legacy).';
-
-  @override
-  String get timelineFederatedTooltip =>
-      'Timeline Federata (P2P + Legacy). Mostra contenuti pubblici visti dalla tua istanza nella federazione.';
-
-  @override
-  String get timelineLayoutColumns => 'Passa alle colonne';
-
-  @override
-  String get timelineLayoutTabs => 'Passa alle tab';
-
-  @override
   String get coreStart => 'Avvia core';
 
   @override
@@ -720,7 +674,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get timelineRefreshHint =>
-      'Forza ricarica e pull dai legacy mentre eri offline';
+      'Recupera ciò che è stato pubblicato mentre eri offline';
 
   @override
   String get activityBoost => 'Boost';
@@ -3383,4 +3337,62 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get relayBlocksField => 'Nome del server o indirizzo del profilo';
+
+  @override
+  String get feedSourceAll => 'Tutto';
+
+  @override
+  String get feedSourceAllHint => 'Tutti i post che ti arrivano, da ogni fonte';
+
+  @override
+  String get feedSourceFollowing => 'Seguiti';
+
+  @override
+  String get feedSourceFollowingHint => 'Gli account che segui e i tuoi post';
+
+  @override
+  String get feedSourceDiscover => 'Scopri';
+
+  @override
+  String get feedSourceDiscoverHint => 'Post pubblici da Fedi3 e dal fediverso';
+
+  @override
+  String get feedSourceFedi3 => 'Rete Fedi3';
+
+  @override
+  String get feedSourceFedi3Hint =>
+      'Post pubblici scambiati direttamente tra utenti Fedi3';
+
+  @override
+  String get feedSourceFediverse => 'Federata';
+
+  @override
+  String get feedSourceFediverseHint =>
+      'Post pubblici da Mastodon, Misskey e altri server';
+
+  @override
+  String get feedFiltersSource => 'Fonte';
+
+  @override
+  String get feedFiltersContent => 'Mostra solo';
+
+  @override
+  String get feedFiltersReset => 'Azzera';
+
+  @override
+  String get feedFiltersRemove => 'Togli filtro';
+
+  @override
+  String get feedBackToTop => 'Torna all\'inizio';
+
+  @override
+  String get storiesYourStory => 'La tua storia';
+
+  @override
+  String get storiesAddStory => 'Aggiungi alla tua storia';
+
+  @override
+  String storiesReelOf(String name) {
+    return 'Reel di $name';
+  }
 }

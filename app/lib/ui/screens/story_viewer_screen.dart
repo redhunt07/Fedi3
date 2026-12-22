@@ -5,6 +5,7 @@
 
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' show PointerDeviceKind;
 
 import 'package:flutter/services.dart';
 import 'package:html/parser.dart' as html;
@@ -16,13 +17,17 @@ import '../../l10n/l10n_ext.dart';
 import '../../model/note_models.dart';
 import '../../services/actor_repository.dart';
 import '../../services/core_event_stream.dart';
+import '../../model/core_config.dart';
 import '../../state/app_state.dart';
+import '../../state/moderation_store.dart';
 import '../../utils/mfm_codec.dart';
 import '../utils/media_url.dart';
 import '../utils/time_ago.dart';
 import '../widgets/fedi_media_player.dart';
 import '../widgets/live/live_overlay.dart';
+import '../widgets/create_sheet.dart';
 import 'live_screen.dart';
+import 'reels_screen.dart';
 import 'visual_feed_screen.dart';
 
 /// Stories of one author, oldest first, as the big apps play them.
@@ -80,7 +85,7 @@ class StoryGroup {
   }
 }
 
-/// Stories watched in this session. Kept in memory: stories live for 24 h
+/// Stories and reels watched in this session. Kept in memory: stories live for 24 h
 /// and the tray only needs to dim what was already opened.
 class StorySeenStore {
   StorySeenStore._();
@@ -101,7 +106,74 @@ String storyActorHandle(String actor) {
 
 bool get _canPublishStories => Platform.isAndroid || Platform.isIOS;
 
-/// Horizontal tray of story rings shown on top of the home timeline.
+String _baseUrl(CoreConfig cfg) =>
+    cfg.publicBaseUrl.replaceAll(RegExp(r'/+$'), '');
+
+/// Whether [actor] is the account in use, under its relay or anchor address.
+bool _isSelf(CoreConfig cfg, String actor) {
+  final id = actor.replaceAll(RegExp(r'/+$'), '');
+  final anchor = cfg.anchorActorUrl;
+  return id == '${_baseUrl(cfg)}/users/${cfg.username}' ||
+      (anchor != null && id == '$anchor/users/${cfg.username}');
+}
+
+/// A recent reel shown in the tray, the newest of its author.
+class TrayReel {
+  const TrayReel({required this.activity, required this.note});
+
+  final Map<String, dynamic> activity;
+  final Note note;
+
+  /// Reels never expire: the tray only announces the ones of the last days,
+  /// the others stay in the Reels section.
+  static const maxAge = Duration(days: 7);
+
+  static List<TrayReel> fromActivities(
+    Iterable<Map<String, dynamic>> activities, {
+    DateTime? now,
+  }) {
+    final oldest = (now ?? DateTime.now()).subtract(maxAge);
+    final newest = <String, TrayReel>{};
+    for (final activity in activities) {
+      final note = TimelineItem.tryFromActivity(activity)?.note;
+      if (note == null ||
+          !note.isReel ||
+          note.attachments.isEmpty ||
+          !note.attachments.first.mediaType.startsWith('video/') ||
+          !_publishedAt(note).isAfter(oldest)) {
+        continue;
+      }
+      final known = newest[note.attributedTo];
+      if (known == null ||
+          _publishedAt(note).isAfter(_publishedAt(known.note))) {
+        newest[note.attributedTo] = TrayReel(activity: activity, note: note);
+      }
+    }
+    return newest.values.toList();
+  }
+}
+
+DateTime _publishedAt(Note note) =>
+    DateTime.tryParse(note.published) ?? DateTime.fromMillisecondsSinceEpoch(0);
+
+/// One bubble of the tray: the stories of an author or a reel.
+class _TrayEntry {
+  _TrayEntry.stories(StoryGroup this.group)
+      : reel = null,
+        at = _publishedAt(group.noteAt(group.items.length - 1));
+  _TrayEntry.reel(TrayReel this.reel)
+      : group = null,
+        at = _publishedAt(reel.note);
+
+  final StoryGroup? group;
+  final TrayReel? reel;
+  final DateTime at;
+
+  bool get seen => group?.allSeen ?? StorySeenStore.contains(reel!.note.id);
+}
+
+/// Horizontal tray on top of the home feed: this account first, then the
+/// lives, then stories and reels together, the ones to watch before the rest.
 class StoriesBar extends StatefulWidget {
   const StoriesBar({super.key, required this.appState});
 
@@ -158,6 +230,7 @@ class LiveAnnouncement {
 
 class _StoriesBarState extends State<StoriesBar> {
   List<StoryGroup> _groups = const [];
+  List<TrayReel> _reels = const [];
   List<LiveAnnouncement> _lives = const [];
   List<String> _otherCalls = const [];
   bool _loading = false;
@@ -200,26 +273,27 @@ class _StoriesBarState extends State<StoriesBar> {
     _loading = true;
     _reload = false;
     try {
-      final resp =
-          await CoreApi(config: cfg).fetchTimeline('stories', limit: 60);
-      final raw = resp['items'];
-      final activities = raw is List
-          ? raw.whereType<Map>().map((m) => m.cast<String, dynamic>())
-          : const <Map<String, dynamic>>[];
+      final api = CoreApi(config: cfg);
+      Future<List<Map<String, dynamic>>> fetch(String kind, int limit) async {
+        final raw = (await api.fetchTimeline(kind, limit: limit))['items'];
+        return [
+          if (raw is List)
+            for (final item in raw.whereType<Map>())
+              item.cast<String, dynamic>(),
+        ];
+      }
+
+      final stories = await fetch('stories', 60);
       if (!mounted) return;
-      setState(() => _groups = StoryGroup.fromActivities(activities));
-      final lives =
-          await CoreApi(config: cfg).fetchTimeline('lives', limit: 30);
-      final rawLives = lives['items'];
-      final self =
-          '${cfg.publicBaseUrl.replaceAll(RegExp(r'/+$'), '')}/users/${cfg.username}';
+      setState(() => _groups = StoryGroup.fromActivities(stories));
+      final lives = await fetch('lives', 30);
       if (!mounted) return;
       setState(() => _lives = LiveAnnouncement.fromActivities(
-          rawLives is List
-              ? rawLives.whereType<Map>().map((m) => m.cast<String, dynamic>())
-              : const <Map<String, dynamic>>[],
-          self));
-      final calls = await CoreApi(config: cfg).fetchCallsOnOtherDevices();
+          lives, '${_baseUrl(cfg)}/users/${cfg.username}'));
+      final reels = await fetch('reels', 40);
+      if (!mounted) return;
+      setState(() => _reels = TrayReel.fromActivities(reels));
+      final calls = await api.fetchCallsOnOtherDevices();
       if (!mounted) return;
       setState(() => _otherCalls = calls);
     } catch (_) {
@@ -248,14 +322,14 @@ class _StoriesBarState extends State<StoriesBar> {
     if (mounted) await _load();
   }
 
-  Future<void> _open(int index) async {
+  Future<void> _open(List<StoryGroup> groups, int index) async {
     final changed = await Navigator.of(context).push<bool>(
       PageRouteBuilder<bool>(
         opaque: true,
         transitionDuration: const Duration(milliseconds: 220),
         pageBuilder: (_, __, ___) => StoryViewerScreen(
           appState: widget.appState,
-          groups: _groups,
+          groups: groups,
           initialGroup: index,
         ),
         transitionsBuilder: (_, animation, __, child) => FadeTransition(
@@ -267,16 +341,28 @@ class _StoriesBarState extends State<StoriesBar> {
         ),
       ),
     );
-    if (!mounted) return;
-    if (changed == true) {
-      await _load();
-    } else {
-      setState(() => _groups = List.of(_groups)
-        ..sort((a, b) => a.allSeen == b.allSeen ? 0 : (a.allSeen ? 1 : -1)));
-    }
+    if (changed == true && mounted) await _load();
   }
 
+  Future<void> _openReel(TrayReel reel) async {
+    await Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => ReelsScreen(
+        appState: widget.appState,
+        standalone: true,
+        initial: reel.activity,
+      ),
+    ));
+    if (mounted) await _load();
+  }
+
+  /// Phones open the story camera; a desktop, which can not publish stories,
+  /// the menu of what it can create.
   Future<void> _create() async {
+    if (!_canPublishStories) {
+      final kind = await showCreateSheet(context, widget.appState);
+      if (kind != null && mounted) await _load();
+      return;
+    }
     final posted = await Navigator.of(context).push<bool>(
       MaterialPageRoute(
         builder: (_) =>
@@ -286,52 +372,103 @@ class _StoriesBarState extends State<StoriesBar> {
     if (posted == true && mounted) await _load();
   }
 
+  Widget _buildTray(BuildContext context, CoreConfig cfg) {
+    final l = context.l10n;
+    final own = _groups.where((g) => _isSelf(cfg, g.actor)).firstOrNull;
+    final entries = [
+      for (final group in _groups)
+        if (!_isSelf(cfg, group.actor) &&
+            !ModerationStore.instance.hides(group.actor))
+          _TrayEntry.stories(group),
+      for (final reel in _reels)
+        if (!_isSelf(cfg, reel.note.attributedTo) &&
+            !ModerationStore.instance.hides(reel.note.attributedTo))
+          _TrayEntry.reel(reel),
+    ]..sort((a, b) {
+        if (a.seen != b.seen) return a.seen ? 1 : -1;
+        return b.at.compareTo(a.at);
+      });
+    // The player turns between authors in the order of the tray.
+    final groups = [
+      for (final entry in entries)
+        if (entry.group != null) entry.group!,
+    ];
+    return SizedBox(
+      height: _StoryBubble.heightOf(context),
+      // A mouse drags the tray like a finger does.
+      child: ScrollConfiguration(
+        behavior: ScrollConfiguration.of(context).copyWith(
+          scrollbars: false,
+          dragDevices: PointerDeviceKind.values.toSet(),
+        ),
+        child: ListView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          children: [
+            if (widget.appState.isRunning)
+              _AuthorBubble(
+                key: const ValueKey('own'),
+                actor: '${_baseUrl(cfg)}/users/${cfg.username}',
+                iconUrl: cfg.iconUrl,
+                label: own != null || _canPublishStories
+                    ? l.storiesYourStory
+                    : l.createTitle,
+                ring: own == null
+                    ? null
+                    : own.allSeen
+                        ? _Ring.seen
+                        : _Ring.unseen,
+                onTap: own == null ? _create : () => _open([own], 0),
+                onAdd: _create,
+              ),
+            for (final live in _lives)
+              _AuthorBubble(
+                key: ValueKey('live:${live.actor}'),
+                actor: live.actor,
+                label: live.own ? l.liveYourLive : null,
+                ring: _Ring.live,
+                onTap: () => _watch(live),
+              ),
+            for (final entry in entries)
+              if (entry.group case final group?)
+                _AuthorBubble(
+                  key: ValueKey(group.actor),
+                  actor: group.actor,
+                  ring: entry.seen ? _Ring.seen : _Ring.unseen,
+                  onTap: () => _open(groups, groups.indexOf(group)),
+                )
+              else if (entry.reel case final reel?)
+                _AuthorBubble(
+                  key: ValueKey('reel:${reel.note.id}'),
+                  actor: reel.note.attributedTo,
+                  ring: entry.seen ? _Ring.seen : _Ring.unseen,
+                  reel: true,
+                  cover: reel.note.sensitive
+                      ? null
+                      : thumbUrl(resolveLocalMediaUrl(
+                          cfg, reel.note.attachments.first.url)),
+                  onTap: () => _openReel(reel),
+                ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final canCreate = _canPublishStories && widget.appState.isRunning;
-    final canGoLive = widget.appState.isRunning;
-    if (_groups.isEmpty && _lives.isEmpty && !canCreate && !canGoLive) {
+    final cfg = widget.appState.config;
+    if (cfg == null ||
+        (!widget.appState.isRunning &&
+            _groups.isEmpty &&
+            _reels.isEmpty &&
+            _lives.isEmpty)) {
       return const SizedBox.shrink();
     }
-    final tray = SizedBox(
-      height: 104,
-      child: ListView(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-        children: [
-          if (canCreate)
-            _StoryBubble(
-              label: context.l10n.visualNewStory,
-              onTap: _create,
-              ring: null,
-              child: Icon(Icons.add_rounded,
-                  size: 30, color: Theme.of(context).colorScheme.primary),
-            ),
-          if (canGoLive)
-            _StoryBubble(
-              label: context.l10n.liveGoLive,
-              onTap: () => showGoLiveSheet(context, widget.appState),
-              ring: null,
-              child:
-                  const Icon(Icons.sensors_rounded, size: 30, color: liveRed),
-            ),
-          for (final live in _lives)
-            _AuthorBubble(
-              key: ValueKey('live:${live.actor}'),
-              actor: live.actor,
-              label: live.own ? context.l10n.liveYourLive : null,
-              live: true,
-              onTap: () => _watch(live),
-            ),
-          for (var i = 0; i < _groups.length; i++)
-            _AuthorBubble(
-              key: ValueKey(_groups[i].actor),
-              actor: _groups[i].actor,
-              seen: _groups[i].allSeen,
-              onTap: () => _open(i),
-            ),
-        ],
-      ),
+    final tray = ListenableBuilder(
+      listenable:
+          Listenable.merge([StorySeenStore.changes, ModerationStore.instance]),
+      builder: (context, _) => _buildTray(context, cfg),
     );
     if (_otherCalls.isEmpty) return tray;
     final scheme = Theme.of(context).colorScheme;
@@ -369,73 +506,81 @@ class _StoriesBarState extends State<StoriesBar> {
   }
 }
 
+/// State shown by the ring around a bubble; no ring when there is nothing to
+/// watch.
+enum _Ring { unseen, seen, live }
+
 class _AuthorBubble extends StatelessWidget {
   const _AuthorBubble({
     super.key,
     required this.actor,
+    required this.ring,
     required this.onTap,
-    this.seen = false,
-    this.live = false,
+    this.iconUrl,
     this.label,
+    this.reel = false,
+    this.cover,
+    this.onAdd,
   });
 
   final String actor;
+  final _Ring? ring;
+  final VoidCallback onTap;
+
+  /// Avatar already known, without asking for the profile.
+  final String? iconUrl;
 
   /// Shown instead of the author's name.
   final String? label;
-  final VoidCallback onTap;
-  final bool seen;
 
-  /// Red ring and LIVE badge: the author is broadcasting now.
-  final bool live;
+  /// Opens a reel instead of the stories.
+  final bool reel;
+
+  /// First frame of the reel; the avatar stands in for a sensitive one.
+  final String? cover;
+
+  /// Shows the "+" button that adds to the story.
+  final VoidCallback? onAdd;
 
   @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder<int>(
-      valueListenable: StorySeenStore.changes,
-      builder: (context, _, __) => FutureBuilder<ActorProfile?>(
-        future: ActorRepository.instance.getActor(actor),
-        builder: (context, snapshot) {
-          final profile = snapshot.data;
-          final name = (profile?.preferredUsername.isNotEmpty ?? false)
-              ? profile!.preferredUsername
-              : storyActorHandle(actor);
-          final icon = profile?.iconUrl ?? '';
-          return _StoryBubble(
-            label: label ?? name,
-            onTap: onTap,
-            badge: live ? context.l10n.liveBadge : null,
-            ring: live
-                ? const SweepGradient(
-                    colors: [liveRed, Color(0xFFFF7A45), liveRed])
-                : seen
-                    ? null
-                    : const SweepGradient(colors: [
-                        Color(0xFFFEDA75),
-                        Color(0xFFFA7E1E),
-                        Color(0xFFD62976),
-                        Color(0xFF962FBF),
-                        Color(0xFF4F5BD5),
-                        Color(0xFFFEDA75),
-                      ]),
-            child: icon.isEmpty
-                ? Text(
-                    name.isEmpty ? '?' : name.characters.first.toUpperCase(),
-                    style: Theme.of(context).textTheme.titleLarge,
-                  )
-                : Image.network(
-                    icon,
-                    width: 64,
-                    height: 64,
-                    cacheWidth:
-                        (64 * MediaQuery.devicePixelRatioOf(context)).round(),
-                    fit: BoxFit.cover,
-                    errorBuilder: (_, __, ___) =>
-                        const Icon(Icons.person_rounded),
-                  ),
-          );
-        },
-      ),
+    return FutureBuilder<ActorProfile?>(
+      future: ActorRepository.instance.getActor(actor),
+      builder: (context, snapshot) {
+        final profile = snapshot.data;
+        final name = (profile?.preferredUsername.isNotEmpty ?? false)
+            ? profile!.preferredUsername
+            : storyActorHandle(actor);
+        final known = iconUrl?.trim() ?? '';
+        final icon = known.isNotEmpty ? known : profile?.iconUrl ?? '';
+        final initial = Center(
+          child: Text(
+            name.isEmpty ? '?' : name.characters.first.toUpperCase(),
+            style: Theme.of(context).textTheme.headlineSmall,
+          ),
+        );
+        Widget image(String url, Widget fallback) => url.isEmpty
+            ? fallback
+            : Image.network(
+                url,
+                fit: BoxFit.cover,
+                cacheWidth: (_StoryBubble.diameter *
+                        MediaQuery.devicePixelRatioOf(context))
+                    .round(),
+                errorBuilder: (_, __, ___) => fallback,
+              );
+        final avatar = image(icon, initial);
+        return _StoryBubble(
+          label: label ?? name,
+          semanticLabel:
+              reel ? context.l10n.storiesReelOf(label ?? name) : null,
+          ring: ring,
+          reel: reel,
+          onTap: onTap,
+          onAdd: onAdd,
+          child: cover == null ? avatar : image(cover!, avatar),
+        );
+      },
     );
   }
 }
@@ -443,99 +588,187 @@ class _AuthorBubble extends StatelessWidget {
 class _StoryBubble extends StatelessWidget {
   const _StoryBubble({
     required this.label,
-    required this.onTap,
     required this.ring,
+    required this.reel,
+    required this.onTap,
     required this.child,
-    this.badge,
+    this.semanticLabel,
+    this.onAdd,
   });
 
-  final String label;
-  final VoidCallback onTap;
-  final Gradient? ring;
-  final Widget child;
+  static const double diameter = 84;
+  static const double _labelSize = 12;
 
-  /// Small label over the bottom of the ring ("LIVE").
-  final String? badge;
+  /// Height of the tray, which grows with the system text size.
+  static double heightOf(BuildContext context) =>
+      8 +
+      diameter +
+      6 +
+      MediaQuery.textScalerOf(context).scale(_labelSize) * 1.4 +
+      10;
+
+  final String label;
+  final String? semanticLabel;
+  final _Ring? ring;
+
+  /// Marks the bubble as a reel.
+  final bool reel;
+  final VoidCallback onTap;
+  final VoidCallback? onAdd;
+  final Widget child;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final background = Theme.of(context).scaffoldBackgroundColor;
+    final gradient = switch (ring) {
+      _Ring.unseen => const SweepGradient(colors: [
+          Color(0xFFFEDA75),
+          Color(0xFFFA7E1E),
+          Color(0xFFD62976),
+          Color(0xFF962FBF),
+          Color(0xFF4F5BD5),
+          Color(0xFFFEDA75),
+        ]),
+      _Ring.live =>
+        const SweepGradient(colors: [liveRed, Color(0xFFFF7A45), liveRed]),
+      _ => null,
+    };
     return Semantics(
       button: true,
-      label: label,
+      label: semanticLabel ?? label,
+      excludeSemantics: onAdd == null,
       child: InkWell(
         borderRadius: BorderRadius.circular(16),
         onTap: onTap,
-        child: SizedBox(
-          width: 78,
-          child: Column(
-            children: [
-              Stack(
-                clipBehavior: Clip.none,
-                alignment: Alignment.bottomCenter,
-                children: [
-                  Container(
-                    width: 70,
-                    height: 70,
-                    padding: const EdgeInsets.all(2.5),
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      gradient: ring,
-                      border: ring == null
-                          ? Border.all(color: scheme.outlineVariant, width: 1.5)
-                          : null,
-                    ),
-                    child: Container(
-                      padding: const EdgeInsets.all(2),
+        child: Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: SizedBox(
+            width: diameter + 12,
+            child: Column(
+              children: [
+                Stack(
+                  clipBehavior: Clip.none,
+                  alignment: Alignment.bottomCenter,
+                  children: [
+                    Container(
+                      width: diameter,
+                      height: diameter,
+                      padding: EdgeInsets.all(gradient == null ? 1.5 : 3),
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
-                        color: scheme.surface,
+                        gradient: gradient,
+                        color:
+                            ring == _Ring.seen ? scheme.outlineVariant : null,
                       ),
-                      child: ClipOval(
-                        child: ColoredBox(
-                          color: scheme.surfaceContainerHighest,
-                          child: Center(child: child),
-                        ),
-                      ),
-                    ),
-                  ),
-                  if (badge != null)
-                    Positioned(
-                      bottom: -4,
                       child: Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 6, vertical: 1),
+                        padding: const EdgeInsets.all(3),
                         decoration: BoxDecoration(
-                          color: liveRed,
-                          borderRadius: BorderRadius.circular(4),
-                          border: Border.all(color: scheme.surface, width: 2),
+                          shape: BoxShape.circle,
+                          color: background,
                         ),
-                        child: Text(
-                          badge!,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 10,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: 0.6,
+                        child: ClipOval(
+                          child: ColoredBox(
+                            color: scheme.surfaceContainerHighest,
+                            child: SizedBox.expand(child: child),
                           ),
                         ),
                       ),
                     ),
-                ],
-              ),
-              const SizedBox(height: 4),
-              Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.labelSmall,
-              ),
-            ],
+                    if (ring == _Ring.live)
+                      Positioned(
+                        bottom: -4,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 6, vertical: 1),
+                          decoration: BoxDecoration(
+                            color: liveRed,
+                            borderRadius: BorderRadius.circular(6),
+                            border: Border.all(color: background, width: 2),
+                          ),
+                          child: Text(
+                            context.l10n.liveBadge,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 10,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 0.6,
+                            ),
+                          ),
+                        ),
+                      ),
+                    if (reel)
+                      Positioned(
+                        right: 0,
+                        bottom: 0,
+                        child: _badge(
+                          background: background,
+                          color: scheme.inverseSurface,
+                          child: Icon(Icons.slow_motion_video_rounded,
+                              size: 16, color: scheme.onInverseSurface),
+                        ),
+                      ),
+                    if (onAdd != null)
+                      Positioned(
+                        right: 0,
+                        bottom: 0,
+                        child: Semantics(
+                          button: true,
+                          label: _canPublishStories
+                              ? context.l10n.storiesAddStory
+                              : context.l10n.createTitle,
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: onAdd,
+                            child: _badge(
+                              background: background,
+                              color: scheme.primary,
+                              child: Icon(Icons.add_rounded,
+                                  size: 18, color: scheme.onPrimary),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                        fontSize: _labelSize,
+                        height: 1.3,
+                        letterSpacing: 0,
+                        fontWeight: FontWeight.w500,
+                        color:
+                            ring == _Ring.seen ? scheme.onSurfaceVariant : null,
+                      ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
     );
   }
+
+  static Widget _badge({
+    required Color background,
+    required Color color,
+    required Widget child,
+  }) =>
+      Container(
+        width: 28,
+        height: 28,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: color,
+          border: Border.all(color: background, width: 3),
+        ),
+        child: child,
+      );
 }
 
 /// Full-screen story player: segmented progress bars, tap left/right to

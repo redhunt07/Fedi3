@@ -146,12 +146,6 @@ abstract class AppLocalizations {
   /// **'This story has expired'**
   String get visualExpired;
 
-  /// No description provided for @visualNewStory.
-  ///
-  /// In en, this message translates to:
-  /// **'New story'**
-  String get visualNewStory;
-
   /// No description provided for @visualNewReel.
   ///
   /// In en, this message translates to:
@@ -281,7 +275,7 @@ abstract class AppLocalizations {
   /// No description provided for @navTimeline.
   ///
   /// In en, this message translates to:
-  /// **'Timeline'**
+  /// **'Home'**
   String get navTimeline;
 
   /// No description provided for @navCompose.
@@ -404,36 +398,6 @@ abstract class AppLocalizations {
   /// **'Retry'**
   String get networkErrorRetry;
 
-  /// No description provided for @timelineTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Timeline'**
-  String get timelineTitle;
-
-  /// No description provided for @timelineTabHome.
-  ///
-  /// In en, this message translates to:
-  /// **'Home'**
-  String get timelineTabHome;
-
-  /// No description provided for @timelineTabLocal.
-  ///
-  /// In en, this message translates to:
-  /// **'Local'**
-  String get timelineTabLocal;
-
-  /// No description provided for @timelineTabFollowing.
-  ///
-  /// In en, this message translates to:
-  /// **'Following'**
-  String get timelineTabFollowing;
-
-  /// No description provided for @timelineTabDiscover.
-  ///
-  /// In en, this message translates to:
-  /// **'Discover'**
-  String get timelineTabDiscover;
-
   /// No description provided for @coreOnline.
   ///
   /// In en, this message translates to:
@@ -445,18 +409,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Core offline'**
   String get coreOffline;
-
-  /// No description provided for @timelineTabSocial.
-  ///
-  /// In en, this message translates to:
-  /// **'Social'**
-  String get timelineTabSocial;
-
-  /// No description provided for @timelineTabFederated.
-  ///
-  /// In en, this message translates to:
-  /// **'Federated'**
-  String get timelineTabFederated;
 
   /// No description provided for @searchTitle.
   ///
@@ -1346,42 +1298,6 @@ abstract class AppLocalizations {
   /// **'{names} are typing…'**
   String chatTypingMany(String names);
 
-  /// No description provided for @timelineHomeTooltip.
-  ///
-  /// In en, this message translates to:
-  /// **'Generic timeline (Global P2P + Legacy). Shows incoming/outgoing interactions, including with users you don\'t follow and who don\'t follow you.'**
-  String get timelineHomeTooltip;
-
-  /// No description provided for @timelineLocalTooltip.
-  ///
-  /// In en, this message translates to:
-  /// **'Follower/Following timeline (P2P + Legacy). Only profiles with a follow/follower relationship.'**
-  String get timelineLocalTooltip;
-
-  /// No description provided for @timelineSocialTooltip.
-  ///
-  /// In en, this message translates to:
-  /// **'Social timeline (P2P). Best-effort global feed via gossip/DHT (discover peers beyond legacy).'**
-  String get timelineSocialTooltip;
-
-  /// No description provided for @timelineFederatedTooltip.
-  ///
-  /// In en, this message translates to:
-  /// **'Federated timeline (P2P + Legacy). Public content seen by your instance across federation.'**
-  String get timelineFederatedTooltip;
-
-  /// No description provided for @timelineLayoutColumns.
-  ///
-  /// In en, this message translates to:
-  /// **'Switch to columns'**
-  String get timelineLayoutColumns;
-
-  /// No description provided for @timelineLayoutTabs.
-  ///
-  /// In en, this message translates to:
-  /// **'Switch to tabs'**
-  String get timelineLayoutTabs;
-
   /// No description provided for @coreStart.
   ///
   /// In en, this message translates to:
@@ -1445,7 +1361,7 @@ abstract class AppLocalizations {
   /// No description provided for @timelineRefreshHint.
   ///
   /// In en, this message translates to:
-  /// **'Force reload and pull from legacy while you were offline'**
+  /// **'Fetch what was published while you were offline'**
   String get timelineRefreshHint;
 
   /// No description provided for @activityBoost.
@@ -6193,6 +6109,114 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Server name or profile address'**
   String get relayBlocksField;
+
+  /// No description provided for @feedSourceAll.
+  ///
+  /// In en, this message translates to:
+  /// **'Everything'**
+  String get feedSourceAll;
+
+  /// No description provided for @feedSourceAllHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Every post that reaches you, from any source'**
+  String get feedSourceAllHint;
+
+  /// No description provided for @feedSourceFollowing.
+  ///
+  /// In en, this message translates to:
+  /// **'Following'**
+  String get feedSourceFollowing;
+
+  /// No description provided for @feedSourceFollowingHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Accounts you follow and your own posts'**
+  String get feedSourceFollowingHint;
+
+  /// No description provided for @feedSourceDiscover.
+  ///
+  /// In en, this message translates to:
+  /// **'Discover'**
+  String get feedSourceDiscover;
+
+  /// No description provided for @feedSourceDiscoverHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Public posts from Fedi3 and the fediverse'**
+  String get feedSourceDiscoverHint;
+
+  /// No description provided for @feedSourceFedi3.
+  ///
+  /// In en, this message translates to:
+  /// **'Fedi3 network'**
+  String get feedSourceFedi3;
+
+  /// No description provided for @feedSourceFedi3Hint.
+  ///
+  /// In en, this message translates to:
+  /// **'Public posts shared directly between Fedi3 users'**
+  String get feedSourceFedi3Hint;
+
+  /// No description provided for @feedSourceFediverse.
+  ///
+  /// In en, this message translates to:
+  /// **'Federated'**
+  String get feedSourceFediverse;
+
+  /// No description provided for @feedSourceFediverseHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Public posts from Mastodon, Misskey and other servers'**
+  String get feedSourceFediverseHint;
+
+  /// No description provided for @feedFiltersSource.
+  ///
+  /// In en, this message translates to:
+  /// **'Source'**
+  String get feedFiltersSource;
+
+  /// No description provided for @feedFiltersContent.
+  ///
+  /// In en, this message translates to:
+  /// **'Show only'**
+  String get feedFiltersContent;
+
+  /// No description provided for @feedFiltersReset.
+  ///
+  /// In en, this message translates to:
+  /// **'Reset'**
+  String get feedFiltersReset;
+
+  /// No description provided for @feedFiltersRemove.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove filter'**
+  String get feedFiltersRemove;
+
+  /// No description provided for @feedBackToTop.
+  ///
+  /// In en, this message translates to:
+  /// **'Back to top'**
+  String get feedBackToTop;
+
+  /// No description provided for @storiesYourStory.
+  ///
+  /// In en, this message translates to:
+  /// **'Your story'**
+  String get storiesYourStory;
+
+  /// No description provided for @storiesAddStory.
+  ///
+  /// In en, this message translates to:
+  /// **'Add to your story'**
+  String get storiesAddStory;
+
+  /// No description provided for @storiesReelOf.
+  ///
+  /// In en, this message translates to:
+  /// **'Reel by {name}'**
+  String storiesReelOf(String name);
 }
 
 class _AppLocalizationsDelegate

@@ -3,10 +3,13 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import 'dart:convert';
+
 import 'package:fedi3/core/core_http.dart';
 import 'package:fedi3/state/app_state.dart';
 import 'package:fedi3/ui/screens/timelines_screen.dart';
 import 'package:fedi3/ui/widgets/network_error_card.dart';
+import 'package:fedi3/ui/widgets/timeline_activity_card.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -18,8 +21,8 @@ import '../support/test_config.dart';
 const _timelinePaths = [
   '/_fedi3/timeline/unified',
   '/_fedi3/timeline/home',
-  '/_fedi3/timeline/local',
-  '/_fedi3/timeline/social',
+  '/_fedi3/timeline/discover',
+  '/_fedi3/timeline/dht',
   '/_fedi3/timeline/federated',
 ];
 
@@ -141,6 +144,87 @@ void main() {
     expect(find.text('No items'), findsWidgets);
     expect(find.byType(NetworkErrorCard), findsNothing);
 
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('one feed: the filter button chooses the source', (tester) async {
+    await setUpPumpEnv(tester);
+    final client = FakeHttpClient();
+    _routeTimelines(client, statusCode: 200, body: '{"items":[],"next":null}');
+    CoreHttp.useTestClient(client);
+    addTearDown(CoreHttp.reset);
+    int asked(String kind) =>
+        client.requestsFor('GET', '/_fedi3/timeline/$kind').length;
+
+    final app = await _runningApp();
+    await pumpScreen(tester, TimelinesScreen(appState: app));
+    await tester.pumpAndSettle();
+    expect(find.byType(TabBar), findsNothing);
+    expect(asked('unified'), 1);
+    expect([asked('home'), asked('discover'), asked('federated')], [0, 0, 0]);
+
+    await tester.tap(find.byTooltip('Filters'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Following'));
+    await tester.pumpAndSettle();
+    expect(asked('home'), 1);
+    expect(asked('unified'), 1);
+
+    // The active source stays in sight, with the button that removes it.
+    expect(find.widgetWithText(InputChip, 'Following'), findsOneWidget);
+    await tester.tap(find.byTooltip('Remove filter'));
+    await tester.pumpAndSettle();
+    expect(find.byType(InputChip), findsNothing);
+    expect(asked('unified'), 2);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('content filters combine and show as selected', (tester) async {
+    await setUpPumpEnv(tester);
+    final client = FakeHttpClient();
+    Map<String, dynamic> post(String id, {bool media = false}) => {
+          'id': 'https://other.test/a/$id',
+          'type': 'Create',
+          'actor': 'https://other.test/users/bob',
+          'object': {
+            'id': 'https://other.test/n/$id',
+            'type': 'Note',
+            'attributedTo': 'https://other.test/users/bob',
+            'content': id,
+            'published': '2026-01-01T00:00:00Z',
+            if (media)
+              'attachment': [
+                {
+                  'type': 'Document',
+                  'mediaType': 'application/pdf',
+                  'url': 'https://other.test/f.pdf'
+                }
+              ],
+          },
+        };
+    _routeTimelines(client,
+        statusCode: 200,
+        body: jsonEncode({
+          'items': [post('plain'), post('attached', media: true)]
+        }));
+    CoreHttp.useTestClient(client);
+    addTearDown(CoreHttp.reset);
+
+    final app = await _runningApp();
+    await pumpScreen(tester, TimelinesScreen(appState: app));
+    await tester.pumpAndSettle();
+    expect(find.byType(TimelineActivityCard), findsNWidgets(2));
+
+    await tester.tap(find.byTooltip('Filters'));
+    await tester.pumpAndSettle();
+    final media = find.widgetWithText(FilterChip, 'Media');
+    await tester.ensureVisible(media);
+    await tester.tap(media);
+    await tester.pumpAndSettle();
+    expect(tester.widget<FilterChip>(media).selected, isTrue);
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
+    expect(find.byType(TimelineActivityCard), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 }

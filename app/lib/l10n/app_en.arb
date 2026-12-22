@@ -8,7 +8,6 @@
   "visualMore": "Load more",
   "visualDiscussion": "Open discussion",
   "visualExpired": "This story has expired",
-  "visualNewStory": "New story",
   "visualNewReel": "New reel",
   "visualStoryPublicHint": "Public photo or video. The story disappears from Fedi3 feeds after 24 hours.",
   "visualReelPublicHint": "Public video. Reels stay available until deleted.",
@@ -30,7 +29,7 @@
   "visualStopRecording": "Stop recording",
   "visualTakePhoto": "Take photo",
   "appTitle": "Fedi3",
-  "navTimeline": "Timeline",
+  "navTimeline": "Home",
   "navCompose": "Compose",
   "navNotifications": "Notifications",
   "navSearch": "Search",
@@ -58,15 +57,8 @@
   "networkErrorTitle": "Network issue",
   "networkErrorHint": "Check your connection and try again.",
   "networkErrorRetry": "Retry",
-  "timelineTitle": "Timeline",
-  "timelineTabHome": "Home",
-  "timelineTabLocal": "Local",
-  "timelineTabFollowing": "Following",
-  "timelineTabDiscover": "Discover",
   "coreOnline": "Core online",
   "coreOffline": "Core offline",
-  "timelineTabSocial": "Social",
-  "timelineTabFederated": "Federated",
   "searchTitle": "Search",
   "searchHint": "Search posts, users, hashtags",
   "searchTabPosts": "Posts",
@@ -257,12 +249,6 @@
       }
     }
   },
-  "timelineHomeTooltip": "Generic timeline (Global P2P + Legacy). Shows incoming/outgoing interactions, including with users you don't follow and who don't follow you.",
-  "timelineLocalTooltip": "Follower/Following timeline (P2P + Legacy). Only profiles with a follow/follower relationship.",
-  "timelineSocialTooltip": "Social timeline (P2P). Best-effort global feed via gossip/DHT (discover peers beyond legacy).",
-  "timelineFederatedTooltip": "Federated timeline (P2P + Legacy). Public content seen by your instance across federation.",
-  "timelineLayoutColumns": "Switch to columns",
-  "timelineLayoutTabs": "Switch to tabs",
   "coreStart": "Start core",
   "coreStop": "Stop core",
   "timelineEmptyHint": "Follow people or explore the Fediverse to fill this timeline.",
@@ -280,7 +266,7 @@
   "timelineShowNewPosts": "Show",
   "timelineShowNewPostsHint": "Click to show without reloading",
   "timelineRefreshTitle": "Refresh",
-  "timelineRefreshHint": "Force reload and pull from legacy while you were offline",
+  "timelineRefreshHint": "Fetch what was published while you were offline",
   "activityBoost": "Boost",
   "activityReply": "Reply",
   "activityLike": "Like",
@@ -1617,5 +1603,30 @@
   "relayReportClose": "Mark as handled",
   "relayBlocksNone": "Nothing is blocked on this relay.",
   "relayBlocksHint": "Nobody on this relay receives anything from these accounts and servers.",
-  "relayBlocksField": "Server name or profile address"
+  "relayBlocksField": "Server name or profile address",
+  "feedSourceAll": "Everything",
+  "feedSourceAllHint": "Every post that reaches you, from any source",
+  "feedSourceFollowing": "Following",
+  "feedSourceFollowingHint": "Accounts you follow and your own posts",
+  "feedSourceDiscover": "Discover",
+  "feedSourceDiscoverHint": "Public posts from Fedi3 and the fediverse",
+  "feedSourceFedi3": "Fedi3 network",
+  "feedSourceFedi3Hint": "Public posts shared directly between Fedi3 users",
+  "feedSourceFediverse": "Federated",
+  "feedSourceFediverseHint": "Public posts from Mastodon, Misskey and other servers",
+  "feedFiltersSource": "Source",
+  "feedFiltersContent": "Show only",
+  "feedFiltersReset": "Reset",
+  "feedFiltersRemove": "Remove filter",
+  "feedBackToTop": "Back to top",
+  "storiesYourStory": "Your story",
+  "storiesAddStory": "Add to your story",
+  "storiesReelOf": "Reel by {name}",
+  "@storiesReelOf": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  }
 }

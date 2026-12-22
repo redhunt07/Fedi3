@@ -80,8 +80,8 @@ loopback per impostazione predefinita.
 
 **Client**
 
-- Timeline home, following, discover e federata con filtri per media, risposte e
-  boost; pagine profilo con banner, avatar, campi e post paginati.
+- Un unico feed nella Home con filtri per fonte (seguiti, scopri, rete Fedi3,
+  federata) e per media, risposte, boost e menzioni; pagine profilo con banner, avatar, campi e post paginati.
 - Composer con formattazione MFM, content warning, flag media sensibili e
   allegati multipli; visibilità pubblica, non elencata, follower e diretta.
 - Chat 1:1 e di gruppo cifrata end-to-end con reazioni, sticker, file, conferme

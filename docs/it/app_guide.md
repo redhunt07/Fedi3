@@ -9,7 +9,8 @@ Il core ascolta su `127.0.0.1` ed è protetto da un token interno generato autom
 
 ## Storie e Reel
 
-Le storie sono nel vassoio in cima alla Home: tocca un autore per aprire il
+Le storie e i reel recenti sono nel vassoio in cima alla Home, la tua storia per
+prima: tocca un autore per aprire il
 player a schermo intero. Le storie video durano quanto il video, tenendo
 premuto si mette in pausa e scorrendo si passa all'autore successivo. Le storie
 degli altri hanno un like e una risposta privata, inviata come messaggio
@@ -35,7 +36,7 @@ completo con effetti e musica non sono ancora implementati.
 
 ## Dirette
 
-Avvia una diretta con **Vai in diretta** nel vassoio delle storie. Scegli
+Avvia una diretta con **Diretta** dal pulsante Crea (**+**). Scegli
 **Fotocamera**, oppure **Schermo + fotocamera** per trasmettere lo schermo del
 PC o del telefono con la fotocamera in un piccolo riquadro. Chi trasmette può
 trascinare il riquadro ovunque, renderlo rotondo o quadrato, oppure
@@ -110,10 +111,11 @@ La configurazione viene salvata in modo atomico nella directory dati dell'app, c
 
 ## Timeline
 
-- Le timeline federate, locali e "following" sono separate.
-- I filtri rapidi permettono di vedere solo media, solo risposte o solo boost.
+- La Home è un unico feed con tutti i post che ti arrivano.
+- Il pulsante filtri sceglie la fonte: tutto, gli account che segui, Scopri (post pubblici da Fedi3 e dal fediverso), solo la rete Fedi3 o solo i server federati. Lo stesso menu tiene solo media, risposte, boost o menzioni.
+- I filtri attivi compaiono sopra i post; tocca la **x** per toglierli. Al riavvio dell'app il feed riparte da tutto.
 - Le azioni (like, boost, risposta, elimina) sono disponibili dal menu della nota.
-- La timeline federata raccoglie i post pubblici degli account seguiti, comprese le richieste di follow in attesa; la timeline home li mostra solo dopo l'accettazione.
+- La fonte Federata raccoglie i post pubblici degli account seguiti, comprese le richieste di follow in attesa; la fonte Seguiti li mostra solo dopo l'accettazione.
 - Le pagine profilo tengono i post dell'account e uniscono i post pubblici già nella cache del core locale, ignorando le attività di un'altra identità.
 - I media si aprono nel viewer integrato: swipe per navigare, tap per il toggle audio.
 
