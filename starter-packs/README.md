@@ -9,6 +9,11 @@ To propose a change, open a pull request that edits `starter_packs.json` and cop
 
 - accounts of projects, organisations or publications, or of people who asked to be listed;
 - public, active accounts, written as `user@host`;
+- news packs list newsrooms with an editorial team, through their official account: a link
+  verified by the server, the publisher's own Flipboard profile or its own domain. No
+  unofficial bots that repost a site;
+- posts in the last three months, checked when the account is added
+  (`https://<server>/api/v1/accounts/lookup?acct=<user>` shows `last_status_at` and `moved`);
 - 2 to 12 accounts per pack, with a title and a description in English and Italian;
 - an account that asks to be removed is removed.
 
