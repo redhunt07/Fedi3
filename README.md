@@ -46,11 +46,12 @@ your identity, signs your posts and encrypts your messages.
 | | |
 | :--- | :--- |
 | **One home feed** | Posts, stories and reels in one place. Filter by source (following, Discover, Fedi3 network, federated) or by media, replies, boosts and mentions. |
-| **Encrypted chat** | 1:1 and group chat with hybrid post-quantum encryption (X25519 + ML-KEM-768), reactions, stickers, files, voice and video notes. |
+| **Encrypted chat** | 1:1 and group chat with hybrid post-quantum encryption (X25519 + ML-KEM-768), reactions, stickers, voice and video notes. Photos, videos and files are encrypted too. |
 | **Calls and lives** | Audio and video calls, screen sharing and live broadcasts for up to 20 viewers (beta). |
 | **Several devices** | Link a phone and a computer with a QR code; posts, chats and settings stay in sync. |
 | **Expressive posts** | MFM formatting, content warnings, multiple attachments and four visibility levels. |
-| **Safety tools** | Block, mute and report from any post, profile, reel or chat. |
+| **Safety tools** | Block, mute and report from any post, profile, reel or chat. Verify a contact with a number or a QR code, and lock the app with a PIN or fingerprint. |
+| **Easy start** | Choose a username and follow suggested people and topics. Invite friends with a link or a QR code. |
 | **Self-hosting** | Run your own relay with Docker Compose, on a VPS or on YunoHost. |
 
 ## Screenshots

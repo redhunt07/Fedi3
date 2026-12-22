@@ -47,11 +47,12 @@ custodisce l'identità, firma i post e cifra i messaggi.
 | | |
 | :--- | :--- |
 | **Un solo feed** | Post, storie e reel in un unico posto. Filtri per fonte (seguiti, Scopri, rete Fedi3, federata) e per media, risposte, boost e menzioni. |
-| **Chat cifrata** | Chat 1:1 e di gruppo con cifratura ibrida post-quantum (X25519 + ML-KEM-768), reazioni, sticker, file, note vocali e video. |
+| **Chat cifrata** | Chat 1:1 e di gruppo con cifratura ibrida post-quantum (X25519 + ML-KEM-768), reazioni, sticker, note vocali e video. Anche foto, video e file sono cifrati. |
 | **Chiamate e dirette** | Chiamate audio e video, condivisione dello schermo e dirette fino a 20 spettatori (beta). |
 | **Più dispositivi** | Colleghi telefono e computer con un codice QR; post, chat e impostazioni restano sincronizzati. |
 | **Post espressivi** | Formattazione MFM, avvisi sul contenuto, più allegati e quattro livelli di visibilità. |
-| **Strumenti di tutela** | Blocca, silenzia e segnala da ogni post, profilo, reel o chat. |
+| **Strumenti di tutela** | Blocca, silenzia e segnala da ogni post, profilo, reel o chat. Verifica un contatto con un numero o un codice QR e blocca l'app con PIN o impronta. |
+| **Inizio semplice** | Scegli un nome utente e segui persone e argomenti suggeriti. Inviti gli amici con un link o un codice QR. |
 | **Self-hosting** | Il tuo relay con Docker Compose, su una VPS o su YunoHost. |
 
 ## Screenshot
