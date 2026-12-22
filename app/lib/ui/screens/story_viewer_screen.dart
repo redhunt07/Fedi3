@@ -696,6 +696,7 @@ class _StoryViewerScreenState extends State<StoryViewerScreen>
   late int _item = widget.groups[widget.initialGroup].firstUnseen;
   double _dragY = 0;
   bool _changed = false;
+  bool _closing = false;
 
   /// Held down, or typing a reply: the story waits.
   bool _held = false;
@@ -832,7 +833,14 @@ class _StoryViewerScreenState extends State<StoryViewerScreen>
     _next();
   }
 
-  void _close() => Navigator.of(context).pop(_changed);
+  /// Once only: the end of the story, or a second tap, can come while this
+  /// screen is already fading out, and would close the home page below.
+  void _close() {
+    if (_closing || ModalRoute.of(context)?.isCurrent == false) return;
+    _closing = true;
+    _progress.stop();
+    Navigator.of(context).pop(_changed);
+  }
 
   void _next() {
     if (_item + 1 < _current.items.length) {

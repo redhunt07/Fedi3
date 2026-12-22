@@ -11,6 +11,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - Fix a crash on Android when opening a video after leaving the app and coming back.
 - Reels have their own place: they are only in the Reels section, no longer in the stories tray, in the timelines or among the posts of a profile. Stories and boosted stories stay out of the timelines and profiles too.
 - Reels and stories: nothing darkens the photo or video any more; text and buttons have a thin shadow instead.
+- Fix the window staying black after closing a story or a live with a double click, or just as the story ended.
 - Reels last 24 hours like stories. Afterwards a reel stays only in the Media gallery of its author's profile; stories disappear.
 - Privacy: the GPS position and the other private metadata are now removed from every photo and video you send. Before, they stayed in photos that were not worth compressing again, in HEIC and AVIF photos and in videos. Files already published are not changed.
 - Android: videos are converted on the phone before they are sent, to H.264 at 720p, so they use less data, start sooner and play on every platform. Long videos that were over the 20 MiB limit now fit. **Quality of the photos and videos you send**, in the settings, keeps 1080p.

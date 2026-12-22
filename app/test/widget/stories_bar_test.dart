@@ -197,6 +197,56 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('closing a story twice leaves the home page in place',
+      (tester) async {
+    await setUpPumpEnv(tester);
+    addTearDown(StorySeenStore.clear);
+    final client = FakeHttpClient();
+    client.handler = (request) => FakeHttpResponse(
+            body: jsonEncode(switch (request.url.path) {
+          '/_fedi3/timeline/stories' => {
+              'items': [visual('ann', 'story', const Duration(minutes: 1))]
+            },
+          _ => {'items': []},
+        }));
+    CoreHttp.useTestClient(client);
+    addTearDown(CoreHttp.reset);
+    final app =
+        buildTestAppState(config: buildTestConfig(), core: FakeCoreRuntime());
+    await app.startCore();
+    await pumpScreen(tester, Scaffold(body: StoriesBar(appState: app)));
+    Future<void> settle() async {
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    // A double click on the close button.
+    await settle();
+    await tester.tap(find.text('ann'));
+    await settle();
+    final close = tester.widget<IconButton>(
+        find.widgetWithIcon(IconButton, Icons.close_rounded));
+    close.onPressed!();
+    await tester.pump(const Duration(milliseconds: 50));
+    close.onPressed!();
+    await settle();
+    expect(find.byType(StoriesBar), findsOneWidget);
+
+    // The story ends while it is being closed.
+    await tester.tap(find.text('ann'));
+    await settle();
+    await tester.pump(const Duration(milliseconds: 5350));
+    tester
+        .widget<IconButton>(
+            find.widgetWithIcon(IconButton, Icons.close_rounded))
+        .onPressed!();
+    await settle();
+    expect(find.byType(StoriesBar), findsOneWidget);
+    expect(find.byType(StoryViewerScreen), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   test('what the core could not store is stored later, per account', () async {
     StorySeenStore.clear();
     addTearDown(StorySeenStore.clear);
