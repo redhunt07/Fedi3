@@ -913,6 +913,8 @@
   "notificationsReact": "Reacted to your post",
   "notificationsBoost": "Boosted your post",
   "notificationsMentionOrReply": "Mention / reply",
+  "notificationsPostNoText": "Post without text",
+  "notificationsPostUnavailable": "This post is no longer available",
   "uiSettingsTitle": "Appearance & language",
   "uiSettingsHint": "Theme, language, density, font size",
   "uiLanguage": "Language",

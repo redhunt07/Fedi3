@@ -1924,16 +1924,23 @@ class AppLocalizationsIt extends AppLocalizations {
   String get notificationsFollowRejected => 'Follow rifiutato';
 
   @override
-  String get notificationsLike => 'Ha messo Mi piace';
+  String get notificationsLike => 'Ha messo Mi piace al tuo post';
 
   @override
-  String get notificationsReact => 'Ha reagito al post';
+  String get notificationsReact => 'Ha reagito al tuo post';
 
   @override
-  String get notificationsBoost => 'Ha boostato il post';
+  String get notificationsBoost => 'Ha boostato il tuo post';
 
   @override
   String get notificationsMentionOrReply => 'Menzione / risposta';
+
+  @override
+  String get notificationsPostNoText => 'Post senza testo';
+
+  @override
+  String get notificationsPostUnavailable =>
+      'Questo post non è più disponibile';
 
   @override
   String get uiSettingsTitle => 'Aspetto e lingua';

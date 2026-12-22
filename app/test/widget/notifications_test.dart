@@ -8,8 +8,11 @@ import 'dart:convert';
 import 'package:fedi3/core/core_http.dart';
 import 'package:fedi3/state/app_state.dart';
 import 'package:fedi3/model/ui_prefs.dart';
+import 'package:fedi3/model/note_models.dart';
+import 'package:fedi3/ui/screens/note_detail_screen.dart';
 import 'package:fedi3/ui/screens/notifications_screen.dart';
 import 'package:fedi3/ui/screens/profile_screen.dart';
+import 'package:fedi3/ui/widgets/status_avatar.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -369,6 +372,83 @@ void main() {
     expect(find.text('No notifications'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('likes and reactions show the post and open it, not the profile',
+      (tester) async {
+    await setUpPumpEnv(tester);
+    const actor = 'https://notification-post.test/users/panormus';
+    Map<String, dynamic> interaction(String type, Object object, int ts,
+            [String? emoji]) =>
+        {
+          'ts': ts,
+          'activity': {
+            'id': 'https://notification-post.test/$type/$ts',
+            'type': type,
+            'actor': actor,
+            'object': object,
+            if (emoji != null) 'content': emoji,
+          },
+        };
+    Map<String, dynamic> note(String id, String content) => {
+          'id': 'https://me.test/users/me/objects/$id',
+          'type': 'Note',
+          'attributedTo': 'https://me.test/users/me',
+          'content': content,
+        };
+    const deleted = 'https://me.test/users/me/objects/deleted';
+    final client = FakeHttpClient();
+    client.handler = (request) => FakeHttpResponse(
+        body: request.url.path == '/_fedi3/notifications'
+            ? jsonEncode({
+                'items': [
+                  interaction('EmojiReact', note('one', '<p>first post</p>'),
+                      1760000000004, '🎉'),
+                  interaction(
+                      'Like', note('two', '<p>second post</p>'), 1760000000003),
+                  interaction('Announce', {'id': deleted, 'type': 'Tombstone'},
+                      1760000000002),
+                  interaction('Like', deleted, 1760000000001),
+                  interaction(
+                      'EmojiReact', note('media', ''), 1760000000000, '🔥'),
+                ]
+              })
+            : (request.url.path == '/_fedi3/stream' ? '' : '{}'));
+    CoreHttp.useTestClient(client);
+    addTearDown(CoreHttp.reset);
+    final app = await _runningApp();
+    await pumpScreen(tester, NotificationsScreen(appState: app, active: false));
+    await tester.pumpAndSettle();
+
+    expect(find.text('🎉'), findsOneWidget);
+    expect(find.text('🔥'), findsOneWidget);
+    expect(find.text('Boosted your post'), findsOneWidget);
+    expect(find.text('This post is no longer available'), findsNWidgets(2));
+    expect(find.text('Post without text'), findsOneWidget);
+    expect(find.textContaining('/objects/'), findsNothing);
+
+    await tester.tap(find.text('This post is no longer available').first);
+    await tester.pump();
+    expect(find.byType(SnackBar), findsOneWidget);
+    expect(find.byType(ProfileScreen), findsNothing);
+
+    for (final (text, id) in [('first post', 'one'), ('second post', 'two')]) {
+      await tester.tap(find.text(text));
+      await tester.pumpAndSettle();
+      final detail =
+          tester.widget<NoteDetailScreen>(find.byType(NoteDetailScreen));
+      expect(TimelineItem.tryFromActivity(detail.activity)?.note.id,
+          'https://me.test/users/me/objects/$id');
+      expect(find.byType(ProfileScreen), findsNothing);
+      Navigator.of(tester.element(find.byType(NoteDetailScreen))).pop();
+      await tester.pumpAndSettle();
+    }
+
+    await tester.tap(find.byType(StatusAvatar).first);
+    await tester.pumpAndSettle();
+    expect(tester.widget<ProfileScreen>(find.byType(ProfileScreen)).actorUrl,
+        actor);
     await tester.pumpWidget(const SizedBox());
   });
 }

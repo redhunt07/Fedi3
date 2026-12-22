@@ -1925,6 +1925,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get notificationsMentionOrReply => 'Mention / reply';
 
   @override
+  String get notificationsPostNoText => 'Post without text';
+
+  @override
+  String get notificationsPostUnavailable => 'This post is no longer available';
+
+  @override
   String get uiSettingsTitle => 'Appearance & language';
 
   @override
