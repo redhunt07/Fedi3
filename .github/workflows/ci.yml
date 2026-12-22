@@ -178,7 +178,7 @@ jobs:
         working-directory: app/windows/test
         run: |
           for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvars64.bat"
-          cl /nologo /std:c++17 /EHsc /W4 /WX /permissive- /DUNICODE /D_UNICODE /DNOMINMAX video_converter_test.cpp ..\runner\video_converter.cpp /Fe:converter.exe WindowsApp.lib
+          cl /nologo /std:c++20 /EHsc /W4 /WX /permissive- /DUNICODE /D_UNICODE /DNOMINMAX video_converter_test.cpp ..\runner\video_converter.cpp /Fe:converter.exe WindowsApp.lib
 
       - name: Trial
         run: |

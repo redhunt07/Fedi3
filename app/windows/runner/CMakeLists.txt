@@ -3,7 +3,8 @@ project(runner LANGUAGES CXX)
 
 # C++/WinRT reports errors with exceptions, which the standard settings turn off.
 add_library(video_converter OBJECT "video_converter.cpp")
-target_compile_features(video_converter PRIVATE cxx_std_17)
+# Current compilers accept its coroutines only from C++20.
+target_compile_features(video_converter PRIVATE cxx_std_20)
 target_compile_options(video_converter PRIVATE /W4 /WX /EHsc)
 target_compile_definitions(video_converter PRIVATE NOMINMAX UNICODE _UNICODE)
 
