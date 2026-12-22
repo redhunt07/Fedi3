@@ -57,8 +57,10 @@ audio e video.
 I codec efficienti vengono riconosciuti come tali; i payload PCM/WAV restano
 come caricati e possono essere convertiti dalle impostazioni di cattura.
 
-Su Android l'app converte i video prima di cifrarli o caricarli
-(`VideoCompressor.kt`, Media3 Transformer con i codec hardware del telefono):
+Su Android e Linux l'app converte i video prima di cifrarli o caricarli. Android usa Media3
+Transformer con i codec hardware del telefono (`VideoCompressor.kt`); Linux usa la modalità
+di codifica di libmpv, già necessaria per la riproduzione, con l'encoder x264 o OpenH264
+del sistema (`mpv_video_converter.dart`):
 
 - H.264 e AAC in MP4, l'unico formato riprodotto da tutte le piattaforme a cui
   arriva un post;
@@ -67,9 +69,10 @@ Su Android l'app converte i video prima di cifrarli o caricarli
 - meno bit per i video lunghi, così rientrano nel limite di upload di 20 MiB, fino a
   700 kbps (circa tre minuti);
 - un video già H.264/AAC in MP4 e abbastanza leggero parte com'è, e così uno che il
-  telefono non riesce a convertire, entro il limite.
+  dispositivo non riesce a convertire, entro il limite. Su Linux il file convertito viene
+  riaperto prima dell'invio, perché libmpv omette una traccia quando manca il suo encoder.
 
-I client desktop non convertono ancora i video. Le parti di una diretta registrata
+I client Windows non convertono ancora i video. Le parti di una diretta registrata
 restano VP8.
 
 Le impostazioni di cattura usano codec efficienti in modo esplicito:
@@ -224,6 +227,7 @@ reale; la protezione dai tocchi ripetuti evita soltanto richieste app concorrent
   inclusa la rotta `?thumb=1` e la contabilità della quota.
 - `flutter test test/unit/media_codec_policy_test.dart`: URL anteprima e
   costanti/vincoli della politica delle chiamate.
+- `flutter test test/unit/mpv_video_converter_test.dart` (Linux): una conversione reale.
 - `flutter test test/unit/web_video_test.dart`: risoluzione di URL video
   diretti/HLS senza scaricare il payload.
 - Test poster: `video_poster_is_stored_and_served_as_preview` (core) e
