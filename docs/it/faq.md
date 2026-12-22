@@ -48,6 +48,11 @@ ciphertext esistenti sono preservati. Non c'è una garanzia completa di
 ratcheting/forward secrecy. RSA-OAEP è usato per gli envelope HTTP di
 compatibilità e per lo spool offline, separatamente dal KEM della chat.
 
+Anche foto, video e file inviati in chat sono cifrati, con una chiave per ogni file che
+viaggia solo dentro il messaggio. I file inviati prima di questa novità restano com'erano.
+Per avere la certezza che nessuno si sia messo in mezzo, apri **Verifica sicurezza** dal menu
+di una chat e confronta il numero o inquadra il codice QR del tuo contatto.
+
 ## La chat mostra lo stato di consegna e lettura?
 
 Sì. Le chat dirette mostrano il nome dell'interlocutore, bolle con spunte di

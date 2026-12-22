@@ -237,6 +237,7 @@ fn client_api_path(rest: &str, read: bool) -> bool {
         "chat/search",
         "chat/thread/search",
         "chat/call/signals",
+        "chat/contact_keys",
         "conference/state",
     ];
     // Exact write resources.
@@ -248,6 +249,7 @@ fn client_api_path(rest: &str, read: bool) -> bool {
         "social/unfollow",
         "report",
         "chat/send",
+        "chat/media",
         "chat/thread/create",
         "chat/react",
         "chat/reactions",
@@ -275,7 +277,13 @@ fn client_api_path(rest: &str, read: bool) -> bool {
         "chat/thread/pin",
     ];
     // Read-only prefixes (collections addressed by suffix).
-    const READ_PREFIXES: &[&str] = &["timeline/", "search/", "trending/", "chat/threads/"];
+    const READ_PREFIXES: &[&str] = &[
+        "timeline/",
+        "search/",
+        "trending/",
+        "chat/threads/",
+        "chat/media/",
+    ];
 
     if READ_WRITE.contains(&rest) {
         return true;

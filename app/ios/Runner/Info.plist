@@ -31,6 +31,8 @@
 	</dict>
 	<key>NSCameraUsageDescription</key>
 	<string>Fedi3 uses the camera to take photos and videos to attach to your posts.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Fedi3 can use Face ID instead of the PIN to unlock the app.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Fedi3 accesses your photo library to attach images and videos to your posts.</string>
 	<key>NSMicrophoneUsageDescription</key>

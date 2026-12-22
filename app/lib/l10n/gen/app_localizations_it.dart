@@ -3509,4 +3509,155 @@ class AppLocalizationsIt extends AppLocalizations {
   String storiesReelOf(String name) {
     return 'Reel di $name';
   }
+
+  @override
+  String get chatVerifiedBadge => 'Cifrata end-to-end · Verificata';
+
+  @override
+  String get verifyTitle => 'Verifica sicurezza';
+
+  @override
+  String get verifyAction => 'Verifica';
+
+  @override
+  String get verifyDismiss => 'Ho capito';
+
+  @override
+  String verifyExplain(String name) {
+    return 'Confronta questo numero con quello che vede $name, di persona o in chiamata, oppure inquadra il suo codice QR. Se sono uguali, nessuno può leggere la vostra conversazione.';
+  }
+
+  @override
+  String get verifyScan => 'Inquadra il suo codice QR';
+
+  @override
+  String verifyScanHint(String name) {
+    return 'Inquadra il codice che $name vede in Verifica sicurezza.';
+  }
+
+  @override
+  String get verifyMark => 'Segna come verificato';
+
+  @override
+  String get verifyRemove => 'Rimuovi la verifica';
+
+  @override
+  String verifyDone(String name) {
+    return '$name è un contatto verificato.';
+  }
+
+  @override
+  String verifyMismatch(String name) {
+    return 'I codici non corrispondono. Non condividere informazioni private con $name finché non hai capito il motivo, per esempio chiedendo di persona.';
+  }
+
+  @override
+  String verifyOtherContact(String name) {
+    return 'Questo codice è di un altro account, non di $name.';
+  }
+
+  @override
+  String get verifyUnknownCode =>
+      'Questo non è un codice di verifica di Fedi3.';
+
+  @override
+  String verifyChanged(String name) {
+    return 'La chiave di sicurezza di $name è cambiata. Di solito vuol dire che ha reinstallato Fedi3. Per avere la certezza che nessuno si sia messo in mezzo, verificala.';
+  }
+
+  @override
+  String verifyChangedHeld(String name) {
+    return 'La chiave di sicurezza di $name, che avevi verificato, è cambiata. I tuoi messaggi restano in attesa finché non la verifichi o la accetti.';
+  }
+
+  @override
+  String get verifyAccept => 'Accetta senza verificare';
+
+  @override
+  String get verifyAcceptTitle => 'Accettare la nuova chiave?';
+
+  @override
+  String verifyAcceptBody(String name) {
+    return 'Fallo solo se $name ti ha detto di aver reinstallato Fedi3 o cambiato dispositivo. I messaggi in attesa verranno inviati.';
+  }
+
+  @override
+  String get verifyUnavailable =>
+      'La chiave di sicurezza di questo contatto non è disponibile ora. Controlla la connessione e riprova.';
+
+  @override
+  String get verifyFailed => 'Non salvato. Riprova.';
+
+  @override
+  String get appLockTitle => 'Blocco dell\'app';
+
+  @override
+  String get appLockHint =>
+      'Chiedi un PIN per aprire Fedi3 su questo dispositivo.';
+
+  @override
+  String get appLockForgetWarning =>
+      'Se dimentichi il PIN dovrai reinstallare Fedi3 e accedere con la chiave di recupero o da un altro dispositivo. Salva prima la chiave di recupero.';
+
+  @override
+  String get appLockBiometric => 'Sblocca con impronta o volto';
+
+  @override
+  String get appLockChange => 'Cambia PIN';
+
+  @override
+  String get appLockAfter => 'Blocca dopo l\'uscita dall\'app';
+
+  @override
+  String get appLockNow => 'Subito';
+
+  @override
+  String appLockMinutes(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Dopo $count minuti',
+      one: 'Dopo 1 minuto',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get appLockEnter => 'Inserisci il PIN';
+
+  @override
+  String get appLockCurrent => 'Inserisci il PIN attuale';
+
+  @override
+  String get appLockChoose => 'Scegli un PIN di almeno 4 cifre';
+
+  @override
+  String get appLockRepeat => 'Inserisci di nuovo il PIN';
+
+  @override
+  String get appLockDifferent => 'I PIN non coincidono. Ricomincia.';
+
+  @override
+  String get appLockWrong => 'PIN errato';
+
+  @override
+  String appLockWait(int seconds) {
+    return 'Troppi tentativi. Riprova tra $seconds s.';
+  }
+
+  @override
+  String get appLockReason => 'Sblocca Fedi3';
+
+  @override
+  String get appLockForgot => 'PIN dimenticato?';
+
+  @override
+  String get appLockForgotBody =>
+      'Per la tua sicurezza il PIN non si può reimpostare. Reinstalla Fedi3, poi accedi con la chiave di recupero o collega questo dispositivo da un altro.';
+
+  @override
+  String get appLockDelete => 'Cancella';
+
+  @override
+  String get appLockNext => 'Continua';
 }

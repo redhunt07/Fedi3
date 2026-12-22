@@ -667,6 +667,10 @@ async fn route_request(state: &ApState, req: Request<Body>) -> Response<Body> {
         ("POST", "/_fedi3/chat/thread/leave") => chat_thread_leave_post(state, req).await,
         ("POST", "/_fedi3/chat/thread/members") => chat_thread_members_post(state, req).await,
         ("GET", "/_fedi3/chat/search") => chat_search_all_get(state, req).await,
+        ("POST", "/_fedi3/chat/media") => chat_media_upload(state, req).await,
+        ("GET", p) if p.starts_with("/_fedi3/chat/media/") => chat_media_get(state, req).await,
+        ("GET", "/_fedi3/chat/contact_keys") => chat_contact_keys_get(state, req).await,
+        ("POST", "/_fedi3/chat/contact_keys") => chat_contact_keys_post(state, req).await,
         ("POST", "/_fedi3/chat/call/signal") => chat_call_signal_post(state, req).await,
         ("GET", "/_fedi3/chat/call/signals") => chat_call_signals_get(state, req).await,
         ("GET", "/_fedi3/conference/state") => conference_state_get(state, req).await,
@@ -1323,11 +1327,21 @@ fn well_known_links(cfg: &ApConfig) -> Response<Body> {
         .into_response()
 }
 
-async fn media_upload(state: &ApState, req: Request<Body>) -> Response<Body> {
+/// A validated upload: what is stored, and what the codec learned about an image.
+struct PreparedUpload {
+    bytes: Vec<u8>,
+    filename: String,
+    content_type: Option<String>,
+    image: Option<fedi3_media::ImageOutput>,
+}
+
+/// Reads an upload of the local app and applies the limits and the media codec.
+async fn prepare_upload(
+    state: &ApState,
+    req: Request<Body>,
+) -> std::result::Result<PreparedUpload, Response<Body>> {
     let (parts, body) = req.into_parts();
-    if let Err(resp) = require_internal(state, &parts.headers) {
-        return resp;
-    }
+    require_internal(state, &parts.headers)?;
     // H-05: reject before buffering when the client declares an oversized body. The streamed
     // `to_bytes` cap below still protects against a missing or lying Content-Length.
     if let Some(declared) = parts
@@ -1337,15 +1351,15 @@ async fn media_upload(state: &ApState, req: Request<Body>) -> Response<Body> {
         .and_then(|v| v.parse::<u64>().ok())
     {
         if declared > state.max_body_bytes as u64 {
-            return simple(StatusCode::PAYLOAD_TOO_LARGE, "body too large");
+            return Err(simple(StatusCode::PAYLOAD_TOO_LARGE, "body too large"));
         }
     }
     let bytes = match axum::body::to_bytes(body, state.max_body_bytes).await {
         Ok(b) => b.to_vec(),
-        Err(_) => return simple(StatusCode::PAYLOAD_TOO_LARGE, "body too large"),
+        Err(_) => return Err(simple(StatusCode::PAYLOAD_TOO_LARGE, "body too large")),
     };
     if bytes.is_empty() {
-        return simple(StatusCode::BAD_REQUEST, "empty body");
+        return Err(simple(StatusCode::BAD_REQUEST, "empty body"));
     }
     if let Some(ip) = client_ip_from_request(&parts) {
         let limits = state.inbox_limits.clone();
@@ -1368,7 +1382,7 @@ async fn media_upload(state: &ApState, req: Request<Body>) -> Response<Body> {
                 Some("429"),
                 Some("media_upload ip"),
             );
-            return resp;
+            return Err(resp);
         }
     }
 
@@ -1405,16 +1419,16 @@ async fn media_upload(state: &ApState, req: Request<Body>) -> Response<Body> {
         {
             Ok(Ok(encoded)) => image_output = Some(encoded),
             Ok(Err(e)) => {
-                return simple(
+                return Err(simple(
                     StatusCode::UNSUPPORTED_MEDIA_TYPE,
                     &format!("image codec failed: {e}"),
-                )
+                ))
             }
             Err(e) => {
-                return simple(
+                return Err(simple(
                     StatusCode::INTERNAL_SERVER_ERROR,
                     &format!("image codec task failed: {e}"),
-                )
+                ))
             }
         }
     }
@@ -1435,52 +1449,56 @@ async fn media_upload(state: &ApState, req: Request<Body>) -> Response<Body> {
         None => (bytes.clone(), filename.clone(), content_type.clone()),
     };
 
-    let saved = if should_mirror_to_relay(state) {
-        match relay_upload_and_cache(
-            state,
-            &upload_filename,
-            upload_content_type.as_deref(),
-            &upload_bytes,
+    Ok(PreparedUpload {
+        bytes: upload_bytes,
+        filename: upload_filename,
+        content_type: upload_content_type,
+        image: image_output,
+    })
+}
+
+/// Stores a file on the relay, or in the configured backend when that is not possible.
+async fn store_upload(
+    state: &ApState,
+    filename: &str,
+    content_type: Option<&str>,
+    bytes: &[u8],
+) -> anyhow::Result<crate::media_backend::MediaSaved> {
+    if should_mirror_to_relay(state) {
+        match relay_upload_and_cache(state, filename, content_type, bytes).await {
+            Ok(saved) => return Ok(saved),
+            Err(e) => warn!("relay mirror failed: {e:#}"),
+        }
+    }
+    state
+        .media_backend
+        .save_upload(
+            &state.cfg.username,
+            &state.cfg.public_base_url,
+            filename,
+            content_type,
+            bytes,
         )
         .await
-        {
-            Ok(v) => v,
-            Err(e) => {
-                warn!("relay mirror failed: {e:#}");
-                match state
-                    .media_backend
-                    .save_upload(
-                        &state.cfg.username,
-                        &state.cfg.public_base_url,
-                        &upload_filename,
-                        upload_content_type.as_deref(),
-                        &upload_bytes,
-                    )
-                    .await
-                {
-                    Ok(v) => v,
-                    Err(e) => {
-                        return simple(StatusCode::BAD_GATEWAY, &format!("store failed: {e:#}"))
-                    }
-                }
-            }
-        }
-    } else {
-        match state
-            .media_backend
-            .save_upload(
-                &state.cfg.username,
-                &state.cfg.public_base_url,
-                &upload_filename,
-                upload_content_type.as_deref(),
-                &upload_bytes,
-            )
-            .await
-        {
-            Ok(v) => v,
-            Err(e) => return simple(StatusCode::BAD_GATEWAY, &format!("store failed: {e:#}")),
-        }
+}
+
+async fn media_upload(state: &ApState, req: Request<Body>) -> Response<Body> {
+    let upload = match prepare_upload(state, req).await {
+        Ok(v) => v,
+        Err(resp) => return resp,
     };
+    let saved = match store_upload(
+        state,
+        &upload.filename,
+        upload.content_type.as_deref(),
+        &upload.bytes,
+    )
+    .await
+    {
+        Ok(v) => v,
+        Err(e) => return simple(StatusCode::BAD_GATEWAY, &format!("store failed: {e:#}")),
+    };
+    let image_output = upload.image;
 
     // The derived preview lives next to the local copy and is served with
     // `?thumb=1` by the media route. Backends without a local copy (WebDAV)
@@ -1526,6 +1544,302 @@ async fn media_upload(state: &ApState, req: Request<Body>) -> Response<Body> {
         body,
     )
         .into_response()
+}
+
+/// `POST /_fedi3/chat/media`: like a normal upload, but the file and its preview are
+/// encrypted before they are stored. The returned addresses carry the keys.
+async fn chat_media_upload(state: &ApState, req: Request<Body>) -> Response<Body> {
+    // The first frame of a video becomes the preview of that video: one small image.
+    let poster = req.uri().query() == Some("poster=1");
+    let mut upload = match prepare_upload(state, req).await {
+        Ok(v) => v,
+        Err(resp) => return resp,
+    };
+    if poster {
+        let bytes = upload.bytes;
+        let small = tokio::task::spawn_blocking(move || fedi3_media::normalize_poster(&bytes));
+        let Ok(Ok(small)) = small.await else {
+            return simple(StatusCode::UNSUPPORTED_MEDIA_TYPE, "poster is not an image");
+        };
+        upload.content_type = Some(poster_mime(&small).to_string());
+        upload.bytes = small;
+        upload.image = None;
+    }
+    let media_type = upload.content_type.clone().unwrap_or_else(|| {
+        mime_guess::from_path(&upload.filename)
+            .first_or_octet_stream()
+            .to_string()
+    });
+    let file = match store_encrypted(state, &upload.bytes).await {
+        Ok(v) => v,
+        Err(e) => return simple(StatusCode::BAD_GATEWAY, &format!("store failed: {e:#}")),
+    };
+    let image = upload.image.as_ref();
+    let mut thumb = None;
+    if let Some(preview) = image.and_then(|i| i.thumb.as_ref()) {
+        // Without a preview the app shows the file itself.
+        match store_encrypted(state, &preview.bytes).await {
+            Ok((_, reference)) => thumb = Some(reference),
+            Err(e) => warn!("chat preview upload failed: {e:#}"),
+        }
+    }
+    (
+        StatusCode::CREATED,
+        axum::Json(serde_json::json!({
+            "id": file.0,
+            "url": file.1,
+            "mediaType": media_type,
+            "size": upload.bytes.len(),
+            "width": image.map(|i| i.width),
+            "height": image.map(|i| i.height),
+            "blurhash": image.and_then(|i| i.blurhash.clone()),
+            "thumb": thumb,
+        })),
+    )
+        .into_response()
+}
+
+/// Returns the id of the stored file and its address with the key.
+async fn store_encrypted(state: &ApState, plain: &[u8]) -> anyhow::Result<(String, String)> {
+    let sealed = crate::chat_media::Sealed::new(plain)?;
+    // Neither the name nor the type of the file is the relay's business.
+    let kind = "application/octet-stream";
+    let saved = store_upload(state, "file.bin", Some(kind), &sealed.bytes).await?;
+    let stored = &saved.response;
+    let reference = sealed.reference(&stored.url)?;
+    state.social.upsert_media(
+        &stored.id,
+        &stored.url,
+        kind,
+        sealed.bytes.len() as i64,
+        saved.local_name.as_deref(),
+        Some(&canonical_actor_url(&state.cfg)),
+        None,
+        None,
+        None,
+    )?;
+    Ok((stored.id.clone(), reference))
+}
+
+/// `GET /_fedi3/chat/media/{name}`: decrypts a chat file for the app. `name` only helps
+/// players that look at the extension.
+async fn chat_media_get(state: &ApState, req: Request<Body>) -> Response<Body> {
+    let query = req.uri().query().unwrap_or("");
+    let param = |name: &str| {
+        query
+            .split('&')
+            .filter_map(|pair| pair.split_once('='))
+            .find(|(key, _)| *key == name)
+            .map(|(_, value)| url_decode(value))
+            .unwrap_or_default()
+    };
+    let (src, media_type, thumb) = (param("src"), param("type"), param("preview"));
+    if !crate::chat_media::address_signature_matches(
+        &state.internal_token,
+        &src,
+        &media_type,
+        &thumb,
+        &param("sig"),
+    ) {
+        if let Err(resp) = require_internal(state, req.headers()) {
+            return resp;
+        }
+    }
+    let preview = wants_thumbnail(Some(query));
+    if preview && thumb.is_empty() {
+        return simple(StatusCode::NOT_FOUND, "no preview");
+    }
+    let source = match crate::chat_media::Source::parse(if preview { &thumb } else { &src }) {
+        Ok(v) => v,
+        Err(e) => return simple(StatusCode::BAD_REQUEST, &e.to_string()),
+    };
+    let stored = match load_encrypted(state, &source).await {
+        Ok(v) => v,
+        Err(e) => {
+            debug!("chat file unavailable: {e:#}");
+            return simple(StatusCode::NOT_FOUND, "file unavailable");
+        }
+    };
+    let plain = match tokio::task::spawn_blocking(move || source.open(&stored)).await {
+        Ok(Ok(v)) => v,
+        _ => return simple(StatusCode::BAD_GATEWAY, "file cannot be decrypted"),
+    };
+    let mime = if preview {
+        fedi3_media::thumbnail_mime(&plain)
+    } else {
+        crate::chat_media::served_type(&media_type)
+    }
+    .to_string();
+    let range = req
+        .headers()
+        .get(header::RANGE)
+        .and_then(|v| v.to_str().ok());
+    let mut resp = media_bytes_response(range, plain, mime);
+    let headers = resp.headers_mut();
+    for (name, value) in [
+        ("X-Content-Type-Options", "nosniff"),
+        ("Content-Security-Policy", "sandbox; default-src 'none'"),
+        ("Cache-Control", "no-store"),
+        ("Referrer-Policy", "no-referrer"),
+    ] {
+        headers.insert(name, http::HeaderValue::from_static(value));
+    }
+    resp
+}
+
+/// Finds the encrypted bytes on this device, on the relay or on the author's device.
+async fn load_encrypted(
+    state: &ApState,
+    source: &crate::chat_media::Source,
+) -> anyhow::Result<Vec<u8>> {
+    let cache_id = source.cache_id();
+    let owner = source.owner();
+    let own_id = owner
+        .filter(|(actor, _)| {
+            // An identity anchor keeps the actor on another host than the relay.
+            let relay = state.cfg.relay_base_url.as_deref().unwrap_or("");
+            *actor == local_actor(state)
+                || *actor == canonical_actor_url(&state.cfg)
+                || *actor
+                    == format!(
+                        "{}/users/{}",
+                        relay.trim().trim_end_matches('/'),
+                        state.cfg.username
+                    )
+        })
+        .map(|(_, id)| id);
+    for id in own_id.into_iter().chain([cache_id.as_str()]) {
+        if let Some(item) = state.social.get_media(id)? {
+            if let Ok((bytes, _)) =
+                media_store::load_cached_media(&state.data_dir, id, item.local_name.as_deref())
+            {
+                return Ok(bytes);
+            }
+        }
+    }
+
+    let mut found = None;
+    if state.post_delivery_mode != PostDeliveryMode::P2pOnly {
+        match crate::net_policy::get_checked(&source.url, HeaderMap::new()).await {
+            Ok(resp) if resp.status().is_success() => {
+                found = Some(
+                    crate::net_policy::read_capped(resp, crate::net_policy::MAX_MEDIA_BYTES)
+                        .await?,
+                );
+            }
+            Ok(resp) => debug!(status=%resp.status(), "chat file not on the relay"),
+            Err(e) => debug!("chat file download failed: {e:#}"),
+        }
+    }
+    if let (None, Some((actor, id))) = (&found, owner) {
+        let item = crate::social_db::MediaItem {
+            id: id.to_string(),
+            url: source.url.clone(),
+            media_type: "application/octet-stream".into(),
+            size: 0,
+            created_at_ms: now_ms(),
+            local_name: None,
+            actor_id: Some(actor.to_string()),
+            last_access_ms: now_ms(),
+            width: None,
+            height: None,
+            blurhash: None,
+        };
+        found = fetch_media_from_peer(state, &item, own_id.is_some())
+            .await?
+            .map(|(bytes, _)| bytes);
+    }
+    let bytes = found.context("not found")?;
+    anyhow::ensure!(
+        bytes.len() <= crate::net_policy::MAX_MEDIA_BYTES,
+        "file too large"
+    );
+    // Only what really is the file is kept, and it is kept encrypted.
+    source.open(&bytes)?;
+    let dir = media_store::media_dir(&state.data_dir);
+    std::fs::create_dir_all(&dir)?;
+    std::fs::write(dir.join(&cache_id), &bytes)?;
+    state.social.upsert_media(
+        &cache_id,
+        &source.url,
+        "application/octet-stream",
+        bytes.len() as i64,
+        Some(&cache_id),
+        Some(&canonical_actor_url(&state.cfg)),
+        None,
+        None,
+        None,
+    )?;
+    Ok(bytes)
+}
+
+/// `GET /_fedi3/chat/contact_keys`: keys of the members of `thread_id`, or of `actor`.
+async fn chat_contact_keys_get(state: &ApState, req: Request<Body>) -> Response<Body> {
+    if let Err(resp) = require_internal(state, req.headers()) {
+        return resp;
+    }
+    let query = req.uri().query().unwrap_or("");
+    let param = |name: &str| {
+        query
+            .split('&')
+            .filter_map(|pair| pair.split_once('='))
+            .find(|(key, _)| *key == name)
+            .map(|(_, value)| url_decode(value))
+            .filter(|value| !value.trim().is_empty())
+    };
+    let keys = if let Some(actor) = param("actor") {
+        let lookup = state.key_resolver.resolve_actor_summary_for_key_id(&actor);
+        // A contact never written to has no entry yet; a known one works offline too.
+        match tokio::time::timeout(Duration::from_secs(10), lookup).await {
+            Ok(Ok(summary)) => {
+                crate::contact_keys::observe(state, &actor, &summary.public_key_pem).map(Some)
+            }
+            _ => state.social.get_contact_key(&actor),
+        }
+        .map(|key| key.into_iter().collect::<Vec<_>>())
+    } else if let Some(thread_id) = param("thread_id") {
+        state.social.list_chat_members(&thread_id).and_then(|m| {
+            m.iter()
+                .filter(|(actor, _)| !chat::is_local_actor(state, actor))
+                .filter_map(|(actor, _)| state.social.get_contact_key(actor).transpose())
+                .collect()
+        })
+    } else {
+        return simple(StatusCode::BAD_REQUEST, "missing actor or thread_id");
+    };
+    let items = keys.and_then(|keys| {
+        keys.iter()
+            .map(|key| crate::contact_keys::describe(state, key))
+            .collect::<anyhow::Result<Vec<_>>>()
+    });
+    match items {
+        Ok(items) => axum::Json(serde_json::json!({ "items": items })).into_response(),
+        Err(e) => simple(StatusCode::BAD_GATEWAY, &format!("key error: {e}")),
+    }
+}
+
+#[derive(serde::Deserialize)]
+struct ContactKeyReq {
+    actor: String,
+    fingerprint: String,
+    action: crate::contact_keys::Decision,
+}
+
+/// `POST /_fedi3/chat/contact_keys`: verifies or accepts the key the user has just seen.
+async fn chat_contact_keys_post(state: &ApState, req: Request<Body>) -> Response<Body> {
+    let input: ContactKeyReq = match live_json_body(state, req, 8 * 1024).await {
+        Ok(v) => v,
+        Err(resp) => return resp,
+    };
+    match state.social.get_contact_key(&input.actor) {
+        Ok(Some(key)) if key.fingerprint == input.fingerprint => {}
+        Ok(_) => return simple(StatusCode::CONFLICT, "the key changed again"),
+        Err(e) => return simple(StatusCode::BAD_GATEWAY, &format!("db error: {e}")),
+    }
+    match crate::contact_keys::decide(state, &input.actor, &input.fingerprint, input.action).await {
+        Ok(()) => axum::Json(serde_json::json!({"ok": true})).into_response(),
+        Err(e) => simple(StatusCode::BAD_GATEWAY, &format!("db error: {e}")),
+    }
 }
 
 async fn media_poster(state: &ApState, req: Request<Body>) -> Response<Body> {
@@ -4666,6 +4980,7 @@ struct ChatAttachmentReq {
     width: Option<u32>,
     height: Option<u32>,
     blurhash: Option<String>,
+    thumb: Option<String>,
 }
 
 #[derive(Debug, serde::Deserialize)]
@@ -5189,6 +5504,7 @@ async fn chat_send_post(state: &ApState, req: Request<Body>) -> Response<Body> {
                     width: a.width,
                     height: a.height,
                     blurhash: a.blurhash.clone(),
+                    thumb: a.thumb.clone(),
                 })
                 .collect::<Vec<_>>()
         }),
@@ -5311,11 +5627,19 @@ async fn retry_pending_chat(state: &ApState) {
             let _ = state.social.finish_chat_delivery(row.id);
             continue;
         };
+        // A message that waits for the user to accept a new key is not given up on.
+        let held = crate::contact_keys::is_held(&state.social, &row.actor_id);
         // Give up on envelopes older than a day: the recipient may be gone.
-        if now.saturating_sub(row.created_at_ms) > 24 * 60 * 60 * 1000
+        if (!held && now.saturating_sub(row.created_at_ms) > 24 * 60 * 60 * 1000)
             || (payload.op == "call" && now.saturating_sub(row.created_at_ms) > 60_000)
         {
             let _ = state.social.finish_chat_delivery(row.id);
+            continue;
+        }
+        if held {
+            let _ = state
+                .social
+                .reschedule_chat_delivery(row.id, row.attempts, now + 60_000);
             continue;
         }
         let self_actor = canonical_actor_url(&state.cfg);

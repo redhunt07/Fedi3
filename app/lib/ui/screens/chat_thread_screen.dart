@@ -14,12 +14,12 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:file_selector/file_selector.dart';
-import 'package:mime/mime.dart';
 import 'package:audioplayers/audioplayers.dart';
 
 import '../../core/core_api.dart';
 import '../../l10n/l10n_ext.dart';
 import '../../model/chat_models.dart';
+import '../../model/contact_key.dart';
 import '../../model/core_config.dart';
 import '../../model/note_models.dart';
 import '../../model/ui_prefs.dart';
@@ -32,12 +32,15 @@ import '../../state/app_state.dart';
 import '../theme/ui_tokens.dart';
 import '../utils/time_ago.dart';
 import '../utils/open_url.dart';
+import '../utils/chat_media_url.dart';
 import '../utils/media_url.dart';
+import '../utils/save_media.dart';
 import '../widgets/network_error_card.dart';
 import '../widgets/inline_media_tile.dart';
 import '../screens/media_viewer_screen.dart';
 import 'call_screen.dart';
 import 'profile_screen.dart';
+import 'verify_contact_screen.dart';
 import '../widgets/account_moderation.dart';
 import '../widgets/emoji_picker.dart';
 import '../widgets/audio_note_recorder.dart';
@@ -116,6 +119,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
   final Map<String, int> _typingActors = {};
   List<String> _recipients = const [];
   Map<String, ActorProfile> _profiles = const {};
+  List<ContactKey> _contactKeys = const [];
   int _lastTypingSentMs = 0;
   CoreConfig? _streamConfig;
   late bool _lastRunning;
@@ -252,6 +256,10 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
     _streamSub = CoreEventStream(config: cfg).stream(kind: 'chat').listen((ev) {
       if (!mounted) return;
       if (ev.kind != 'chat') return;
+      if (ev.activityType == 'contact_key') {
+        unawaited(_loadContactKeys());
+        return;
+      }
       if ((ev.activityId ?? '') != widget.threadId) return;
       final ty = ev.activityType ?? '';
       if (ty.startsWith('typing:')) {
@@ -328,9 +336,102 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
     });
   }
 
+  Future<void> _loadContactKeys() async {
+    final cfg = widget.appState.config;
+    if (cfg == null) return;
+    try {
+      final keys = await CoreApi(config: cfg)
+          .fetchContactKeys(threadId: widget.threadId);
+      if (mounted) setState(() => _contactKeys = keys);
+    } catch (_) {
+      // The next event or refresh asks again.
+    }
+  }
+
+  String _contactName(String actor) {
+    final nickname = _profiles[actor]?.displayName.trim() ?? '';
+    return nickname.isNotEmpty ? nickname : _usernameFromActor(actor);
+  }
+
+  Future<void> _verifyContact(String actor) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => VerifyContactScreen(
+          appState: widget.appState,
+          actor: actor,
+          name: _contactName(actor),
+        ),
+      ),
+    );
+    await _loadContactKeys();
+  }
+
+  Future<void> _acknowledgeKey(ContactKey key) async {
+    final cfg = widget.appState.config;
+    if (cfg == null) return;
+    try {
+      await CoreApi(config: cfg).decideContactKey(key, ContactKeyAction.accept);
+    } catch (_) {
+      // Still changed: the banner stays.
+    }
+    await _loadContactKeys();
+  }
+
+  /// One warning for each member whose security key is not the usual one.
+  Widget _buildKeyWarning(ContactKey key) {
+    final scheme = Theme.of(context).colorScheme;
+    final name = _contactName(key.actor);
+    return Container(
+      margin: const EdgeInsets.fromLTRB(12, 2, 12, 6),
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
+      decoration: BoxDecoration(
+        color: scheme.error.withAlpha(28),
+        borderRadius: BorderRadius.circular(UiTokens.radiusInput),
+        border: Border.all(color: scheme.error.withAlpha(90)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(Icons.gpp_maybe_outlined, size: 20, color: scheme.error),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  key.wasVerified
+                      ? context.l10n.verifyChangedHeld(name)
+                      : context.l10n.verifyChanged(name),
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ),
+            ],
+          ),
+          Wrap(
+            alignment: WrapAlignment.end,
+            children: [
+              // A verified contact is accepted only from the screen that
+              // explains the risk.
+              if (!key.wasVerified)
+                TextButton(
+                  onPressed: () => _acknowledgeKey(key),
+                  child: Text(context.l10n.verifyDismiss),
+                ),
+              TextButton(
+                onPressed: () => _verifyContact(key.actor),
+                child: Text(context.l10n.verifyAction),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _loadThreadMeta() async {
     final cfg = widget.appState.config;
     if (cfg == null) return;
+    unawaited(_loadContactKeys());
     try {
       final api = CoreApi(config: cfg);
       final resp = await api.fetchChatMembers(threadId: widget.threadId);
@@ -813,8 +914,15 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
     return actorUrl;
   }
 
-  String _resolveMediaUrl(String url) {
-    return resolveLocalMediaUrl(widget.appState.config, url);
+  /// Address the widgets load. Files sent before attachments were encrypted
+  /// are still plain ones.
+  String _attachmentUrl(ChatAttachment attachment) {
+    final cfg = widget.appState.config;
+    if (cfg != null && isEncryptedMediaReference(attachment.url)) {
+      return encryptedMediaUrl(cfg, attachment,
+          mediaType: _effectiveMediaType(attachment));
+    }
+    return resolveLocalMediaUrl(cfg, attachment.url);
   }
 
   Future<void> _loadMessages({required bool reset}) async {
@@ -1125,29 +1233,9 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
       final api = CoreApi(config: cfg);
       final attachments = <Map<String, dynamic>>[];
       for (final m in media) {
-        if (m.coreMediaId == null || m.url == null || m.mediaType == null) {
-          final resp = await MediaUploadService.upload(api,
-              bytes: m.bytes, filename: m.name);
-          final id = (resp['id'] as String?)?.trim();
-          final url = (resp['url'] as String?)?.trim();
-          final mediaType = (resp['mediaType'] as String?)?.trim() ??
-              (resp['media_type'] as String?)?.trim() ??
-              lookupMimeType(m.name) ??
-              '';
-          if (id != null && id.isNotEmpty && url != null && url.isNotEmpty) {
-            m.coreMediaId = id;
-            m.url = url;
-            m.mediaType = mediaType;
-          }
-        }
-        if (m.coreMediaId != null && m.url != null && m.mediaType != null) {
-          attachments.add({
-            'id': m.coreMediaId,
-            'url': m.url,
-            'mediaType': m.mediaType,
-            'name': m.name,
-          });
-        }
+        // Kept for a retry, so that a failed send does not upload it again.
+        attachments.add(m.uploaded ??= await MediaUploadService.uploadChat(api,
+            bytes: m.bytes, filename: m.name));
       }
       final fingerprint =
           jsonEncode([widget.threadId, text, attachments, reply?.messageId]);
@@ -1724,15 +1812,10 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
     if (target == null) return;
     if (!mounted) return;
     final payload = message.payload;
-    final attachments = <Map<String, dynamic>>[];
-    for (final a in payload?.attachments ?? const <ChatAttachment>[]) {
-      attachments.add({
-        'id': a.id,
-        'url': a.url,
-        'mediaType': a.mediaType,
-        if (a.name != null && a.name!.trim().isNotEmpty) 'name': a.name,
-      });
-    }
+    final attachments = [
+      for (final a in payload?.attachments ?? const <ChatAttachment>[])
+        a.toJson(),
+    ];
     final text = _messageText(message).trim().isNotEmpty
         ? _messageText(message).trim()
         : context.l10n.chatMediaFallback;
@@ -1922,6 +2005,10 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // In a group every member has to be verified.
+    final verified = _recipients.isNotEmpty &&
+        _contactKeys.length == _recipients.length &&
+        _contactKeys.every((key) => key.verified);
     return Scaffold(
       appBar: AppBar(
         title: GestureDetector(
@@ -2010,14 +2097,19 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
                                       .onSurfaceVariant,
                                 ),
                           ),
-                        Icon(Icons.lock_outline_rounded,
+                        Icon(
+                            verified
+                                ? Icons.verified_user_outlined
+                                : Icons.lock_outline_rounded,
                             size: 11,
                             color:
                                 Theme.of(context).colorScheme.onSurfaceVariant),
                         const SizedBox(width: 3),
                         Flexible(
                           child: Text(
-                            context.l10n.chatE2eBadge,
+                            verified
+                                ? context.l10n.chatVerifiedBadge
+                                : context.l10n.chatE2eBadge,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: Theme.of(context)
@@ -2068,6 +2160,8 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
               }
               if (value == 'rename') {
                 _openRenameDialog();
+              } else if (value == 'verify') {
+                unawaited(_verifyContact(_recipients.first));
               } else if (value == 'members') {
                 _openMembersDialog();
               } else if (value == 'invite') {
@@ -2089,6 +2183,9 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
                   value: 'refresh', child: Text(context.l10n.chatRefresh)),
               PopupMenuItem(
                   value: 'members', child: Text(context.l10n.chatMembers)),
+              if (!widget.isGroup && _recipients.length == 1)
+                PopupMenuItem(
+                    value: 'verify', child: Text(context.l10n.verifyTitle)),
               if (widget.isGroup)
                 PopupMenuItem(
                     value: 'rename', child: Text(context.l10n.chatRename)),
@@ -2146,6 +2243,8 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
               ),
             ),
           if (_searching) const LinearProgressIndicator(minHeight: 2),
+          for (final key in _contactKeys)
+            if (key.changed) _buildKeyWarning(key),
           if (_pin != null) _buildPinBanner(),
           Expanded(child: _buildMessages()),
           if (_typingActors.isNotEmpty)
@@ -2889,8 +2988,8 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
           Padding(
             padding: const EdgeInsets.only(bottom: 6),
             child: _ChatAudioTile(
-              key: ValueKey(_resolveMediaUrl(a.url)),
-              url: _resolveMediaUrl(a.url),
+              key: ValueKey(_attachmentUrl(a)),
+              url: _attachmentUrl(a),
               isSelf: isSelf,
             ),
           ),
@@ -2904,7 +3003,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
                   width: 180,
                   height: 120,
                   child: InlineMediaTile(
-                    url: _resolveMediaUrl(a.url),
+                    url: _attachmentUrl(a),
                     mediaType: _effectiveMediaType(a),
                     name: a.name,
                     cacheWidth: 320,
@@ -2923,9 +3022,9 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
               dense: true,
               contentPadding: EdgeInsets.zero,
               leading: const Icon(Icons.insert_drive_file),
-              title: Text(a.name ?? a.url,
+              title: Text(a.name ?? context.l10n.composeAttachments,
                   maxLines: 1, overflow: TextOverflow.ellipsis),
-              onTap: () => openUrlExternal(a.url),
+              onTap: () => _openDocument(a),
             ),
         ],
       ],
@@ -3028,27 +3127,39 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
     return mt;
   }
 
+  void _openDocument(ChatAttachment attachment) {
+    if (!isEncryptedMediaReference(attachment.url)) {
+      openUrlExternal(attachment.url);
+      return;
+    }
+    unawaited(saveMediaFile(context,
+        url: _attachmentUrl(attachment), mediaType: attachment.mediaType));
+  }
+
   void _openMediaViewer(
       List<ChatAttachment> attachments, ChatAttachment focus) {
+    // An encrypted file is only known to the viewer by its local address.
+    String viewerUrl(ChatAttachment a) =>
+        isEncryptedMediaReference(a.url) ? _attachmentUrl(a) : a.url;
     final items = attachments
         .where((a) => _isMedia(a.mediaType, a.url, a.name))
         .map((a) => NoteAttachment(
-              url: a.url,
+              url: viewerUrl(a),
               mediaType: _effectiveMediaType(a),
             ))
         .toList();
     if (items.isEmpty) {
-      openUrlExternal(focus.url);
+      _openDocument(focus);
       return;
     }
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => MediaViewerScreen(
           appState: widget.appState,
-          url: focus.url,
+          url: viewerUrl(focus),
           mediaType: _effectiveMediaType(focus),
           attachments: items,
-          initialIndex: items.indexWhere((a) => a.url == focus.url),
+          initialIndex: items.indexWhere((a) => a.url == viewerUrl(focus)),
         ),
       ),
     );
@@ -3159,9 +3270,7 @@ class _PickedMedia {
 
   final String name;
   final Uint8List bytes;
-  String? coreMediaId;
-  String? url;
-  String? mediaType;
+  Map<String, dynamic>? uploaded;
 }
 
 class _StatusSummary {

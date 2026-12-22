@@ -3488,4 +3488,153 @@ class AppLocalizationsEn extends AppLocalizations {
   String storiesReelOf(String name) {
     return 'Reel by $name';
   }
+
+  @override
+  String get chatVerifiedBadge => 'End-to-end encrypted · Verified';
+
+  @override
+  String get verifyTitle => 'Verify security';
+
+  @override
+  String get verifyAction => 'Verify';
+
+  @override
+  String get verifyDismiss => 'Got it';
+
+  @override
+  String verifyExplain(String name) {
+    return 'Compare this number with the one $name sees, in person or on a call, or scan their QR code. If they are the same, nobody can read your conversation.';
+  }
+
+  @override
+  String get verifyScan => 'Scan their QR code';
+
+  @override
+  String verifyScanHint(String name) {
+    return 'Point the camera at the code $name sees under Verify security.';
+  }
+
+  @override
+  String get verifyMark => 'Mark as verified';
+
+  @override
+  String get verifyRemove => 'Remove verification';
+
+  @override
+  String verifyDone(String name) {
+    return '$name is verified.';
+  }
+
+  @override
+  String verifyMismatch(String name) {
+    return 'The codes do not match. Do not share private information with $name until you have found out why, for example by asking in person.';
+  }
+
+  @override
+  String verifyOtherContact(String name) {
+    return 'This code belongs to another account, not to $name.';
+  }
+
+  @override
+  String get verifyUnknownCode => 'This is not a Fedi3 verification code.';
+
+  @override
+  String verifyChanged(String name) {
+    return 'The security key of $name changed. It usually means that they reinstalled Fedi3. To be sure that nobody is in between, verify it.';
+  }
+
+  @override
+  String verifyChangedHeld(String name) {
+    return 'The security key of $name, whom you had verified, changed. Your messages wait until you verify or accept it.';
+  }
+
+  @override
+  String get verifyAccept => 'Accept without verifying';
+
+  @override
+  String get verifyAcceptTitle => 'Accept the new key?';
+
+  @override
+  String verifyAcceptBody(String name) {
+    return 'Do it only if $name told you that they reinstalled Fedi3 or changed device. The waiting messages will be sent.';
+  }
+
+  @override
+  String get verifyUnavailable =>
+      'The security key of this contact is not available now. Check the connection and try again.';
+
+  @override
+  String get verifyFailed => 'Not saved. Try again.';
+
+  @override
+  String get appLockTitle => 'App lock';
+
+  @override
+  String get appLockHint => 'Ask for a PIN to open Fedi3 on this device.';
+
+  @override
+  String get appLockForgetWarning =>
+      'If you forget the PIN you will have to reinstall Fedi3 and sign in with the recovery key or with another device. Save the recovery key first.';
+
+  @override
+  String get appLockBiometric => 'Unlock with fingerprint or face';
+
+  @override
+  String get appLockChange => 'Change PIN';
+
+  @override
+  String get appLockAfter => 'Lock after leaving the app';
+
+  @override
+  String get appLockNow => 'Immediately';
+
+  @override
+  String appLockMinutes(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'After $count minutes',
+      one: 'After 1 minute',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get appLockEnter => 'Enter your PIN';
+
+  @override
+  String get appLockCurrent => 'Enter the current PIN';
+
+  @override
+  String get appLockChoose => 'Choose a PIN with at least 4 digits';
+
+  @override
+  String get appLockRepeat => 'Enter the PIN again';
+
+  @override
+  String get appLockDifferent => 'The PINs do not match. Start again.';
+
+  @override
+  String get appLockWrong => 'Wrong PIN';
+
+  @override
+  String appLockWait(int seconds) {
+    return 'Too many attempts. Try again in $seconds s.';
+  }
+
+  @override
+  String get appLockReason => 'Unlock Fedi3';
+
+  @override
+  String get appLockForgot => 'Forgot your PIN?';
+
+  @override
+  String get appLockForgotBody =>
+      'For your safety the PIN cannot be reset. Reinstall Fedi3, then sign in with the recovery key or link this device from another one.';
+
+  @override
+  String get appLockDelete => 'Delete';
+
+  @override
+  String get appLockNext => 'Continue';
 }

@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'dart:ui' show AppExitResponse;
 import '../services/app_activity.dart';
+import '../services/app_lock.dart';
 import '../services/invite_inbox.dart';
 import '../services/mobile_push_service.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
@@ -22,6 +23,7 @@ import 'screens/first_run_screen.dart';
 import 'screens/profile_screen.dart';
 import 'shell.dart';
 import 'theme/misskey_theme.dart';
+import 'widgets/app_lock_gate.dart';
 import 'widgets/auto_start_core.dart';
 
 class AppRoot extends StatefulWidget {
@@ -79,6 +81,7 @@ class _AppRootState extends State<AppRoot> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    // Before MaterialApp registers its own observer, to be asked first.
     WidgetsBinding.instance.addObserver(this);
     InviteInbox.instance.addListener(_onInvite);
     InviteInbox.instance
@@ -121,6 +124,11 @@ class _AppRootState extends State<AppRoot> with WidgetsBindingObserver {
     super.dispose();
   }
 
+  /// The back button must not close the pages hidden by the lock screen.
+  @override
+  Future<bool> didPopRoute() async =>
+      appState.config != null && AppLock.instance.locked;
+
   @override
   Widget build(BuildContext context) {
     return AnimatedBuilder(
@@ -149,7 +157,12 @@ class _AppRootState extends State<AppRoot> with WidgetsBindingObserver {
             final mq = MediaQuery.of(context);
             return MediaQuery(
               data: mq.copyWith(textScaler: TextScaler.linear(prefs.textScale)),
-              child: child ?? const SizedBox.shrink(),
+              child: AppLockGate(
+                lock: AppLock.instance,
+                active: appState.config != null,
+                inCall: () => appState.coreHeld,
+                child: child ?? const SizedBox.shrink(),
+              ),
             );
           },
           home: appState.config == null

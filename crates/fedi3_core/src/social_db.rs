@@ -739,6 +739,16 @@ impl SocialDb {
             );
             CREATE INDEX IF NOT EXISTS idx_abuse_block_until ON abuse_strikes(block_until_ms);
 
+            -- Signing key of each chat contact (see contact_keys.rs).
+            CREATE TABLE IF NOT EXISTS chat_contact_keys (
+              actor_id TEXT PRIMARY KEY,
+              fingerprint TEXT NOT NULL,
+              trusted TEXT NOT NULL,
+              verified INTEGER NOT NULL,
+              changed_at_ms INTEGER NULL,
+              decided_at_ms INTEGER NOT NULL
+            );
+
             "#,
         )?;
         ensure_columns(

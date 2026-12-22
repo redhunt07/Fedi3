@@ -10,6 +10,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - Creating an account only asks for a username: the fastest relay in the directory is chosen automatically. A closed relay or a name already taken is reported before the account is created.
 - Stories: what you have watched stays watched after closing the app and on your other devices, reels in the tray included. When someone adds a story, their ring lights up again and opens from the new one.
 - Posts show a two-part badge in the top right corner with the platform of the author's server (Fedi3, Mastodon, Misskey, Sharkey, Pleroma, Pixelfed and others, each with its own color) and the name of the instance. The platform is read once per server from its public NodeInfo and kept on the device for 7 days.
+- Photos, videos, voice notes and files sent in chat are end-to-end encrypted: each file has its own key, which travels only inside the message, and the relay stores an opaque file (`/_fedi3/chat/media`). Contacts must update to open them; files sent before stay as they were.
+- The app warns when the security key of a contact changes. **Verify security**, in the menu of a direct chat, compares a number or a QR code; messages to a verified contact whose key changed wait until you verify or accept the new one (`/_fedi3/chat/contact_keys`). Verifications are shared between linked devices.
+- App lock with a PIN, and with fingerprint or face where available (**Settings > Security**). While it is on, notifications do not show the text of messages.
 
 ## [0.12.10] - 2026-12-22
 

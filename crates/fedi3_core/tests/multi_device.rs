@@ -1161,3 +1161,28 @@ fn relay_device(core: &TestCore) -> Value {
     let db = fedi3_core::social_db::SocialDb::open(core.db_path()).unwrap();
     fedi3_core::chat::device_id(&db).unwrap().into()
 }
+
+#[tokio::test]
+async fn a_verified_contact_is_verified_on_the_other_device_too() {
+    let relay = MockRelay::new().await;
+    let source = fresh_account(&relay);
+    let export = export_identity(&source).await;
+    let a = start_linked_core(&relay, &export, None);
+    let b = start_linked_core(&relay, &export, Some(RELAY_TOKEN));
+    let bob = MockActorServer::new("bob").await.unwrap();
+    let path = format!(
+        "/_fedi3/chat/contact_keys?actor={}",
+        urlencoding::encode(&bob.actor_url)
+    );
+    let keys: Value = a.get(&path).await.json().await.unwrap();
+    let key = &keys["items"][0];
+    let body =
+        json!({"actor": key["actor"], "fingerprint": key["fingerprint"], "action": "verify"});
+    assert_eq!(post(&a, "/_fedi3/chat/contact_keys", body).await.0, 200);
+    wait_json(&b, &path, "verification", |v| {
+        v["items"][0]["verified"] == true
+    })
+    .await;
+    let threads: Value = b.get("/_fedi3/chat/threads").await.json().await.unwrap();
+    assert_eq!(threads["items"], json!([]));
+}

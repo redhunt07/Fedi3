@@ -12,6 +12,24 @@ import 'package:flutter_test/flutter_test.dart';
 /// same guarantees runnable from `flutter test`).
 void main() {
   group('Android manifest (AL-03)', () {
+    test('the fingerprint prompt has the activity and themes it needs', () {
+      const main = 'android/app/src/main';
+      expect(File('$main/AndroidManifest.xml').readAsStringSync(),
+          contains('android.permission.USE_BIOMETRIC'));
+      expect(
+          File('$main/kotlin/org/fedi3/client/MainActivity.kt')
+              .readAsStringSync(),
+          contains('MainActivity : FlutterFragmentActivity()'));
+      for (final values in ['values', 'values-night']) {
+        final themes = RegExp(r'<style name="\w+" parent="([^"]+)"')
+            .allMatches(File('$main/res/$values/styles.xml').readAsStringSync())
+            .map((m) => m.group(1)!);
+        expect(themes, everyElement(startsWith('Theme.AppCompat')));
+      }
+      expect(File('ios/Runner/Info.plist').readAsStringSync(),
+          contains('NSFaceIDUsageDescription'));
+    });
+
     test(
         'main manifest declares INTERNET, POST_NOTIFICATIONS, network config and allowBackup=false',
         () {

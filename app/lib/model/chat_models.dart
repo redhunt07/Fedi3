@@ -226,7 +226,7 @@ class ChatPayload {
 }
 
 class ChatAttachment {
-  ChatAttachment({
+  const ChatAttachment({
     required this.id,
     required this.url,
     required this.mediaType,
@@ -234,6 +234,7 @@ class ChatAttachment {
     this.width,
     this.height,
     this.blurhash,
+    this.thumb,
   });
 
   final String id;
@@ -243,6 +244,21 @@ class ChatAttachment {
   final int? width;
   final int? height;
   final String? blurhash;
+
+  /// Encrypted preview of an encrypted file.
+  final String? thumb;
+
+  /// Same file in another message: the key and the preview go with it.
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'url': url,
+        'mediaType': mediaType,
+        if (name != null && name!.trim().isNotEmpty) 'name': name,
+        if (width != null) 'width': width,
+        if (height != null) 'height': height,
+        if (blurhash != null) 'blurhash': blurhash,
+        if (thumb != null) 'thumb': thumb,
+      };
 
   factory ChatAttachment.fromJson(Map<String, dynamic> json) {
     final mediaType = json['mediaType']?.toString().trim() ?? '';
@@ -256,6 +272,7 @@ class ChatAttachment {
       width: (json['width'] as num?)?.toInt(),
       height: (json['height'] as num?)?.toInt(),
       blurhash: json['blurhash']?.toString(),
+      thumb: json['thumb']?.toString(),
     );
   }
 }

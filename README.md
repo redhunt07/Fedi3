@@ -167,8 +167,8 @@ sudo bash scripts/install_server.sh
 - The core listens on loopback by default and requires an internal token.
 - Outbound requests block private addresses and limit redirects and response sizes.
 
-Know the limits, too: chat has no forward secrecy, media attachments are not
-end-to-end encrypted, and the host of a live can access its audio and video.
+Know the limits, too: chat has no forward secrecy, photos and videos in
+posts are not end-to-end encrypted, and the host of a live can access its audio and video.
 [Post-quantum encryption](docs/post_quantum.md) lists exactly what is protected.
 
 Report vulnerabilities privately, as described in [SECURITY.md](SECURITY.md).
