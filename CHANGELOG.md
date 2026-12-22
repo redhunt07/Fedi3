@@ -5,6 +5,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.12.10] - 2026-12-22
+
 - One home feed instead of four timelines: Home, Following, Discover and Federated are now sources in the filter button (Everything, Following, Discover, Fedi3 network, Federated), next to the media, reply, boost and mention filters. The filters in use stay in sight above the posts, each with a button that removes it. The desktop column layout, which showed the four timelines side by side, is gone.
 - New home bar: create on the left, the name in the middle (tap it to go back to the top), filters and the activity heart on the right. The first section is now called Home.
 - The stories tray shows stories and reels together, with larger rings: your own story first with a "+" to add to it, then the lives, then what you have not watched yet. A reel shows its first frame and opens the reels from there; the tray keeps the newest reel of each author for 7 days. Lives start from the create button.
@@ -15,8 +17,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - Blocked accounts, muted accounts and blocked servers are shared between linked devices.
 - Fix chat messages lost when the sender's key could not be fetched at that moment: they are kept and tried again for a week.
 - Fix two chat keys created at the first start: tasks that started together could each generate one, and a device linked in that moment could not read the chats.
-
-## [0.12.10] - 2026-12-21
 
 - Block, mute and report from the menu of every post, profile, reel and direct chat. A block ends both follows and hides the account everywhere; a mute hides posts and alerts and can be undone at once; a report goes to the relay administrators and, for other servers, as an ActivityPub `Flag`. **Settings > Moderation** lists blocked accounts, muted accounts and blocked servers instead of two text boxes (`/_fedi3/blocks`, `/_fedi3/mutes`, `/_fedi3/report`).
 - Relay administration: new Reports and Blocks tabs (`/admin/reports`), and readable user and audit details.

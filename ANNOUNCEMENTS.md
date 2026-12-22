@@ -4,13 +4,9 @@ Official updates from the maintainers. This page is read directly from the Git
 repository and the client checks it periodically. The Italian counterpart is
 [ANNOUNCEMENTS.it.md](ANNOUNCEMENTS.it.md).
 
-## 2026-12-21 — Post-quantum encryption is ready for testing
+## 2026-12-22 — Fedi3 0.12.10
 
-Chat, account state and P2P requests move to hybrid post-quantum encryption (X25519 + ML-KEM-768), and linked devices receive messages and history faster. This is a development change and not a published release. When it is released, update the relay first and then every device; afterwards create and save a new identity recovery key in the Security settings. Devices that are not updated keep receiving chats in the previous format, but their account synchronisation pauses until they are. [What is covered and what is not](docs/post_quantum.md).
-
-## 2026-12-21 — Fedi3 0.12.10
-
-Fedi3 0.12.10 is available for Linux, Windows and Android. It brings a new Reels tab, a Create button for posts, stories, reels and lives, richer stories, live broadcasts (beta) that can be saved to your story, streamed from the camera or the screen with a draggable round or square camera bubble, a busy mode that silences banners during calls, lives, stories and reels, read ticks shared across devices, voice notes that play on desktop, and a cleaner story, reel and post editor. Lives can now be ended, and screen sharing on Android 14+ no longer closes the app. On Linux Wayland sessions the screen capture of a live is still black. APKs retain the existing channel’s debug certificate. [Release and downloads](https://github.com/redhunt07/Fedi3/releases/tag/v0.12.10) · [Notes and limitations](docs/releases/v0.12.10.md).
+Fedi3 0.12.10 is available for Linux, Windows and Android. It brings one home feed with source filters and a new stories and reels tray, hybrid post-quantum encryption for chat and account sync, block, mute and report, a new Reels tab, a Create button for posts, stories, reels and lives, richer stories, live broadcasts (beta) that can be saved to your story, streamed from the camera or the screen with a draggable round or square camera bubble, a busy mode that silences banners during calls, lives, stories and reels, read ticks shared across devices, voice notes that play on desktop, and a cleaner story, reel and post editor. Lives can now be ended, and screen sharing on Android 14+ no longer closes the app. On Linux Wayland sessions the screen capture of a live is still black. Accounts and profiles stay the same after the update; relay operators update the relay first. Afterwards create and save a new identity recovery key in the Security settings. APKs retain the existing channel’s debug certificate. [Release and downloads](https://github.com/redhunt07/Fedi3/releases/tag/v0.12.10) · [Notes and limitations](docs/releases/v0.12.10.md).
 
 ## 2026-12-21 — Fedi3 0.12.8
 
