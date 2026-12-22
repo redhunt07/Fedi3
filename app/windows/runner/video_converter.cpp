@@ -52,6 +52,7 @@ int32_t Convert(const std::filesystem::path& input,
       video.Subtype() == MediaEncodingSubtypes::H264() &&
       (!audio || audio.Subtype() == MediaEncodingSubtypes::Aac()) &&
       source.Container().Subtype() == MediaEncodingSubtypes::Mpeg4();
+  wprintf(L"TRIAL %s | %s | %s | %ux%u fps %u/%u\n", source.Container().Subtype().c_str(), video.Subtype().c_str(), audio ? audio.Subtype().c_str() : L"-", video.Width(), video.Height(), video.FrameRate().Numerator(), video.FrameRate().Denominator());
   if (compatible && source_side <= short_side &&
       size * 8 / seconds <= wanted * 1.25 + kAudioBitrate &&
       size <= static_cast<double>(max_bytes)) {

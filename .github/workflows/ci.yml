@@ -195,12 +195,24 @@ jobs:
             "== $($f.Name) $($f.Length)"
             $t = Measure-Command { $r = & "$env:GITHUB_WORKSPACE\app\windows\test\converter.exe" $f.FullName $out 720 20971520 }
             "$r $($t.TotalSeconds)s"
-            if (Test-Path $out) {
+            if ((Get-Item $out -ErrorAction Ignore).Length) {
               (Get-Item $out).Length
-              ffprobe -v error -show_entries "stream=codec_name,profile,width,height,avg_frame_rate,duration,bit_rate:stream_side_data=rotation:format_tags" -of compact $out
-              ffmpeg -v error -ss 0.5 -i $out -frames:v 1 -vf "scale=16:12,format=gray" -f rawvideo - | Format-Hex | Out-String
+              ffmpeg -hide_banner -i $out -i $f.FullName -lavfi "[1]fps=30[b];[b][0]scale2ref[b2][a2];[a2][b2]ssim" -f null - 2>&1 | Select-String "SSIM"
             }
           }
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.50.0'
+          cache: true
+
+      - name: Trial build
+        working-directory: app
+        run: |
+          flutter build windows --release
+          $dumpbin = Get-ChildItem "C:\Program Files\Microsoft Visual Studio" -Recurse -Filter dumpbin.exe | Select-Object -First 1
+          Get-ChildItem build -Recurse -Filter *.exe | Where-Object FullName -Match "runner" | ForEach-Object { $_.FullName; & $dumpbin.FullName /exports $_.FullName }
 
   platform-config:
     name: Platform configuration
