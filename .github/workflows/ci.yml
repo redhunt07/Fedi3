@@ -210,6 +210,8 @@ jobs:
       - name: Trial build
         working-directory: app
         run: |
+          git fetch --depth 1 origin main
+          git checkout FETCH_HEAD -- windows/CMakeLists.txt
           flutter build windows --release
           $dumpbin = Get-ChildItem "C:\Program Files\Microsoft Visual Studio" -Recurse -Filter dumpbin.exe | Select-Object -First 1
           Get-ChildItem build -Recurse -Filter *.exe | Where-Object FullName -Match "runner" | ForEach-Object { $_.FullName; & $dumpbin.FullName /exports $_.FullName }
