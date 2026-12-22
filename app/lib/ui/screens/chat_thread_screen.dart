@@ -50,6 +50,7 @@ import '../../state/peer_presence_store.dart';
 import '../../state/chat_status_store.dart';
 import '../../state/moderation_store.dart';
 import 'package:http/http.dart' as http;
+import '../widgets/video_progress.dart';
 
 class ChatThreadScreen extends StatefulWidget {
   const ChatThreadScreen({
@@ -1266,10 +1267,13 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
       if (mounted) {
         // The draft and the attachments stay so the send can be retried; the
         // error must be visible even when the thread already has messages.
-        setState(() => _error = e.toString());
+        final reason = e is MediaTooLargeException
+            ? context.l10n.visualFileTooLarge
+            : e.toString();
+        setState(() => _error = reason);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(context.l10n.chatSendFailed(e.toString())),
+            content: Text(context.l10n.chatSendFailed(reason)),
             action: SnackBarAction(
               label: context.l10n.retry,
               onPressed: _sendMessage,
@@ -2743,6 +2747,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
                 ],
               ),
             ),
+          const VideoProgress(),
           if (_media.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(bottom: 8),

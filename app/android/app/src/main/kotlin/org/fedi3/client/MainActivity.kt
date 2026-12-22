@@ -8,9 +8,11 @@ import io.flutter.plugin.common.MethodChannel
 // A FragmentActivity because the fingerprint prompt needs one.
 class MainActivity : FlutterFragmentActivity() {
     private val channelName = "org.fedi3.client/keepalive"
+    private var videoCompressor: VideoCompressor? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        videoCompressor = VideoCompressor(this, flutterEngine.dartExecutor.binaryMessenger)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -41,6 +43,12 @@ class MainActivity : FlutterFragmentActivity() {
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        videoCompressor?.dispose()
+        videoCompressor = null
+        super.cleanUpFlutterEngine(flutterEngine)
     }
 
     override fun onStart() {

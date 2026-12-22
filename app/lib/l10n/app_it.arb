@@ -1,5 +1,9 @@
 {
   "@@locale": "it",
+  "mediaQualityTitle": "Qualità dei video che invii",
+  "mediaQualityStandard": "Standard: 720p, più leggeri e veloci",
+  "mediaQualityHigh": "Alta: 1080p",
+  "mediaPreparingVideo": "Preparazione del video… {percent}%",
   "visualFileTooLarge": "Il file supera il limite di 20 MiB. Seleziona un video più breve o compresso.",
   "visualTitle": "Storie e Reel",
   "visualStories": "Storie",

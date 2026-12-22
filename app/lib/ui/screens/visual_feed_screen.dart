@@ -19,6 +19,7 @@ import '../../services/media_upload_service.dart';
 import '../../state/app_state.dart';
 import '../../utils/mfm_codec.dart';
 import '../widgets/fedi_media_player.dart';
+import '../widgets/video_progress.dart';
 
 bool get _canPublishVisual => Platform.isAndroid || Platform.isIOS;
 
@@ -27,7 +28,6 @@ bool get _canPublishVisual => Platform.isAndroid || Platform.isIOS;
 const visualMaxRecording = Duration(seconds: 60);
 const _videoBitrate = 2000000;
 const _audioBitrate = 96000;
-const _maxUploadBytes = 20 * 1024 * 1024;
 
 /// Story and reel composer. It opens straight on the camera: tap the shutter
 /// for a photo (stories), hold it to record a video, or pick from the
@@ -347,9 +347,6 @@ class _VisualComposerState extends State<VisualComposer>
     try {
       final api = CoreApi(config: cfg);
       if (_mediaId == null) {
-        if (await file.length() > _maxUploadBytes) {
-          throw StateError(fileTooLarge);
-        }
         final result = await MediaUploadService.upload(api,
             bytes: await file.readAsBytes(), filename: file.name);
         _mediaId = result['id'] as String?;
@@ -368,6 +365,8 @@ class _VisualComposerState extends State<VisualComposer>
         setState(() => _busy = false);
         Navigator.of(context).pop(true);
       }
+    } on MediaTooLargeException {
+      if (mounted) setState(() => _error = fileTooLarge);
     } catch (e) {
       if (mounted) setState(() => _error = e.toString());
     } finally {
@@ -620,6 +619,7 @@ class _VisualComposerState extends State<VisualComposer>
                     _ErrorPill(text: _error!),
                     const SizedBox(height: 8),
                   ],
+                  const VideoProgress(color: Colors.white),
                   TextField(
                     controller: _caption,
                     enabled: !_busy,

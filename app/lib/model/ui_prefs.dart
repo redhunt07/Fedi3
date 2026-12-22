@@ -11,6 +11,9 @@ enum UiDensity { normal, compact }
 
 enum EmojiPickerStyle { image, text }
 
+/// How much photos and videos are reduced before they are sent.
+enum MediaQuality { standard, high }
+
 enum TranslationProvider { deepl, deeplx }
 
 class UiPrefs {
@@ -30,6 +33,7 @@ class UiPrefs {
     required this.pinnedChatThreads,
     required this.mediaAutoplay,
     required this.mediaMuted,
+    required this.mediaQuality,
     required this.emojiPickerScale,
     required this.emojiPickerColumns,
     required this.emojiPickerStyle,
@@ -58,6 +62,7 @@ class UiPrefs {
   final List<String> pinnedChatThreads;
   final bool mediaAutoplay;
   final bool mediaMuted;
+  final MediaQuality mediaQuality;
   final double emojiPickerScale;
   final int emojiPickerColumns;
   final EmojiPickerStyle emojiPickerStyle;
@@ -88,6 +93,7 @@ class UiPrefs {
         pinnedChatThreads: [],
         mediaAutoplay: true,
         mediaMuted: false,
+        mediaQuality: MediaQuality.standard,
         emojiPickerScale: 1.0,
         emojiPickerColumns: 8,
         emojiPickerStyle: EmojiPickerStyle.image,
@@ -117,6 +123,7 @@ class UiPrefs {
     List<String>? pinnedChatThreads,
     bool? mediaAutoplay,
     bool? mediaMuted,
+    MediaQuality? mediaQuality,
     double? emojiPickerScale,
     int? emojiPickerColumns,
     EmojiPickerStyle? emojiPickerStyle,
@@ -146,6 +153,7 @@ class UiPrefs {
       pinnedChatThreads: pinnedChatThreads ?? this.pinnedChatThreads,
       mediaAutoplay: mediaAutoplay ?? this.mediaAutoplay,
       mediaMuted: mediaMuted ?? this.mediaMuted,
+      mediaQuality: mediaQuality ?? this.mediaQuality,
       emojiPickerScale: emojiPickerScale ?? this.emojiPickerScale,
       emojiPickerColumns: emojiPickerColumns ?? this.emojiPickerColumns,
       emojiPickerStyle: emojiPickerStyle ?? this.emojiPickerStyle,
@@ -177,6 +185,7 @@ class UiPrefs {
         'pinnedChatThreads': pinnedChatThreads,
         'mediaAutoplay': mediaAutoplay,
         'mediaMuted': mediaMuted,
+        'mediaQuality': mediaQuality.name,
         'emojiPickerScale': emojiPickerScale,
         'emojiPickerColumns': emojiPickerColumns,
         'emojiPickerStyle': emojiPickerStyle.name,
@@ -293,6 +302,8 @@ class UiPrefs {
       mediaMuted: raw['mediaMuted'] == null
           ? UiPrefs.defaults().mediaMuted
           : raw['mediaMuted'] == true,
+      mediaQuality: MediaQuality.values.asNameMap()[raw['mediaQuality']] ??
+          UiPrefs.defaults().mediaQuality,
       emojiPickerScale: (raw['emojiPickerScale'] is num)
           ? (raw['emojiPickerScale'] as num).toDouble().clamp(0.7, 1.6)
           : UiPrefs.defaults().emojiPickerScale,

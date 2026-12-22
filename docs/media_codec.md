@@ -38,6 +38,19 @@ would introduce generation loss. The pipeline sniffs the container and codec
 and video data unchanged. Efficient codecs are recognised as such; PCM/WAV payloads are kept as
 uploaded and can be converted by the capture settings.
 
+On Android the app converts videos before it encrypts or uploads them
+(`VideoCompressor.kt`, Media3 Transformer with the hardware codecs of the phone):
+
+- H.264 and AAC in MP4, the only format that every platform reached by a post plays;
+- 720p at 2.5 Mbps, or 1080p at 5 Mbps with **Settings > Appearance & language > Quality of the videos
+  you send**; at most 30 frames per second, HDR converted to SDR;
+- fewer bits for long videos, so that they fit the 20 MiB upload limit, down to
+  700 kbps (about three minutes);
+- a video that is already H.264/AAC in MP4 and light enough is sent as it is, and so
+  is one that the phone cannot convert, within the limit.
+
+Desktop clients do not convert videos yet. The parts of a recorded live stay VP8.
+
 Capture settings use efficient codecs explicitly:
 
 - audio notes: AAC-LC, 48 kHz, mono, 96 kbps (transparent for voice and about a
