@@ -112,6 +112,16 @@ CREATE INDEX IF NOT EXISTS forward_receipts_created ON forward_receipts(created_
               updated_at_ms INTEGER NOT NULL
             );
             CREATE INDEX IF NOT EXISTS idx_remote_users_relay ON remote_users(relay_url);
+            CREATE TABLE IF NOT EXISTS reports (
+              id TEXT PRIMARY KEY,
+              created_at_ms INTEGER NOT NULL,
+              reporter TEXT NOT NULL,
+              target TEXT NOT NULL,
+              objects_json TEXT NOT NULL,
+              comment TEXT NOT NULL,
+              resolved_at_ms INTEGER NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_reports_open ON reports(resolved_at_ms, created_at_ms);
             CREATE TABLE IF NOT EXISTS relay_blocks (
               kind TEXT NOT NULL,
               value TEXT NOT NULL,
@@ -1407,6 +1417,27 @@ CREATE INDEX IF NOT EXISTS forward_receipts_created ON forward_receipts(created_
         }
     }
 
+    /// How long a pairing session that is still valid lives in all.
+    pub(super) fn pair_session_lifetime(&self, code: &str, now: i64) -> Result<Option<i64>> {
+        match self.driver {
+            DbDriver::Sqlite => Ok(self
+                .open_sqlite_conn()?
+                .query_row(
+                    "SELECT expires_at_ms - created_at_ms FROM pair_sessions WHERE code = ?1 AND expires_at_ms > ?2",
+                    params![code, now],
+                    |r| r.get(0),
+                )
+                .optional()?),
+            DbDriver::Postgres => Ok(self
+                .open_pg_conn()?
+                .query_opt(
+                    "SELECT expires_at_ms - created_at_ms FROM pair_sessions WHERE code = $1 AND expires_at_ms > $2",
+                    &[&code, &now],
+                )?
+                .map(|r| r.get(0))),
+        }
+    }
+
     /// Brings a pairing session's expiry forward to at most `until`.
     pub(super) fn shorten_pair_session(&self, code: &str, until: i64) -> Result<()> {
         match self.driver {
@@ -1937,6 +1968,7 @@ CREATE INDEX IF NOT EXISTS forward_receipts_created ON forward_receipts(created_
         let actors = "SELECT actor_id FROM user_cache WHERE username=?1 UNION SELECT actor_url FROM user_cache WHERE username=?1 UNION SELECT actor_url FROM peer_directory WHERE username=?1";
         let mut statements = vec![
             "UPDATE forward_receipts SET username='',envelope_json='' WHERE username=?1".to_string(),
+            "DELETE FROM reports WHERE reporter=?1".to_string(),
             "DELETE FROM relay_meta WHERE key='push:' || ?1 OR key='pushv2:' || ?1".to_string(),
             format!("DELETE FROM webrtc_signals WHERE from_actor IN ({actors}) OR to_peer_id IN (SELECT peer_id FROM peer_directory WHERE username=?1)"),
             format!("DELETE FROM relay_note_tags WHERE note_id IN (SELECT note_id FROM relay_notes WHERE actor_id IN ({actors}))"),

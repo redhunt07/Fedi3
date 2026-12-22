@@ -36,7 +36,7 @@ const TABLES: &[&str] = &[
 ];
 /// Families added after the hybrid format. Relays and clients that predate it reject a
 /// whole batch containing an unknown family, so these travel only once it is in use.
-const NEGOTIATED_TABLES: &[&str] = &["blocked_actors"];
+const NEGOTIATED_TABLES: &[&str] = &["blocked_actors", "muted_actors", "blocked_domains"];
 
 const HYBRID_STATE_META: &str = "account_state_hybrid";
 

@@ -302,6 +302,31 @@ async fn linked_devices_share_post_quantum_chat_history_and_state() {
     };
     block(true).await;
     until("block on the other device", 30, phone_blocks).await;
+    for (path, change) in [
+        (
+            "/_fedi3/mutes",
+            json!({"actor": "https://loud.example/users/x", "muted": true}),
+        ),
+        (
+            "/_fedi3/blocks",
+            json!({"domain": "spam.example", "blocked": true}),
+        ),
+    ] {
+        desktop
+            .call(reqwest::Method::POST, path, Some(change))
+            .await;
+    }
+    until("mute and blocked server on the other device", 30, || {
+        let found = |sql, value| query::<i64>(phone_dir.path(), sql, value) == Some(1);
+        found(
+            "SELECT COUNT(*) FROM muted_actors WHERE actor_id=?1",
+            "https://loud.example/users/x",
+        ) && found(
+            "SELECT COUNT(*) FROM blocked_domains WHERE domain=?1",
+            "spam.example",
+        )
+    })
+    .await;
     let unwanted = bob.send(&alice, "indesiderato").await;
     tokio::time::sleep(Duration::from_secs(2)).await;
     for dir in [desktop_dir, phone_dir, tablet_dir] {

@@ -327,7 +327,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byType(PopupMenuButton<String>));
+    await tester.tap(find.byType(PopupMenuButton<Object>));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Search messages'));
     await tester.pumpAndSettle();

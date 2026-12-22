@@ -111,6 +111,8 @@ keys.
   minutes.
 - `GET /_fedi3/pair/:code`: return the sealed package without authentication
   (the locator is a hash, not the decryption secret) or `404`/`410` when missing/expired.
+- `GET /_fedi3/pair/:code/status`: `{"scanned": true}` once another device has
+  read the package. The device that shows the QR uses it to confirm the scan.
 
 The already logged-in client displays a QR code containing
 `fedi3://pair?relay=<relay-base>&code=<code>`. Before showing it, that client

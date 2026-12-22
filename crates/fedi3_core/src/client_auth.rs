@@ -246,6 +246,7 @@ fn client_api_path(rest: &str, read: bool) -> bool {
         "p2p/unfollow",
         "social/follow",
         "social/unfollow",
+        "report",
         "chat/send",
         "chat/thread/create",
         "chat/react",
@@ -268,6 +269,7 @@ fn client_api_path(rest: &str, read: bool) -> bool {
     // Read and write on the same resource.
     const READ_WRITE: &[&str] = &[
         "blocks",
+        "mutes",
         "presence",
         "chat/thread/members",
         "chat/thread/pin",

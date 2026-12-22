@@ -7,7 +7,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/foundation.dart';
 
 import '../../l10n/l10n_ext.dart';
-import '../../model/core_config.dart';
 import '../../state/app_state.dart';
 import '../theme/ui_tokens.dart';
 import '../widgets/fedi3_ui.dart';
@@ -23,7 +22,6 @@ class PrivacySettingsScreen extends StatefulWidget {
 }
 
 class _PrivacySettingsScreenState extends State<PrivacySettingsScreen> {
-  late CoreConfig _cfg;
   bool _locked = false;
   bool _saving = false;
   String? _status;
@@ -31,8 +29,7 @@ class _PrivacySettingsScreenState extends State<PrivacySettingsScreen> {
   @override
   void initState() {
     super.initState();
-    _cfg = widget.appState.config!;
-    _locked = _cfg.manuallyApprovesFollowers;
+    _locked = widget.appState.config!.manuallyApprovesFollowers;
   }
 
   @override
@@ -140,48 +137,16 @@ class _PrivacySettingsScreenState extends State<PrivacySettingsScreen> {
       _status = null;
     });
     try {
-      final c = _cfg;
-      final updated = CoreConfig(
-        username: c.username,
-        domain: c.domain,
-        publicBaseUrl: c.publicBaseUrl,
-        relayWs: c.relayWs,
-        relayToken: c.relayToken,
-        bind: c.bind,
-        internalToken: c.internalToken,
-        p2pEnable: c.p2pEnable,
-        p2pRelayReserve: c.p2pRelayReserve,
-        p2pBootstrap: c.p2pBootstrap,
-        p2pPublicDiscovery: c.p2pPublicDiscovery,
-        p2pPeerExchange: c.p2pPeerExchange,
-        webrtcEnable: c.webrtcEnable,
-        webrtcIceUrls: c.webrtcIceUrls,
-        webrtcIceUsername: c.webrtcIceUsername,
-        webrtcIceCredential: c.webrtcIceCredential,
-        apRelays: c.apRelays,
-        displayName: c.displayName,
-        summary: c.summary,
-        iconUrl: c.iconUrl,
-        iconMediaType: c.iconMediaType,
-        imageUrl: c.imageUrl,
-        imageMediaType: c.imageMediaType,
-        profileFields: c.profileFields,
-        manuallyApprovesFollowers: _locked,
-        blockedDomains: c.blockedDomains,
-        blockedActors: c.blockedActors,
-        postDeliveryMode: c.postDeliveryMode,
-        p2pCacheTtlSecs: c.p2pCacheTtlSecs,
-        previousPublicBaseUrl: c.previousPublicBaseUrl,
-        previousRelayToken: c.previousRelayToken,
-        anchorActorUrl: c.anchorActorUrl,
-      );
+      final updated =
+          widget.appState.config!.copyWith(manuallyApprovesFollowers: _locked);
       await widget.appState.replaceConfig(updated);
       if (!mounted) return;
       setState(() => _status = context.l10n.ok);
     } catch (e) {
+      if (!mounted) return;
       setState(() => _status = context.l10n.err(e.toString()));
     } finally {
-      setState(() => _saving = false);
+      if (mounted) setState(() => _saving = false);
     }
   }
 }

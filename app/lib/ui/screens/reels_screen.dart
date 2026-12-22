@@ -20,7 +20,9 @@ import '../../l10n/l10n_ext.dart';
 import '../../model/note_models.dart';
 import '../../services/actor_repository.dart';
 import '../../state/app_state.dart';
+import '../../state/moderation_store.dart';
 import '../utils/app_sheet.dart';
+import '../widgets/account_moderation.dart';
 import '../utils/media_url.dart';
 import 'note_detail_screen.dart';
 import 'profile_screen.dart';
@@ -102,7 +104,10 @@ class _ReelsScreenState extends State<ReelsScreen> with WidgetsBindingObserver {
 
   List<Map<String, dynamic>> get _visible => [
         for (final a in _items)
-          if (!_deleted.contains(TimelineItem.tryFromActivity(a)?.note.id)) a,
+          if (TimelineItem.tryFromActivity(a)?.note case final note
+              when !_deleted.contains(note?.id) &&
+                  !ModerationStore.instance.hides(note?.attributedTo ?? ''))
+            a,
       ];
 
   Future<void> _load({bool reset = false}) async {
@@ -299,9 +304,15 @@ class _ReelsScreenState extends State<ReelsScreen> with WidgetsBindingObserver {
 
   Future<void> _more(Map<String, dynamic> activity, Note note) async {
     final l = context.l10n;
-    final action = await showAppSheet<String>(
+    final target = ModerationTarget(
+      actor: note.attributedTo,
+      name: _handle(note.attributedTo),
+      posts: [note.id],
+    );
+    final action = await showAppSheet<Object>(
       context: context,
       showDragHandle: true,
+      isScrollControlled: true,
       builder: (context) => Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -328,6 +339,8 @@ class _ReelsScreenState extends State<ReelsScreen> with WidgetsBindingObserver {
                   style: TextStyle(color: Theme.of(context).colorScheme.error)),
               onTap: () => Navigator.of(context).pop('delete'),
             ),
+          if (!_owns(note) && note.attributedTo.isNotEmpty)
+            ...accountSheetTiles(context, target),
         ],
       ),
     );
@@ -345,7 +358,19 @@ class _ReelsScreenState extends State<ReelsScreen> with WidgetsBindingObserver {
         _openProfile(note.attributedTo);
       case 'delete':
         await _delete(note);
+      case final AccountAction choice:
+        await runAccountAction(context, widget.appState, choice, target);
+        if (mounted) {
+          setState(() =>
+              _index = math.min(_index, math.max(0, _visible.length - 1)));
+        }
     }
+  }
+
+  static String _handle(String actor) {
+    final uri = Uri.tryParse(actor);
+    final user = uri?.pathSegments.lastOrNull ?? '';
+    return user.isEmpty ? actor : '@$user@${uri!.host}';
   }
 
   void _openProfile(String actor) {

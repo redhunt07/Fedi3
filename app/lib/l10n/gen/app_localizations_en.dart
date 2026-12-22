@@ -1320,9 +1320,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsAdvancedDevHint => 'Start/Stop + migration status';
 
   @override
-  String get settingsResetApp => 'Reset app (clear config)';
-
-  @override
   String get profileEditTitle => 'Profile';
 
   @override
@@ -1405,7 +1402,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get privacyTitle => 'Privacy';
 
   @override
-  String get privacyHint => 'Account privacy settings';
+  String get privacyHint => 'Who can follow you';
 
   @override
   String get privacyLockedAccount => 'Locked account (manual follow approval)';
@@ -1456,7 +1453,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get securityTitle => 'Security';
 
   @override
-  String get securityHint => 'Tokens and internal endpoints';
+  String get securityHint => 'Notifications, recovery key and tokens';
 
   @override
   String get securityInternalToken => 'Internal token';
@@ -1476,24 +1473,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get moderationTitle => 'Moderation';
 
   @override
-  String get moderationHintTitle => 'Block lists and policies';
-
-  @override
-  String get moderationBlockedDomains => 'Blocked domains';
-
-  @override
-  String get moderationBlockedDomainsHint =>
-      'One per line (example.com or *.example.com)';
-
-  @override
-  String get moderationBlockedActors => 'Blocked actors';
-
-  @override
-  String get moderationBlockedActorsHint => 'One actor URL per line';
-
-  @override
-  String get moderationHint =>
-      'Blocks apply to inbound and outbound interactions.';
+  String get moderationHintTitle =>
+      'Blocked and muted accounts, blocked servers';
 
   @override
   String get networkingTitle => 'Networking';
@@ -2959,9 +2940,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get liveConnecting => 'Connecting…';
 
   @override
-  String get liveEnded => 'The live has ended.';
-
-  @override
   String get liveFull => 'This live is full.';
 
   @override
@@ -3151,4 +3129,236 @@ class AppLocalizationsEn extends AppLocalizations {
   String liveReplayPart(int part, int parts) {
     return 'Live replay · part $part of $parts';
   }
+
+  @override
+  String get undo => 'Undo';
+
+  @override
+  String accountMute(String name) {
+    return 'Mute $name';
+  }
+
+  @override
+  String accountUnmute(String name) {
+    return 'Unmute $name';
+  }
+
+  @override
+  String accountBlock(String name) {
+    return 'Block $name';
+  }
+
+  @override
+  String accountUnblock(String name) {
+    return 'Unblock $name';
+  }
+
+  @override
+  String get accountReport => 'Report';
+
+  @override
+  String accountMutedDone(String name) {
+    return '$name is muted. You will no longer see their posts.';
+  }
+
+  @override
+  String accountUnmutedDone(String name) {
+    return '$name is no longer muted.';
+  }
+
+  @override
+  String accountBlockedDone(String name) {
+    return '$name is blocked.';
+  }
+
+  @override
+  String accountUnblockedDone(String name) {
+    return '$name is no longer blocked.';
+  }
+
+  @override
+  String accountBlockConfirm(String name) {
+    return 'Block $name?';
+  }
+
+  @override
+  String get accountBlockHint =>
+      'They will not be able to follow you, write to you or call you, and you will not see their posts. If you follow each other, that ends. They are not told.';
+
+  @override
+  String get accountBlockAction => 'Block';
+
+  @override
+  String get accountUnblockAction => 'Unblock';
+
+  @override
+  String get accountUnmuteAction => 'Unmute';
+
+  @override
+  String get accountBlockedNotice => 'You blocked this account.';
+
+  @override
+  String get accountMutedNotice =>
+      'You muted this account. Its posts are hidden from your feeds.';
+
+  @override
+  String reportTitle(String name) {
+    return 'Report $name';
+  }
+
+  @override
+  String get reportHint =>
+      'The report goes to the administrators. The reported person is not told by the app.';
+
+  @override
+  String get reportReasonSpam => 'Spam or scam';
+
+  @override
+  String get reportReasonHarassment => 'Harassment or hate';
+
+  @override
+  String get reportReasonViolence => 'Violence or threats';
+
+  @override
+  String get reportReasonNudity => 'Nudity or sexual content';
+
+  @override
+  String get reportReasonFalse => 'False information or impersonation';
+
+  @override
+  String get reportReasonOther => 'Something else';
+
+  @override
+  String get reportDetailsHint => 'Add details (optional)';
+
+  @override
+  String get reportAlsoBlock => 'Also block this account';
+
+  @override
+  String get reportSend => 'Send report';
+
+  @override
+  String get reportSent => 'Report sent. Thank you.';
+
+  @override
+  String get moderationBlockedAccounts => 'Blocked accounts';
+
+  @override
+  String get moderationMutedAccounts => 'Muted accounts';
+
+  @override
+  String get moderationBlockedServers => 'Blocked servers';
+
+  @override
+  String get moderationNoBlockedAccounts =>
+      'No blocked accounts. To block someone, open the menu of a post or profile.';
+
+  @override
+  String get moderationNoMutedAccounts => 'No muted accounts.';
+
+  @override
+  String get moderationNoBlockedServers => 'No blocked servers.';
+
+  @override
+  String get moderationAddServer => 'Block a server';
+
+  @override
+  String get moderationAddServerHint =>
+      'Nothing from this server will reach you. Use *.example.com to include its subdomains.';
+
+  @override
+  String get moderationServerField => 'Server name, for example example.com';
+
+  @override
+  String get moderationIntro =>
+      'Blocked accounts cannot contact you. Muted accounts can, but you do not see their posts or alerts.';
+
+  @override
+  String get moderationCoreStopped => 'Go online to manage blocks.';
+
+  @override
+  String get liveEndedViewer => 'Live ended';
+
+  @override
+  String liveEndedBy(String name) {
+    return '$name\'s live has ended.';
+  }
+
+  @override
+  String get liveEndedClose => 'Close';
+
+  @override
+  String get liveUnavailable => 'Live not available';
+
+  @override
+  String get resetAppTitle => 'Remove the account from this device?';
+
+  @override
+  String resetAppHint(String handle) {
+    return 'You are signed out of $handle on this device. To sign in again you need the recovery key or another linked device: the settings backup alone is not enough.';
+  }
+
+  @override
+  String get resetAppBackup => 'Show recovery key';
+
+  @override
+  String get resetAppAction => 'Remove account';
+
+  @override
+  String get settingsLogout => 'Remove account from this device';
+
+  @override
+  String get settingsLogoutHint => 'Save the recovery key first';
+
+  @override
+  String get settingsServerConfig => 'Server and connection';
+
+  @override
+  String get settingsDevicesSection => 'Devices and sync';
+
+  @override
+  String get pairingScanned => 'Code scanned';
+
+  @override
+  String get pairingScannedHint =>
+      'The other device is signing in to your account and copying your chats. You can close this page.';
+
+  @override
+  String get relayAdminReports => 'Reports';
+
+  @override
+  String get relayAdminBlocks => 'Blocks';
+
+  @override
+  String get relayReportsNone => 'No reports to review.';
+
+  @override
+  String get relayReportsNoneClosed => 'No handled reports yet.';
+
+  @override
+  String get relayReportsOpen => 'To review';
+
+  @override
+  String get relayReportsClosed => 'Handled';
+
+  @override
+  String relayReportBy(String user, String time) {
+    return 'Reported by $user, $time';
+  }
+
+  @override
+  String get relayReportBlock => 'Block on this relay';
+
+  @override
+  String get relayReportClose => 'Mark as handled';
+
+  @override
+  String get relayBlocksNone => 'Nothing is blocked on this relay.';
+
+  @override
+  String get relayBlocksHint =>
+      'Nobody on this relay receives anything from these accounts and servers.';
+
+  @override
+  String get relayBlocksField => 'Server name or profile address';
 }

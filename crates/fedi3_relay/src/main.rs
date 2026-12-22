@@ -62,6 +62,7 @@ mod media_store;
 mod operations;
 mod receipt_db;
 mod receipts;
+mod reports;
 mod spool_db;
 mod spool_delivery;
 mod spool_pull;
@@ -95,6 +96,8 @@ const CHAT_SPOOL_MAX_PER_USER: i64 = 20_000;
 const PAIR_SESSION_AFTER_READ_MS: i64 = 60_000;
 /// A QR pairing package is valid for ten minutes.
 const PAIR_SESSION_TTL_MS: i64 = 10 * 60 * 1000;
+/// Time between computing the expiry of a package and storing it.
+const PAIR_SESSION_CLOCK_SLACK_MS: i64 = 5_000;
 /// Identity and single chat envelopes stay small; they only carry keys or one
 /// encrypted payload.
 const SEALED_ENVELOPE_MAX_BYTES: usize = 256 * 1024;
@@ -1543,6 +1546,12 @@ async fn main() {
         .route("/_fedi3/relay/users", get(relay_user_directory))
         .route("/_fedi3/relay/user_blocks/:user", put(user_blocks_put))
         .route(
+            "/_fedi3/relay/reports/:user",
+            post(reports::create).layer(axum::extract::DefaultBodyLimit::max(64 * 1024)),
+        )
+        .route("/admin/reports", get(reports::admin_list))
+        .route("/admin/reports/:id/resolve", post(reports::admin_resolve))
+        .route(
             "/admin/peers",
             get(admin_list_peers)
                 .post(admin_add_peer)
@@ -1595,6 +1604,7 @@ async fn main() {
             "/_fedi3/pair/:code",
             get(pair_session_get).put(pair_session_put),
         )
+        .route("/_fedi3/pair/:code/status", get(pair_session_status))
         .route("/_fedi3/chat/spool", get(chat_spool_get))
         .route(
             "/_fedi3/spool/pull",
@@ -2513,6 +2523,9 @@ async fn disconnect_user_tunnels(state: &AppState, user: &str) {
     state.peer_hello.write().await.remove(user);
 }
 
+/// A core pings at least once a minute, also while its device sleeps.
+const TUNNEL_SILENCE_LIMIT: Duration = Duration::from_secs(200);
+
 #[allow(clippy::too_many_arguments)]
 async fn handle_tunnel(
     state: AppState,
@@ -2817,6 +2830,7 @@ async fn handle_tunnel(
     let service_shutdown = state.shutdown.clone();
     let mut reader = tokio::spawn(async move {
         let mut drain_deadline = None;
+        let mut silent_since = tokio::time::Instant::now();
         loop {
             let next = tokio::select! {
                 _ = service_shutdown.cancelled(), if drain_deadline.is_none() => {
@@ -2829,7 +2843,14 @@ async fn handle_tunnel(
                     continue;
                 },
                 next = ws_rx.next() => next,
+                // The network of a phone can vanish without closing the socket.
+                // Requests must not keep going to it: they belong in the spool.
+                _ = tokio::time::sleep_until(silent_since + TUNNEL_SILENCE_LIMIT) => {
+                    info!(user = %user_reader, "tunnel silent; closing it");
+                    break;
+                }
             };
+            silent_since = tokio::time::Instant::now();
             let Some(Ok(msg)) = next else {
                 break;
             };
@@ -4488,6 +4509,40 @@ async fn pair_session_get(
             }
             pair_envelope_response(envelope)
         }
+        Ok(None) => (StatusCode::NOT_FOUND, "no pairing session").into_response(),
+        Err(e) => (StatusCode::BAD_GATEWAY, format!("db error: {e}")).into_response(),
+    }
+}
+
+/// Tells the device that shows the QR whether another one has scanned it.
+/// Reading the status leaves the package as it is.
+async fn pair_session_status(
+    State(state): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    Path(code): Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    if !is_valid_pair_code(&code) {
+        return (StatusCode::BAD_REQUEST, "invalid code").into_response();
+    }
+    if !state
+        .limiter
+        .check(client_ip(&state.cfg, &peer, &headers), "pair", 120)
+        .await
+    {
+        return (StatusCode::TOO_MANY_REQUESTS, "rate limited").into_response();
+    }
+    let now = now_ms();
+    match state
+        .db
+        .run(move |db| db.pair_session_lifetime(&code, now))
+        .await
+    {
+        // A read shortens the lifetime of the package.
+        Ok(Some(lifetime_ms)) => axum::Json(serde_json::json!({
+            "scanned": lifetime_ms < PAIR_SESSION_TTL_MS - PAIR_SESSION_CLOCK_SLACK_MS,
+        }))
+        .into_response(),
         Ok(None) => (StatusCode::NOT_FOUND, "no pairing session").into_response(),
         Err(e) => (StatusCode::BAD_GATEWAY, format!("db error: {e}")).into_response(),
     }
@@ -10999,6 +11054,22 @@ mod tests {
             .load("alice/finished.bin", None)
             .await
             .is_ok());
+    }
+
+    #[test]
+    fn pair_session_lifetime_shows_a_scan() {
+        let (db, _dir) = test_db();
+        db.create_user("alice", "test-user-token-123456").unwrap();
+        let now = now_ms();
+        let code = "pair-status-123456";
+        assert_eq!(db.pair_session_lifetime(code, now).unwrap(), None);
+        db.put_pair_session(code, "alice", "{}", now + PAIR_SESSION_TTL_MS)
+            .unwrap();
+        let limit = PAIR_SESSION_TTL_MS - PAIR_SESSION_CLOCK_SLACK_MS;
+        assert!(db.pair_session_lifetime(code, now).unwrap().unwrap() >= limit);
+        db.shorten_pair_session(code, now + PAIR_SESSION_AFTER_READ_MS)
+            .unwrap();
+        assert!(db.pair_session_lifetime(code, now).unwrap().unwrap() < limit);
     }
 
     #[test]

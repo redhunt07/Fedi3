@@ -106,6 +106,12 @@ Future<void> main(List<String> args) async {
     };
 
     runApp(AppRoot(appState: appState));
+    // Keep a release-visible, non-sensitive marker for Android cold-start checks.
+    if (Platform.isAndroid) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        debugPrint('Fedi3 first frame ready');
+      });
+    }
     // Desktop: closing the window hides the app in the tray, the core keeps
     // running; the tray menu restores it or quits for real (stopping the core).
     // The native tray is created only after the first frame: initializing it

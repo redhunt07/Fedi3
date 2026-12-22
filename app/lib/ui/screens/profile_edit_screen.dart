@@ -619,6 +619,7 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
       if (file == null) return;
       await _uploadImage(File(file.path), kind);
     } catch (e) {
+      if (!mounted) return;
       setState(() => _status = context.l10n.profileErrUpload(e.toString()));
     }
   }
@@ -810,6 +811,7 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
       if (!mounted) return;
       setState(() => _status = context.l10n.profileSavedOk);
     } catch (e) {
+      if (!mounted) return;
       setState(() => _status = context.l10n.profileErrSave(e.toString()));
     } finally {
       if (mounted) setState(() => _saving = false);

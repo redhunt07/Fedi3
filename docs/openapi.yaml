@@ -1220,6 +1220,26 @@ paths:
           description: Pacchetto memorizzato per dieci minuti
         '400':
           description: Codice o envelope non valido
+  /_fedi3/pair/{code}/status:
+    get:
+      tags: [relay]
+      summary: Indica se un altro dispositivo ha letto il pacchetto QR
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema: {type: string, minLength: 8, maxLength: 128}
+      responses:
+        '200':
+          description: Stato della sessione
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  scanned: {type: boolean}
+        '404':
+          description: Codice sconosciuto o scaduto
   /_fedi3/chat/spool:
     get:
       tags: [relay]
@@ -1345,27 +1365,98 @@ paths:
       summary: Elenco domini/attori bloccati
       responses:
         '200':
-          description: Blocchi
+          description: Account e server bloccati
           content:
             application/json:
               schema:
                 type: object
-                additionalProperties: true
+                properties:
+                  actors: {type: array, items: {type: string, format: uri}}
+                  domains: {type: array, items: {type: string}}
     post:
       security: [{internalToken: []}, {clientToken: []}]
       x-fedi3-client-scope: write
       tags: [core]
-      summary: Aggiorna blocchi
+      summary: Blocca o sblocca un account o un server
+      description: |
+        Indica `actor` oppure `domain`. Bloccare un account chiude anche i
+        follow nei due sensi.
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              additionalProperties: true
+              required: [blocked]
+              properties:
+                actor: {type: string, format: uri}
+                domain: {type: string, description: "Nome del server; `*.example.com` include i sottodomini"}
+                blocked: {type: boolean}
       responses:
         '200':
           description: Blocchi aggiornati
+        '400':
+          description: Account o server mancante o non valido
+  /_fedi3/mutes:
+    get:
+      security: [{internalToken: []}, {clientToken: []}]
+      x-fedi3-client-scope: read
+      tags: [core]
+      summary: Elenco account silenziati
+      responses:
+        '200':
+          description: Account silenziati
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  actors: {type: array, items: {type: string, format: uri}}
+    post:
+      security: [{internalToken: []}, {clientToken: []}]
+      x-fedi3-client-scope: write
+      tags: [core]
+      summary: Silenzia o riattiva un account
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [actor, muted]
+              properties:
+                actor: {type: string, format: uri}
+                muted: {type: boolean}
+      responses:
+        '200':
+          description: Elenco aggiornato
+        '400':
+          description: Account non valido
+  /_fedi3/report:
+    post:
+      security: [{internalToken: []}, {clientToken: []}]
+      x-fedi3-client-scope: write
+      tags: [core]
+      summary: Segnala un account agli amministratori
+      description: |
+        La segnalazione va agli amministratori del relay dell'utente e, per gli
+        account di altri server del fediverso, anche al loro server (`Flag`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [actor]
+              properties:
+                actor: {type: string, format: uri}
+                objects: {type: array, maxItems: 20, items: {type: string, format: uri}}
+                comment: {type: string, maxLength: 2000}
+      responses:
+        '200':
+          description: Segnalazione inviata
+        '502':
+          description: Nessun destinatario raggiungibile
   /_fedi3/social/follow:
     post:
       security: [{internalToken: []}, {clientToken: []}]
@@ -3444,6 +3535,33 @@ paths:
         '200': {description: Blocklist salvata}
         '401':
           $ref: '#/components/responses/Unauthorized'
+  /_fedi3/relay/reports/{user}:
+    post:
+      tags: [relay]
+      summary: Segnala un account agli amministratori del relay
+      security: [{relayToken: []}]
+      parameters:
+        - name: user
+          in: path
+          required: true
+          schema: {type: string}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [target]
+              properties:
+                target: {type: string, format: uri}
+                objects: {type: array, maxItems: 20, items: {type: string, format: uri}}
+                comment: {type: string, maxLength: 2000}
+      responses:
+        '200': {description: Segnalazione salvata}
+        '400': {description: Account segnalato non valido}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429': {description: Troppe richieste o segnalazioni aperte}
   /_fedi3/relay/live:
     get:
       tags: [relay]
@@ -3664,6 +3782,52 @@ paths:
         '200': {description: Blocco rimosso}
         '401':
           $ref: '#/components/responses/Unauthorized'
+  /admin/reports:
+    get:
+      tags: [admin]
+      summary: Segnalazioni degli utenti del relay
+      security: [{adminBearer: []}]
+      parameters:
+        - name: resolved
+          in: query
+          schema: {type: boolean, default: false}
+      responses:
+        '200':
+          description: Segnalazioni, dalla più recente
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  reports:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: {type: string}
+                        created_at_ms: {type: integer}
+                        reporter: {type: string}
+                        target: {type: string}
+                        objects: {type: array, items: {type: string}}
+                        comment: {type: string}
+                        resolved_at_ms: {type: [integer, 'null']}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /admin/reports/{id}/resolve:
+    post:
+      tags: [admin]
+      summary: Segna una segnalazione come gestita
+      security: [{adminBearer: []}]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string}
+      responses:
+        '200': {description: Segnalazione gestita}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404': {description: Segnalazione sconosciuta o già gestita}
   /admin/users/{user}/rotate_token:
     post:
       tags: [admin]

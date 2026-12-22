@@ -32,6 +32,8 @@ jobs:
         run: python3 scripts/tests/test_deploy_config.py
       - name: Validate release and update contract
         run: python3 scripts/tests/test_release_contract.py
+      - name: Verify Android native package regression
+        run: python3 scripts/tests/test_android_apk.py
       - name: Verify AppImage host ABI regression
         run: python3 scripts/tests/test_appimage_host_libs.py
       - name: Verify signed APT repository preparation
@@ -266,12 +268,26 @@ jobs:
               'keyAlias=' + os.environ['SIGNING_ALIAS'] + '\n' +
               'keyPassword=' + os.environ['SIGNING_KEY_PASSWORD'] + '\n')
           PYCODE
-      - name: Build both supported native cores and release APKs
+      - name: Build all three native cores and release APKs
         run: bash scripts/build_android.sh release
+      - name: Legacy Android 9 startup gate (AOSP, x86_64)
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sdkmanager "emulator"
+          bash scripts/android_legacy_avd.sh 28
+          export ANDROID_SERIAL=emulator-5554
+          "$ANDROID_HOME/emulator/emulator" -avd Fedi3_Redmi7_API28 -port 5554 -no-window -no-audio -no-snapshot -gpu swiftshader_indirect > /tmp/fedi3-emulator.log 2>&1 &
+          trap 'adb emu kill || true; tail -100 /tmp/fedi3-emulator.log' EXIT
+          timeout 300 bash -c 'adb wait-for-device; until [[ "$(adb shell getprop sys.boot_completed | tr -d "\r")" == 1 ]]; do sleep 5; done'
+          adb shell input keyevent 82
+          bash scripts/android_legacy_smoke.sh app/build/app/outputs/flutter-apk/app-x86_64-release.apk
       - uses: actions/upload-artifact@v4
         with:
           name: Fedi3-Android
           path: |
+            app/build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk
             app/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
             app/build/app/outputs/flutter-apk/app-x86_64-release.apk
           if-no-files-found: error
@@ -370,7 +386,7 @@ jobs:
           cd release-assets
           version="${release_tag#v}"
           packages=(Fedi3-linux-x86_64.AppImage Fedi3-windows-x64.zip
-            app-arm64-v8a-release.apk app-x86_64-release.apk "fedi3_${version}-1_amd64.deb")
+            app-armeabi-v7a-release.apk app-arm64-v8a-release.apk app-x86_64-release.apk "fedi3_${version}-1_amd64.deb")
           for package in "${packages[@]}"; do test -s "$package"; done
           sha256sum "${packages[@]}" > checksums.txt
           sha256sum --check checksums.txt

@@ -610,7 +610,6 @@
   "settingsUnfollow": "Unfollow",
   "settingsAdvancedDev": "Advanced (dev)",
   "settingsAdvancedDevHint": "Start/Stop + migration status",
-  "settingsResetApp": "Reset app (clear config)",
   "profileEditTitle": "Profile",
   "profileEditAction": "Edit profile",
   "profileLoadMore": "Load more",
@@ -651,7 +650,7 @@
   "profileFieldValue": "Value",
   "profileFieldNameEmpty": "(empty)",
   "privacyTitle": "Privacy",
-  "privacyHint": "Account privacy settings",
+  "privacyHint": "Who can follow you",
   "privacyLockedAccount": "Locked account (manual follow approval)",
   "privacyLockedAccountHint": "When enabled, incoming follow requests require approval.",
   "telemetrySectionTitle": "Diagnostics",
@@ -667,18 +666,13 @@
   "telemetryClear": "Clear",
   "telemetryEmpty": "No diagnostics yet",
   "securityTitle": "Security",
-  "securityHint": "Tokens and internal endpoints",
+  "securityHint": "Notifications, recovery key and tokens",
   "securityInternalToken": "Internal token",
   "securityInternalTokenHint": "Used to protect internal API endpoints",
   "securityRegenerate": "Regenerate",
   "securityHintInternalEndpoints": "Keep this token private. If exposed, others on your network could call internal endpoints.",
   "moderationTitle": "Moderation",
-  "moderationHintTitle": "Block lists and policies",
-  "moderationBlockedDomains": "Blocked domains",
-  "moderationBlockedDomainsHint": "One per line (example.com or *.example.com)",
-  "moderationBlockedActors": "Blocked actors",
-  "moderationBlockedActorsHint": "One actor URL per line",
-  "moderationHint": "Blocks apply to inbound and outbound interactions.",
+  "moderationHintTitle": "Blocked and muted accounts, blocked servers",
   "networkingTitle": "Networking",
   "networkingHintTitle": "Relay, P2P, and AP relays",
   "networkingRelay": "Relay public base URL",
@@ -1321,7 +1315,13 @@
   "liveYourLive": "Your live",
   "liveOwnThisDevice": "You're live from this device. Open Fedi3 on another device to watch it.",
   "callOnOtherDevice": "On a call on another device: {title}",
-  "@callOnOtherDevice": {"placeholders": {"title": {"type": "String"}}},
+  "@callOnOtherDevice": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
   "liveTitleHint": "Add a title (optional)",
   "liveFollowersOnly": "Only my followers can watch",
   "liveStart": "Start live",
@@ -1329,7 +1329,6 @@
   "liveEndConfirm": "End the live for everyone?",
   "liveJoined": "joined",
   "liveConnecting": "Connecting…",
-  "liveEnded": "The live has ended.",
   "liveFull": "This live is full.",
   "liveForbidden": "Only followers can watch this live.",
   "liveHostLost": "The connection with the broadcaster was lost.",
@@ -1458,5 +1457,165 @@
         "type": "int"
       }
     }
-  }
+  },
+  "undo": "Undo",
+  "accountMute": "Mute {name}",
+  "@accountMute": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "accountUnmute": "Unmute {name}",
+  "@accountUnmute": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "accountBlock": "Block {name}",
+  "@accountBlock": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "accountUnblock": "Unblock {name}",
+  "@accountUnblock": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "accountReport": "Report",
+  "accountMutedDone": "{name} is muted. You will no longer see their posts.",
+  "@accountMutedDone": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "accountUnmutedDone": "{name} is no longer muted.",
+  "@accountUnmutedDone": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "accountBlockedDone": "{name} is blocked.",
+  "@accountBlockedDone": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "accountUnblockedDone": "{name} is no longer blocked.",
+  "@accountUnblockedDone": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "accountBlockConfirm": "Block {name}?",
+  "@accountBlockConfirm": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "accountBlockHint": "They will not be able to follow you, write to you or call you, and you will not see their posts. If you follow each other, that ends. They are not told.",
+  "accountBlockAction": "Block",
+  "accountUnblockAction": "Unblock",
+  "accountUnmuteAction": "Unmute",
+  "accountBlockedNotice": "You blocked this account.",
+  "accountMutedNotice": "You muted this account. Its posts are hidden from your feeds.",
+  "reportTitle": "Report {name}",
+  "@reportTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "reportHint": "The report goes to the administrators. The reported person is not told by the app.",
+  "reportReasonSpam": "Spam or scam",
+  "reportReasonHarassment": "Harassment or hate",
+  "reportReasonViolence": "Violence or threats",
+  "reportReasonNudity": "Nudity or sexual content",
+  "reportReasonFalse": "False information or impersonation",
+  "reportReasonOther": "Something else",
+  "reportDetailsHint": "Add details (optional)",
+  "reportAlsoBlock": "Also block this account",
+  "reportSend": "Send report",
+  "reportSent": "Report sent. Thank you.",
+  "moderationBlockedAccounts": "Blocked accounts",
+  "moderationMutedAccounts": "Muted accounts",
+  "moderationBlockedServers": "Blocked servers",
+  "moderationNoBlockedAccounts": "No blocked accounts. To block someone, open the menu of a post or profile.",
+  "moderationNoMutedAccounts": "No muted accounts.",
+  "moderationNoBlockedServers": "No blocked servers.",
+  "moderationAddServer": "Block a server",
+  "moderationAddServerHint": "Nothing from this server will reach you. Use *.example.com to include its subdomains.",
+  "moderationServerField": "Server name, for example example.com",
+  "moderationIntro": "Blocked accounts cannot contact you. Muted accounts can, but you do not see their posts or alerts.",
+  "moderationCoreStopped": "Go online to manage blocks.",
+  "liveEndedViewer": "Live ended",
+  "liveEndedBy": "{name}'s live has ended.",
+  "@liveEndedBy": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "liveEndedClose": "Close",
+  "liveUnavailable": "Live not available",
+  "resetAppTitle": "Remove the account from this device?",
+  "resetAppHint": "You are signed out of {handle} on this device. To sign in again you need the recovery key or another linked device: the settings backup alone is not enough.",
+  "@resetAppHint": {
+    "placeholders": {
+      "handle": {
+        "type": "String"
+      }
+    }
+  },
+  "resetAppBackup": "Show recovery key",
+  "resetAppAction": "Remove account",
+  "settingsLogout": "Remove account from this device",
+  "settingsLogoutHint": "Save the recovery key first",
+  "settingsServerConfig": "Server and connection",
+  "settingsDevicesSection": "Devices and sync",
+  "pairingScanned": "Code scanned",
+  "pairingScannedHint": "The other device is signing in to your account and copying your chats. You can close this page.",
+  "relayAdminReports": "Reports",
+  "relayAdminBlocks": "Blocks",
+  "relayReportsNone": "No reports to review.",
+  "relayReportsNoneClosed": "No handled reports yet.",
+  "relayReportsOpen": "To review",
+  "relayReportsClosed": "Handled",
+  "relayReportBy": "Reported by {user}, {time}",
+  "@relayReportBy": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      },
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "relayReportBlock": "Block on this relay",
+  "relayReportClose": "Mark as handled",
+  "relayBlocksNone": "Nothing is blocked on this relay.",
+  "relayBlocksHint": "Nobody on this relay receives anything from these accounts and servers.",
+  "relayBlocksField": "Server name or profile address"
 }

@@ -9,7 +9,9 @@ import '../../services/app_activity.dart';
  */
 
 import 'dart:async';
+import 'dart:math' as math;
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter_widget_from_html_core/flutter_widget_from_html_core.dart';
@@ -19,6 +21,8 @@ import '../../l10n/l10n_ext.dart';
 import '../../services/actor_repository.dart';
 import '../../services/core_event_stream.dart';
 import '../../state/app_state.dart';
+import '../../state/moderation_store.dart';
+import '../widgets/account_moderation.dart';
 import '../widgets/network_error_card.dart';
 import '../widgets/status_avatar.dart';
 import '../widgets/fedi3_ui.dart';
@@ -90,6 +94,8 @@ class _ProfileScreenState extends State<ProfileScreen> with VisiblePolling {
         });
       }, onError: (_) {});
     }
+    ModerationStore.instance.addListener(_onModeration);
+    unawaited(_loadModeration());
     _relationsPoll =
         visiblePeriodic(const Duration(seconds: 30), () => _refreshRelations());
     _activity = AppActivity.changes.listen((active) {
@@ -104,7 +110,21 @@ class _ProfileScreenState extends State<ProfileScreen> with VisiblePolling {
     _followPoll?.cancel();
     _relationsPoll?.cancel();
     _activity?.cancel();
+    ModerationStore.instance.removeListener(_onModeration);
     super.dispose();
+  }
+
+  void _onModeration() {
+    if (mounted) setState(() {});
+  }
+
+  /// Best effort: without the lists the menu still offers to block or mute.
+  Future<void> _loadModeration() async {
+    final cfg = widget.appState.config;
+    if (cfg == null || !widget.appState.isRunning) return;
+    try {
+      await ModerationStore.instance.load(CoreApi(config: cfg));
+    } catch (_) {}
   }
 
   Future<void> _load({bool force = false}) async {
@@ -216,6 +236,31 @@ class _ProfileScreenState extends State<ProfileScreen> with VisiblePolling {
           IconButton(
               onPressed: _loading ? null : _load,
               icon: const Icon(Icons.refresh)),
+          if (_profile != null && !_isSelf(_profile!))
+            PopupMenuButton<Object>(
+              tooltip: context.l10n.noteMoreActions,
+              icon: const Icon(Icons.more_horiz_rounded),
+              onSelected: (value) {
+                if (value is AccountAction) {
+                  _moderate(value);
+                } else {
+                  _copyLink();
+                }
+              },
+              itemBuilder: (context) => [
+                PopupMenuItem<Object>(
+                  value: 'copy',
+                  child: Row(
+                    children: [
+                      const Icon(Icons.link_rounded, size: 20),
+                      const SizedBox(width: 12),
+                      Text(context.l10n.noteCopyLink),
+                    ],
+                  ),
+                ),
+                ...accountMenuEntries(context, _moderationTarget(_profile!)),
+              ],
+            ),
           if (widget.onOpenSettings != null)
             IconButton(
                 tooltip: context.l10n.navSettings,
@@ -223,114 +268,179 @@ class _ProfileScreenState extends State<ProfileScreen> with VisiblePolling {
                 icon: const Icon(Icons.settings_outlined)),
         ],
       ),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          if (_error != null)
-            NetworkErrorCard(
-              message: _error,
-              onRetry: _load,
-              compact: true,
-            ),
-          if (_profile != null)
-            _ProfileHeader(
-              profile: _profile!,
-              followingStatus: _followingStatus,
-              followBusy: _followBusy,
-              onToggleFollow: () => _toggleFollow(api),
-              followersCount: _followersCount,
-              followingCount: _followingCount,
-              isSelf: _isSelf(_profile!),
-              onOpenFollowers: _profile!.followers.isEmpty
-                  ? null
-                  : () => _openRelations(
-                      _profile!.followers, context.l10n.profileFollowers),
-              onOpenFollowing: _profile!.following.isEmpty
-                  ? null
-                  : () => _openRelations(
-                      _profile!.following, context.l10n.profileFollowing),
-              onEdit: _isSelf(_profile!) ? _openEditProfile : null,
-            ),
-          if (_profile != null) ...[
-            const SizedBox(height: 14),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: SegmentedButton<int>(
-                showSelectedIcon: false,
-                style: ButtonStyle(
-                  visualDensity: VisualDensity.compact,
-                  backgroundColor: WidgetStateProperty.resolveWith((states) {
-                    if (states.contains(WidgetState.selected)) {
-                      return Theme.of(context)
-                          .colorScheme
-                          .primary
-                          .withAlpha(70);
-                    }
-                    return Colors.transparent;
-                  }),
-                  foregroundColor: WidgetStatePropertyAll(
-                      Theme.of(context).colorScheme.onSurface),
-                  side: WidgetStatePropertyAll(BorderSide(
-                      color: Theme.of(context).colorScheme.outlineVariant)),
-                ),
-                segments: [
-                  ButtonSegment(
-                      value: 0, label: Text(context.l10n.searchTabPosts)),
-                  ButtonSegment(
-                      value: 1, label: Text(context.l10n.timelineFilterReply)),
-                  ButtonSegment(
-                      value: 2, label: Text(context.l10n.timelineFilterMedia)),
-                ],
-                selected: {_profileTab},
-                onSelectionChanged: (s) =>
-                    setState(() => _profileTab = s.first),
+      body: LayoutBuilder(
+        builder: (context, box) => ListView(
+          // One readable column on a wide window.
+          padding: EdgeInsets.symmetric(
+            vertical: 16,
+            horizontal:
+                math.max(16, (box.maxWidth - UiTokens.contentMaxWidth) / 2),
+          ),
+          children: [
+            if (_error != null)
+              NetworkErrorCard(
+                message: _error,
+                onRetry: _load,
+                compact: true,
               ),
-            ),
-          ],
-          if (_profile == null && !_loading)
-            Center(child: Text(context.l10n.listNoItems)),
-          if (_loading)
-            const Center(
-                child: Padding(
-                    padding: EdgeInsets.all(16),
-                    child: CircularProgressIndicator())),
-          if (_profile != null) ...[
-            const SizedBox(height: 12),
-            if (_filteredOutbox().isEmpty)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 20),
-                child: EmptyState(
-                  icon: Icons.article_outlined,
-                  title: context.l10n.listNoItems,
+            if (_profile != null)
+              _ProfileHeader(
+                profile: _profile!,
+                blocked: _blocked,
+                onUnblock: () => _moderate(AccountAction.block),
+                followingStatus: _followingStatus,
+                followBusy: _followBusy,
+                onToggleFollow: () => _toggleFollow(api),
+                followersCount: _followersCount,
+                followingCount: _followingCount,
+                isSelf: _isSelf(_profile!),
+                onOpenFollowers: _profile!.followers.isEmpty
+                    ? null
+                    : () => _openRelations(
+                        _profile!.followers, context.l10n.profileFollowers),
+                onOpenFollowing: _profile!.following.isEmpty
+                    ? null
+                    : () => _openRelations(
+                        _profile!.following, context.l10n.profileFollowing),
+                onEdit: _isSelf(_profile!) ? _openEditProfile : null,
+              ),
+            if (_blocked || _muted)
+              _moderationNotice(
+                  context,
+                  _blocked
+                      ? context.l10n.accountBlockedNotice
+                      : context.l10n.accountMutedNotice),
+            if (_profile != null && !_blocked) ...[
+              const SizedBox(height: 14),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: SegmentedButton<int>(
+                  showSelectedIcon: false,
+                  style: ButtonStyle(
+                    visualDensity: VisualDensity.compact,
+                    backgroundColor: WidgetStateProperty.resolveWith((states) {
+                      if (states.contains(WidgetState.selected)) {
+                        return Theme.of(context)
+                            .colorScheme
+                            .primary
+                            .withAlpha(70);
+                      }
+                      return Colors.transparent;
+                    }),
+                    foregroundColor: WidgetStatePropertyAll(
+                        Theme.of(context).colorScheme.onSurface),
+                    side: WidgetStatePropertyAll(BorderSide(
+                        color: Theme.of(context).colorScheme.outlineVariant)),
+                  ),
+                  segments: [
+                    ButtonSegment(
+                        value: 0, label: Text(context.l10n.searchTabPosts)),
+                    ButtonSegment(
+                        value: 1,
+                        label: Text(context.l10n.timelineFilterReply)),
+                    ButtonSegment(
+                        value: 2,
+                        label: Text(context.l10n.timelineFilterMedia)),
+                  ],
+                  selected: {_profileTab},
+                  onSelectionChanged: (s) =>
+                      setState(() => _profileTab = s.first),
                 ),
-              )
-            else if (_profileTab == 2)
-              _mediaGrid(context)
-            else ...[
-              for (final a in _filteredOutbox())
-                TimelineActivityCard(appState: widget.appState, activity: a),
+              ),
             ],
-            if (_outboxNext != null)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 12),
-                child: Center(
-                  child: OutlinedButton.icon(
-                    onPressed: _loadingMore ? null : _loadMore,
-                    icon: _loadingMore
-                        ? const SizedBox(
-                            width: 16,
-                            height: 16,
-                            child: CircularProgressIndicator(strokeWidth: 2))
-                        : const Icon(Icons.expand_more_rounded),
-                    label: Text(context.l10n.profileLoadMore),
+            if (_profile == null && !_loading)
+              Center(child: Text(context.l10n.listNoItems)),
+            if (_loading)
+              const Center(
+                  child: Padding(
+                      padding: EdgeInsets.all(16),
+                      child: CircularProgressIndicator())),
+            if (_profile != null && !_blocked) ...[
+              const SizedBox(height: 12),
+              if (_filteredOutbox().isEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 20),
+                  child: EmptyState(
+                    icon: Icons.article_outlined,
+                    title: context.l10n.listNoItems,
+                  ),
+                )
+              else if (_profileTab == 2)
+                _mediaGrid(context)
+              else ...[
+                for (final a in _filteredOutbox())
+                  TimelineActivityCard(
+                      appState: widget.appState, activity: a, showHidden: true),
+              ],
+              if (_outboxNext != null)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  child: Center(
+                    child: OutlinedButton.icon(
+                      onPressed: _loadingMore ? null : _loadMore,
+                      icon: _loadingMore
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(strokeWidth: 2))
+                          : const Icon(Icons.expand_more_rounded),
+                      label: Text(context.l10n.profileLoadMore),
+                    ),
                   ),
                 ),
-              ),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }
+
+  bool get _blocked =>
+      _profile != null && ModerationStore.instance.isBlocked(_profile!.id);
+  bool get _muted =>
+      _profile != null && ModerationStore.instance.isMuted(_profile!.id);
+
+  ModerationTarget _moderationTarget(ActorProfile profile) =>
+      ModerationTarget(actor: profile.id, name: _fullHandle(profile));
+
+  Future<void> _moderate(AccountAction action) async {
+    final profile = _profile;
+    if (profile == null) return;
+    final changed = await runAccountAction(
+        context, widget.appState, action, _moderationTarget(profile));
+    if (changed && mounted) await _refreshFollowingStatus();
+  }
+
+  Future<void> _copyLink() async {
+    await Clipboard.setData(ClipboardData(text: _profile!.id));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(context.l10n.noteLinkCopied)));
+  }
+
+  Widget _moderationNotice(BuildContext context, String text) => Padding(
+        padding: const EdgeInsets.only(top: 14),
+        child: GlassPanel(
+          child: Row(
+            children: [
+              Icon(
+                _blocked ? Icons.block_rounded : Icons.volume_off_outlined,
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+              const SizedBox(width: 12),
+              Expanded(child: Text(text)),
+              const SizedBox(width: 8),
+              TextButton(
+                onPressed: () => _moderate(
+                    _blocked ? AccountAction.block : AccountAction.mute),
+                child: Text(_blocked
+                    ? context.l10n.accountUnblockAction
+                    : context.l10n.accountUnmuteAction),
+              ),
+            ],
+          ),
+        ),
+      );
 
   String _activityActor(Map<String, dynamic> activity) {
     final actor = activity['actor'];
@@ -627,6 +737,8 @@ class _ProfileScreenState extends State<ProfileScreen> with VisiblePolling {
 class _ProfileHeader extends StatelessWidget {
   const _ProfileHeader({
     required this.profile,
+    required this.blocked,
+    required this.onUnblock,
     required this.followingStatus,
     required this.followBusy,
     required this.onToggleFollow,
@@ -639,6 +751,8 @@ class _ProfileHeader extends StatelessWidget {
   });
 
   final ActorProfile profile;
+  final bool blocked;
+  final VoidCallback onUnblock;
   final String followingStatus;
   final bool followBusy;
   final VoidCallback onToggleFollow;
@@ -790,6 +904,11 @@ class _ProfileHeader extends StatelessWidget {
                       OutlinedButton(
                         onPressed: onEdit,
                         child: Text(context.l10n.profileEditAction),
+                      )
+                    else if (blocked)
+                      OutlinedButton(
+                        onPressed: onUnblock,
+                        child: Text(context.l10n.accountUnblockAction),
                       )
                     else
                       FilledButton(

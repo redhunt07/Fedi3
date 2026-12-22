@@ -27,7 +27,6 @@ class SecuritySettingsScreen extends StatefulWidget {
 }
 
 class _SecuritySettingsScreenState extends State<SecuritySettingsScreen> {
-  late CoreConfig _cfg;
   late final TextEditingController _internalToken;
   bool _saving = false;
   String? _status;
@@ -35,8 +34,8 @@ class _SecuritySettingsScreenState extends State<SecuritySettingsScreen> {
   @override
   void initState() {
     super.initState();
-    _cfg = widget.appState.config!;
-    _internalToken = TextEditingController(text: _cfg.internalToken);
+    _internalToken =
+        TextEditingController(text: widget.appState.config!.internalToken);
   }
 
   @override
@@ -224,48 +223,15 @@ class _SecuritySettingsScreenState extends State<SecuritySettingsScreen> {
     try {
       final token = _internalToken.text.trim();
       if (token.isEmpty) throw StateError('missing internal token');
-      final c = _cfg;
-      final updated = CoreConfig(
-        username: c.username,
-        domain: c.domain,
-        publicBaseUrl: c.publicBaseUrl,
-        relayWs: c.relayWs,
-        relayToken: c.relayToken,
-        bind: c.bind,
-        internalToken: token,
-        p2pEnable: c.p2pEnable,
-        p2pRelayReserve: c.p2pRelayReserve,
-        p2pBootstrap: c.p2pBootstrap,
-        p2pPublicDiscovery: c.p2pPublicDiscovery,
-        p2pPeerExchange: c.p2pPeerExchange,
-        webrtcEnable: c.webrtcEnable,
-        webrtcIceUrls: c.webrtcIceUrls,
-        webrtcIceUsername: c.webrtcIceUsername,
-        webrtcIceCredential: c.webrtcIceCredential,
-        apRelays: c.apRelays,
-        displayName: c.displayName,
-        summary: c.summary,
-        iconUrl: c.iconUrl,
-        iconMediaType: c.iconMediaType,
-        imageUrl: c.imageUrl,
-        imageMediaType: c.imageMediaType,
-        profileFields: c.profileFields,
-        manuallyApprovesFollowers: c.manuallyApprovesFollowers,
-        blockedDomains: c.blockedDomains,
-        blockedActors: c.blockedActors,
-        postDeliveryMode: c.postDeliveryMode,
-        p2pCacheTtlSecs: c.p2pCacheTtlSecs,
-        previousPublicBaseUrl: c.previousPublicBaseUrl,
-        previousRelayToken: c.previousRelayToken,
-        anchorActorUrl: c.anchorActorUrl,
-      );
+      final updated = widget.appState.config!.copyWith(internalToken: token);
       await widget.appState.replaceConfig(updated);
       if (!mounted) return;
       setState(() => _status = context.l10n.ok);
     } catch (e) {
+      if (!mounted) return;
       setState(() => _status = context.l10n.err(e.toString()));
     } finally {
-      setState(() => _saving = false);
+      if (mounted) setState(() => _saving = false);
     }
   }
 }

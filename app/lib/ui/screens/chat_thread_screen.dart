@@ -38,12 +38,14 @@ import '../widgets/inline_media_tile.dart';
 import '../screens/media_viewer_screen.dart';
 import 'call_screen.dart';
 import 'profile_screen.dart';
+import '../widgets/account_moderation.dart';
 import '../widgets/emoji_picker.dart';
 import '../widgets/audio_note_recorder.dart';
 import '../widgets/media_note_recorder.dart';
 import '../widgets/status_avatar.dart';
 import '../../state/peer_presence_store.dart';
 import '../../state/chat_status_store.dart';
+import '../../state/moderation_store.dart';
 import 'package:http/http.dart' as http;
 
 class ChatThreadScreen extends StatefulWidget {
@@ -184,6 +186,8 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
       _startStream();
     }
     _composerCtrl.addListener(_onComposerChanged);
+    ModerationStore.instance.addListener(_onModeration);
+    unawaited(_loadModeration());
   }
 
   @override
@@ -205,6 +209,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
     _callPollTimer?.cancel();
     _messagePoll?.cancel();
     _activity?.cancel();
+    ModerationStore.instance.removeListener(_onModeration);
     _composerFocus.dispose();
     _composerCtrl.dispose();
     _searchCtrl.dispose();
@@ -1867,10 +1872,17 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
     );
     if (ok != true) return;
     final api = CoreApi(config: cfg);
-    if (leave) {
-      await api.leaveChatThread(threadId: widget.threadId);
-    } else {
-      await api.deleteChatThread(threadId: widget.threadId);
+    try {
+      if (leave) {
+        await api.leaveChatThread(threadId: widget.threadId);
+      } else {
+        await api.deleteChatThread(threadId: widget.threadId);
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(context.l10n.err('$e'))));
+      return;
     }
     if (mounted) {
       Navigator.of(context).pop();
@@ -2037,10 +2049,12 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
             onPressed: () => _startCall('video'),
             icon: const Icon(Icons.videocam_outlined),
           ),
-          PopupMenuButton<String>(
+          PopupMenuButton<Object>(
             tooltip: context.l10n.noteActions,
             onSelected: (value) {
-              if (value == 'search') {
+              if (value is AccountAction) {
+                runAccountAction(context, widget.appState, value, _peerTarget!);
+              } else if (value == 'search') {
                 setState(() {
                   _searchOpen = !_searchOpen;
                   if (!_searchOpen) {
@@ -2095,6 +2109,10 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
                 PopupMenuItem(
                     value: 'delete',
                     child: Text(context.l10n.chatDeleteThread)),
+              if (_peerTarget != null) ...[
+                const PopupMenuDivider(),
+                ...accountMenuEntries(context, _peerTarget!),
+              ],
             ],
           ),
         ],
@@ -2538,7 +2556,58 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
     );
   }
 
+  /// The other person of a direct chat.
+  ModerationTarget? get _peerTarget {
+    if (widget.isGroup || _recipients.length != 1) return null;
+    final actor = _recipients.first;
+    final name = _profiles[actor]?.displayName ?? '';
+    return ModerationTarget(
+      actor: actor,
+      name: name.isEmpty
+          ? Uri.parse(actor).pathSegments.lastOrNull ?? actor
+          : name,
+    );
+  }
+
+  Future<void> _loadModeration() async {
+    final cfg = widget.appState.config;
+    if (cfg == null || !widget.appState.isRunning) return;
+    try {
+      await ModerationStore.instance.load(CoreApi(config: cfg));
+    } catch (_) {
+      // The core still refuses what a blocked account sends.
+    }
+  }
+
+  void _onModeration() {
+    if (mounted) setState(() {});
+  }
+
+  Widget _buildBlockedBar(ModerationTarget target) => SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+          child: Row(
+            children: [
+              Icon(Icons.block_rounded,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant),
+              const SizedBox(width: 12),
+              Expanded(child: Text(context.l10n.accountBlockedNotice)),
+              TextButton(
+                onPressed: () => runAccountAction(
+                    context, widget.appState, AccountAction.block, target),
+                child: Text(context.l10n.accountUnblockAction),
+              ),
+            ],
+          ),
+        ),
+      );
+
   Widget _buildComposer() {
+    final peer = _peerTarget;
+    if (peer != null && ModerationStore.instance.isBlocked(peer.actor)) {
+      return _buildBlockedBar(peer);
+    }
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
       child: Column(

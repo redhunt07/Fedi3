@@ -47,6 +47,9 @@ sistema e mostra una notifica di condivisione per tutta la durata della diretta.
 Nelle sessioni Linux Wayland la cattura dello schermo è nera; la fotocamera
 funziona.
 
+Quando la diretta finisce, chi la guarda vede **Diretta terminata** con il
+pulsante **Chiudi**.
+
 Il core registra la diretta in parti da circa 30 secondi, da telefono e da PC.
 Quando la termini, scegli **Condividi nella storia** per pubblicare fino ai
 primi 30 minuti come parti di storia, che ripropongono commenti e reazioni nello
@@ -172,7 +175,8 @@ La configurazione viene salvata in modo atomico nella directory dati dell'app, c
 
 - **Sicurezza**: token del relay, rotazione della chiave, visibilità del profilo.
 - **Privacy**: consenso alla telemetria (opzionale), cache dei media, blocco per dominio.
-- **Moderazione**: liste di attori e domini bloccati.
+- **Moderazione**: account bloccati, account silenziati e server bloccati, ognuno con il pulsante per annullare la scelta. Blocca, silenzia e segnala sono nel menu di ogni post, profilo, reel e chat diretta. Il blocco chiude i follow nei due sensi e ferma post, messaggi e chiamate; il silenziamento nasconde solo post e avvisi. La segnalazione arriva agli amministratori del tuo relay e, per gli account di altri server, anche ai loro.
+- **Rimuovi l'account da questo dispositivo**: chiede conferma. Salva prima la chiave di recupero (**Impostazioni > Sicurezza**).
 - **Backup**: esporta e importa configurazione e preferenze come file JSON cifrato (AES-GCM, passphrase di almeno 12 caratteri). Il backup **non** contiene la chiave privata: quella vive nella directory dati del core e va salvata separatamente se vuoi poter migrare.
 - **Lingua**: italiano e inglese.
 
@@ -191,8 +195,9 @@ impostazioni se devi cambiare certificato e reinstallare. I dispositivi ARM a
 
 ## Build Android ed emulatore
 
-- `scripts/build_android.sh debug` compila il core per `arm64-v8a` e `x86_64` e produce un APK di debug. `profile` fa lo stesso con una build AOT, utile per misurare prestazioni realistiche su un emulatore.
-- `scripts/build_android.sh release` compila il core per `arm64-v8a` e `x86_64` e produce APK separati per ABI. L'APK `arm64-v8a` è quello da distribuire (circa 70 MB); l'APK `x86_64` si installa su un emulatore; l'APK `armeabi-v7a` viene scartato perché il core non è compilato per ARM a 32 bit. Senza `android/key.properties` l'APK di release è firmato con la chiave di debug.
+- `scripts/build_android.sh debug` e `profile` compilano il core per ARM a 32 bit (`armeabi-v7a`), ARM64 e x86_64.
+- `scripts/build_android.sh release` produce tre APK separati. Usare ARM64 sui telefoni con sistema operativo a 64 bit, ARMv7 sui firmware a 32 bit e x86_64 sugli emulatori. La build singola si avvia con `scripts/build_android.sh release armeabi-v7a`. La pipeline verifica le librerie ELF e include tutte e tre le varianti nei checksum. Senza `android/key.properties` la firma usa la chiave debug.
+- Compatibilità legacy: vedere [la procedura di verifica Redmi 7](android_legacy.md). Il supporto ARM32 è una nuova variante da verificare su hardware reale prima della distribuzione.
 - Le librerie native rimaste da una build precedente vengono rimosse prima di ogni build, così un APK di release non trasporta ABI pensate solo per l'emulatore.
 - Requisiti: Android SDK, NDK 28.2.13676358 e un JDK 17 completo (`javac` è necessario; il solo JRE fa fallire la build Gradle).
 - Android non espone la directory `HOME`, quindi l'app salva la configurazione nella directory di supporto dell'app e passa un `data_dir` esplicito al core. Entrambi i percorsi restano nella sandbox dell'app.

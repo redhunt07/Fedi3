@@ -21,8 +21,10 @@ import '../../services/live_replay_service.dart';
 import '../../services/relay_capabilities.dart';
 import '../../services/screen_share_service.dart';
 import '../../state/app_state.dart';
+import '../widgets/live/live_ended_panel.dart';
 import '../widgets/live/live_overlay.dart';
 import '../widgets/live/media_stats.dart';
+import 'profile_screen.dart';
 
 /// Asks for the title and the audience, then opens the broadcast.
 Future<void> showGoLiveSheet(BuildContext context, AppState appState) async {
@@ -159,6 +161,9 @@ class _LiveScreenState extends State<LiveScreen> with BusyScreen {
   Timer? _pollTimer;
   bool _polling = false;
   int _cursor = 0;
+  int _unknownPolls = 0;
+  String _hostAvatar = '';
+  String _hostName = '';
   String? _appliedOffer;
   String _liveId = '';
   int _viewers = 0;
@@ -195,6 +200,18 @@ class _LiveScreenState extends State<LiveScreen> with BusyScreen {
     final cfg = widget.appState.config;
     if (cfg != null) _api = CoreApi(config: cfg);
     unawaited(_begin());
+    unawaited(_loadHost());
+  }
+
+  Future<void> _loadHost() async {
+    final host = widget.hostActor;
+    if (host == null) return;
+    final profile = await ActorRepository.instance.getActor(host);
+    if (!mounted || profile == null) return;
+    setState(() {
+      _hostAvatar = profile.iconUrl;
+      _hostName = profile.displayName;
+    });
   }
 
   Future<void> _begin() async {
@@ -459,8 +476,15 @@ class _LiveScreenState extends State<LiveScreen> with BusyScreen {
       for (final e in state.events) {
         _onEvent(e);
       }
-      final ended =
-          !widget.broadcasting && state.role == 'viewer' ? state.ended : null;
+      // A core that restarted no longer knows this live.
+      _unknownPolls = state.role.isEmpty ? _unknownPolls + 1 : 0;
+      final ended = widget.broadcasting
+          ? null
+          : state.role == 'viewer'
+              ? state.ended
+              : _unknownPolls >= 5
+                  ? 'host_lost'
+                  : null;
       final layout = state.layout;
       setState(() {
         // The broadcaster's own bubble follows its fingers, not the echo.
@@ -470,7 +494,7 @@ class _LiveScreenState extends State<LiveScreen> with BusyScreen {
         if (widget.broadcasting) _connected = _connected || state.connected;
         _ended = ended;
       });
-      if (ended != null) _pollTimer?.cancel();
+      if (ended != null) _stopWatching();
     } catch (_) {
       // The next poll retries transient failures.
     } finally {
@@ -724,18 +748,57 @@ class _LiveScreenState extends State<LiveScreen> with BusyScreen {
     super.dispose();
   }
 
-  String? _endedMessage(BuildContext context) => switch (_ended) {
-        null => null,
-        'full' => context.l10n.liveFull,
-        'forbidden' => context.l10n.liveForbidden,
-        'host_lost' => context.l10n.liveHostLost,
-        _ => context.l10n.liveEnded,
-      };
+  /// Why a viewer sees no live any more; null while it goes on.
+  Widget? _viewerEndPanel(BuildContext context) {
+    final ended = _ended;
+    final error = _error;
+    if (widget.broadcasting || (ended == null && error == null)) return null;
+    final l10n = context.l10n;
+    final host = widget.hostActor!;
+    final (title, message) = switch (ended) {
+      null => (l10n.liveUnavailable, error!),
+      'full' => (l10n.liveUnavailable, l10n.liveFull),
+      'forbidden' => (l10n.liveUnavailable, l10n.liveForbidden),
+      'host_lost' => (l10n.liveEndedViewer, l10n.liveHostLost),
+      _ => (
+          l10n.liveEndedViewer,
+          l10n.liveEndedBy(_hostName.isEmpty ? _name(host) : _hostName)
+        ),
+    };
+    return LiveEndedPanel(
+      title: title,
+      message: message,
+      avatarUrl: _hostAvatar,
+      onClose: _leave,
+      onOpenProfile: () => Navigator.of(context).pushReplacement(
+        MaterialPageRoute<void>(
+          builder: (_) =>
+              ProfileScreen(appState: widget.appState, actorUrl: host),
+        ),
+      ),
+    );
+  }
+
+  /// The picture and the sound stop with the live, not when the viewer leaves.
+  void _stopWatching() {
+    _pollTimer?.cancel();
+    final pc = _pc;
+    _pc = null;
+    if (_rendererReady) {
+      _renderer.srcObject = null;
+      _pipRenderer.srcObject = null;
+    }
+    if (pc != null) unawaited(pc.close().catchError((_) {}));
+    FocusManager.instance.primaryFocus?.unfocus();
+  }
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final endedMessage = _endedMessage(context);
+    final viewerEnd = _viewerEndPanel(context);
+    if (viewerEnd != null) {
+      return Scaffold(backgroundColor: Colors.black, body: viewerEnd);
+    }
     final viewers = [
       for (final actor in _viewerList)
         LiveViewer(actor: actor, name: _name(actor)),
@@ -770,7 +833,7 @@ class _LiveScreenState extends State<LiveScreen> with BusyScreen {
                     : null,
                 onMoveEnd: widget.broadcasting ? _saveLayout : null,
               ),
-            if (!_connected && _error == null && endedMessage == null)
+            if (!_connected && _error == null && _ended == null)
               Center(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -844,15 +907,14 @@ class _LiveScreenState extends State<LiveScreen> with BusyScreen {
                   const Spacer(),
                   if (_endPanel)
                     _replayPanel(context)
-                  else if (endedMessage != null || _error != null)
-                    _notice(endedMessage ?? _error!),
+                  else if (_error != null)
+                    _notice(_error!),
                   if (!_endPanel)
                     Padding(
                       padding: const EdgeInsets.fromLTRB(12, 0, 110, 8),
                       child: LiveChatOverlay(controller: _chat),
                     ),
-                  if (endedMessage == null && _error == null)
-                    _composer(context),
+                  if (_ended == null && _error == null) _composer(context),
                 ],
               ),
             ),
