@@ -7,35 +7,24 @@ import 'dart:convert';
 
 import 'package:fedi3/core/core_api.dart';
 import 'package:fedi3/core/core_http.dart';
+import 'package:fedi3/ui/widgets/media_caption_field.dart';
 import 'package:fedi3/ui/widgets/reply_composer.dart';
 import 'package:file_selector_platform_interface/file_selector_platform_interface.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../support/fake_file_picker.dart';
 import '../support/fake_http.dart';
 import '../support/pump_app.dart';
 import '../support/test_config.dart';
-
-class _FilePicker extends FileSelectorPlatform {
-  _FilePicker(this.files);
-  final List<XFile> files;
-
-  @override
-  Future<List<XFile>> openFiles({
-    List<XTypeGroup>? acceptedTypeGroups,
-    String? initialDirectory,
-    String? confirmButtonText,
-  }) async =>
-      files;
-}
 
 void main() {
   testWidgets('reply uploads media and preserves its parent and draft on retry',
       (tester) async {
     await setUpPumpEnv(tester);
     final originalPicker = FileSelectorPlatform.instance;
-    FileSelectorPlatform.instance = _FilePicker([
+    FileSelectorPlatform.instance = FakeFilePicker([
       XFile.fromData(Uint8List.fromList([137, 80, 78, 71]), path: '/reply.png'),
     ]);
     addTearDown(() => FileSelectorPlatform.instance = originalPicker);
@@ -65,6 +54,7 @@ void main() {
     expect(sent, 0);
     expect(find.text('reply.png'), findsOneWidget);
     expect(find.text('An image & a reply'), findsOneWidget);
+    await tester.enterText(find.byType(MediaCaptionField), 'My garden');
     client.json('POST', '/users/alice/outbox', {});
     await tester.tap(find.text('Send'));
     await tester.pumpAndSettle();
@@ -77,7 +67,9 @@ void main() {
     final payload = jsonDecode(client.lastBody) as Map<String, dynamic>;
     final note = payload['object'] as Map;
     expect(note['inReplyTo'], 'https://other.test/notes/parent');
-    expect(note['attachment'], ['uploaded-image']);
+    expect(note['attachment'], [
+      {'fedi3MediaId': 'uploaded-image', 'name': 'My garden'}
+    ]);
     expect(note['content'], contains('&amp;'));
     expect(payload['to'], contains('https://other.test/users/bob'));
   });
@@ -90,7 +82,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     final originalPicker = FileSelectorPlatform.instance;
-    FileSelectorPlatform.instance = _FilePicker([
+    FileSelectorPlatform.instance = FakeFilePicker([
       XFile.fromData(Uint8List.fromList([1, 2, 3]), path: '/clip.mp4'),
     ]);
     addTearDown(() => FileSelectorPlatform.instance = originalPicker);
@@ -133,7 +125,7 @@ void main() {
       (tester) async {
     await setUpPumpEnv(tester);
     final originalPicker = FileSelectorPlatform.instance;
-    FileSelectorPlatform.instance = _FilePicker([
+    FileSelectorPlatform.instance = FakeFilePicker([
       XFile.fromData(Uint8List.fromList([1]), path: '/voice.m4a'),
     ]);
     addTearDown(() => FileSelectorPlatform.instance = originalPicker);

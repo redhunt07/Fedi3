@@ -9101,107 +9101,93 @@ fn activity_add_cc(activity: &mut serde_json::Value, target: &str) {
     }
 }
 
+/// Longest caption published with a media file, in characters. It is what
+/// Mastodon accepts for its own media descriptions.
+const MEDIA_CAPTION_MAX_CHARS: usize = 1500;
+
+/// Expands the media ids of a note to ActivityStreams attachments, in order.
+///
+/// `attachment` items may be a media id (`"<id>"`), a media id with a caption
+/// (`{"fedi3MediaId": "<id>", "name": "<caption>"}`), a URL or a complete
+/// attachment. `fedi3Media: ["<id>", ...]` is accepted too. The caption is
+/// published as `name`, which the other platforms read as the description.
 fn expand_media_attachments(
     state: &ApState,
     obj_map: &mut serde_json::Map<String, serde_json::Value>,
 ) {
-    // Support either `fedi3Media: ["<id>", ...]` or `attachment: ["<id>", ...]` (strings).
-    let mut ids: Vec<String> = Vec::new();
-
-    if let Some(v) = obj_map.remove("fedi3Media") {
-        if let serde_json::Value::Array(arr) = v {
-            for it in arr {
-                if let Some(s) = it.as_str() {
+    let mut out: Vec<serde_json::Value> = Vec::new();
+    if let Some(serde_json::Value::Array(arr)) = obj_map.get("attachment") {
+        for it in arr {
+            match it {
+                serde_json::Value::String(s) => {
                     let s = s.trim();
-                    if !s.is_empty() {
-                        ids.push(s.to_string());
+                    if s.starts_with("http://") || s.starts_with("https://") {
+                        // Keep explicit URLs as-is (string form).
+                        out.push(serde_json::Value::String(s.to_string()));
+                    } else {
+                        out.extend(media_attachment(state, s, None));
                     }
                 }
+                serde_json::Value::Object(map) => match map.get("fedi3MediaId") {
+                    Some(id) => out.extend(media_attachment(
+                        state,
+                        id.as_str().unwrap_or(""),
+                        map.get("name").and_then(|v| v.as_str()),
+                    )),
+                    None => out.push(it.clone()),
+                },
+                _ => {}
             }
         }
     }
-
-    // If attachment is string-array, treat strings that are not URLs as media ids.
-    let mut existing_objects: Vec<serde_json::Value> = Vec::new();
-    if let Some(v) = obj_map.get("attachment") {
-        match v {
-            serde_json::Value::Array(arr) => {
-                for it in arr {
-                    match it {
-                        serde_json::Value::String(s) => {
-                            let s = s.trim();
-                            if s.starts_with("http://") || s.starts_with("https://") {
-                                // Keep explicit URLs as-is (string form).
-                                existing_objects.push(serde_json::Value::String(s.to_string()));
-                            } else if !s.is_empty() {
-                                ids.push(s.to_string());
-                            }
-                        }
-                        serde_json::Value::Object(_) => existing_objects.push(it.clone()),
-                        _ => {}
-                    }
-                }
-            }
-            _ => {}
+    if let Some(serde_json::Value::Array(arr)) = obj_map.remove("fedi3Media") {
+        for id in arr.iter().filter_map(|v| v.as_str()) {
+            out.extend(media_attachment(state, id, None));
         }
-    }
-
-    if ids.is_empty() {
-        if !existing_objects.is_empty() {
-            obj_map.insert(
-                "attachment".to_string(),
-                serde_json::Value::Array(existing_objects),
-            );
-        }
-        return;
-    }
-
-    let mut out = existing_objects;
-    for id in ids {
-        let Ok(Some(item)) = state.social.get_media(&id) else {
-            continue;
-        };
-        let ty = if item.media_type.to_ascii_lowercase().starts_with("image/") {
-            "Image"
-        } else if item.media_type.to_ascii_lowercase().starts_with("video/") {
-            "Video"
-        } else if item.media_type.to_ascii_lowercase().starts_with("audio/") {
-            "Audio"
-        } else {
-            "Document"
-        };
-
-        let mut doc = serde_json::Map::new();
-        doc.insert(
-            "type".to_string(),
-            serde_json::Value::String(ty.to_string()),
-        );
-        doc.insert(
-            "mediaType".to_string(),
-            serde_json::Value::String(item.media_type.clone()),
-        );
-        doc.insert(
-            "url".to_string(),
-            serde_json::Value::String(item.url.clone()),
-        );
-        if let Some(bh) = item.blurhash.as_deref().filter(|s| !s.trim().is_empty()) {
-            doc.insert(
-                "blurhash".to_string(),
-                serde_json::Value::String(bh.to_string()),
-            );
-        }
-        if let Some(w) = item.width.and_then(|v| (v > 0).then_some(v as u64)) {
-            doc.insert("width".to_string(), serde_json::Value::Number(w.into()));
-        }
-        if let Some(h) = item.height.and_then(|v| (v > 0).then_some(v as u64)) {
-            doc.insert("height".to_string(), serde_json::Value::Number(h.into()));
-        }
-        out.push(serde_json::Value::Object(doc));
     }
 
     if !out.is_empty() {
         obj_map.insert("attachment".to_string(), serde_json::Value::Array(out));
     }
+}
+
+/// ActivityStreams attachment of an uploaded media, `None` when unknown.
+fn media_attachment(state: &ApState, id: &str, caption: Option<&str>) -> Option<serde_json::Value> {
+    let id = id.trim();
+    if id.is_empty() {
+        return None;
+    }
+    let item = state.social.get_media(id).ok().flatten()?;
+    let media_type = item.media_type.to_ascii_lowercase();
+    let ty = if media_type.starts_with("image/") {
+        "Image"
+    } else if media_type.starts_with("video/") {
+        "Video"
+    } else if media_type.starts_with("audio/") {
+        "Audio"
+    } else {
+        "Document"
+    };
+
+    let mut doc = serde_json::Map::new();
+    doc.insert("type".to_string(), ty.into());
+    doc.insert("mediaType".to_string(), item.media_type.into());
+    doc.insert("url".to_string(), item.url.into());
+    let caption = caption.map(str::trim).unwrap_or("");
+    if !caption.is_empty() {
+        let caption: String = caption.chars().take(MEDIA_CAPTION_MAX_CHARS).collect();
+        doc.insert("name".to_string(), caption.into());
+    }
+    if let Some(bh) = item.blurhash.filter(|s| !s.trim().is_empty()) {
+        doc.insert("blurhash".to_string(), bh.into());
+    }
+    if let Some(w) = item.width.filter(|v| *v > 0) {
+        doc.insert("width".to_string(), w.into());
+    }
+    if let Some(h) = item.height.filter(|v| *v > 0) {
+        doc.insert("height".to_string(), h.into());
+    }
+    Some(serde_json::Value::Object(doc))
 }
 
 fn normalize_note_for_compat(
