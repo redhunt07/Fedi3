@@ -12,18 +12,21 @@ import 'package:path_provider/path_provider.dart';
 
 import '../model/ui_prefs.dart';
 import 'mpv_video_converter.dart';
+import 'windows_video_converter.dart';
 
 /// Converts videos to H.264 and AAC in MP4, the format every platform plays,
-/// with the hardware codecs of the phone (`VideoCompressor.kt`) or, on Linux, with
-/// [MpvVideoConverter].
+/// with the hardware codecs of the phone (`VideoCompressor.kt`) on the computer
+/// with [MpvVideoConverter] or [WindowsVideoConverter].
 class VideoCompressor {
   VideoCompressor._();
 
   static const MethodChannel channel = MethodChannel('org.fedi3.client/video');
 
-  static bool get supported =>
-      defaultTargetPlatform == TargetPlatform.android ||
-      defaultTargetPlatform == TargetPlatform.linux;
+  static bool get supported => const {
+        TargetPlatform.android,
+        TargetPlatform.linux,
+        TargetPlatform.windows,
+      }.contains(defaultTargetPlatform);
 
   /// Percentage of the conversion in progress, null when there is none.
   static final ValueNotifier<int?> progress = ValueNotifier(null);
@@ -55,28 +58,32 @@ class VideoCompressor {
     });
     try {
       dir = await (await getTemporaryDirectory()).createTemp('fedi3-video');
-      final input = File('${dir.path}/input');
-      final output = File('${dir.path}/output.mp4');
+      // Windows only accepts its own separator here.
+      final input = File('${dir.path}${Platform.pathSeparator}input');
+      final output = File('${dir.path}${Platform.pathSeparator}output.mp4');
       await input.writeAsBytes(bytes);
       final high = quality == MediaQuality.high;
       final shortSide = high ? 1080 : 720;
       final bitrate = high ? 5000000 : 2500000;
-      final converted = defaultTargetPlatform == TargetPlatform.linux
-          ? await MpvVideoConverter.convert(
-              input: input.path,
-              output: output.path,
-              shortSide: shortSide,
-              bitrate: bitrate,
-              maxBytes: maxBytes,
-              onProgress: (percent) => progress.value = percent,
-            )
-          : await channel.invokeMethod<bool>('compress', {
-              'input': input.path,
-              'output': output.path,
-              'shortSide': shortSide,
-              'bitrate': bitrate,
-              'maxBytes': maxBytes,
-            });
+      final converted = switch (defaultTargetPlatform) {
+        TargetPlatform.android => await channel.invokeMethod<bool>('compress', {
+            'input': input.path,
+            'output': output.path,
+            'shortSide': shortSide,
+            'bitrate': bitrate,
+            'maxBytes': maxBytes,
+          }),
+        final platform => await (platform == TargetPlatform.windows
+              ? WindowsVideoConverter.convert
+              : MpvVideoConverter.convert)(
+            input: input.path,
+            output: output.path,
+            shortSide: shortSide,
+            bitrate: bitrate,
+            maxBytes: maxBytes,
+            onProgress: (percent) => progress.value = percent,
+          ),
+      };
       return converted == true ? await output.readAsBytes() : null;
     } on PlatformException catch (e) {
       debugPrint('video not converted: ${e.code} ${e.message ?? ''}');

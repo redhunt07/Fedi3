@@ -123,6 +123,17 @@ void main() {
         isFalse);
   });
 
+  test('Windows sends the original when it cannot convert', () async {
+    // The function is only in the executable of the app.
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    await upload(7, 'a.mov');
+    expect(client.lastHeader('X-Filename'), 'a.mov');
+    expect(client.lastBody.length, 7);
+    expect(VideoCompressor.progress.value, isNull);
+    expect(calls, isEmpty);
+    expect(temp.listSync(), isEmpty);
+  });
+
   test('a file that stays too large is not sent', () async {
     phone = (_) => throw PlatformException(code: 'too_long');
     for (final name in ['a.mp4', 'a.zip']) {

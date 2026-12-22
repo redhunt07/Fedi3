@@ -158,6 +158,40 @@ jobs:
         working-directory: app
         run: flutter test --reporter expanded
 
+  windows-video:
+    name: Windows video conversion
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Add the media features that desktop Windows has
+        run: Install-WindowsFeature Server-Media-Foundation
+
+      - name: Build
+        shell: cmd
+        working-directory: app/windows/test
+        run: |
+          for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvars64.bat"
+          cl /nologo /std:c++20 /EHsc /W4 /WX /permissive- /DUNICODE /D_UNICODE /DNOMINMAX video_converter_test.cpp ..\runner\video_converter.cpp /Fe:converter.exe WindowsApp.lib
+
+      - name: Convert
+        run: |
+          function Convert($name, $out) {
+            $result = & app/windows/test/converter.exe (Resolve-Path $name).Path "$env:RUNNER_TEMP\$out" 720 20971520
+            Write-Host "$name $result"
+            [int]($result -split ' ')[0]
+          }
+          $video = 'app/test/fixtures/rotated_60fps.mov'
+          if ((Convert $video 'out.mp4') -ne 1) { throw 'not converted' }
+          if ((Get-Item "$env:RUNNER_TEMP\out.mp4").Length -lt 10000) { throw 'empty video' }
+          # Already in the right format.
+          if ((Convert "$env:RUNNER_TEMP\out.mp4" 'again.mp4') -ne 0) { throw 'converted twice' }
+          if ((Convert 'README.md' 'text.mp4') -ge 0) { throw 'a text is not a video' }
+          exit 0
+
   platform-config:
     name: Platform configuration
     runs-on: ubuntu-latest
