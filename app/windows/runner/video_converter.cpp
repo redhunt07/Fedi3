@@ -9,7 +9,6 @@
 
 #include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.Foundation.h>
-#include <winrt/Windows.Media.Editing.h>
 #include <winrt/Windows.Media.MediaProperties.h>
 #include <winrt/Windows.Media.Transcoding.h>
 #include <winrt/Windows.Storage.FileProperties.h>
@@ -49,13 +48,11 @@ int32_t Convert(const std::filesystem::path& input,
   // Smaller pictures need fewer bits.
   const double scale = std::min(1.0, source_side / short_side);
   const double wanted = std::max(kMinBitrate, bitrate * scale * scale);
-  const bool compatible =
-      video.Subtype() == MediaEncodingSubtypes::H264() &&
-      (!audio || audio.Subtype() == MediaEncodingSubtypes::Aac()) &&
-      source.Container().Subtype() == MediaEncodingSubtypes::Mpeg4();
-  try { const auto clip = winrt::Windows::Media::Editing::MediaClip::CreateFromFileAsync(file).get(); wprintf(L"TRIAL clip %f\n", std::chrono::duration<double>(clip.OriginalDuration()).count()); } catch (const winrt::hresult_error& e) { wprintf(L"TRIAL clip error %x\n", static_cast<unsigned>(e.code())); }
-  wprintf(L"TRIAL seconds %f size %f wanted %f compatible %d\n", seconds, size, wanted, compatible);
-  wprintf(L"TRIAL %s | %s | %s | %ux%u fps %u/%u\n", source.Container().Subtype().c_str(), video.Subtype().c_str(), audio ? audio.Subtype().c_str() : L"-", video.Width(), video.Height(), video.FrameRate().Numerator(), video.FrameRate().Denominator());
+  // The names that Windows reports; the constants of MediaEncodingSubtypes do not match
+  // them. The container of a MOV has no name.
+  const bool compatible = video.Subtype() == L"H264" &&
+                          (!audio || audio.Subtype() == L"AAC") &&
+                          source.Container().Subtype() == L"MPEG4";
   if (compatible && source_side <= short_side &&
       size * 8 / seconds <= wanted * 1.25 + kAudioBitrate &&
       size <= static_cast<double>(max_bytes)) {

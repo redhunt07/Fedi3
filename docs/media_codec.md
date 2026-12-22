@@ -53,10 +53,11 @@ would introduce generation loss. The pipeline sniffs the container and codec
 and video data unchanged. Efficient codecs are recognised as such; PCM/WAV payloads are kept as
 uploaded and can be converted by the capture settings.
 
-On Android and Linux the app converts videos before it encrypts or uploads them. Android uses
+The app converts videos before it encrypts or uploads them. Android uses
 Media3 Transformer with the hardware codecs of the phone (`VideoCompressor.kt`); Linux
 uses the encoding mode of libmpv, already needed for playback, with the x264 or OpenH264
-encoder of the system (`mpv_video_converter.dart`):
+encoder of the system (`mpv_video_converter.dart`); Windows uses its own codecs
+(`video_converter.cpp`, Windows.Media.Transcoding):
 
 - H.264 and AAC in MP4, the only format that every platform reached by a post plays;
 - 720p at 2.5 Mbps, or 1080p at 5 Mbps with **Settings > Appearance & language > Quality of the
@@ -68,7 +69,8 @@ encoder of the system (`mpv_video_converter.dart`):
   opened again before it is sent, because libmpv leaves out a track when its encoder is
   missing.
 
-Windows clients do not convert videos yet. The parts of a recorded live stay VP8.
+Windows converts HEVC and VP8/VP9 videos only when the matching extension of the Microsoft
+Store is installed; otherwise the original is sent. The parts of a recorded live stay VP8.
 
 Capture settings use efficient codecs explicitly:
 

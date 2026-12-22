@@ -57,10 +57,11 @@ audio e video.
 I codec efficienti vengono riconosciuti come tali; i payload PCM/WAV restano
 come caricati e possono essere convertiti dalle impostazioni di cattura.
 
-Su Android e Linux l'app converte i video prima di cifrarli o caricarli. Android usa Media3
+L'app converte i video prima di cifrarli o caricarli. Android usa Media3
 Transformer con i codec hardware del telefono (`VideoCompressor.kt`); Linux usa la modalità
 di codifica di libmpv, già necessaria per la riproduzione, con l'encoder x264 o OpenH264
-del sistema (`mpv_video_converter.dart`):
+del sistema (`mpv_video_converter.dart`); Windows usa i propri codec
+(`video_converter.cpp`, Windows.Media.Transcoding):
 
 - H.264 e AAC in MP4, l'unico formato riprodotto da tutte le piattaforme a cui
   arriva un post;
@@ -72,7 +73,8 @@ del sistema (`mpv_video_converter.dart`):
   dispositivo non riesce a convertire, entro il limite. Su Linux il file convertito viene
   riaperto prima dell'invio, perché libmpv omette una traccia quando manca il suo encoder.
 
-I client Windows non convertono ancora i video. Le parti di una diretta registrata
+Windows converte i video HEVC e VP8/VP9 solo quando è installata l'estensione
+corrispondente del Microsoft Store; altrimenti parte l'originale. Le parti di una diretta registrata
 restano VP8.
 
 Le impostazioni di cattura usano codec efficienti in modo esplicito:
