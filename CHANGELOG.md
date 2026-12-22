@@ -5,6 +5,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+- Posts show a two-part badge in the top right corner with the platform of the author's server (Fedi3, Mastodon, Misskey, Sharkey, Pleroma, Pixelfed and others, each with its own color) and the name of the instance. The platform is read once per server from its public NodeInfo and kept on the device for 7 days.
+
 ## [0.12.10] - 2026-12-22
 
 - Notifications: a like, reaction or boost shows the text of your post instead of its address, reactions show the emoji used, and a tap opens the post (tap the avatar for the profile). When the post has been deleted the notification says so.

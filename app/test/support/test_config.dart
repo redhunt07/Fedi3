@@ -5,6 +5,7 @@
 
 import 'dart:io';
 
+import 'package:fedi3/services/instance_repository.dart';
 import 'package:fedi3/model/core_config.dart';
 import 'package:fedi3/model/ui_prefs.dart';
 import 'package:fedi3/state/app_state.dart';
@@ -74,6 +75,7 @@ void useTempStores(Directory dir) {
   ConfigStore.useDirectoryForTesting(dir);
   PrefsStore.useDirectoryForTesting(dir);
   RelayDirectoryStore.useDirectoryForTesting(dir);
+  InstanceRepository.useDirectoryForTesting(dir);
 }
 
 /// Clears the test overrides.
@@ -81,4 +83,5 @@ void resetStoreOverrides() {
   ConfigStore.useDirectoryForTesting(null);
   PrefsStore.useDirectoryForTesting(null);
   RelayDirectoryStore.useDirectoryForTesting(null);
+  InstanceRepository.useDirectoryForTesting(null);
 }

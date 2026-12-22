@@ -117,6 +117,7 @@ La configurazione viene salvata in modo atomico nella directory dati dell'app, c
 - La Home è un unico feed con tutti i post che ti arrivano.
 - Il pulsante filtri sceglie la fonte: tutto, gli account che segui, Scopri (post pubblici da Fedi3 e dal fediverso), solo la rete Fedi3 o solo i server federati. Lo stesso menu tiene solo media, risposte, boost o menzioni.
 - I filtri attivi compaiono sopra i post; tocca la **x** per toglierli. Al riavvio dell'app il feed riparte da tutto.
+- Il badge in alto a destra in un post mostra la piattaforma del server dell'autore, ognuna con il suo colore, e il nome dell'istanza. Tienilo premuto, o passaci sopra con il mouse, per la versione e l'indirizzo. L'app chiede una volta a ogni server il suo NodeInfo pubblico e conserva la risposta sul dispositivo per 7 giorni; un server che non risponde non ha badge.
 - Le azioni (like, boost, risposta, elimina) sono disponibili dal menu della nota.
 - La fonte Federata raccoglie i post pubblici degli account seguiti, comprese le richieste di follow in attesa; la fonte Seguiti li mostra solo dopo l'accettazione.
 - Le pagine profilo tengono i post dell'account e uniscono i post pubblici già nella cache del core locale, ignorando le attività di un'altra identità.
