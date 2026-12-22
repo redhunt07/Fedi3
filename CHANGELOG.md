@@ -13,6 +13,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - Reels and stories: nothing darkens the photo or video any more; text and buttons have a thin shadow instead.
 - Fix the window staying black after closing a story or a live with a double click, or just as the story ended.
 - Fix the profile page reloading again and again: every post that arrived, whoever wrote it, reloaded it with a spinner. It now updates quietly, at most once a minute, and at once for your own changes.
+- Fix two linked devices sending each other the same posts without stopping: reading one of your posts counted as an edit, reached the other device and was read again there. It used data and battery for nothing.
 - Photos in the timeline show a colored box with a progress ring until they arrive, instead of an empty space when the server of the author is slow.
 - Reels last 24 hours like stories. Afterwards a reel stays only in the Media gallery of its author's profile; stories disappear.
 - Privacy: the GPS position and the other private metadata are now removed from every photo and video you send. Before, they stayed in photos that were not worth compressing again, in HEIC and AVIF photos and in videos. Files already published are not changed.
