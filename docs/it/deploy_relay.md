@@ -174,6 +174,13 @@ regola equivalente per WebSocket e poi abilitare l'annuncio. Lasciare il flag
 false finché l'inoltro non funziona. TCP/QUIC 4001 rimane disponibile per i
 client esistenti e per le installazioni senza WSS.
 
+## Chat post-quantum
+
+Aggiornare il relay prima dei client. `FEDI3_RELAY_PQ_GRACE_SECS` (predefinito 120) è il
+tempo dopo un riavvio in cui il relay scopre quali client ha un account. I client tengono
+aperta una richiesta fino a 55 secondi: un proxy davanti al relay deve consentire 60
+secondi senza dati. Vedere [post_quantum.md](post_quantum.md).
+
 ## Consegna persistente delle inbox
 
 Il relay conserva le richieste accettate in `inbox_spool`, inclusi i contenuti

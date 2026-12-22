@@ -112,7 +112,8 @@ loopback per impostazione predefinita.
 - L'ingresso federato richiede una firma HTTP valida legata all'actor dichiarato.
 - Il core locale è protetto da un token interno e ascolta su loopback per
   impostazione predefinita; i token del client vivono nel keyring del sistema.
-- La chat è cifrata end-to-end con AES-256-GCM e chiavi derivate da Kyber768
+- La chat è cifrata end-to-end con AES-256-GCM e chiavi ibride
+  post-quantum, X25519 + ML-KEM-768 ([dettagli](docs/it/post_quantum.md))
   (senza forward secrecy: limite documentato).
 - Le richieste federate in uscita applicano protezione SSRF, redirect limitati e
   limiti di dimensione del body.

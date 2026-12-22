@@ -113,7 +113,8 @@ loopback by default.
 - Federated ingress requires a valid HTTP signature bound to the declared actor.
 - The local core is protected by an internal token and binds to loopback by
   default; client tokens live in the OS keyring.
-- Chat is end-to-end encrypted with AES-256-GCM and Kyber768-derived keys
+- Chat is end-to-end encrypted with AES-256-GCM and hybrid post-quantum
+  keys, X25519 + ML-KEM-768 ([details](docs/post_quantum.md))
   (no forward secrecy: documented limitation).
 - Outbound federation fetches enforce SSRF protection, bounded redirects and
   body caps.

@@ -1,5 +1,13 @@
 //! Signed chat transport envelope shared by core and relay.
 use serde::{Deserialize, Serialize};
+
+/// Envelope `v: 1`: Kyber768 (round 3), kept for clients that predate the hybrid KEM.
+pub const KEM_LEGACY: &str = "kyber768";
+pub const KEM_LEGACY_CIPHERTEXT_LEN: usize = 1088;
+/// Envelope `v: 2`: X-Wing, which combines X25519 with ML-KEM-768 (FIPS 203).
+pub const KEM_HYBRID: &str = "x-wing-768";
+pub const KEM_HYBRID_CIPHERTEXT_LEN: usize = 1120;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ChatEnvelope {
     pub v: u32,
@@ -15,4 +23,15 @@ pub struct ChatEnvelope {
     pub nonce_b64: String,
     pub ciphertext_b64: String,
     pub signature_b64: Option<String>,
+}
+
+impl ChatEnvelope {
+    /// Decoded length of the KEM ciphertext, or `None` for an unknown format.
+    pub fn kem_ciphertext_len(&self) -> Option<usize> {
+        match (self.v, self.kem_alg.as_str()) {
+            (1, KEM_LEGACY) => Some(KEM_LEGACY_CIPHERTEXT_LEN),
+            (2, KEM_HYBRID) => Some(KEM_HYBRID_CIPHERTEXT_LEN),
+            _ => None,
+        }
+    }
 }

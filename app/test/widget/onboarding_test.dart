@@ -104,6 +104,7 @@ void main() {
     );
     client.json('GET', '/_fedi3/identity/export', {
       'private_key_pem': 'fixture-key',
+      'chat_identity_secret_b64': 'fixture-chat-secret',
     });
     CoreHttp.useTestClient(client);
     addTearDown(CoreHttp.reset);

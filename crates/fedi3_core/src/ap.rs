@@ -764,9 +764,33 @@ async fn route_request(state: &ApState, req: Request<Body>) -> Response<Body> {
                 .unwrap_or("")
                 .split('&')
                 .any(|q| q == "notifications=1");
-            match crate::account_sync::peer_page(state, offset, notifications) {
+            let key_id = parts
+                .uri
+                .query()
+                .unwrap_or("")
+                .split('&')
+                .find_map(|s| s.strip_prefix("pq="));
+            match crate::account_sync::peer_page(state, offset, notifications, key_id) {
                 Ok(page) => axum::Json(page).into_response(),
                 Err(_) => simple(StatusCode::SERVICE_UNAVAILABLE, "account state unavailable"),
+            }
+        }
+        ("GET", crate::chat_history::PATH) => {
+            let (parts, _body) = req.into_parts();
+            if let Err(resp) = verify_device_signature(state, &parts, &[]) {
+                return resp;
+            }
+            let after = parts
+                .uri
+                .query()
+                .unwrap_or("")
+                .split('&')
+                .find_map(|s| s.strip_prefix("after="))
+                .and_then(|s| s.parse::<i64>().ok())
+                .unwrap_or(0);
+            match crate::chat_history::page(state, after) {
+                Ok(page) => axum::Json(page).into_response(),
+                Err(_) => simple(StatusCode::SERVICE_UNAVAILABLE, "chat history unavailable"),
             }
         }
         ("GET", "/.fedi3/device/outbox") => device_outbox(state, req).await,
@@ -9790,7 +9814,7 @@ fn object_owned_by(actor: &str, object_id: &str, attributed_to: Option<&str>) ->
     object_origin_matches(actor, object_id)
 }
 
-fn is_blocked_actor(state: &ApState, actor_url: &str) -> bool {
+pub(crate) fn is_blocked_actor(state: &ApState, actor_url: &str) -> bool {
     crate::moderation::is_blocked(state, actor_url)
 }
 

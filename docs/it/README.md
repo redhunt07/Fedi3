@@ -36,6 +36,7 @@ I rapporti storici in [`audit/`](audit/) possono conservare solo la lingua origi
 ## Architettura e protocollo
 
 - [Identità e sincronizzazione multi-dispositivo](multi_device_sync.md)
+- [Crittografia post-quantum e compressione](post_quantum.md)
 - [Modello di decentralizzazione](decentralization.md)
 - [Rete P2P](p2p_network.md)
 - [Resilienza della rete](network_resilience.md)

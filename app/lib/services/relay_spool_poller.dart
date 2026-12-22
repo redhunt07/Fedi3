@@ -80,6 +80,9 @@ class RelaySpoolPoller {
         'user': config.username,
         'after': '$_lastId',
         'limit': '50',
+        // Only looks for news. Without this the relay would take it for an older
+        // client that cannot read post-quantum messages.
+        'pq': 'keepalive',
       },
     );
   }

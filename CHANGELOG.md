@@ -5,6 +5,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+- Hybrid post-quantum encryption (X25519 + ML-KEM-768) for chat, the account state kept by the relay, chat history between devices and P2P requests; HTTPS connections of the core and the relay offer X25519MLKEM768 first. The previous formats stay in use with contacts and devices that are not updated. Update the relay first, then every device ([docs/post_quantum.md](docs/post_quantum.md)).
+- New identity recovery key that does not depend on RSA alone. Saved keys keep working until you create the new one in the Security settings.
+- Lossless compression before encryption for chat, account state and P2P requests, with padding that hides the length of messages; gzip for HTTP responses.
+- Linked devices receive messages at once: the relay holds the request until something arrives (`GET /_fedi3/chat/spool?wait=`), instead of being asked every 3 seconds. A new device also receives the full chat history from the others over P2P, with edits and deletions.
+- Blocked accounts, muted accounts and blocked servers are shared between linked devices.
+- Fix chat messages lost when the sender's key could not be fetched at that moment: they are kept and tried again for a week.
+- Fix two chat keys created at the first start: tasks that started together could each generate one, and a device linked in that moment could not read the chats.
+
 ## [0.12.10] - 2026-12-21
 
 - Block, mute and report from the menu of every post, profile, reel and direct chat. A block ends both follows and hides the account everywhere; a mute hides posts and alerts and can be undone at once; a report goes to the relay administrators and, for other servers, as an ActivityPub `Flag`. **Settings > Moderation** lists blocked accounts, muted accounts and blocked servers instead of two text boxes (`/_fedi3/blocks`, `/_fedi3/mutes`, `/_fedi3/report`).

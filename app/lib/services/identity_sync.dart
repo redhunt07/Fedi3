@@ -23,6 +23,12 @@ class PairingUploadException implements Exception {
   String toString() => 'Pairing upload rejected (HTTP $statusCode)';
 }
 
+class IdentityUploadException extends StateError {
+  IdentityUploadException(this.statusCode, String body)
+      : super('identity upload failed: $statusCode $body');
+  final int statusCode;
+}
+
 /// Sealed account identity transfer for multi-device login and QR pairing.
 ///
 /// The relay only stores the sealed envelope: the AES-256-GCM key is derived
@@ -32,7 +38,13 @@ class PairingUploadException implements Exception {
 class IdentitySync {
   IdentitySync._();
 
-  static const String envelopeVersion = '2';
+  /// Pairing packages: the secret travels only in the QR code.
+  static const int pairingVersion = 2;
+
+  /// Account packages whose recovery key also depends on the chat identity. Version
+  /// 2 derives it from the RSA key alone, which a quantum computer could compute from
+  /// the public profile and use to open the copy kept by the relay.
+  static const int recoveryVersion = 3;
   static const String algorithm = 'aes-256-gcm';
   static const String kdf = 'hkdf-sha256';
   static const String kdfInfo = 'fedi3-identity-v1';
@@ -83,9 +95,77 @@ class IdentitySync {
         .replaceAll('=', '');
   }
 
-  static Future<String> localRecoverySecret(CoreConfig config) async {
-    final identity = await CoreApi(config: config).exportIdentity();
-    return recoverySecret(identity['private_key_pem'] as String);
+  /// Recovery key of a version 3 package. The chat identity contains random data
+  /// that cannot be derived from anything public.
+  static Future<String> hybridRecoverySecret(
+      String privatePem, String chatSecretB64) async {
+    if (chatSecretB64.trim().isEmpty) throw StateError('Identity required');
+    final identity = await recoverySecret(privatePem);
+    return base64UrlEncode((await Sha256().hash(utf8.encode(
+                'fedi3-identity-recovery/v3:$identity:${chatSecretB64.trim()}')))
+            .bytes)
+        .replaceAll('=', '');
+  }
+
+  static Future<String> _secretFor(int version, Map<String, dynamic> exported) {
+    final pem = exported['private_key_pem']?.toString() ?? '';
+    if (version < recoveryVersion) return recoverySecret(pem);
+    return hybridRecoverySecret(
+        pem, exported['chat_identity_secret_b64']?.toString() ?? '');
+  }
+
+  static int _publishedVersion(Map<String, dynamic>? envelope) =>
+      switch (envelope?['v']) { final int v => v, _ => 0 };
+
+  static Future<Map<String, dynamic>?> _published(CoreConfig config) =>
+      fetchRelayIdentity(
+        relayBase: relayHttpBaseFromWs(config.relayWs),
+        user: config.username,
+        token: config.relayToken,
+      );
+
+  /// The key that opens the package the relay currently holds, and whether it can be
+  /// replaced with a post-quantum one. Never guesses: a wrong key looks right until
+  /// the day it is needed. Only a [newAccount] has nothing else to go by offline.
+  static Future<({String secret, bool upgradable})> localRecovery(
+    CoreConfig config, {
+    bool newAccount = false,
+  }) async {
+    final exported = await CoreApi(config: config).exportIdentity();
+    await ensurePublished(config);
+    var version = recoveryVersion;
+    try {
+      version = _publishedVersion(await _published(config));
+    } catch (_) {
+      if (!newAccount) rethrow;
+    }
+    if (version == 0) version = recoveryVersion;
+    return (
+      secret: await _secretFor(version, exported),
+      upgradable: version < recoveryVersion,
+    );
+  }
+
+  /// Replaces the package on the relay with one that only the returned key opens.
+  /// Recovery keys saved earlier stop working, so this needs the user's decision.
+  static Future<String> upgradeRecovery(CoreConfig config) async {
+    final exported = await CoreApi(config: config).exportIdentity();
+    await _publish(config, exported, recoveryVersion);
+    return _secretFor(recoveryVersion, exported);
+  }
+
+  static Future<void> _publish(
+      CoreConfig config, Map<String, dynamic> exported, int version) async {
+    await uploadRelayIdentity(
+      relayBase: relayHttpBaseFromWs(config.relayWs),
+      user: config.username,
+      token: config.relayToken,
+      envelope: await seal(
+        buildPackage(config, exported),
+        await _secretFor(version, exported),
+        version: version,
+      ),
+    );
   }
 
   static String _normalizeBase(String base) =>
@@ -105,7 +185,7 @@ class IdentitySync {
   }
 
   static bool looksSealed(Map<String, dynamic> envelope) =>
-      (envelope['v']?.toString() == envelopeVersion || envelope['v'] == 1) &&
+      const {1, 2, 3}.contains(envelope['v']) &&
       envelope['alg']?.toString() == algorithm &&
       envelope['kdf']?.toString() == kdf &&
       envelope['ciphertext_b64'] is String &&
@@ -116,8 +196,9 @@ class IdentitySync {
   /// Seals [package] (identity keys and account config) with [secret].
   static Future<Map<String, dynamic>> seal(
     Map<String, dynamic> package,
-    String secret,
-  ) async {
+    String secret, {
+    int version = pairingVersion,
+  }) async {
     if (secret.trim().isEmpty) {
       throw ArgumentError('identity secret is empty');
     }
@@ -131,7 +212,7 @@ class IdentitySync {
       nonce: nonce,
     );
     return {
-      'v': 2,
+      'v': version,
       'alg': algorithm,
       'kdf': kdf,
       'salt_b64': _b64(salt),
@@ -423,8 +504,7 @@ class IdentitySync {
         )
         .timeout(CoreHttp.totalTimeout);
     if (resp.statusCode != 204) {
-      throw StateError(
-          'identity upload failed: ${resp.statusCode} ${resp.body.trim()}');
+      throw IdentityUploadException(resp.statusCode, resp.body.trim());
     }
   }
 
@@ -492,25 +572,18 @@ class IdentitySync {
   /// Runs after a successful core start; never throws.
   static Future<void> ensurePublished(CoreConfig config) async {
     try {
-      final relayBase = relayHttpBaseFromWs(config.relayWs);
-      if (relayBase.isEmpty) return;
-      final existing = await fetchRelayIdentity(
-        relayBase: relayBase,
-        user: config.username,
-        token: config.relayToken,
-      );
-      if (existing?['v'] == 2) return;
+      if (relayHttpBaseFromWs(config.relayWs).isEmpty) return;
+      if (_publishedVersion(await _published(config)) >= 2) return;
       final exported = await CoreApi(config: config).exportIdentity();
       final privateKey = exported['private_key_pem']?.toString().trim() ?? '';
       if (privateKey.isEmpty) return;
-      final package = buildPackage(config, exported);
-      final envelope = await seal(package, await recoverySecret(privateKey));
-      await uploadRelayIdentity(
-        relayBase: relayBase,
-        user: config.username,
-        token: config.relayToken,
-        envelope: envelope,
-      );
+      try {
+        await _publish(config, exported, recoveryVersion);
+      } on IdentityUploadException catch (e) {
+        // A relay that has not been updated yet only accepts the older package.
+        if (e.statusCode != 400) rethrow;
+        await _publish(config, exported, 2);
+      }
     } catch (_) {
       // Identity publishing is best-effort and must never block the UI.
     }

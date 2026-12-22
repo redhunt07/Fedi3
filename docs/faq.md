@@ -47,7 +47,8 @@ if you want to be able to migrate the account.
 
 ## Is the chat encrypted?
 
-Yes. Chat v1 uses AES-256-GCM with per-message keys derived through HKDF-SHA256
+Yes, with hybrid post-quantum encryption (X25519 + ML-KEM-768, see
+[post_quantum.md](post_quantum.md)). With contacts or devices that are not updated, chat v1 uses AES-256-GCM with per-message keys derived through HKDF-SHA256
 from Kyber768 shared secrets, and RSA-SHA256 signatures. Existing chat keys and
 ciphertext formats are preserved. There is no full ratcheting/forward-secrecy
 guarantee. RSA-OAEP is used for compatibility HTTP envelopes and offline spool,

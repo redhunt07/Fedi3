@@ -76,31 +76,7 @@ class _SecuritySettingsScreenState extends State<SecuritySettingsScreen> {
             label: Text(Localizations.localeOf(context).languageCode == 'it'
                 ? 'Mostra chiave di recupero identità'
                 : 'Show identity recovery key'),
-            onPressed: () async {
-              final cfg = widget.appState.config;
-              if (cfg == null) return;
-              try {
-                final key = await IdentitySync.localRecoverySecret(cfg);
-                if (!context.mounted) return;
-                await showDialog<void>(
-                    context: context,
-                    builder: (ctx) => AlertDialog(
-                          title: const Text('Identity recovery key'),
-                          content: SelectableText(key),
-                          actions: [
-                            TextButton(
-                                onPressed: () => Navigator.pop(ctx),
-                                child: const Text('OK'))
-                          ],
-                        ));
-              } catch (_) {
-                if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-                      content:
-                          Text('Avvia il core per accedere alla chiave.')));
-                }
-              }
-            },
+            onPressed: _showRecoveryKey,
           ),
           _section(context, context.l10n.securityInternalToken),
           GlassPanel(
@@ -157,6 +133,72 @@ class _SecuritySettingsScreenState extends State<SecuritySettingsScreen> {
         ],
       ),
     );
+  }
+
+  String _text(String it, String en) =>
+      Localizations.localeOf(context).languageCode == 'it' ? it : en;
+
+  Future<void> _showRecoveryKey() async {
+    final cfg = widget.appState.config;
+    if (cfg == null) return;
+    try {
+      final recovery = await IdentitySync.localRecovery(cfg);
+      if (!mounted) return;
+      final upgrade = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(
+              _text('Chiave di recupero identità', 'Identity recovery key')),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SelectableText(recovery.secret),
+                if (recovery.upgradable) ...[
+                  const SizedBox(height: 16),
+                  Text(_text(
+                    'Questa chiave non resiste ai computer quantistici. Puoi '
+                        'crearne una nuova: quella attuale smetterà di '
+                        'funzionare e dovrai conservare la nuova. Aggiorna '
+                        'prima l\'app sugli altri dispositivi.',
+                    'This key does not resist quantum computers. You can create '
+                        'a new one: the current key will stop working and you '
+                        'will have to keep the new one. Update the app on your '
+                        'other devices first.',
+                  )),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            if (recovery.upgradable)
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: Text(_text('Crea una nuova chiave', 'Create a new key')),
+              ),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('OK'),
+            ),
+          ],
+        ),
+      );
+      if (upgrade != true) return;
+      await IdentitySync.upgradeRecovery(cfg);
+      if (!mounted) return;
+      await _showRecoveryKey();
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(_text(
+          'Operazione non riuscita: servono il core avviato e il relay '
+              'raggiungibile e aggiornato.',
+          'This did not work: the core must be running and the relay must be '
+              'reachable and up to date.',
+        )),
+      ));
+    }
   }
 
   Widget _section(BuildContext context, String title) {

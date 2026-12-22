@@ -41,6 +41,9 @@ The identity package transferred to a new client contains:
   client, so the new client starts with the same threads, messages, reactions,
   receipts, pins and call signals instead of an empty history.
 
+The keys of the [post-quantum formats](post_quantum.md) are derived from the shared chat
+identity and are not transferred separately.
+
 Per-device values (P2P peer id, local bind address, internal token, local data
 directory) are not transferred. Each client keeps its own values.
 
@@ -69,6 +72,11 @@ encoded as unpadded base64url. It is available under Security settings and must
 be kept separately from the relay token. Manual login needs both values, or a
 QR/backup from an existing client. Failed identity recovery never generates a
 replacement identity silently.
+
+Version 3 packages differ only in the recovery key, which is SHA-256 of
+`fedi3-identity-recovery/v3:`, the version 2 key, `:` and `chat_identity_secret_b64`. New
+accounts use it; existing ones switch when the user creates a new key. The relay answers
+`409` to a version older than the stored one.
 
 The QR secret stays on the two clients. The relay URL contains only the
 unpadded base64url SHA-256 of `fedi3-pair-id/v2:` followed by that secret.
@@ -120,7 +128,10 @@ starts its core with the transferred identity and chat snapshot.
   to an online client. The response is `202` even when no client is connected.
 - `GET /_fedi3/chat/spool?user=:user&after=:id&limit=:n`: return the envelopes
   stored for the account after the given spool id, oldest first, as
-  `{"items":[{"id":1,"envelope":{...}}],"latest_id":1}`.
+  `{"items":[{"id":1,"envelope":{...}}],"latest_id":1}`. With `wait=:seconds` (at most
+  55) the relay holds the request until an envelope arrives. With `account=:cursor` it
+  also answers when the account state is newer than that cursor. `pq=:keyid` names the
+  hybrid keys of the client. The answer adds `account_cursor` and `pq.ready`.
 
 Envelopes are pruned after 90 days and capped per account so a spool cannot
 grow without bound. The spool stores ciphertext only.
@@ -148,7 +159,7 @@ grow without bound. The spool stores ciphertext only.
 
 ## Chat replication
 
-Every client polls the relay chat spool with the account relay token and
+Every client keeps one request open on the relay chat spool with the account relay token and
 applies new envelopes locally:
 
 1. fetch envelopes after the stored cursor;
@@ -156,6 +167,14 @@ applies new envelopes locally:
 3. store the payload through the same inbound path used by live delivery;
 4. emit a `chat` UI event so open screens refresh;
 5. advance the cursor.
+
+An envelope whose sender key cannot be fetched is stored and tried again, less and less
+often, for seven days.
+
+Each client also logs the messages it stored or changed. The others read that log over
+P2P (`/.fedi3/device/chat?after=:seq`) every 30 seconds while both are online, encrypted
+with the shared key. This carries the full history to a new client, and whatever the
+spool no longer holds. A deleted conversation does not come back from another client.
 
 The cursor is persisted per client. A newly linked client starts from the
 oldest envelope still in the spool, which gives it recent history even when
@@ -212,8 +231,8 @@ over P2P. In P2P-only mode the relay is not used.
 ## Limitations
 
 - History older than the relay spool retention is available on a new client
-  through the QR pairing package, which carries a chat snapshot. A manual
-  login receives the spooled history only.
+  through the QR pairing package, which carries a chat snapshot, or from another
+  client that is online and reachable over P2P.
 - Accounts without a relay (P2P-only mode) keep the existing direct delivery
   and do not use the spool; multi-device history is best effort.
 - For an account created before multi-device support, the first client to start

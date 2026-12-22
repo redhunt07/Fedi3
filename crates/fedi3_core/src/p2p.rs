@@ -40,6 +40,8 @@ use discovery::{PeerBook, SignedContact};
 
 /// Maximum accepted P2P frame size (H-06).
 pub const MAX_P2P_FRAME: usize = 4 * 1024 * 1024;
+/// A sealed frame carries a complete plain frame plus its encryption overhead.
+const MAX_SEALED_P2P_FRAME: usize = 6 * 1024 * 1024;
 
 /// Relay peer ID encoded in a circuit multiaddress, when present.
 fn relay_peer_of(addr: &Multiaddr) -> Option<PeerId> {
@@ -329,10 +331,21 @@ pub struct DidPeer {
 pub struct P2pHandle {
     pub peer_id: String,
     tx: mpsc::Sender<OutboundMsg>,
+    sealed: std::sync::Arc<crate::pq_transport::Requester>,
 }
 
 impl P2pHandle {
     pub async fn request(&self, peer_id: &str, req: RelayHttpRequest) -> Result<RelayHttpResponse> {
+        self.sealed
+            .request(peer_id, req, |req| self.request_plain(peer_id, req))
+            .await
+    }
+
+    async fn request_plain(
+        &self,
+        peer_id: &str,
+        req: RelayHttpRequest,
+    ) -> Result<RelayHttpResponse> {
         let (tx, rx) = oneshot::channel();
         self.tx
             .send(OutboundMsg::Request {
@@ -485,7 +498,7 @@ where
     T: futures_util::AsyncRead + Unpin + Send,
     V: serde::de::DeserializeOwned,
 {
-    read_json_with_limit(io, MAX_P2P_FRAME).await
+    read_json_with_limit(io, MAX_SEALED_P2P_FRAME).await
 }
 
 async fn read_json_with_limit<T, V>(io: &mut T, limit: usize) -> std::io::Result<V>
@@ -518,7 +531,7 @@ where
     use futures_util::AsyncWriteExt as _;
     let bytes = serde_json::to_vec(value)
         .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
-    if bytes.len() > MAX_P2P_FRAME {
+    if bytes.len() > MAX_SEALED_P2P_FRAME {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidData,
             format!("p2p frame too large: {} bytes", bytes.len()),
@@ -728,6 +741,7 @@ where
     let mut connected_peers: std::collections::HashSet<PeerId> = std::collections::HashSet::new();
     let mut mailbox_sent_at: HashMap<request_response::OutboundRequestId, i64> = HashMap::new();
 
+    let pq_responder = std::sync::Arc::new(crate::pq_transport::Responder::default());
     let (relay_transport, relay_behaviour) = relay::client::new(peer_id);
     let force_relay_only = cfg.force_relay_only.unwrap_or(false);
     let auto_force_relay_only = cfg.auto_force_relay_only.unwrap_or(true);
@@ -1855,8 +1869,21 @@ where
                                     continue;
                                 }
                                 let mut handler = handler.clone();
+                                let responder = pq_responder.clone();
+                                let private_key_pem = private_key_pem.clone();
                                 inbound.spawn(async move {
-                                    let response = handle_relay_http_request(&mut handler, request).await;
+                                    let response = match request.path.as_str() {
+                                        crate::pq_transport::KEY_PATH => responder.publish_key(request.id),
+                                        crate::pq_transport::REQUEST_PATH => match responder.open(&request) {
+                                            Ok(opened) => {
+                                                let (request, sealer) = opened.into_parts();
+                                                let request = maybe_decrypt(&private_key_pem, request);
+                                                sealer.seal(&handle_relay_http_request(&mut handler, request).await)
+                                            }
+                                            Err(response) => response,
+                                        },
+                                        _ => handle_relay_http_request(&mut handler, request).await,
+                                    };
                                     InboundResult::Response { peer, channel, response }
                                 });
                             }
@@ -2198,7 +2225,11 @@ where
             error!("p2p task stopped: {e:#}");
         }
     });
-    Ok(Some(P2pHandle { peer_id, tx }))
+    Ok(Some(P2pHandle {
+        peer_id,
+        tx,
+        sealed: Default::default(),
+    }))
 }
 
 fn learn_contacts(
@@ -2399,6 +2430,7 @@ mod connectivity_tests {
         let handle = P2pHandle {
             peer_id: key.public().to_peer_id().to_string(),
             tx,
+            sealed: Default::default(),
         };
         let task = tokio::spawn(run_p2p_with_shutdown(
             cfg,
