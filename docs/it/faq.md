@@ -9,7 +9,7 @@ iOS e macOS non sono ancora pubblicati.
 
 ## Che aspetto ha il client?
 
-La Home è un solo feed, con storie e reel in alto. Su computer una barra laterale
+La Home è un solo feed, con le storie in alto. Su computer una barra laterale
 apre Reel, Cerca, Chat, Notifiche, Relay, Impostazioni e Account; sul telefono le
 sezioni principali sono nella barra in basso. Vedi gli
 [screenshot nella guida dell'app](app_guide.md#screenshot).

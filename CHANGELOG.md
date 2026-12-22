@@ -7,6 +7,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 - Captions: every photo, video or file attached to a post or a reply can have its own caption. It appears with the media in the feed and in full in the viewer, and reaches the other platforms as the media description (alt text on Mastodon). Descriptions written on other platforms are shown in the same way.
 
+## [0.12.12] - 2026-12-22
+
+- Fix the app closing on Linux and Windows computers without video acceleration when it showed a portrait video recorded with a phone.
+- Fix a crash on Android when opening a video after leaving the app and coming back.
+- Reels have their own place: they are only in the Reels section, no longer in the stories tray, in the timelines or among the posts of a profile. Stories and boosted stories stay out of the timelines and profiles too.
+- Reels and stories: nothing darkens the photo or video any more; text and buttons have a thin shadow instead.
+- Fix the window staying black after closing a story or a live with a double click, or just as the story ended.
+- Fix the profile page reloading again and again: every post that arrived, whoever wrote it, reloaded it with a spinner. It now updates quietly, at most once a minute, and at once for your own changes.
+- Fix two linked devices sending each other the same posts without stopping: reading one of your posts counted as an edit, reached the other device and was read again there. It used data and battery for nothing.
+- Photos in the timeline show a colored box with a progress ring until they arrive, instead of an empty space when the server of the author is slow.
+- Reels last 24 hours like stories. Afterwards a reel stays only in the Media gallery of its author's profile; stories disappear.
 - Privacy: the GPS position and the other private metadata are now removed from every photo and video you send. Before, they stayed in photos that were not worth compressing again, in HEIC and AVIF photos and in videos. Files already published are not changed.
 - Android: videos are converted on the phone before they are sent, to H.264 at 720p, so they use less data, start sooner and play on every platform. Long videos that were over the 20 MiB limit now fit. **Quality of the photos and videos you send**, in the settings, keeps 1080p.
 - Windows and Linux: videos are converted in the same way before they are sent, with the codecs of the system.

@@ -11,9 +11,9 @@ AutoName: Fedi3
 RepoType: git
 Repo: https://github.com/redhunt07/Fedi3.git
 Builds:
-- versionName: 0.12.11
-  versionCode: 8046
-  commit: v0.12.11
+- versionName: 0.12.12
+  versionCode: 8047
+  commit: v0.12.12
   sudo:
   - apt-get update
   - apt-get install -y build-essential clang cmake pkg-config openjdk-21-jdk-headless
@@ -45,9 +45,9 @@ Builds:
   - bash scripts/build_android_fdroid.sh arm64-v8a
   output: app/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
   ndk: r28c
-- versionName: 0.12.11
-  versionCode: 10046
-  commit: v0.12.11
+- versionName: 0.12.12
+  versionCode: 10047
+  commit: v0.12.12
   sudo:
   - apt-get update
   - apt-get install -y build-essential clang cmake pkg-config openjdk-21-jdk-headless
@@ -85,7 +85,7 @@ VercodeOperation:
 - '%c + 2000'
 - '%c + 4000'
 UpdateCheckData: app/pubspec.yaml|version:\s.+\+(\d+)|.|version:\s(.+)\+
-CurrentVersion: 0.12.11
-CurrentVersionCode: 10046
+CurrentVersion: 0.12.12
+CurrentVersionCode: 10047
 Disabled: Native artifact provenance review pending, especially media_kit native JAR
   downloads from GitHub. WebRTC Maven artifacts also need licence/provenance validation.

@@ -9,8 +9,7 @@ Il core ascolta su `127.0.0.1` ed è protetto da un token interno generato autom
 
 ## Storie e Reel
 
-Le storie e i reel recenti sono nel vassoio in cima alla Home, la tua storia per
-prima: tocca un autore per aprire il
+Le storie sono nel vassoio in cima alla Home, la tua storia per prima: tocca un autore per aprire il
 player a schermo intero. Le storie video durano quanto il video, tenendo
 premuto si mette in pausa e scorrendo si passa all'autore successivo. Le storie
 degli altri hanno un like e una risposta privata, inviata come messaggio
@@ -24,7 +23,9 @@ storia (foto/video) o un reel (video), da un file oppure con il registratore
 video; il core desktop rifiuta la pubblicazione
 visuale. Il composer iniziale pubblica contenuti pubblici, con un limite di 20 MiB.
 Le storie scadono nei feed Fedi3 dopo 24 ore; server esterni e copie in cache
-possono conservare il contenuto. I reel non hanno scadenza automatica.
+possono conservare il contenuto. Anche i reel lasciano la sezione Reel dopo 24 ore, e
+restano nella galleria **Media** del profilo dell'autore. Né le storie né i reel
+compaiono nelle timeline o tra i post di un profilo.
 
 Il trasporto usa il normale Create(Note) ActivityPub di Fedi3 con
 `fedi3MediaKind` (`story` o `reel`), un allegato multimediale e

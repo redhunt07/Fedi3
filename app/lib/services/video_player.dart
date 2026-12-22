@@ -1,0 +1,104 @@
+/*
+ * SPDX-FileCopyrightText: 2026 RedHunt07 - FEDI3 Project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+import 'dart:ffi';
+import 'dart:io';
+
+import 'package:ffi/ffi.dart';
+import 'package:flutter/widgets.dart';
+import 'package:media_kit/media_kit.dart';
+
+/// Creates the player of every video shown by the app.
+///
+/// Phones record portrait videos as landscape pictures plus a rotation. The
+/// software renderer of libmpv (up to 0.41 at least), used on computers without
+/// a usable GPU context, says it can rotate but does not: it crops the picture
+/// with the sizes swapped and aborts the whole app. On desktop the picture is
+/// therefore turned by a filter, before it reaches the renderer.
+Player createVideoPlayer({
+  PlayerConfiguration configuration = const PlayerConfiguration(),
+}) {
+  final player = Player(configuration: configuration);
+  final native = player.platform;
+  if (Platform.isAndroid && native is NativePlayer) {
+    _EngineShutdown.instance.watch(native);
+  }
+  if ((Platform.isLinux || Platform.isWindows) && native is NativePlayer) {
+    var observing = false;
+    Future<void> set(String name, String value) =>
+        native.setProperty(name, value, waitForInitialization: false);
+    // Runs before each file is opened, so no frame can come first.
+    native.onLoadHooks.add(() async {
+      await set('video-rotate', 'no');
+      await set('vf', '');
+      if (observing) return;
+      observing = true;
+      await native.observeProperty(
+        'current-tracks/video/demux-rotation',
+        (value) async {
+          final filter = rotationFilter(int.tryParse(value) ?? 0);
+          if (filter.isEmpty) return;
+          // The filter needs pictures in system memory.
+          await set('hwdec', 'no');
+          await set('vf', filter);
+        },
+        waitForInitialization: false,
+      );
+    });
+  }
+  return player;
+}
+
+/// mpv filter that turns the picture clockwise by [degrees].
+String rotationFilter(int degrees) => switch (degrees % 360) {
+      90 => 'lavfi=[transpose=clock]',
+      180 => 'lavfi=[hflip,vflip]',
+      270 => 'lavfi=[transpose=cclock]',
+      _ => '',
+    };
+
+/// Android can destroy the interface, and the Dart code with it, while the
+/// process goes on for the notifications. A player left open keeps calling back
+/// into code that is gone, which crashes the app when the next video opens.
+class _EngineShutdown with WidgetsBindingObserver {
+  _EngineShutdown._() {
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  static final _EngineShutdown instance = _EngineShutdown._();
+
+  final Set<NativePlayer> _players = {};
+
+  void watch(NativePlayer player) {
+    _players.add(player);
+    player.release.add(() async {
+      _players.remove(player);
+    });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.detached) return;
+    // The last code that runs before the engine goes away: nothing here waits.
+    for (final player in _players) {
+      closeAbandonedPlayer(player);
+    }
+    _players.clear();
+  }
+}
+
+/// Cuts the callbacks of [player] and tells libmpv to stop, without waiting.
+@visibleForTesting
+void closeAbandonedPlayer(NativePlayer player) {
+  if (player.ctx == nullptr) return;
+  player.mpv.mpv_set_wakeup_callback(player.ctx, nullptr, nullptr);
+  final quit = 'quit'.toNativeUtf8();
+  final command = calloc<Pointer<Utf8>>(2);
+  command[0] = quit;
+  player.mpv.mpv_command_async(player.ctx, 0, command.cast());
+  calloc
+    ..free(command)
+    ..free(quit);
+}
