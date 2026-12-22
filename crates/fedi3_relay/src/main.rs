@@ -3193,7 +3193,11 @@ async fn media_upload(
             encoded.mime.clone(),
             encoded.ext.clone(),
         ),
-        None => (bytes.clone(), media_type.to_string(), ext),
+        None => (
+            Bytes::from(fedi3_media::strip_private_metadata(bytes.to_vec())),
+            media_type.to_string(),
+            ext,
+        ),
     };
     let id = generate_media_id(&safe_extension(&ext));
     let prefix = state.cfg.media_prefix.trim().trim_matches('/').to_string();

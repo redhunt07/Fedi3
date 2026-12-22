@@ -182,7 +182,9 @@ class CoreApi {
     Object? body,
     Set<int> okStatus = const {200},
     bool anySuccess = false,
+    Duration? timeout,
   }) async {
+    final limit = timeout ?? _totalTimeout;
     final request = http.Request(method, uri);
     if (headers != null) request.headers.addAll(headers);
     if (body != null) {
@@ -199,14 +201,14 @@ class CoreApi {
 
     http.Response resp;
     try {
-      final streamed = await _http.send(request).timeout(_totalTimeout);
-      resp = await http.Response.fromStream(streamed).timeout(_totalTimeout);
+      final streamed = await _http.send(request).timeout(limit);
+      resp = await http.Response.fromStream(streamed).timeout(limit);
     } on CoreApiException {
       rethrow;
     } on TimeoutException catch (e) {
       throw CoreApiException(
         CoreApiErrorKind.timeout,
-        '$method $uri timed out after ${_totalTimeout.inSeconds}s',
+        '$method $uri timed out after ${limit.inSeconds}s',
         retryable: true,
         cause: e,
       );
@@ -744,6 +746,7 @@ class CoreApi {
         'Content-Type': lookupMimeType(filename) ?? 'application/octet-stream',
       },
       body: bytes,
+      timeout: CoreHttp.transferTimeout(bytes.length),
       anySuccess: true,
     );
     return _decodeMap(resp, 'chat media upload');
@@ -1549,6 +1552,7 @@ class CoreApi {
         'Content-Type': mime,
       },
       body: bytes,
+      timeout: CoreHttp.transferTimeout(bytes.length),
       anySuccess: true,
     );
     return _decodeMap(resp, 'media upload');

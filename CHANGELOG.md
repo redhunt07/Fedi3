@@ -5,6 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+- Privacy: the GPS position and the other private metadata are now removed from every photo and video you send. Before, they stayed in photos that were not worth compressing again, in HEIC and AVIF photos and in videos. Files already published are not changed.
+- Photos from wide-gamut cameras keep their colors after compression.
+- Large files are no longer interrupted after 15 seconds on slow connections: the time allowed follows the size of the file.
+
 ## [0.12.11] - 2026-12-22
 
 - Invitations: a link and a QR code (**Settings > Invite someone**, or the QR button on your profile) bring a friend to a page with the downloads and a button that opens Fedi3. Their new account uses your relay and finds you among the people to follow. Update the relay first: it serves the page (`GET /invite/<user>`).

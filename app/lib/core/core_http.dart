@@ -24,6 +24,12 @@ class CoreHttp {
   /// Maximum total time allowed for a request, including the response body.
   static const Duration totalTimeout = Duration(seconds: 15);
 
+  /// Time allowed to send [bytes]. The answer comes only after the core has
+  /// passed the file on to the relay, so it follows the speed of the network:
+  /// down to 64 KiB/s, plus a margin for the image codec.
+  static Duration transferTimeout(int bytes) =>
+      Duration(seconds: 60 + bytes ~/ (64 * 1024));
+
   static http.Client? _client;
   static http.Client? _testClient;
   static http.Client streamClient() => _testClient ?? _defaultClient();
