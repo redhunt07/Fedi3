@@ -217,7 +217,7 @@ Altre schermate:
 | ![Notifiche desktop Fedi3](../../assets/screenshots/desktop-notifications.png) | ![Impostazioni desktop Fedi3](../../assets/screenshots/desktop-settings.png) |
 | ![Composer Fedi3](../../assets/screenshots/desktop-composer.png) | ![Profilo Android Fedi3](../../assets/screenshots/android-profile.png) |
 
-![Tour desktop Fedi3](../../assets/screenshots/fedi3-desktop-tour.gif)
+![Tour di Fedi3](../../assets/screenshots/fedi3-tour.gif)
 
 ## 11. Stato di avanzamento (2026-11-09)
 

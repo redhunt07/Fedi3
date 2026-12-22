@@ -82,7 +82,7 @@ Android client:
 
 Animated tour:
 
-![Fedi3 desktop tour](assets/screenshots/fedi3-desktop-tour.gif)
+![Fedi3 tour](assets/screenshots/fedi3-tour.gif)
 
 ## First start
 
