@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import 'package:fedi3/state/story_seen_store.dart';
 import 'package:fedi3/ui/screens/story_viewer_screen.dart';
 import 'package:flutter_test/flutter_test.dart';
 

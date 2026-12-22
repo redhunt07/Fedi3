@@ -694,6 +694,13 @@ impl SocialDb {
               created_at_ms INTEGER NOT NULL
             );
 
+            -- Stories and reels already watched on any device of the account.
+            CREATE TABLE IF NOT EXISTS stories_seen (
+              note_id TEXT PRIMARY KEY,
+              seen_at_ms INTEGER NOT NULL,
+              announced INTEGER NOT NULL DEFAULT 0
+            );
+
             CREATE TABLE IF NOT EXISTS blocked_domains (
               domain TEXT PRIMARY KEY,
               created_at_ms INTEGER NOT NULL

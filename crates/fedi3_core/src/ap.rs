@@ -82,6 +82,8 @@ pub struct ProfileField {
 pub struct ApState {
     /// What the account is doing on this and on its other devices.
     pub devices: Arc<crate::device_activity::DeviceActivities>,
+    /// Wakes the worker that tells the other devices what was watched here.
+    pub stories_seen: Arc<tokio::sync::Notify>,
     pub cfg: ApConfig,
     pub private_key_pem: String,
     pub key_resolver: Arc<KeyResolver>,
@@ -676,6 +678,8 @@ async fn route_request(state: &ApState, req: Request<Body>) -> Response<Body> {
         ("POST", "/_fedi3/conference/leave") => conference_leave_post(state, req).await,
         ("GET", "/_fedi3/devices/activity") => device_activity_get(state, req).await,
         ("POST", "/_fedi3/devices/activity") => device_activity_post(state, req).await,
+        ("GET", "/_fedi3/stories/seen") => stories_seen_get(state, req).await,
+        ("POST", "/_fedi3/stories/seen") => stories_seen_post(state, req).await,
         ("POST", "/_fedi3/live/start") => live_start_post(state, req).await,
         ("POST", "/_fedi3/live/stop") => live_stop_post(state, req).await,
         ("POST", "/_fedi3/live/watch") => live_watch_post(state, req).await,
@@ -12640,6 +12644,36 @@ async fn device_activity_post(state: &ApState, req: Request<Body>) -> Response<B
         tokio::spawn(async move { crate::device_activity::announce(&state, &activity).await });
     }
     axum::Json(serde_json::json!({"ok": true})).into_response()
+}
+
+/// Stories and reels watched on any device of the account.
+async fn stories_seen_get(state: &ApState, req: Request<Body>) -> Response<Body> {
+    if let Err(resp) = require_internal(state, req.headers()) {
+        return resp;
+    }
+    match crate::story_seen::list(&state.social) {
+        Ok(items) => axum::Json(serde_json::json!({"items": items})).into_response(),
+        Err(e) => simple(StatusCode::BAD_GATEWAY, &format!("db error: {e}")),
+    }
+}
+
+#[derive(serde::Deserialize)]
+struct StoriesSeenReq {
+    ids: Vec<String>,
+}
+
+async fn stories_seen_post(state: &ApState, req: Request<Body>) -> Response<Body> {
+    let input: StoriesSeenReq = match live_json_body(state, req, 512 * 1024).await {
+        Ok(v) => v,
+        Err(resp) => return resp,
+    };
+    if input.ids.len() > crate::story_seen::MAX_BATCH {
+        return simple(StatusCode::BAD_REQUEST, "too many ids");
+    }
+    match crate::story_seen::mark(state, &input.ids) {
+        Ok(()) => axum::Json(serde_json::json!({"ok": true})).into_response(),
+        Err(e) => simple(StatusCode::BAD_GATEWAY, &format!("db error: {e}")),
+    }
 }
 
 async fn live_json_body<T: serde::de::DeserializeOwned>(

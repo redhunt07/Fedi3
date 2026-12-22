@@ -1127,3 +1127,37 @@ async fn a_call_declined_on_one_device_is_known_to_the_other() {
     })
     .await;
 }
+
+#[tokio::test]
+async fn a_story_watched_on_one_device_is_watched_on_the_other() {
+    let relay = MockRelay::new().await;
+    let export = export_identity(&fresh_account(&relay)).await;
+    let phone = start_linked_core(&relay, &export, Some(RELAY_TOKEN));
+    let pc = start_linked_core(&relay, &export, Some(RELAY_TOKEN));
+    let first = "https://other.test/users/bob/s/1";
+    let second = "https://other.test/users/bob/s/2";
+
+    for id in [first, second] {
+        let (status, _) = post(&phone, "/_fedi3/stories/seen", json!({"ids": [id]})).await;
+        assert!(status.is_success());
+    }
+    let seen = wait_json(&pc, "/_fedi3/stories/seen", "stories watched", |v| {
+        lives(v) == 2
+    })
+    .await;
+    for id in [first, second] {
+        assert!(seen["items"].as_array().unwrap().contains(&json!(id)));
+    }
+    // The other device learned it: it has nothing to send back.
+    tokio::time::sleep(Duration::from_secs(4)).await;
+    assert!(relay
+        .envelopes()
+        .await
+        .iter()
+        .all(|e| e["sender_device"] == relay_device(&phone)));
+}
+
+fn relay_device(core: &TestCore) -> Value {
+    let db = fedi3_core::social_db::SocialDb::open(core.db_path()).unwrap();
+    fedi3_core::chat::device_id(&db).unwrap().into()
+}

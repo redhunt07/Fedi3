@@ -222,6 +222,16 @@ The account can watch its own live from another client. Join requests reach all
 clients: only the broadcaster answers, and `to_device` in its signals names the
 client they are for.
 
+## Watched stories
+
+The core stores which stories and reels the account has watched (`stories_seen` in
+the local database, kept for 30 days) and sends new ones, a few seconds after they are
+watched, in a `stories_seen` payload to the account's own spool. It is encrypted like a
+chat message and never becomes part of a conversation. The others accept it only from
+their own account; what could not be sent is retried, also after a restart. Clients
+older than this version ignore it. `GET /_fedi3/stories/seen` lists the watched notes,
+`POST` adds some, and the `stories_seen` UI event says that another client added some.
+
 ## Media of the other clients
 
 The app asks its local core for the account's media. When the file or its
