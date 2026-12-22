@@ -21,7 +21,7 @@ e collega le persone direttamente, peer to peer. Nessuna istanza da affittare o 
 [FAQ](docs/it/faq.md) ·
 [English](README.md)
 
-<img src="docs/assets/screenshots/desktop-timeline.png" width="880" alt="Fedi3 su desktop: un solo feed con storie, post e notifiche">
+<img src="docs/assets/screenshots/fedi3-tour.gif" width="880" alt="Tour animato di Fedi3 su desktop e Android: feed, chat, profilo, notifiche, composer, relay e impostazioni">
 
 </div>
 
@@ -68,13 +68,6 @@ custodisce l'identità, firma i post e cifra i messaggi.
   <img src="docs/assets/screenshots/android-profile.png" width="200" alt="Profilo su Android">
   <img src="docs/assets/screenshots/android-settings.png" width="200" alt="Impostazioni su Android">
 </p>
-
-<details>
-<summary><b>Tour animato</b></summary>
-
-![Tour animato del client desktop Fedi3](docs/assets/screenshots/fedi3-desktop-tour.gif)
-
-</details>
 
 Gli screenshot mostrano il client reale con account dimostrativi.
 

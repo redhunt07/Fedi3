@@ -216,7 +216,7 @@ More screens:
 | ![Fedi3 desktop notifications](../assets/screenshots/desktop-notifications.png) | ![Fedi3 desktop settings](../assets/screenshots/desktop-settings.png) |
 | ![Fedi3 composer](../assets/screenshots/desktop-composer.png) | ![Fedi3 Android profile](../assets/screenshots/android-profile.png) |
 
-![Fedi3 desktop tour](../assets/screenshots/fedi3-desktop-tour.gif)
+![Fedi3 tour](../assets/screenshots/fedi3-tour.gif)
 
 ## 11. Progress status (2026-11-09)
 

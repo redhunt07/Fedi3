@@ -90,7 +90,7 @@ Client Android:
 
 Tour animato:
 
-![Tour del client desktop Fedi3](../assets/screenshots/fedi3-desktop-tour.gif)
+![Tour di Fedi3](../assets/screenshots/fedi3-tour.gif)
 
 ## Primo avvio
 

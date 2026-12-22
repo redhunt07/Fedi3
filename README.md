@@ -21,7 +21,7 @@ and connects people directly, peer to peer. No instance to rent or to trust with
 [FAQ](docs/faq.md) ·
 [Italiano](README.it.md)
 
-<img src="docs/assets/screenshots/desktop-timeline.png" width="880" alt="Fedi3 on the desktop: one home feed with stories, posts and notifications">
+<img src="docs/assets/screenshots/fedi3-tour.gif" width="880" alt="Animated tour of Fedi3 on the desktop and on Android: home feed, chat, profile, notifications, composer, relays and settings">
 
 </div>
 
@@ -67,13 +67,6 @@ your identity, signs your posts and encrypts your messages.
   <img src="docs/assets/screenshots/android-profile.png" width="200" alt="Profile on Android">
   <img src="docs/assets/screenshots/android-settings.png" width="200" alt="Settings on Android">
 </p>
-
-<details>
-<summary><b>Animated tour</b></summary>
-
-![Animated tour of the Fedi3 desktop client](docs/assets/screenshots/fedi3-desktop-tour.gif)
-
-</details>
 
 The screenshots show the real client with demonstration accounts.
 
