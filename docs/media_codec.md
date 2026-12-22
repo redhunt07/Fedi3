@@ -1,9 +1,10 @@
 # Media codec and compression
 
 Fedi3 applies a codec and compression policy to every media kind. The rule is
-always "compress only when it cannot degrade the media": the stored original is
+to compress only when that cannot degrade the media: the stored original is
 either kept as it is or re-encoded losslessly/high-quality, and previews are derived
-files that never replace it. Private metadata is always removed (see
+files that never replace it. The exceptions are the photos and videos sent from the app at
+standard quality, which are made smaller on purpose. Private metadata is always removed (see
 [Private metadata](#private-metadata)).
 
 ## Uploads
@@ -14,12 +15,26 @@ its magic bytes and MIME type and then applies the matching profile.
 
 ### Images
 
+The app sends its choice, **Settings > Appearance & language > Quality of the photos and
+videos you send**, to the core in the `X-Fedi3-Quality` header. With `standard`, the
+default:
+
+- JPEG photos are limited to 2048 px on the longest edge and re-encoded at quality 85;
+- an opaque PNG or WebP becomes a JPEG with the same limits when that is at least four
+  times smaller than the lossless file. That happens with photos; screenshots, drawings
+  and pictures with transparency stay lossless.
+
+With `high`, without the header, and always on the relay, only the rules below apply.
+
 - PNG/GIF/static WebP: re-encoded to lossless WebP only when that is at least
   10% smaller. Pixels are preserved exactly; animated GIF/WebP/APNG are never
   re-encoded so the animation survives; animated media has no static
   preview, so feed tiles keep loading the animated original.
 - AVIF/HEIC/HEIF (ISO-BMFF images) are accepted as-is: the decoder features are
-  not enabled, so they are stored without re-encoding or a derived preview.
+  not enabled, so they are stored without re-encoding or a derived preview. On
+  Android 9 and later the app first converts them to JPEG (`PhotoConverter.kt`), because many
+  browsers and platforms cannot show them; when the phone cannot read one, or it has
+  transparency, the original is sent.
 - JPEG: re-encoded at quality 92 only when that is at least 10% smaller. It
   typically saves 20-40% on camera originals. The quality
   is visually lossless for photos.
@@ -42,8 +57,8 @@ On Android the app converts videos before it encrypts or uploads them
 (`VideoCompressor.kt`, Media3 Transformer with the hardware codecs of the phone):
 
 - H.264 and AAC in MP4, the only format that every platform reached by a post plays;
-- 720p at 2.5 Mbps, or 1080p at 5 Mbps with **Settings > Appearance & language > Quality of the videos
-  you send**; at most 30 frames per second, HDR converted to SDR;
+- 720p at 2.5 Mbps, or 1080p at 5 Mbps with **Settings > Appearance & language > Quality of the
+  photos and videos you send**; at most 30 frames per second, HDR converted to SDR;
 - fewer bits for long videos, so that they fit the 20 MiB upload limit, down to
   700 kbps (about three minutes);
 - a video that is already H.264/AAC in MP4 and light enough is sent as it is, and so

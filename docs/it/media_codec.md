@@ -1,10 +1,11 @@
 # Codec e compressione dei media
 
 Fedi3 applica una politica di codec e compressione a ogni tipo di media. La
-regola è sempre "comprimere solo quando non degrada il media": l'originale
+regola è comprimere solo quando questo non degrada il media: l'originale
 salvato resta com'è oppure viene ricodificato in modo lossless o ad alta
-qualità, e le anteprime sono file derivati che non lo sostituiscono mai. I metadati
-privati sono sempre rimossi (vedi [Metadati privati](#metadati-privati)).
+qualità, e le anteprime sono file derivati che non lo sostituiscono mai. Fanno
+eccezione le foto e i video inviati dall'app a qualità standard, resi più piccoli di
+proposito. I metadati privati sono sempre rimossi (vedi [Metadati privati](#metadati-privati)).
 
 ## Upload
 
@@ -14,6 +15,17 @@ magic bytes e MIME type e applica il profilo corrispondente.
 
 ### Immagini
 
+L'app comunica al core la scelta fatta in **Impostazioni > Aspetto e lingua > Qualità delle
+foto e dei video che invii** con l'header `X-Fedi3-Quality`. Con `standard`, il valore
+predefinito:
+
+- le foto JPEG scendono a 2048 px sul lato più lungo e a qualità 85;
+- una PNG o WebP opaca diventa una JPEG con gli stessi limiti quando è almeno quattro
+  volte più piccola del file lossless. Succede con le foto; screenshot, disegni e
+  immagini con trasparenza restano lossless.
+
+Con `high`, senza header, e sempre sul relay, valgono solo le regole qui sotto.
+
 - PNG/GIF/WebP statiche: ricodificate in WebP lossless solo se almeno il 10%
   più piccole. I pixel restano identici; GIF/WebP/APNG animate non sono mai
   ricodificate per non perdere l'animazione; i media animati non hanno
@@ -21,7 +33,9 @@ magic bytes e MIME type e applica il profilo corrispondente.
   l'originale animato.
 - AVIF/HEIC/HEIF (immagini ISO-BMFF) sono accettate così come sono: le feature
   del decoder non sono abilitate, quindi vengono salvate senza
-  ricodifica né anteprima derivata.
+  ricodifica né anteprima derivata. Da Android 9 in poi l'app le converte prima in JPEG
+  (`PhotoConverter.kt`), perché molti browser e piattaforme non le mostrano; se il
+  telefono non riesce a leggerne una, o se ha trasparenza, parte l'originale.
 - JPEG: ricodificate a qualità 92 solo se almeno il 10% più piccole. In genere si
   risparmia il 20-40% sugli originali della
   fotocamera. La qualità è visivamente lossless per le foto.
@@ -48,8 +62,8 @@ Su Android l'app converte i video prima di cifrarli o caricarli
 
 - H.264 e AAC in MP4, l'unico formato riprodotto da tutte le piattaforme a cui
   arriva un post;
-- 720p a 2,5 Mbps, oppure 1080p a 5 Mbps con **Impostazioni > Aspetto e lingua > Qualità dei video
-  che invii**; al massimo 30 fotogrammi al secondo, HDR convertito in SDR;
+- 720p a 2,5 Mbps, oppure 1080p a 5 Mbps con **Impostazioni > Aspetto e lingua > Qualità delle foto
+  e dei video che invii**; al massimo 30 fotogrammi al secondo, HDR convertito in SDR;
 - meno bit per i video lunghi, così rientrano nel limite di upload di 20 MiB, fino a
   700 kbps (circa tre minuti);
 - un video già H.264/AAC in MP4 e abbastanza leggero parte com'è, e così uno che il

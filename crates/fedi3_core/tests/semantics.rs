@@ -817,6 +817,35 @@ async fn h05_valid_small_image_is_accepted() {
 }
 
 #[tokio::test]
+async fn photos_are_smaller_at_standard_quality() {
+    let core = TestCore::new().unwrap();
+    let img = image::RgbImage::from_fn(2600, 260, |x, y| image::Rgb([x as u8, y as u8, 128]));
+    let mut jpeg = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 100)
+        .encode_image(&img)
+        .unwrap();
+    for (quality, width) in [("standard", 2048), ("high", 2600)] {
+        for path in [
+            format!("/users/{}/media", core.username),
+            "/_fedi3/chat/media".to_string(),
+        ] {
+            let resp = TestCore::client()
+                .post(core.url(&path))
+                .header("X-Fedi3-Internal", INTERNAL_TOKEN)
+                .header("X-Filename", "photo.jpg")
+                .header("X-Fedi3-Quality", quality)
+                .body(jpeg.clone())
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(resp.status(), StatusCode::CREATED);
+            let v: Value = serde_json::from_str(&resp.text().await.unwrap()).unwrap();
+            assert_eq!(v["width"], width, "{quality} {path}");
+        }
+    }
+}
+
+#[tokio::test]
 async fn h05_multi_pixel_image_gets_a_blurhash_preview() {
     // Regression: the blurhash encoder requires RGBA bytes. Passing RGB bytes
     // made it index past the buffer and panic for any image larger than 2 px.

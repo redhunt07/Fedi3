@@ -1406,7 +1406,8 @@ async fn prepare_upload(
     });
 
     // H-05 + media codec: every image is validated, decoded with bounded limits and
-    // re-encoded only when that saves space without degrading the media. Audio and
+    // re-encoded only when that saves space: without degrading the media, or at the
+    // standard quality when the app asks for it. Audio and
     // video are kept as they are (they are already compressed by the capture stack),
     // so the codec policy never introduces generation loss. Every file loses its GPS
     // position and other private metadata.
@@ -1414,7 +1415,15 @@ async fn prepare_upload(
     let mut image_output: Option<fedi3_media::ImageOutput> = None;
     if sniffed.kind == fedi3_media::MediaKind::Image && !fedi3_media::is_bmff_image(&bytes) {
         let payload = bytes.clone();
-        let opts = fedi3_media::ImageOptions::default();
+        let standard = parts
+            .headers
+            .get("X-Fedi3-Quality")
+            .is_some_and(|v| v == "standard");
+        let opts = if standard {
+            fedi3_media::ImageOptions::standard()
+        } else {
+            fedi3_media::ImageOptions::default()
+        };
         match tokio::task::spawn_blocking(move || fedi3_media::encode_image(&payload, None, &opts))
             .await
         {
