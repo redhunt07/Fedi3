@@ -182,7 +182,9 @@ class CoreApi {
     Object? body,
     Set<int> okStatus = const {200},
     bool anySuccess = false,
+    Duration? timeout,
   }) async {
+    final limit = timeout ?? _totalTimeout;
     final request = http.Request(method, uri);
     if (headers != null) request.headers.addAll(headers);
     if (body != null) {
@@ -199,14 +201,14 @@ class CoreApi {
 
     http.Response resp;
     try {
-      final streamed = await _http.send(request).timeout(_totalTimeout);
-      resp = await http.Response.fromStream(streamed).timeout(_totalTimeout);
+      final streamed = await _http.send(request).timeout(limit);
+      resp = await http.Response.fromStream(streamed).timeout(limit);
     } on CoreApiException {
       rethrow;
     } on TimeoutException catch (e) {
       throw CoreApiException(
         CoreApiErrorKind.timeout,
-        '$method $uri timed out after ${_totalTimeout.inSeconds}s',
+        '$method $uri timed out after ${limit.inSeconds}s',
         retryable: true,
         cause: e,
       );
@@ -729,11 +731,13 @@ class CoreApi {
       );
 
   /// Uploads a chat file; the core encrypts it before it leaves the device.
-  /// With [poster] the image is the preview of a video.
+  /// With [poster] the image is the preview of a video. For [quality] see
+  /// [uploadMedia].
   Future<Map<String, dynamic>> uploadChatMedia({
     required Uint8List bytes,
     required String filename,
     bool poster = false,
+    String? quality,
   }) async {
     final resp = await _request(
       method: 'POST',
@@ -742,8 +746,10 @@ class CoreApi {
         ..._internalHeaders,
         'X-Filename': encodeHeaderValue(filename),
         'Content-Type': lookupMimeType(filename) ?? 'application/octet-stream',
+        if (quality != null) 'X-Fedi3-Quality': quality,
       },
       body: bytes,
+      timeout: CoreHttp.transferTimeout(bytes.length),
       anySuccess: true,
     );
     return _decodeMap(resp, 'chat media upload');
@@ -1533,9 +1539,12 @@ class CoreApi {
     );
   }
 
+  /// With [quality] `standard` the core shrinks photos to 2048 px; otherwise it
+  /// keeps them up to 4096 px.
   Future<Map<String, dynamic>> uploadMedia({
     required Uint8List bytes,
     required String filename,
+    String? quality,
   }) async {
     final user = Uri.encodeComponent(config.username.trim());
     final uri = _localOrRelay('/users/$user/media');
@@ -1547,8 +1556,10 @@ class CoreApi {
         ..._internalHeaders,
         'X-Filename': encodeHeaderValue(filename),
         'Content-Type': mime,
+        if (quality != null) 'X-Fedi3-Quality': quality,
       },
       body: bytes,
+      timeout: CoreHttp.transferTimeout(bytes.length),
       anySuccess: true,
     );
     return _decodeMap(resp, 'media upload');

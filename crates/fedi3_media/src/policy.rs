@@ -5,15 +5,24 @@
 
 //! Per-media compression policy.
 //!
-//! The rule for every media kind is "compress only when it cannot degrade the
-//! media": lossless/high-quality image re-encoding, byte-for-byte pass-through
-//! for already-compressed audio/video, and an efficient codec at capture time
+//! The rule for stored media is "compress only when it cannot degrade the
+//! media", unless the sender chose the standard quality for photos:
+//! lossless/high-quality image re-encoding, byte-for-byte pass-through for already-compressed audio/video, and an efficient codec at capture time
 //! (Opus/AAC for audio notes, hardware H.264 for video notes and calls).
 
 /// Longest edge kept for the stored image. Larger photos are downscaled with a
 /// high-quality Lanczos filter: the cap is above any display size, so nothing
 /// visible is lost while uploads shrink dramatically.
 pub const IMAGE_MAX_EDGE: u32 = 4096;
+
+/// Longest edge and JPEG quality of a photo sent at standard quality, the default of
+/// the app: sharp on every screen, and a fraction of the size of the original.
+pub const STANDARD_MAX_EDGE: u32 = 2048;
+pub const STANDARD_JPEG_QUALITY: u8 = 85;
+
+/// At standard quality a lossless picture becomes a JPEG when that is at least this many
+/// times smaller. Only photos are: screenshots and drawings stay lossless.
+pub const PHOTO_SAVING: usize = 4;
 
 /// Longest edge of the derived feed/chat preview. The original media keeps its
 /// full resolution; the preview only exists to cut feed bandwidth.

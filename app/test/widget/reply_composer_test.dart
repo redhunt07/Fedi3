@@ -4,12 +4,12 @@
  */
 
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:fedi3/core/core_api.dart';
 import 'package:fedi3/core/core_http.dart';
 import 'package:fedi3/ui/widgets/reply_composer.dart';
 import 'package:file_selector_platform_interface/file_selector_platform_interface.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -126,7 +126,8 @@ void main() {
     expect((jsonDecode(client.lastBody)['object'] as Map)['attachment'],
         ['video']);
     expect(tester.takeException(), isNull);
-  });
+    // Android would first convert the clip with real files.
+  }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
   testWidgets('failed upload never publishes a reply without its attachment',
       (tester) async {

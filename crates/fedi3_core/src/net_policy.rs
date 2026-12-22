@@ -161,11 +161,36 @@ pub async fn read_capped(mut resp: reqwest::Response, max: usize) -> Result<Vec<
     Ok(out)
 }
 
+/// Time allowed to move `bytes`, down to 64 KiB/s: a slow connection is not a dead one.
+/// The app uses the same rule (`CoreHttp.transferTimeout`) with a longer margin.
+pub fn transfer_timeout(bytes: usize) -> Duration {
+    Duration::from_secs(30 + bytes as u64 / (64 * 1024))
+}
+
 /// GET with policy validation before *every* hop. Checking response.url() after
 /// an automatic redirect is too late to prevent a request into a private LAN.
 pub async fn get_checked(
     raw_url: &str,
+    headers: reqwest::header::HeaderMap,
+) -> Result<reqwest::Response> {
+    get_checked_within(raw_url, headers, Duration::from_secs(20)).await
+}
+
+/// Like [`get_checked`], with the time a media file needs. A server that stops sending
+/// is still dropped after 20 seconds.
+pub async fn get_checked_media(raw_url: &str) -> Result<reqwest::Response> {
+    get_checked_within(
+        raw_url,
+        Default::default(),
+        transfer_timeout(MAX_MEDIA_BYTES),
+    )
+    .await
+}
+
+async fn get_checked_within(
+    raw_url: &str,
     mut headers: reqwest::header::HeaderMap,
+    timeout: Duration,
 ) -> Result<reqwest::Response> {
     static PUBLIC_CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
     static LAN_CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
@@ -179,7 +204,7 @@ pub async fn get_checked(
         fedi3_protocol::net::guard_client(reqwest::Client::builder(), allow_private)
             .redirect(reqwest::redirect::Policy::none())
             .connect_timeout(Duration::from_secs(10))
-            .timeout(Duration::from_secs(20))
+            .read_timeout(Duration::from_secs(20))
             .user_agent(concat!("fedi3/", env!("CARGO_PKG_VERSION")))
             .build()
             .expect("valid HTTP client configuration")
@@ -190,6 +215,7 @@ pub async fn get_checked(
         let response = client
             .get(url.clone())
             .headers(headers.clone())
+            .timeout(timeout)
             .send()
             .await?;
         if !matches!(response.status().as_u16(), 301 | 302 | 303 | 307 | 308) {

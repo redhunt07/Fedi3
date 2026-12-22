@@ -9,6 +9,9 @@ import 'package:mime/mime.dart';
 
 import '../core/core_api.dart';
 import '../model/chat_models.dart';
+import '../model/ui_prefs.dart';
+import 'photo_converter.dart';
+import 'video_compressor.dart';
 import 'video_poster_service.dart';
 
 /// Uploads media and, for videos, the first-frame poster that feed and chat
@@ -16,12 +19,48 @@ import 'video_poster_service.dart';
 class MediaUploadService {
   MediaUploadService._();
 
+  /// Largest file the core accepts.
+  static const int maxBytes = 20 * 1024 * 1024;
+
+  /// The choice made in the settings; [AppState] keeps it up to date.
+  static MediaQuality quality = MediaQuality.standard;
+
+  static String _rename(String filename, String extension) {
+    final dot = filename.lastIndexOf('.');
+    return '${dot > 0 ? filename.substring(0, dot) : filename}.$extension';
+  }
+
+  /// Converts videos, and photos in formats that few platforms show, before they
+  /// are sent. Other files are returned as they are.
+  static Future<(Uint8List, String)> _prepare(
+      Uint8List bytes, String filename) async {
+    if ((lookupMimeType(filename) ?? '').startsWith('video/')) {
+      final video = await VideoCompressor.compress(bytes,
+          quality: quality, maxBytes: maxBytes);
+      if (video != null) {
+        bytes = video;
+        filename = _rename(filename, 'mp4');
+      }
+    } else if (PhotoConverter.handles(bytes)) {
+      final photo = await PhotoConverter.toJpeg(bytes, quality: quality);
+      if (photo != null) {
+        bytes = photo;
+        filename = _rename(filename, 'jpg');
+      }
+    }
+    if (bytes.length > maxBytes) throw const MediaTooLargeException();
+    return (bytes, filename);
+  }
+
   static Future<Map<String, dynamic>> upload(
     CoreApi api, {
     required Uint8List bytes,
     required String filename,
+    bool convert = true,
   }) async {
-    final response = await api.uploadMedia(bytes: bytes, filename: filename);
+    if (convert) (bytes, filename) = await _prepare(bytes, filename);
+    final response = await api.uploadMedia(
+        bytes: bytes, filename: filename, quality: quality.name);
     final id = (response['id'] as String?)?.trim() ?? '';
     final mime = lookupMimeType(filename) ?? '';
     if (id.isNotEmpty && mime.startsWith('video/')) {
@@ -44,8 +83,9 @@ class MediaUploadService {
     required Uint8List bytes,
     required String filename,
   }) async {
-    final response =
-        await api.uploadChatMedia(bytes: bytes, filename: filename);
+    (bytes, filename) = await _prepare(bytes, filename);
+    final response = await api.uploadChatMedia(
+        bytes: bytes, filename: filename, quality: quality.name);
     String? thumb = response['thumb'] as String?;
     if ((lookupMimeType(filename) ?? '').startsWith('video/')) {
       final poster = await VideoPosterService.instance.posterForBytes(bytes);
@@ -65,4 +105,12 @@ class MediaUploadService {
       'thumb': thumb,
     }).toJson();
   }
+}
+
+/// The file is over [MediaUploadService.maxBytes], after conversion if any.
+class MediaTooLargeException implements Exception {
+  const MediaTooLargeException();
+
+  @override
+  String toString() => 'File over 20 MiB';
 }

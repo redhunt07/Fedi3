@@ -98,6 +98,30 @@ abstract class AppLocalizations {
     Locale('it')
   ];
 
+  /// No description provided for @mediaQualityTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Quality of the photos and videos you send'**
+  String get mediaQualityTitle;
+
+  /// No description provided for @mediaQualityStandard.
+  ///
+  /// In en, this message translates to:
+  /// **'Standard: lighter and faster'**
+  String get mediaQualityStandard;
+
+  /// No description provided for @mediaQualityHigh.
+  ///
+  /// In en, this message translates to:
+  /// **'High: more detail, larger files'**
+  String get mediaQualityHigh;
+
+  /// No description provided for @mediaPreparingVideo.
+  ///
+  /// In en, this message translates to:
+  /// **'Preparing the video… {percent}%'**
+  String mediaPreparingVideo(int percent);
+
   /// No description provided for @visualFileTooLarge.
   ///
   /// In en, this message translates to:

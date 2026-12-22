@@ -54,6 +54,16 @@ class UiSettingsScreen extends StatelessWidget {
               const SizedBox(height: 10),
               Card(
                 child: ListTile(
+                  title: Text(context.l10n.mediaQualityTitle),
+                  subtitle:
+                      Text(_mediaQualityLabel(context, prefs.mediaQuality)),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => _pickMediaQuality(context),
+                ),
+              ),
+              const SizedBox(height: 10),
+              Card(
+                child: ListTile(
                   title: Text(context.l10n.uiTheme),
                   subtitle: Text(_themeLabel(context, prefs.themeMode)),
                   trailing: const Icon(Icons.chevron_right),
@@ -368,6 +378,33 @@ class UiSettingsScreen extends StatelessWidget {
     );
     if (value == null) return;
     await appState.updatePrefs((current) => current.copyWith(themeMode: value));
+  }
+
+  String _mediaQualityLabel(BuildContext context, MediaQuality quality) =>
+      switch (quality) {
+        MediaQuality.standard => context.l10n.mediaQualityStandard,
+        MediaQuality.high => context.l10n.mediaQualityHigh,
+      };
+
+  Future<void> _pickMediaQuality(BuildContext context) async {
+    final value = await showAppSheet<MediaQuality>(
+      context: context,
+      builder: (context) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            for (final quality in MediaQuality.values)
+              ListTile(
+                title: Text(_mediaQualityLabel(context, quality)),
+                onTap: () => Navigator.pop(context, quality),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (value == null) return;
+    await appState
+        .updatePrefs((current) => current.copyWith(mediaQuality: value));
   }
 
   Future<void> _pickDensity(BuildContext context, UiPrefs prefs) async {

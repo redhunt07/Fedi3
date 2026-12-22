@@ -22,6 +22,7 @@ import 'moderation_store.dart';
 import 'story_seen_store.dart';
 import 'peer_presence_store.dart';
 import 'prefs_store.dart';
+import '../services/media_upload_service.dart';
 
 /// Probes `/_fedi3/health` (C12/H-51). Injectable for tests.
 typedef CoreHealthCheck = Future<bool> Function(CoreConfig config);
@@ -49,7 +50,9 @@ class AppState extends ChangeNotifier {
         _restartMaxAttempts = restartMaxAttempts,
         _configCorrupt = configCorrupt,
         _credentialsUnavailable = credentialsUnavailable,
-        _prefsCorrupt = prefsCorrupt;
+        _prefsCorrupt = prefsCorrupt {
+    MediaUploadService.quality = prefs.mediaQuality;
+  }
 
   CoreConfig? _config;
   UiPrefs _prefs;
@@ -270,6 +273,7 @@ class AppState extends ChangeNotifier {
       final next = change(prev);
       await PrefsStore.write(next);
       _prefs = next;
+      MediaUploadService.quality = next.mediaQuality;
       _prefsCorrupt = false;
       notifyListeners();
       if ((prev.telemetryEnabled || prev.clientMonitoringEnabled) &&

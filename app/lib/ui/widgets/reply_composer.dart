@@ -12,6 +12,7 @@ import '../../core/core_api.dart';
 import '../../services/media_upload_service.dart';
 import '../../l10n/l10n_ext.dart';
 import '../../utils/mfm_codec.dart';
+import 'video_progress.dart';
 
 /// Shared by timeline replies and the activity reply dialog. Upload IDs stay
 /// with the draft so a failed post can be retried without uploading twice.
@@ -100,6 +101,8 @@ class _ReplyComposerState extends State<ReplyComposer> {
         replyToActor: widget.replyToActor,
       );
       if (mounted) widget.onSent();
+    } on MediaTooLargeException {
+      if (mounted) setState(() => _error = context.l10n.visualFileTooLarge);
     } catch (e) {
       if (mounted) {
         setState(() => _error = context.l10n.composeErrGeneric(e.toString()));
@@ -137,6 +140,7 @@ class _ReplyComposerState extends State<ReplyComposer> {
               icon: const Icon(Icons.close),
             ),
           ),
+        const VideoProgress(),
         if (_error != null)
           Text(_error!,
               style: TextStyle(color: Theme.of(context).colorScheme.error)),

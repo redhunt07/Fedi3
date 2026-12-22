@@ -5,6 +5,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+- Privacy: the GPS position and the other private metadata are now removed from every photo and video you send. Before, they stayed in photos that were not worth compressing again, in HEIC and AVIF photos and in videos. Files already published are not changed.
+- Android: videos are converted on the phone before they are sent, to H.264 at 720p, so they use less data, start sooner and play on every platform. Long videos that were over the 20 MiB limit now fit. **Quality of the photos and videos you send**, in the settings, keeps 1080p.
+- Windows and Linux: videos are converted in the same way before they are sent, with the codecs of the system.
+- Photos are sent at up to 2048 px, a fraction of the size of the original and still sharp on every screen. Screenshots and drawings stay lossless. The high quality in the same setting keeps up to 4096 px.
+- Android: HEIC and AVIF photos are sent as JPEG, so everyone can see them.
+- Photos from wide-gamut cameras keep their colors after compression.
+- Large files are no longer interrupted after 15 seconds on slow connections: the time allowed follows the size of the file.
 - Chat files compressed before encryption can be opened. This version still sends them as before; a following one will compress documents, once your contacts can read them.
 
 ## [0.12.11] - 2026-12-22

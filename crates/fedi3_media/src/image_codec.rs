@@ -10,14 +10,15 @@
 //! high-quality JPEG (quality 92, which also strips EXIF/GPS metadata).
 //! Animated images are passed through untouched so the animation survives.
 
+use crate::metadata::strip_private_metadata;
 use crate::policy::{
-    IMAGE_MAX_EDGE, JPEG_REENCODE_QUALITY, MIN_IMAGE_SAVING_RATIO, THUMB_JPEG_QUALITY,
-    THUMB_MAX_EDGE,
+    IMAGE_MAX_EDGE, JPEG_REENCODE_QUALITY, MIN_IMAGE_SAVING_RATIO, PHOTO_SAVING,
+    STANDARD_JPEG_QUALITY, STANDARD_MAX_EDGE, THUMB_JPEG_QUALITY, THUMB_MAX_EDGE,
 };
 use anyhow::{Context, Result};
 use image::codecs::jpeg::JpegEncoder;
 use image::codecs::webp::WebPEncoder;
-use image::{DynamicImage, ExtendedColorType, ImageDecoder, ImageFormat};
+use image::{DynamicImage, ExtendedColorType, ImageDecoder, ImageEncoder, ImageFormat};
 use std::io::Cursor;
 
 /// Hard cap on a single decoded image dimension (guards decompression bombs).
@@ -27,7 +28,12 @@ pub const MAX_IMAGE_ALLOC_BYTES: u64 = 512 * 1024 * 1024;
 
 #[derive(Debug, Clone)]
 pub struct ImageOptions {
+    /// Longest edge of any stored picture.
     pub max_edge: u32,
+    /// Longest edge of photos.
+    pub photo_edge: u32,
+    /// Whether a photo in a lossless format may become a JPEG.
+    pub photos_to_jpeg: bool,
     pub thumb_edge: u32,
     pub jpeg_quality: u8,
     pub thumb_jpeg_quality: u8,
@@ -38,10 +44,24 @@ impl Default for ImageOptions {
     fn default() -> Self {
         Self {
             max_edge: IMAGE_MAX_EDGE,
+            photo_edge: IMAGE_MAX_EDGE,
+            photos_to_jpeg: false,
             thumb_edge: THUMB_MAX_EDGE,
             jpeg_quality: JPEG_REENCODE_QUALITY,
             thumb_jpeg_quality: THUMB_JPEG_QUALITY,
             min_saving_ratio: MIN_IMAGE_SAVING_RATIO,
+        }
+    }
+}
+
+impl ImageOptions {
+    /// What the app uses unless the user asks for high quality.
+    pub fn standard() -> Self {
+        Self {
+            photo_edge: STANDARD_MAX_EDGE,
+            photos_to_jpeg: true,
+            jpeg_quality: STANDARD_JPEG_QUALITY,
+            ..Self::default()
         }
     }
 }
@@ -56,8 +76,8 @@ pub struct Thumbnail {
 
 #[derive(Debug, Clone)]
 pub struct ImageOutput {
-    /// Bytes to persist: either the untouched original or the smaller
-    /// high-quality re-encode.
+    /// Bytes to persist: either the original without its private metadata or the
+    /// smaller high-quality re-encode.
     pub bytes: Vec<u8>,
     pub mime: String,
     /// Extension for the stored file, without the leading dot.
@@ -66,7 +86,7 @@ pub struct ImageOutput {
     pub height: u32,
     pub blurhash: Option<String>,
     pub thumb: Option<Thumbnail>,
-    /// True when the original is an animated image kept byte-for-byte.
+    /// True when the original is an animated image, which is never re-encoded.
     pub animated: bool,
     /// True when `bytes` is a re-encoded version of the upload.
     pub transcoded: bool,
@@ -77,6 +97,12 @@ pub struct ImageOutput {
 /// EXIF orientation is applied before any re-encode, so a rotated camera photo
 /// keeps its correct orientation after the metadata is stripped.
 pub fn decode_image_limited(bytes: &[u8]) -> Result<DynamicImage> {
+    decode_with_profile(bytes).map(|(img, _)| img)
+}
+
+/// Also returns the colour profile. Without it, photos from wide-gamut cameras would
+/// look dull once re-encoded.
+fn decode_with_profile(bytes: &[u8]) -> Result<(DynamicImage, Option<Vec<u8>>)> {
     let mut reader = image::ImageReader::new(Cursor::new(bytes));
     reader = reader.with_guessed_format().context("guess image format")?;
     let mut limits = image::Limits::default();
@@ -88,9 +114,15 @@ pub fn decode_image_limited(bytes: &[u8]) -> Result<DynamicImage> {
     let orientation = decoder
         .orientation()
         .unwrap_or(image::metadata::Orientation::NoTransforms);
+    // Output is always RGB: a CMYK or grey profile would not describe it.
+    let profile = decoder
+        .icc_profile()
+        .ok()
+        .flatten()
+        .filter(|icc| icc.get(16..20) == Some(b"RGB "));
     let mut img = DynamicImage::from_decoder(decoder).context("decode image")?;
     img.apply_orientation(orientation);
-    Ok(img)
+    Ok((img, profile))
 }
 
 pub fn image_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
@@ -134,18 +166,36 @@ pub fn encode_image(
         ImageFormat::Png => png_is_animated(bytes),
         _ => false,
     };
-    let img = decode_image_limited(bytes)?;
+    let (img, profile) = decode_with_profile(bytes)?;
+    let profile = profile.as_deref();
     let (orig_w, orig_h) = (img.width(), img.height());
     if orig_w == 0 || orig_h == 0 {
         anyhow::bail!("empty image dimensions");
     }
 
-    let mut working = img;
-    if !animated && working.width().max(working.height()) > opts.max_edge {
-        let scale = opts.max_edge as f64 / working.width().max(working.height()) as f64;
-        let new_w = ((working.width() as f64) * scale).round().max(1.0) as u32;
-        let new_h = ((working.height() as f64) * scale).round().max(1.0) as u32;
-        working = working.resize(new_w, new_h, image::imageops::FilterType::Lanczos3);
+    let edge = if format == ImageFormat::Jpeg {
+        opts.photo_edge
+    } else {
+        opts.max_edge
+    };
+    let mut working = if animated { img } else { shrink(img, edge) };
+
+    let mut candidate = match format {
+        _ if animated => None,
+        ImageFormat::Jpeg => encode_jpeg(&working, profile, opts.jpeg_quality).map(as_jpeg),
+        _ => encode_webp_lossless(&working, profile).map(|bytes| (bytes, "webp", "image/webp")),
+    };
+    let mut photo = matches!(format, ImageFormat::Jpeg | ImageFormat::WebP);
+    if opts.photos_to_jpeg && !animated && format != ImageFormat::Jpeg && is_opaque(&working) {
+        let small = shrink(working.clone(), opts.photo_edge);
+        let lossless = candidate.as_ref().map_or(usize::MAX, |c| c.0.len());
+        if let Some(jpeg) = encode_jpeg(&small, profile, opts.jpeg_quality)
+            .filter(|jpeg| jpeg.len() <= lossless.min(bytes.len()) / PHOTO_SAVING)
+        {
+            candidate = Some(as_jpeg(jpeg));
+            working = small;
+            photo = true;
+        }
     }
 
     let blurhash = compute_blurhash(&working);
@@ -154,43 +204,19 @@ pub fn encode_image(
     let thumb = if animated {
         None
     } else {
-        build_thumbnail(&working, format, opts)
+        build_thumbnail(&working, profile, photo, opts)
     };
 
-    let (out_bytes, out_mime, out_ext, transcoded) = if animated {
+    let candidate =
+        candidate.filter(|c| saves_enough(bytes.len(), c.0.len(), opts.min_saving_ratio));
+    let transcoded = candidate.is_some();
+    let (out_bytes, out_ext, out_mime) = candidate.unwrap_or_else(|| {
         (
-            bytes.to_vec(),
-            source_mime.to_string(),
-            source_ext.to_string(),
-            false,
+            strip_private_metadata(bytes.to_vec()),
+            source_ext,
+            source_mime,
         )
-    } else {
-        let candidate = match format {
-            ImageFormat::Jpeg => encode_jpeg(&working, opts.jpeg_quality),
-            ImageFormat::Png | ImageFormat::Gif | ImageFormat::WebP => {
-                encode_webp_lossless(&working)
-            }
-            _ => None,
-        };
-        match candidate {
-            Some(candidate)
-                if saves_enough(bytes.len(), candidate.len(), opts.min_saving_ratio) =>
-            {
-                let (ext, mime) = if format == ImageFormat::Jpeg {
-                    ("jpg", "image/jpeg")
-                } else {
-                    ("webp", "image/webp")
-                };
-                (candidate, mime.to_string(), ext.to_string(), true)
-            }
-            _ => (
-                bytes.to_vec(),
-                source_mime.to_string(),
-                source_ext.to_string(),
-                false,
-            ),
-        }
-    };
+    });
 
     let (width, height) = if transcoded || animated {
         (working.width(), working.height())
@@ -200,8 +226,8 @@ pub fn encode_image(
 
     Ok(ImageOutput {
         bytes: out_bytes,
-        mime: out_mime,
-        ext: out_ext,
+        mime: out_mime.to_string(),
+        ext: out_ext.to_string(),
         width,
         height,
         blurhash,
@@ -211,6 +237,23 @@ pub fn encode_image(
     })
 }
 
+fn as_jpeg(bytes: Vec<u8>) -> (Vec<u8>, &'static str, &'static str) {
+    (bytes, "jpg", "image/jpeg")
+}
+
+fn shrink(img: DynamicImage, edge: u32) -> DynamicImage {
+    if img.width().max(img.height()) > edge {
+        img.resize(edge, edge, image::imageops::FilterType::Lanczos3)
+    } else {
+        img
+    }
+}
+
+/// Many tools save opaque pictures with an alpha channel.
+fn is_opaque(img: &DynamicImage) -> bool {
+    !img.color().has_alpha() || img.to_rgba8().pixels().all(|p| p[3] == u8::MAX)
+}
+
 fn saves_enough(original: usize, candidate: usize, ratio: f64) -> bool {
     if candidate == 0 || original == 0 {
         return false;
@@ -218,7 +261,7 @@ fn saves_enough(original: usize, candidate: usize, ratio: f64) -> bool {
     (candidate as f64) <= (original as f64) * ratio
 }
 
-fn encode_jpeg(img: &DynamicImage, quality: u8) -> Option<Vec<u8>> {
+fn encode_jpeg(img: &DynamicImage, profile: Option<&[u8]>, quality: u8) -> Option<Vec<u8>> {
     let rgb = img.to_rgb8();
     let (w, h) = rgb.dimensions();
     if w == 0 || h == 0 || w > 65535 || h > 65535 {
@@ -226,26 +269,33 @@ fn encode_jpeg(img: &DynamicImage, quality: u8) -> Option<Vec<u8>> {
     }
     let mut out = Vec::new();
     let mut encoder = JpegEncoder::new_with_quality(&mut out, quality);
+    if let Some(icc) = profile {
+        encoder.set_icc_profile(icc.to_vec()).ok()?;
+    }
     encoder
         .encode(rgb.as_raw(), w, h, ExtendedColorType::Rgb8)
         .ok()?;
     Some(out)
 }
 
-fn encode_webp_lossless(img: &DynamicImage) -> Option<Vec<u8>> {
+fn encode_webp_lossless(img: &DynamicImage, profile: Option<&[u8]>) -> Option<Vec<u8>> {
     let (w, h) = (img.width(), img.height());
     if w == 0 || h == 0 {
         return None;
     }
     let mut out = Vec::new();
+    let mut encoder = WebPEncoder::new_lossless(&mut out);
+    if let Some(icc) = profile {
+        encoder.set_icc_profile(icc.to_vec()).ok()?;
+    }
     if img.color().has_alpha() {
         let rgba = img.to_rgba8();
-        WebPEncoder::new_lossless(&mut out)
+        encoder
             .encode(rgba.as_raw(), w, h, ExtendedColorType::Rgba8)
             .ok()?;
     } else {
         let rgb = img.to_rgb8();
-        WebPEncoder::new_lossless(&mut out)
+        encoder
             .encode(rgb.as_raw(), w, h, ExtendedColorType::Rgb8)
             .ok()?;
     }
@@ -254,7 +304,8 @@ fn encode_webp_lossless(img: &DynamicImage) -> Option<Vec<u8>> {
 
 fn build_thumbnail(
     img: &DynamicImage,
-    source: ImageFormat,
+    profile: Option<&[u8]>,
+    photo: bool,
     opts: &ImageOptions,
 ) -> Option<Thumbnail> {
     let max_edge = img.width().max(img.height());
@@ -270,14 +321,16 @@ fn build_thumbnail(
     if w == 0 || h == 0 {
         return None;
     }
-    let photographic = matches!(source, ImageFormat::Jpeg | ImageFormat::WebP);
-    let (bytes, mime) = if photographic && !resized.color().has_alpha() {
+    let (bytes, mime) = if photo && is_opaque(&resized) {
         (
-            encode_jpeg(&resized, opts.thumb_jpeg_quality)?,
+            encode_jpeg(&resized, profile, opts.thumb_jpeg_quality)?,
             "image/jpeg".to_string(),
         )
     } else {
-        (encode_webp_lossless(&resized)?, "image/webp".to_string())
+        (
+            encode_webp_lossless(&resized, profile)?,
+            "image/webp".to_string(),
+        )
     };
     Some(Thumbnail {
         bytes,
@@ -310,7 +363,7 @@ pub fn normalize_poster(bytes: &[u8]) -> Result<Vec<u8>> {
     } else {
         img
     };
-    encode_jpeg(&resized, crate::policy::THUMB_JPEG_QUALITY)
+    encode_jpeg(&resized, None, crate::policy::THUMB_JPEG_QUALITY)
         .ok_or_else(|| anyhow::anyhow!("poster encode failed"))
 }
 
@@ -491,8 +544,104 @@ mod tests {
             assert_eq!(out.mime, "image/jpeg");
             assert!(out.bytes.len() < jpeg.len());
         } else {
-            assert_eq!(out.bytes, jpeg);
+            assert_eq!(out.bytes, strip_private_metadata(jpeg));
         }
+    }
+
+    /// Noise over a gradient: as hard to compress as a detailed photo.
+    fn photo(w: u32, h: u32) -> DynamicImage {
+        let mut seed = 1u32;
+        DynamicImage::ImageRgba8(image::RgbaImage::from_fn(w, h, |x, y| {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            let noise = (seed >> 28) as u8;
+            let v = |n: u32, of: u32| (n * 200 / of) as u8 + noise;
+            image::Rgba([v(x, w), v(y, h), 90 + noise, 255])
+        }))
+    }
+
+    fn png(img: &DynamicImage) -> Vec<u8> {
+        let mut out = Vec::new();
+        img.write_to(&mut Cursor::new(&mut out), ImageFormat::Png)
+            .unwrap();
+        out
+    }
+
+    #[test]
+    fn standard_quality_shrinks_photos_in_any_format() {
+        let img = photo(2600, 1300);
+        let jpeg = encode_jpeg(&img, None, 95).unwrap();
+        for source in [jpeg, png(&img)] {
+            let out = encode_image(&source, None, &ImageOptions::standard()).unwrap();
+            assert_eq!((out.width, out.height), (2048, 1024));
+            assert_eq!((out.mime.as_str(), out.ext.as_str()), ("image/jpeg", "jpg"));
+            assert_eq!(image_dimensions(&out.bytes), Some((2048, 1024)));
+            assert_eq!(out.thumb.unwrap().mime, "image/jpeg");
+            let high = encode_image(&source, None, &ImageOptions::default()).unwrap();
+            assert_eq!(high.width, 2600);
+        }
+    }
+
+    #[test]
+    fn standard_quality_keeps_drawings_and_transparency_lossless() {
+        let drawing = DynamicImage::ImageRgb8(image::RgbImage::from_fn(2600, 900, |x, y| {
+            image::Rgb(if x / 7 % 3 == y / 9 % 2 {
+                [20; 3]
+            } else {
+                [250, 240, 230]
+            })
+        }));
+        let mut cutout = photo(300, 200);
+        if let DynamicImage::ImageRgba8(img) = &mut cutout {
+            img.put_pixel(0, 0, image::Rgba([0; 4]));
+        }
+        for img in [drawing, cutout] {
+            let out = encode_image(&png(&img), None, &ImageOptions::standard()).unwrap();
+            assert_eq!((out.width, out.height), (img.width(), img.height()));
+            assert_ne!(out.mime, "image/jpeg");
+            let stored = decode_image_limited(&out.bytes).unwrap();
+            assert!(stored.to_rgba8() == img.to_rgba8());
+        }
+    }
+
+    #[test]
+    fn the_colour_profile_survives_a_reencode() {
+        let mut icc = vec![0u8; 128];
+        icc[16..20].copy_from_slice(b"RGB ");
+        let img = decode_image_limited(&jpeg_bytes(640, 480)).unwrap();
+        let mut png = Vec::new();
+        let mut encoder = image::codecs::png::PngEncoder::new(&mut png);
+        encoder.set_icc_profile(icc.clone()).unwrap();
+        encoder
+            .write_image(img.to_rgb8().as_raw(), 640, 480, ExtendedColorType::Rgb8)
+            .unwrap();
+        let sources = [encode_jpeg(&img, Some(&icc), 100).unwrap(), png];
+        for source in sources {
+            let opts = ImageOptions {
+                min_saving_ratio: f64::MAX,
+                ..Default::default()
+            };
+            let out = encode_image(&source, None, &opts).unwrap();
+            assert!(out.transcoded);
+            for bytes in [&out.bytes, &out.thumb.unwrap().bytes] {
+                assert_eq!(decode_with_profile(bytes).unwrap().1.as_ref(), Some(&icc));
+            }
+        }
+    }
+
+    #[test]
+    fn a_photo_that_is_not_reencoded_still_loses_its_metadata() {
+        let small = jpeg_with_exif_orientation(6);
+        let opts = ImageOptions {
+            min_saving_ratio: 0.0,
+            ..Default::default()
+        };
+        let mut photo = small.clone();
+        photo.extend_from_slice(b"GPS");
+        let out = encode_image(&photo, None, &opts).unwrap();
+        assert!(!out.transcoded);
+        assert!(!out.bytes.ends_with(b"GPS"));
+        assert_eq!((out.width, out.height), (10, 20));
+        assert_eq!(image_dimensions(&out.bytes), Some((10, 20)));
     }
 
     #[test]

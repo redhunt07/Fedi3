@@ -10,6 +10,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:fedi3/core/core_api.dart';
+import 'package:fedi3/core/core_http.dart';
 import 'package:fedi3/services/core_event_stream.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -112,6 +113,19 @@ void main() {
       final e = err as CoreApiException;
       expect(e.kind, CoreApiErrorKind.decode);
     });
+  });
+
+  test('uploads outlast the limit of ordinary requests', () async {
+    client.delay = const Duration(milliseconds: 60);
+    for (final path in ['/users/alice/media', '/_fedi3/chat/media']) {
+      client.json('POST', path, {'id': 'm1'});
+    }
+    final slow = api(timeout: const Duration(milliseconds: 10));
+    final bytes = Uint8List(1);
+    await slow.uploadMedia(bytes: bytes, filename: 'a.mp4');
+    await slow.uploadChatMedia(bytes: bytes, filename: 'a.mp4');
+    expect(CoreHttp.transferTimeout(20 * 1024 * 1024),
+        greaterThan(const Duration(minutes: 6)));
   });
 
   group('CoreApi encoding (AN-06..07)', () {

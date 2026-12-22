@@ -290,6 +290,7 @@ paths:
         - name: X-Filename
           in: header
           schema: {type: string, default: upload.bin}
+        - $ref: '#/components/parameters/MediaQuality'
       requestBody:
         required: true
         content:
@@ -987,6 +988,7 @@ paths:
         - name: X-Filename
           in: header
           schema: {type: string}
+        - $ref: '#/components/parameters/MediaQuality'
       requestBody:
         required: true
         content:
@@ -4102,6 +4104,13 @@ components:
       scheme: bearer
       description: Token admin del relay.
   parameters:
+    MediaQuality:
+      name: X-Fedi3-Quality
+      in: header
+      description: >-
+        Solo core. Con `standard` le foto scendono a 2048 px e JPEG qualità 85,
+        anche da PNG e WebP; con `high` o senza header restano 4096 px e qualità 92.
+      schema: {type: string, enum: [standard, high]}
     Username:
       name: username
       in: path
