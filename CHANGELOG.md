@@ -5,6 +5,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+- Notifications: a like, reaction or boost shows the text of your post instead of its address, reactions show the emoji used, and a tap opens the post (tap the avatar for the profile). When the post has been deleted the notification says so.
+
 ## [0.12.10] - 2026-12-22
 
 - One home feed instead of four timelines: Home, Following, Discover and Federated are now sources in the filter button (Everything, Following, Discover, Fedi3 network, Federated), next to the media, reply, boost and mention filters. The filters in use stay in sight above the posts, each with a button that removes it. The desktop column layout, which showed the four timelines side by side, is gone.

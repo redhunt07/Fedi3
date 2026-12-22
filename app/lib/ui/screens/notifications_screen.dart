@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/core_api.dart';
 import '../../l10n/l10n_ext.dart';
 import '../../model/core_config.dart';
+import '../../model/note_models.dart';
 import '../../services/core_event_stream.dart';
 import '../../services/app_activity.dart';
 import '../../state/app_state.dart';
@@ -579,15 +580,60 @@ String _filterLabel(BuildContext context, String key) {
   }
 }
 
-String _notificationExcerpt(Map<String, dynamic> activity) {
+/// The post a like, reaction or boost refers to, or null when it no longer
+/// exists: the core then sends a tombstone or only the object id.
+Map<String, dynamic>? _notificationPost(Map<String, dynamic> activity) {
   final obj = activity['object'];
-  dynamic content;
-  if (obj is Map) {
-    final m = obj.cast<String, dynamic>();
-    content = m['content'] ?? m['summary'] ?? m['name'] ?? m['id'];
-  } else {
-    content = obj;
+  if (obj is! Map) return null;
+  final post = obj.cast<String, dynamic>();
+  return post['type'] == 'Tombstone' ? null : post;
+}
+
+bool _isPostInteraction(String type) =>
+    type == 'Like' || type == 'EmojiReact' || type == 'Announce';
+
+/// Opens the liked, reacted or boosted post, or says that it is gone.
+void _openInteractionPost(
+    BuildContext context, AppState appState, Map<String, dynamic> activity) {
+  final post = _notificationPost(activity);
+  if (post == null) {
+    ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.l10n.notificationsPostUnavailable)));
+    return;
   }
+  Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      // The detail screen reads a bare post, not a Like or EmojiReact.
+      builder: (_) => NoteDetailScreen(appState: appState, activity: post),
+    ),
+  );
+}
+
+/// Unicode emoji or `:shortcode:` of a reaction, empty when missing.
+String _reactionEmoji(Map<String, dynamic> activity) {
+  if (activity['type'] != 'EmojiReact') return '';
+  final content = activity['content'];
+  return content is String ? content.trim() : '';
+}
+
+String _notificationExcerpt(
+    BuildContext context, Map<String, dynamic> activity) {
+  if (_isPostInteraction(_normalizeNotificationType(activity))) {
+    final post = _notificationPost(activity);
+    if (post == null) return context.l10n.notificationsPostUnavailable;
+    for (final key in const ['content', 'summary', 'name']) {
+      final text = _plainText(post[key]);
+      if (text.isNotEmpty) return text;
+    }
+    return context.l10n.notificationsPostNoText;
+  }
+  final obj = activity['object'];
+  if (obj is! Map) return _plainText(obj);
+  return _plainText(
+      obj['content'] ?? obj['summary'] ?? obj['name'] ?? obj['id']);
+}
+
+String _plainText(Object? content) {
   if (content is! String) return '';
   var text = content
       .replaceAll(RegExp(r'<br\s*/?>', caseSensitive: false), '\n')
@@ -677,10 +723,6 @@ class _NotificationItemState extends State<_NotificationItem> {
     return actorUrl;
   }
 
-  String _plainExcerpt(Map<String, dynamic> activity) {
-    return _notificationExcerpt(activity);
-  }
-
   @override
   Widget build(BuildContext context) {
     final ts = (widget.item['ts'] is num)
@@ -700,7 +742,7 @@ class _NotificationItemState extends State<_NotificationItem> {
     // the account that followed instead.
     final excerpt = (type == 'Follow' || type == 'Accept' || type == 'Reject')
         ? _handle(username)
-        : _plainExcerpt(activity);
+        : _notificationExcerpt(context, activity);
 
     return Card(
       child: InkWell(
@@ -713,13 +755,10 @@ class _NotificationItemState extends State<_NotificationItem> {
                     appState: widget.appState, activity: activity),
               ),
             );
-          } else if (_actorUrl.isNotEmpty) {
-            Navigator.of(context).push(
-              MaterialPageRoute(
-                builder: (_) => ProfileScreen(
-                    appState: widget.appState, actorUrl: _actorUrl),
-              ),
-            );
+          } else if (_isPostInteraction(type)) {
+            _openInteractionPost(context, widget.appState, activity);
+          } else {
+            _openProfile();
           }
         },
         child: Padding(
@@ -727,11 +766,14 @@ class _NotificationItemState extends State<_NotificationItem> {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              StatusAvatar(
-                imageUrl: profile?.iconUrl ?? '',
-                size: 40,
-                showStatus: true,
-                statusKey: _actorUrl,
+              GestureDetector(
+                onTap: _openProfile,
+                child: StatusAvatar(
+                  imageUrl: profile?.iconUrl ?? '',
+                  size: 40,
+                  showStatus: true,
+                  statusKey: _actorUrl,
+                ),
               ),
               const SizedBox(width: 10),
               Expanded(
@@ -763,7 +805,7 @@ class _NotificationItemState extends State<_NotificationItem> {
                     const SizedBox(height: 3),
                     Row(
                       children: [
-                        _iconFor(type),
+                        _leadingFor(type, activity),
                         const SizedBox(width: 5),
                         Expanded(
                           child: Text(
@@ -846,6 +888,22 @@ class _NotificationItemState extends State<_NotificationItem> {
         ),
       ),
     );
+  }
+
+  void _openProfile() {
+    if (_actorUrl.isEmpty) return;
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) =>
+            ProfileScreen(appState: widget.appState, actorUrl: _actorUrl),
+      ),
+    );
+  }
+
+  Widget _leadingFor(String type, Map<String, dynamic> activity) {
+    final emoji = _reactionEmoji(activity);
+    if (emoji.isEmpty) return _iconFor(type);
+    return _ReactionEmoji(emoji: emoji, tags: activity['tag']);
   }
 
   Widget _iconFor(String type) {
@@ -1038,7 +1096,7 @@ class _NotificationClusterState extends State<_NotificationCluster> {
                     final activity = (item['activity'] is Map)
                         ? (item['activity'] as Map).cast<String, dynamic>()
                         : const <String, dynamic>{};
-                    final excerpt = _notificationExcerpt(activity);
+                    final excerpt = _notificationExcerpt(context, activity);
                     final ts = (item['ts'] is num)
                         ? (item['ts'] as num).toInt()
                         : int.tryParse(item['ts']?.toString() ?? '') ?? 0;
@@ -1046,25 +1104,20 @@ class _NotificationClusterState extends State<_NotificationCluster> {
                         ? DateTime.fromMillisecondsSinceEpoch(ts).toLocal()
                         : null;
                     return InkWell(
-                      onTap: () {
-                        final obj = activity['object'];
-                        if (obj is Map) {
-                          Navigator.of(context).push(
-                            MaterialPageRoute<void>(
-                              builder: (_) => NoteDetailScreen(
-                                  appState: widget.appState,
-                                  activity: activity),
-                            ),
-                          );
-                        }
-                      },
+                      onTap: () => _openInteractionPost(
+                          context, widget.appState, activity),
                       child: Padding(
                         padding: const EdgeInsets.symmetric(vertical: 5),
                         child: Row(
                           children: [
-                            Icon(Icons.subdirectory_arrow_right_rounded,
-                                size: 15,
-                                color: Theme.of(context).colorScheme.primary),
+                            if (_reactionEmoji(activity).isNotEmpty)
+                              _ReactionEmoji(
+                                  emoji: _reactionEmoji(activity),
+                                  tags: activity['tag'])
+                            else
+                              Icon(Icons.subdirectory_arrow_right_rounded,
+                                  size: 15,
+                                  color: Theme.of(context).colorScheme.primary),
                             const SizedBox(width: 6),
                             Expanded(
                               child: Text(
@@ -1100,6 +1153,36 @@ class _NotificationClusterState extends State<_NotificationCluster> {
   }
 }
 
+class _ReactionEmoji extends StatelessWidget {
+  const _ReactionEmoji({required this.emoji, required this.tags});
+
+  final String emoji;
+
+  /// ActivityPub tags of the reaction, which carry custom emoji images.
+  final Object? tags;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 120),
+      child: Text(emoji,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(fontSize: 14)),
+    );
+    final name = emoji.replaceAll(':', '');
+    for (final custom in NoteEmoji.parseList(tags)) {
+      if (custom.name.replaceAll(':', '') != name) continue;
+      return Image.network(custom.iconUrl,
+          width: 18,
+          height: 18,
+          semanticLabel: emoji,
+          errorBuilder: (_, __, ___) => text);
+    }
+    return text;
+  }
+}
+
 String _normalizeNotificationType(Map<String, dynamic> activity) {
   final type = (activity['type'] as String?)?.trim() ?? '';
   final inner = _extractNestedType(activity['object']);
@@ -1109,8 +1192,8 @@ String _normalizeNotificationType(Map<String, dynamic> activity) {
     return inner;
   }
   if (type == 'Announce') {
-    if (inner == 'Note') return 'Announce';
-    return inner;
+    const wrapped = {'Follow', 'Accept', 'Reject', 'Like', 'EmojiReact'};
+    return wrapped.contains(inner) ? inner : 'Announce';
   }
   return type;
 }

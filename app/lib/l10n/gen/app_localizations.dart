@@ -3584,6 +3584,18 @@ abstract class AppLocalizations {
   /// **'Mention / reply'**
   String get notificationsMentionOrReply;
 
+  /// No description provided for @notificationsPostNoText.
+  ///
+  /// In en, this message translates to:
+  /// **'Post without text'**
+  String get notificationsPostNoText;
+
+  /// No description provided for @notificationsPostUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'This post is no longer available'**
+  String get notificationsPostUnavailable;
+
   /// No description provided for @uiSettingsTitle.
   ///
   /// In en, this message translates to:
