@@ -1,7 +1,7 @@
 # Verification and distribution — 7 November 2026
 
 This report records the state on 7 November 2026; later work is documented in
-[network_resilience.md](network_resilience.md).
+[network_resilience.md](../network_resilience.md).
 
 Local client and public relay updated. Backups verified before replacement.
 
@@ -77,7 +77,7 @@ Local client and public relay updated. Backups verified before replacement.
 - Local identity, P2P infra identity and server `.env` preserved.
   P2P infra and TURN did not require a new image and were not recreated.
 
-Configuration and protocols: [network_resilience.md](network_resilience.md).
+Configuration and protocols: [network_resilience.md](../network_resilience.md).
 
 ## Artifact hashes
 

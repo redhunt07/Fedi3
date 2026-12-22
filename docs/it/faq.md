@@ -2,24 +2,17 @@
 
 ## Qual è la versione attuale?
 
-La release attuale è Fedi3 0.11.9+2012 (build client 2012). Il client desktop è
-distribuito come AppImage Linux e ZIP Windows; le build Android e iOS usano lo
-stesso codice Flutter e il core Rust. Vedere
-[client_ux_plan.md](client_ux_plan.md#10-client-attuale-01192012) per l'interfaccia
-e lo stato delle funzioni.
+L'ultima versione stabile è nella [pagina delle release](https://github.com/redhunt07/Fedi3/releases/latest). L'app mostra la
+propria versione, e l'eventuale versione più recente, in **Impostazioni →
+Aggiornamenti client**. I pacchetti esistono per Linux, Windows e Android; quelli
+iOS e macOS non sono ancora pubblicati.
 
 ## Che aspetto ha il client?
 
-Il client è un'app desktop e mobile con un'interfaccia strutturata a schede,
-costruita sul design system Aurora: una rail di navigazione con Timeline,
-Ricerca, Chat, Notifiche, Relay, Impostazioni e Account, un header del profilo
-sovrapposto e timeline a schede. Gli screenshot qui sotto mostrano l'interfaccia
-attuale.
-
-| Desktop | Android |
-|---|---|
-| ![Timeline desktop Fedi3](../assets/screenshots/desktop-timeline.png) | ![Timeline Android Fedi3](../assets/screenshots/android-timeline.png) |
-| ![Chat desktop Fedi3](../assets/screenshots/desktop-chat.png) | ![Chat Android Fedi3](../assets/screenshots/android-chat.png) |
+La Home è un solo feed, con storie e reel in alto. Su computer una barra laterale
+apre Reel, Cerca, Chat, Notifiche, Relay, Impostazioni e Account; sul telefono le
+sezioni principali sono nella barra in basso. Vedi gli
+[screenshot nella guida dell'app](app_guide.md#screenshot).
 
 ## Il relay è un server social completo?
 

@@ -5,16 +5,15 @@ coordinated disclosure over public bug reports.
 
 ## Supported versions
 
-Security fixes are developed and released on the 0.11.x line. The current
-release is 0.11.9 (build 2012).
+Security fixes go into the latest release of the current minor line.
 
 | Version line | Status |
 | :--- | :--- |
-| 0.11.x | **Supported** — receives security fixes |
-| 0.10.x and older | Best effort — fixes only when they are low risk and backportable |
+| 0.12.x | **Supported**: receives security fixes |
+| 0.11.x and older | Best effort: fixes only when they are low risk and easy to backport |
 
-Release tags follow `vX.Y.Z` and must match `app/pubspec.yaml`. Run the latest
-0.11.x release; older builds may miss security fixes.
+Run the [latest release](https://github.com/redhunt07/Fedi3/releases/latest); older builds may miss
+security fixes. Release tags follow `vX.Y.Z` and match `app/pubspec.yaml`.
 
 ## Reporting a vulnerability
 

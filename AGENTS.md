@@ -27,6 +27,7 @@ workspace plus a Flutter app and deployment assets.
 
 ## Key paths
 - `app/`: Flutter client (UI, state, services, platform runners).
+- `app/tool/screenshots/`: renders the documentation screenshots with demonstration accounts.
 - `crates/fedi3_core/`: local Rust core (FFI to app).
 - `crates/fedi3_relay/`: public relay service.
 - `crates/fedi3_protocol/`: shared protocol types.
@@ -82,13 +83,14 @@ flutter run
   operations carry `x-fedi3-client-scope` (checked by `scripts/check_openapi_client_scopes.py`).
 - `docs/remote_access.md`: client tokens, scopes, revocation/rotation and CORS for remote clients.
 - `docs/media_codec.md`: media codec/compression policy, previews and call profiles.
-- `docs/p2p_reference_review.md`: P2P call/chat/screen-sharing architecture
+- `docs/design/p2p_reference_review.md`: P2P call/chat/screen-sharing architecture
   review and adoption options against a reference open-source P2P suite.
-- `docs/p2p_implementation_plan.md`: phased implementation plan (TURN per user,
+- `docs/design/p2p_implementation_plan.md`: phased implementation plan (TURN per user,
   Android screen sharing, direct signalling, conference, handover, revocation).
 - `docs/relay_directory.md`: shared relay directory, latency ranking and discovery.
 - `docs/promotion.md`: launch kit for directories, fediverse presence and post templates.
-- `docs/website.md`: generated public site, build, deploy and checks.
+- `docs/website.md`: generated public site, screenshots, build, deploy and checks.
+- `docs/audit/README.md`: index of verification reports; `docs/releases/`: release notes.
 - `docs/distribution.md`: packages, F-Droid, AUR and Debian notes.
 
 ## Testing

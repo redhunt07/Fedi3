@@ -152,8 +152,8 @@ Totale ≈ 28 giorni; i primi tre step (0–2) danno già un client presentabile
 
 | Voce | Stato | Note |
 |---|---|---|
-| API client stabile e documentata (OpenAPI) | consegnato | [`openapi.yaml`](../openapi.yaml) (1.1.0) documenta tutte le route di core e relay, marca le operazioni per token client con `x-fedi3-client-scope` ed è valida come OpenAPI 3.1; la CI confronta i marcatori con l'allowlist del core. Gli schemi di errore per endpoint restano generici. |
-| Auth per accesso remoto | consegnato | Token client con scope e scadenza, revoca, rotazione, logout e allowlist CORS; vedi [remote_access.md](remote_access.md). Manca ancora una schermata dell'app per gestire i token. |
+| API client stabile e documentata (OpenAPI) | consegnato | [`openapi.yaml`](../../openapi.yaml) (1.1.0) documenta tutte le route di core e relay, marca le operazioni per token client con `x-fedi3-client-scope` ed è valida come OpenAPI 3.1; la CI confronta i marcatori con l'allowlist del core. Gli schemi di errore per endpoint restano generici. |
+| Auth per accesso remoto | consegnato | Token client con scope e scadenza, revoca, rotazione, logout e allowlist CORS; vedi [remote_access.md](../remote_access.md). Manca ancora una schermata dell'app per gestire i token. |
 | Paginazione per follower/seguiti e notifiche | consegnato | Outbox del profilo e relazioni sono paginati; le notifiche usano un cursore server. |
 | Feed profilo filtrato | consegnato | Tab Note, risposte e media. |
 | Notifiche raggruppate e mark-read | consegnato | Raggruppamento per attore/tipo e data, mark-all-read. |
@@ -191,8 +191,8 @@ pannello amministrativo descritto nella §1.
 
 | Desktop | Android |
 |---|---|
-| ![Timeline desktop Fedi3](../assets/screenshots/desktop-timeline.png) | ![Timeline Android Fedi3](../assets/screenshots/android-timeline.png) |
-| ![Chat E2E desktop Fedi3](../assets/screenshots/desktop-chat.png) | ![Chat Android Fedi3](../assets/screenshots/android-chat.png) |
+| ![Timeline desktop Fedi3](../../assets/screenshots/desktop-timeline.png) | ![Timeline Android Fedi3](../../assets/screenshots/android-timeline.png) |
+| ![Chat E2E desktop Fedi3](../../assets/screenshots/desktop-chat.png) | ![Chat Android Fedi3](../../assets/screenshots/android-chat.png) |
 
 Comportamento attuale per area:
 
@@ -214,10 +214,10 @@ Altre schermate:
 
 | | |
 |---|---|
-| ![Notifiche desktop Fedi3](../assets/screenshots/desktop-notifications.png) | ![Impostazioni desktop Fedi3](../assets/screenshots/desktop-settings.png) |
-| ![Composer Fedi3](../assets/screenshots/desktop-composer.png) | ![Profilo Android Fedi3](../assets/screenshots/android-profile.png) |
+| ![Notifiche desktop Fedi3](../../assets/screenshots/desktop-notifications.png) | ![Impostazioni desktop Fedi3](../../assets/screenshots/desktop-settings.png) |
+| ![Composer Fedi3](../../assets/screenshots/desktop-composer.png) | ![Profilo Android Fedi3](../../assets/screenshots/android-profile.png) |
 
-![Tour desktop Fedi3](../assets/screenshots/fedi3-desktop-tour.gif)
+![Tour desktop Fedi3](../../assets/screenshots/fedi3-desktop-tour.gif)
 
 ## 11. Stato di avanzamento (2026-11-09)
 

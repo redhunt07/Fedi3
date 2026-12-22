@@ -180,7 +180,7 @@ the call; a test recording with a flat level meter points at the wrong input.
 not profile corruption or a missing executable permission. Version 0.10.0 bundled
 older copies of dependencies used by the host GLib. The fix is published in
 [0.10.1](https://github.com/redhunt07/Fedi3/releases/tag/v0.10.1) and is included
-in current packages (0.11.9). Install 0.10.1 or newer, or rebuild with the
+in every later package. Install 0.10.1 or newer, or rebuild with the
 corrected `scripts/build_appimage.sh`. Keep all existing data and keyring
 credentials. SHA256 integrity checks alone cannot detect this ABI mismatch. See
 [client updates](updates.md) for the upgrade procedure.

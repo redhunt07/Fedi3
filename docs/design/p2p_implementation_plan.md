@@ -1,6 +1,6 @@
 # Implementation plan — P2P stack evolution
 
-**Reference:** `docs/p2p_reference_review.md` (architecture review).
+**Reference:** `docs/design/p2p_reference_review.md` (architecture review).
 **Status:** plan approved on 17 November 2026. F1 is complete in code: 3.1,
 3.2 and 3.3 implemented with tests (79 relay tests and 302 app tests green).
 Real-device verification is complete for TURN, screen sharing and event-driven

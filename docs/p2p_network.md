@@ -5,7 +5,7 @@ core, the public IPFS infrastructure used only as support, and the settings that
 control them. For the relay side, see [decentralization.md](decentralization.md)
 and [network_resilience.md](network_resilience.md).
 
-**Status (0.11.9):** discovery and transport are implemented in the local core; relay-to-relay peering is HTTP-based (see [relay_directory.md](relay_directory.md)) and no libp2p relay mesh runtime is running. The public IPFS DHT is used only as a discovery aid, together with signed announcements between Fedi3 peers.
+**Status:** discovery and transport are implemented in the local core; relay-to-relay peering is HTTP-based (see [relay_directory.md](relay_directory.md)) and no libp2p relay mesh runtime is running. The public IPFS DHT is used only as a discovery aid, together with signed announcements between Fedi3 peers.
 
 ## Implemented discovery
 

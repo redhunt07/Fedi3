@@ -32,7 +32,7 @@ described in [SECURITY.md](SECURITY.md).
 Prerequisites:
 
 - Rust stable, with `rustfmt` and `clippy`.
-- Flutter 3.38 or newer for the client.
+- Flutter 3.47 or newer (CI and releases use 3.50.0) for the client.
 - The Linux desktop dependencies listed in the [Linux build guide](docs/build_linux.md)
   (`libsecret`, `jsoncpp`, `libmpv`, GTK, WebKitGTK and the audio libraries).
 - Docker and Docker Compose for the relay stack.

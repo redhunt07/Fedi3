@@ -6,7 +6,7 @@ verificare che un'identità Fedi3 con ancoraggio (`anchor_actor_url`) possa esse
 verificata e scambiare attività con software federato di terze parti, sia in ingresso sia in
 uscita.
 
-> Questo report è stato prodotto il 2026-11-07 contro Mastodon 4.7.4 e Misskey 2026.10.1. La matrice si può riprodurre con `scripts/ap_compat_matrix.py`; il client corrente è 0.11.9.
+> Questo report è stato prodotto il 2026-11-07 contro Mastodon 4.7.4 e Misskey 2026.10.1. La matrice si può riprodurre con `scripts/ap_compat_matrix.py`.
 
 > Esito: **test superato in entrambe le direzioni** con entrambe le implementazioni.
 > Il test ha inoltre individuato un bug reale nella firma HTTP in uscita, corretto in
