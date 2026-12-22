@@ -184,4 +184,65 @@ void main() {
     expect(cards, findsNothing);
     expect(find.byIcon(Icons.play_arrow_rounded), findsOneWidget);
   });
+
+  testWidgets('posts of other people do not reload the page over and over',
+      (tester) async {
+    await setUpPumpEnv(tester);
+    const actor = 'https://fedi3.test/users/busy';
+    final events = StringBuffer();
+    for (var i = 0; i < 20; i++) {
+      events.write('data: {"kind":"timeline","ts_ms":$i,'
+          '"activity_id":"https://other.test/$i"}\n\n');
+    }
+    final client = FakeHttpClient(defaultResponse: FakeHttpResponse(body: '{}'))
+      ..json('GET', '/users/busy', {..._actorDoc(), 'id': actor, 'outbox': ''})
+      ..json('GET', '/_fedi3/profile/activities', {
+        'items': [
+          {
+            'id': 'https://fedi3.test/activities/busy',
+            'type': 'Create',
+            'actor': actor,
+            'object': {
+              'id': 'https://fedi3.test/notes/busy',
+              'type': 'Note',
+              'attributedTo': actor,
+              'content': '<p>ciao</p>',
+            },
+          }
+        ],
+        'next': null,
+      })
+      ..route(
+          'GET',
+          '/_fedi3/stream',
+          FakeHttpResponse(
+              headers: const {'content-type': 'text/event-stream'},
+              body: '$events'));
+    CoreHttp.useTestClient(client);
+    addTearDown(CoreHttp.reset);
+    final app = await _runningApp();
+    await pumpScreen(tester, ProfileScreen(appState: app, actorUrl: actor));
+    Future<void> settle() async {
+      for (var i = 0; i < 20; i++) {
+        await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 10)));
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    int loads() =>
+        client.requestsFor('GET', '/_fedi3/profile/activities').length;
+    await settle();
+    expect(client.requestsFor('GET', '/_fedi3/stream'), isNotEmpty);
+    expect(loads(), 1);
+    expect(find.byType(TimelineActivityCard), findsOneWidget);
+
+    // One quiet refresh after a minute: the posts stay and nothing spins.
+    await tester.pump(const Duration(minutes: 1));
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.byType(TimelineActivityCard), findsOneWidget);
+    await settle();
+    expect(loads(), 2);
+    expect(find.byType(TimelineActivityCard), findsOneWidget);
+  });
 }
