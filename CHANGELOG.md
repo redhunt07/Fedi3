@@ -5,6 +5,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+- Chat files compressed before encryption can be opened. This version still sends them as before; a following one will compress documents, once your contacts can read them.
+
 ## [0.12.11] - 2026-12-22
 
 - Invitations: a link and a QR code (**Settings > Invite someone**, or the QR button on your profile) bring a friend to a page with the downloads and a button that opens Fedi3. Their new account uses your relay and finds you among the people to follow. Update the relay first: it serves the page (`GET /invite/<user>`).

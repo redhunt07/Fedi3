@@ -10,6 +10,9 @@
 //! which is inside the encrypted message and which HTTP clients never send. Clients
 //! that predate this format keep the URL as it is, so they can show the file after an
 //! update.
+//!
+//! Version 2 packs the file with [`pq::pack`] before encryption, so that documents are
+//! smaller. Files are still sent as version 1: 0.12.11 and earlier cannot open version 2.
 
 use aes_gcm::aead::{Aead, Payload};
 use aes_gcm::{Aes256Gcm, KeyInit as _, Nonce};
@@ -19,30 +22,61 @@ use hkdf::hmac::{Hmac, Mac};
 use rand::{rngs::OsRng, RngCore as _};
 use sha2::{Digest, Sha256};
 
-const FRAGMENT: &str = "fedi3-e2e=1.";
-/// Starts every stored file. It also keeps ciphertext from looking like a known format.
-const MAGIC: &[u8; 8] = b"F3E2EM\x00\x01";
+use crate::pq;
+
+const FRAGMENT: &str = "fedi3-e2e=";
+
+/// Format of an encrypted file, written in its reference.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Version {
+    Plain,
+    Packed,
+}
+
+impl Version {
+    fn tag(self) -> &'static str {
+        match self {
+            Self::Plain => "1.",
+            Self::Packed => "2.",
+        }
+    }
+
+    /// Starts every stored file. It also keeps ciphertext from looking like a known format.
+    fn magic(self) -> &'static [u8; 8] {
+        match self {
+            Self::Plain => b"F3E2EM\x00\x01",
+            Self::Packed => b"F3E2EM\x00\x02",
+        }
+    }
+}
+
 const NONCE_LEN: usize = 12;
 
 /// Location and key of an encrypted file.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Source {
     pub url: String,
+    version: Version,
     key: [u8; 32],
 }
 
 impl Source {
     pub fn parse(reference: &str) -> Result<Self> {
         let (url, fragment) = reference.split_once('#').context("missing file key")?;
-        let key = fragment
+        let value = fragment
             .strip_prefix(FRAGMENT)
             .context("missing file key")?;
+        let (version, key) = [Version::Plain, Version::Packed]
+            .into_iter()
+            .find_map(|v| Some((v, value.strip_prefix(v.tag())?)))
+            .context("this file needs a newer version of Fedi3")?;
         ensure!(
             url.starts_with("https://") || url.starts_with("http://"),
             "invalid file address"
         );
         Ok(Self {
             url: url.to_string(),
+            version,
             key: B64URL
                 .decode(key)?
                 .try_into()
@@ -68,25 +102,36 @@ impl Source {
     }
 
     pub fn open(&self, stored: &[u8]) -> Result<Vec<u8>> {
+        let magic = self.version.magic();
         let sealed = stored
-            .strip_prefix(MAGIC.as_slice())
+            .strip_prefix(magic.as_slice())
             .context("not an encrypted chat file")?;
         ensure!(sealed.len() > NONCE_LEN, "encrypted chat file truncated");
         let (nonce, msg) = sealed.split_at(NONCE_LEN);
-        Aes256Gcm::new_from_slice(&self.key)?
-            .decrypt(Nonce::from_slice(nonce), Payload { msg, aad: MAGIC })
-            .map_err(|_| anyhow!("the chat file was altered or the key is wrong"))
+        let plain = Aes256Gcm::new_from_slice(&self.key)?
+            .decrypt(Nonce::from_slice(nonce), Payload { msg, aad: magic })
+            .map_err(|_| anyhow!("the chat file was altered or the key is wrong"))?;
+        match self.version {
+            Version::Plain => Ok(plain),
+            Version::Packed => pq::unpack(&plain, pq::MAX_UNPACKED),
+        }
     }
 }
 
 /// A file ready to be stored, and the key that only the recipients receive.
 pub struct Sealed {
     pub bytes: Vec<u8>,
+    version: Version,
     key: [u8; 32],
 }
 
 impl Sealed {
     pub fn new(plain: &[u8]) -> Result<Self> {
+        Self::seal(Version::Plain, plain)
+    }
+
+    fn seal(version: Version, content: &[u8]) -> Result<Self> {
+        let magic = version.magic();
         let mut key = [0u8; 32];
         OsRng.fill_bytes(&mut key);
         let mut nonce = [0u8; NONCE_LEN];
@@ -95,13 +140,14 @@ impl Sealed {
             .encrypt(
                 Nonce::from_slice(&nonce),
                 Payload {
-                    msg: plain,
-                    aad: MAGIC,
+                    msg: content,
+                    aad: magic,
                 },
             )
             .map_err(|_| anyhow!("encryption failed"))?;
         Ok(Self {
-            bytes: [MAGIC.as_slice(), &nonce, &sealed].concat(),
+            bytes: [magic.as_slice(), &nonce, &sealed].concat(),
+            version,
             key,
         })
     }
@@ -111,7 +157,11 @@ impl Sealed {
         if url.contains('#') {
             bail!("unexpected fragment in the file address");
         }
-        Ok(format!("{url}#{FRAGMENT}{}", B64URL.encode(self.key)))
+        Ok(format!(
+            "{url}#{FRAGMENT}{}{}",
+            self.version.tag(),
+            B64URL.encode(self.key)
+        ))
     }
 }
 
@@ -184,12 +234,44 @@ mod tests {
     }
 
     #[test]
+    fn packed_files_are_smaller_and_open() {
+        let plain = b"name;city;amount\nAda;Turin;12\n".repeat(400);
+        let packed = pq::pack(&plain).unwrap();
+        let sealed = Sealed::seal(Version::Packed, &packed).unwrap();
+        assert!(sealed.bytes.len() * 5 < plain.len());
+        let reference = sealed.reference(URL).unwrap();
+        assert!(reference.starts_with(&format!("{URL}#fedi3-e2e=2.")));
+        let source = Source::parse(&reference).unwrap();
+        assert_eq!(source.open(&sealed.bytes).unwrap(), plain);
+
+        // The version is authenticated: neither side can be read as the other.
+        let mut relabelled = sealed.bytes.clone();
+        relabelled[7] = 1;
+        let as_plain = Source::parse(&reference.replace("=2.", "=1.")).unwrap();
+        assert!(as_plain.open(&sealed.bytes).is_err());
+        assert!(as_plain.open(&relabelled).is_err());
+
+        let bomb = pq::pack(&vec![0; pq::MAX_UNPACKED + 1]).unwrap();
+        let sealed = Sealed::seal(Version::Packed, &bomb).unwrap();
+        let source = Source::parse(&sealed.reference(URL).unwrap()).unwrap();
+        assert!(source.open(&sealed.bytes).is_err());
+    }
+
+    /// 0.12.11 and earlier open only version 1.
+    #[test]
+    fn files_are_still_sent_as_version_1() {
+        let reference = Sealed::new(b"x").unwrap().reference(URL).unwrap();
+        assert!(reference.starts_with(&format!("{URL}#fedi3-e2e=1.")));
+    }
+
+    #[test]
     fn addresses_without_a_key_are_not_encrypted_files() {
         for bad in [
             URL.to_string(),
             format!("{URL}#t=10"),
-            format!("{URL}#{FRAGMENT}AAAA"),
-            format!("file:///etc/passwd#{FRAGMENT}{}", B64URL.encode([1; 32])),
+            format!("{URL}#{FRAGMENT}1.AAAA"),
+            format!("{URL}#{FRAGMENT}3.{}", B64URL.encode([1; 32])),
+            format!("file:///etc/passwd#{FRAGMENT}1.{}", B64URL.encode([1; 32])),
         ] {
             assert!(Source::parse(&bad).is_err(), "{bad}");
         }
@@ -202,7 +284,7 @@ mod tests {
     #[test]
     fn a_contact_cannot_choose_the_name_of_the_local_copy() {
         let key = B64URL.encode([1; 32]);
-        let source = |url: &str| Source::parse(&format!("{url}#{FRAGMENT}{key}")).unwrap();
+        let source = |url: &str| Source::parse(&format!("{url}#{FRAGMENT}1.{key}")).unwrap();
         let own = source(URL);
         assert_eq!(
             own.owner(),
