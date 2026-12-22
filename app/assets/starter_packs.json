@@ -1,0 +1,113 @@
+{
+  "schema": "fedi3-starter-packs/v1",
+  "updated_at": "2026-12-22",
+  "packs": [
+    {
+      "id": "fediverse",
+      "title": { "en": "Discover the fediverse", "it": "Scoprire il fediverso" },
+      "description": { "en": "News, guides and people to follow.", "it": "Novità, guide e profili da seguire (in inglese)." },
+      "accounts": [
+        "Mastodon@mastodon.social",
+        "FediTips@social.growyourown.services",
+        "FediFollows@social.growyourown.services",
+        "pixelfed@pixelfed.social"
+      ]
+    },
+    {
+      "id": "italiano",
+      "title": { "en": "In Italian", "it": "In italiano" },
+      "description": { "en": "Fediverse, privacy and free software in Italian.", "it": "Fediverso, privacy e software libero in italiano." },
+      "accounts": [
+        "amministratore@mastodon.uno",
+        "devol@mastodon.uno",
+        "lealternative@mastodon.uno",
+        "informapirata@mastodon.uno"
+      ]
+    },
+    {
+      "id": "news-italy",
+      "title": { "en": "News from Italy", "it": "Notizie dall'Italia" },
+      "description": { "en": "News agencies and newspapers, in Italian.", "it": "Agenzie di stampa e testate giornalistiche." },
+      "accounts": [
+        "AgenziaAnsa@flipboard.com",
+        "Agenzia_Italia@flipboard.com",
+        "ilPost@flipboard.com",
+        "SkyTG24@flipboard.com",
+        "IlSole24Ore@flipboard.com",
+        "valigiablu@mastodon.uno"
+      ]
+    },
+    {
+      "id": "news-world",
+      "title": { "en": "World news", "it": "Notizie dal mondo" },
+      "description": { "en": "International newsrooms and investigative journalism.", "it": "Redazioni internazionali e giornalismo d'inchiesta (in inglese)." },
+      "accounts": [
+        "AssociatedPress@flipboard.com",
+        "BBCNews@flipboard.com",
+        "thejapantimes@mastodon.social",
+        "ProPublica@newsie.social",
+        "Bellingcat@mstdn.social"
+      ]
+    },
+    {
+      "id": "technology",
+      "title": { "en": "Technology and AI", "it": "Tecnologia e IA" },
+      "description": { "en": "Technology news and research on artificial intelligence.", "it": "Notizie di tecnologia e ricerca sull'intelligenza artificiale (in inglese)." },
+      "accounts": [
+        "arstechnica@mastodon.social",
+        "verge@mastodon.social",
+        "WIRED@flipboard.com",
+        "TechCrunch@mstdn.social",
+        "404mediaco@mastodon.social",
+        "algorithmwatch@chaos.social",
+        "DAIR@dair-community.social"
+      ]
+    },
+    {
+      "id": "gaming",
+      "title": { "en": "Gaming", "it": "Videogiochi" },
+      "description": { "en": "Video game news and reviews.", "it": "Notizie e recensioni di videogiochi (in inglese)." },
+      "accounts": [
+        "ign@flipboard.com",
+        "Gamespot@flipboard.com",
+        "PC_Gamer_@flipboard.com",
+        "GIbiz@mastodon.social",
+        "gematsu@mastodon.social",
+        "gamingonlinux@mastodon.social"
+      ]
+    },
+    {
+      "id": "privacy",
+      "title": { "en": "Privacy and rights", "it": "Privacy e diritti" },
+      "description": { "en": "Digital rights and private communication.", "it": "Diritti digitali e comunicazioni private (in inglese)." },
+      "accounts": [
+        "eff@mastodon.social",
+        "signalapp@mastodon.world",
+        "fsfe@mastodon.social",
+        "QubesOS@mastodon.social"
+      ]
+    },
+    {
+      "id": "free-software",
+      "title": { "en": "Free software", "it": "Software libero" },
+      "description": { "en": "Projects you may already use.", "it": "Progetti che forse usi già (in inglese)." },
+      "accounts": [
+        "kde@floss.social",
+        "fdroidorg@floss.social",
+        "Blender@mastodon.social",
+        "inkscape@mastodon.art",
+        "nextcloud@mastodon.xyz",
+        "fedora@fosstodon.org"
+      ]
+    },
+    {
+      "id": "culture",
+      "title": { "en": "Culture and knowledge", "it": "Cultura e conoscenza" },
+      "description": { "en": "Archives, science and history.", "it": "Archivi, scienza e storia (in inglese)." },
+      "accounts": [
+        "internetarchive@mastodon.archive.org",
+        "Smithsonianmag@flipboard.com"
+      ]
+    }
+  ]
+}

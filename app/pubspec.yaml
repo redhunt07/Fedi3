@@ -67,6 +67,7 @@ flutter:
     - assets/branding/
     - assets/sounds/
     - assets/relays.json
+    - assets/starter_packs.json
   # Inter (SIL OFL 1.1, see assets/fonts/OFL.txt): one typeface on every
   # platform instead of the OS default, subsetted to keep the bundle small.
   fonts:

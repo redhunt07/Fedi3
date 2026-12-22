@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="{{lang}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>{{title}}</title>
+<meta name="description" content="{{lead}}">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#070b12">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Fedi3">
+<meta property="og:title" content="{{title}}">
+<meta property="og:description" content="{{lead}}">
+<meta property="og:url" content="{{origin}}/invite/{{user}}">
+<meta property="og:image" content="{{origin}}/assets/landing/timeline.png">
+<link rel="icon" href="/assets/landing/favicon.png" type="image/png">
+<link rel="stylesheet" href="/assets/landing/style.css?v={{asset_tag}}">
+</head>
+<body>
+<main class="invite">
+  <p class="eyebrow">Fedi3</p>
+  <h1>{{title}}</h1>
+  <p class="lead">{{lead}}</p>
+  <ol class="invite-steps">
+    <li>
+      <p>{{step_install}}</p>
+      <div class="cta">
+        <a class="btn primary" href="https://github.com/redhunt07/Fedi3/releases/latest/download/app-arm64-v8a-release.apk">{{android}}</a>
+        <a class="btn" href="https://github.com/redhunt07/Fedi3/releases/latest">{{other}}</a>
+      </div>
+    </li>
+    <li>
+      <p>{{step_open}}</p>
+      <div class="cta"><a class="btn primary" href="{{app_link}}">{{open}}</a></div>
+      <p class="invite-note">{{desktop}} <code>{{origin}}/invite/{{user}}</code></p>
+    </li>
+  </ol>
+  <p class="invite-note"><a href="{{home}}">{{about}}</a></p>
+</main>
+</body>
+</html>

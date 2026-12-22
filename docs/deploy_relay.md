@@ -119,6 +119,9 @@ does not end on a 404:
 - `GET /` — English page;
 - `GET /it` — Italian page;
 - `GET /en` — permanent redirect to `/`;
+- `GET /invite/<user>` — invitation page with the downloads and the button that
+  opens the app, in the language of the browser. It does not say whether the
+  account exists. Update the relay before users share invitations;
 - `GET /assets/landing/*` — stylesheet, banner, favicon and screenshots embedded
   in the binary (no volume or static mount needed);
 - `GET /nodeinfo/2.0` — reports `software.name = fedi3`, the release version and

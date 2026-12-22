@@ -876,6 +876,112 @@ class AppLocalizationsEn extends AppLocalizations {
       'Set up your identity in a few seconds, we\'ll guide you step by step.';
 
   @override
+  String get inviteTitle => 'Invite someone';
+
+  @override
+  String get inviteTileHint =>
+      'A link and a QR code to bring friends to Fedi3.';
+
+  @override
+  String get inviteHint =>
+      'Whoever opens this link can install Fedi3, create an account on your relay and follow you.';
+
+  @override
+  String get inviteUnavailable =>
+      'Your account has no public relay address, so there is no link to share.';
+
+  @override
+  String get inviteRelayOutdated =>
+      'Your relay does not have the invitation page yet: it must be updated before you share the link.';
+
+  @override
+  String get inviteShare => 'Share the invitation';
+
+  @override
+  String inviteShareText(String url) {
+    return 'Join me on Fedi3: $url';
+  }
+
+  @override
+  String get inviteHaveOne => 'I have an invitation';
+
+  @override
+  String get inviteLinkLabel => 'Invitation link';
+
+  @override
+  String get inviteInvalid => 'This is not a Fedi3 invitation.';
+
+  @override
+  String get inviteContinue => 'Continue';
+
+  @override
+  String inviteReceived(String handle) {
+    return '$handle invited you';
+  }
+
+  @override
+  String get inviteReceivedHint =>
+      'Create an account and find them already among the people to follow. You will use their relay, or choose another one.';
+
+  @override
+  String get starterTitle => 'Who to follow';
+
+  @override
+  String get starterHint =>
+      'Pick a few accounts to fill your home feed. You can stop following them at any time.';
+
+  @override
+  String get starterTileHint => 'People on your relay and lists by topic.';
+
+  @override
+  String get starterInvitedBy => 'Who invited you';
+
+  @override
+  String get starterRelayPeople => 'On your relay';
+
+  @override
+  String get starterRelayPeopleHint =>
+      'People who use Fedi3 near you on the network.';
+
+  @override
+  String get starterSelectAll => 'Select all';
+
+  @override
+  String get starterSelectNone => 'Select none';
+
+  @override
+  String starterFollow(int count) {
+    return 'Follow $count';
+  }
+
+  @override
+  String get starterSkip => 'Not now';
+
+  @override
+  String starterFollowed(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'You now follow $count accounts',
+      one: 'You now follow 1 account',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String starterFollowFailed(String accounts) {
+    return 'Not reachable right now: $accounts';
+  }
+
+  @override
+  String get onboardingErrClosedRelay =>
+      'This relay does not accept new accounts. Choose another one, or enter the token its administrator gave you under Advanced.';
+
+  @override
+  String get onboardingErrUserTaken =>
+      'This username is already in use on this relay. Choose another one.';
+
+  @override
   String get firstRunRelayPreviewTitle => 'Relay network preview';
 
   @override

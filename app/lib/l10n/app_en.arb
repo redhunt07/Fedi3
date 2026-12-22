@@ -361,6 +361,68 @@
   "firstRunLoginHint": "Sign in with a Fedi3 account you already set up.",
   "firstRunCreateTitle": "Create new account",
   "firstRunCreateHint": "Set up your identity in a few seconds, we'll guide you step by step.",
+  "inviteTitle": "Invite someone",
+  "inviteTileHint": "A link and a QR code to bring friends to Fedi3.",
+  "inviteHint": "Whoever opens this link can install Fedi3, create an account on your relay and follow you.",
+  "inviteUnavailable": "Your account has no public relay address, so there is no link to share.",
+  "inviteRelayOutdated": "Your relay does not have the invitation page yet: it must be updated before you share the link.",
+  "inviteShare": "Share the invitation",
+  "inviteShareText": "Join me on Fedi3: {url}",
+  "@inviteShareText": {
+    "placeholders": {
+      "url": {
+        "type": "String"
+      }
+    }
+  },
+  "inviteHaveOne": "I have an invitation",
+  "inviteLinkLabel": "Invitation link",
+  "inviteInvalid": "This is not a Fedi3 invitation.",
+  "inviteContinue": "Continue",
+  "inviteReceived": "{handle} invited you",
+  "@inviteReceived": {
+    "placeholders": {
+      "handle": {
+        "type": "String"
+      }
+    }
+  },
+  "inviteReceivedHint": "Create an account and find them already among the people to follow. You will use their relay, or choose another one.",
+  "starterTitle": "Who to follow",
+  "starterHint": "Pick a few accounts to fill your home feed. You can stop following them at any time.",
+  "starterTileHint": "People on your relay and lists by topic.",
+  "starterInvitedBy": "Who invited you",
+  "starterRelayPeople": "On your relay",
+  "starterRelayPeopleHint": "People who use Fedi3 near you on the network.",
+  "starterSelectAll": "Select all",
+  "starterSelectNone": "Select none",
+  "starterFollow": "Follow {count}",
+  "@starterFollow": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "starterSkip": "Not now",
+  "starterFollowed": "{count, plural, =1{You now follow 1 account} other{You now follow {count} accounts}}",
+  "@starterFollowed": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "starterFollowFailed": "Not reachable right now: {accounts}",
+  "@starterFollowFailed": {
+    "placeholders": {
+      "accounts": {
+        "type": "String"
+      }
+    }
+  },
+  "onboardingErrClosedRelay": "This relay does not accept new accounts. Choose another one, or enter the token its administrator gave you under Advanced.",
+  "onboardingErrUserTaken": "This username is already in use on this relay. Choose another one.",
   "firstRunRelayPreviewTitle": "Relay network preview",
   "firstRunRelayPreviewRelays": "Relays",
   "firstRunRelayPreviewPeers": "Peers",

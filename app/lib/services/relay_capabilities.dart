@@ -6,9 +6,56 @@ import 'package:http/http.dart' as http;
 import '../core/core_http.dart';
 import '../model/core_config.dart';
 
+/// Why a relay would not create an account.
+enum RegistrationRefusal { closed, usernameTaken }
+
 /// Authenticated provisioning on the selected relay, never on directory URLs.
 class RelayCapabilities {
   RelayCapabilities._();
+
+  /// Asks the relay whether [username] can be created there. The tunnel only
+  /// reports a refusal after the account exists on the device. Null when it
+  /// can be created or the relay gives no clear answer.
+  static Future<RegistrationRefusal?> registrationRefusal(
+      String relayBase, String username) async {
+    final base = Uri.tryParse(relayBase);
+    if (base == null || base.scheme != 'https' || base.host.isEmpty) {
+      return null;
+    }
+    Future<http.Response?> get(Uri uri) async {
+      try {
+        return await _sendBounded(http.Request('GET', uri));
+      } catch (_) {
+        return null;
+      }
+    }
+
+    final answers = await Future.wait([
+      get(base.replace(path: '/nodeinfo/2.0')),
+      get(base.replace(
+        path: '/.well-known/webfinger',
+        queryParameters: {'resource': 'acct:$username@${base.host}'},
+      )),
+    ]);
+    // Only a 200 with a matching document proves that the name is in use.
+    Object? json(http.Response? response) {
+      if (response?.statusCode != 200) return null;
+      try {
+        return jsonDecode(response!.body);
+      } on FormatException {
+        return null;
+      }
+    }
+
+    final info = json(answers[0]);
+    if (info is Map && info['openRegistrations'] == false) {
+      return RegistrationRefusal.closed;
+    }
+    final account = json(answers[1]);
+    return account is Map && account['subject'] is String
+        ? RegistrationRefusal.usernameTaken
+        : null;
+  }
 
   static Uri _endpoint(CoreConfig config, String capability) {
     final relay = Uri.parse(config.relayWs);

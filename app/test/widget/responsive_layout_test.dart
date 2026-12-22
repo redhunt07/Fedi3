@@ -44,7 +44,7 @@ void main() {
                   textScale: 2,
                   theme: dark ? MisskeyTheme.dark() : MisskeyTheme.light(),
                 );
-                await tester.pumpAndSettle();
+                await settleWithIo(tester);
                 expect(
                   tester.takeException(),
                   isNull,

@@ -5,6 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+- Invitations: a link and a QR code (**Settings > Invite someone**, or the QR button on your profile) bring a friend to a page with the downloads and a button that opens Fedi3. Their new account uses your relay and finds you among the people to follow. Update the relay first: it serves the page (`GET /invite/<user>`).
+- Who to follow: after creating an account the app proposes people on the same relay and lists by topic (news from Italy and the world, technology and AI, gaming, privacy, free software and more), chosen one by one. The lists live in [`starter-packs/`](starter-packs/README.md) and change without a new release.
+- Creating an account only asks for a username: the fastest relay in the directory is chosen automatically. A closed relay or a name already taken is reported before the account is created.
+
 ## [0.12.10] - 2026-12-22
 
 - Notifications: a like, reaction or boost shows the text of your post instead of its address, reactions show the emoji used, and a tap opens the post (tap the avatar for the profile). When the post has been deleted the notification says so.

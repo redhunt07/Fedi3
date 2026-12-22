@@ -29,12 +29,13 @@ use axum::{
 };
 
 use super::{
-    client_ip, forward_to_user, maybe_redirect_canonical, origin_for_links_with_cfg,
-    user_from_host, AppState,
+    client_ip, forward_to_user, is_valid_username, maybe_redirect_canonical,
+    origin_for_links_with_cfg, user_from_host, AppState,
 };
 
 const PAGE_EN: &str = include_str!("landing/index_en.html");
 const PAGE_IT: &str = include_str!("landing/index_it.html");
+const PAGE_INVITE: &str = include_str!("landing/invite.html");
 const STYLE: &str = include_str!("landing/style.css");
 const LIVE_JS: &str = include_str!("landing/live.js");
 const BANNER: &[u8] = include_bytes!("../../../docs/assets/header.svg");
@@ -102,6 +103,114 @@ pub(super) async fn root_it(
 /// `GET /en` — stable alias for the English page.
 pub(super) async fn root_en() -> Response {
     Redirect::permanent("/").into_response()
+}
+
+/// `GET /invite/:user` — invitation page of an account of this relay: how to
+/// install the app and the `fedi3://invite` link that opens it. It shows only
+/// the username, which WebFinger already publishes.
+pub(super) async fn invite(
+    State(state): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    Path(user): Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    let user = user.to_ascii_lowercase();
+    if let Some(resp) = maybe_redirect_canonical(
+        &state.cfg,
+        &headers,
+        &Method::GET,
+        &format!("/invite/{user}"),
+        None,
+    ) {
+        return resp;
+    }
+    if !state
+        .limiter
+        .check(
+            client_ip(&state.cfg, &peer, &headers),
+            "forward",
+            state.cfg.rate_limit_forward_per_min,
+        )
+        .await
+    {
+        return (StatusCode::TOO_MANY_REQUESTS, "rate limited").into_response();
+    }
+    if !is_valid_username(&user) || !state.db.is_user_enabled(&user).await.unwrap_or(false) {
+        return (StatusCode::NOT_FOUND, "not found").into_response();
+    }
+    let lang = headers
+        .get(header::ACCEPT_LANGUAGE)
+        .and_then(|value| value.to_str().ok())
+        .map(preferred_lang)
+        .unwrap_or(Lang::En);
+    let (scheme, host) = origin_for_links_with_cfg(&state.cfg, &headers);
+    (
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, "text/html; charset=utf-8"),
+            (header::CACHE_CONTROL, "public, max-age=0, must-revalidate"),
+            (header::VARY, "Accept-Language"),
+        ],
+        render_invite(lang, &format!("{scheme}://{host}"), &user),
+    )
+        .into_response()
+}
+
+/// Browsers list languages in order of preference: the first one we have wins.
+fn preferred_lang(accept: &str) -> Lang {
+    for item in accept.split(',') {
+        let tag = item.trim().to_ascii_lowercase();
+        if tag.starts_with("it") {
+            return Lang::It;
+        }
+        if tag.starts_with("en") {
+            return Lang::En;
+        }
+    }
+    Lang::En
+}
+
+fn render_invite(lang: Lang, origin: &str, user: &str) -> String {
+    let app_link = format!(
+        "fedi3://invite?relay={}&user={user}",
+        urlencoding::encode(origin)
+    );
+    let texts: [(&str, &str); 11] = match lang {
+        Lang::En => [
+            ("{{lang}}", "en"),
+            ("{{home}}", "/"),
+            ("{{title}}", "@{{user}} invited you to Fedi3"),
+            ("{{lead}}", "A social network where your account and keys stay on your device, with encrypted chat, stories and the whole fediverse."),
+            ("{{step_install}}", "Install the app."),
+            ("{{android}}", "Download for Android"),
+            ("{{other}}", "Windows, Linux and older phones"),
+            ("{{step_open}}", "Come back to this page and open the invitation."),
+            ("{{open}}", "Open in Fedi3"),
+            ("{{desktop}}", "On a computer, choose “I have an invitation” in the app and paste this link:"),
+            ("{{about}}", "What is Fedi3?"),
+        ],
+        Lang::It => [
+            ("{{lang}}", "it"),
+            ("{{home}}", "/it"),
+            ("{{title}}", "@{{user}} ti ha invitato su Fedi3"),
+            ("{{lead}}", "Un social in cui account e chiavi restano sul tuo dispositivo, con chat cifrata, storie e tutto il fediverso."),
+            ("{{step_install}}", "Installa l’app."),
+            ("{{android}}", "Scarica per Android"),
+            ("{{other}}", "Windows, Linux e telefoni meno recenti"),
+            ("{{step_open}}", "Torna su questa pagina e apri l’invito."),
+            ("{{open}}", "Apri in Fedi3"),
+            ("{{desktop}}", "Sul computer scegli «Ho un invito» nell’app e incolla questo link:"),
+            ("{{about}}", "Che cos’è Fedi3?"),
+        ],
+    };
+    let mut html = PAGE_INVITE.to_string();
+    for (key, value) in texts {
+        html = html.replace(key, value);
+    }
+    html.replace("{{asset_tag}}", asset_tag())
+        .replace("{{app_link}}", &escape_html(&app_link))
+        .replace("{{user}}", &escape_html(user))
+        .replace("{{origin}}", &escape_html(origin))
 }
 
 /// `GET /assets/landing/:name` — page assets embedded in the binary.
@@ -268,6 +377,24 @@ mod tests {
             assert!(!html.contains("{{users}}"));
             assert!(html.contains(": 7"));
         }
+    }
+
+    #[test]
+    fn invitation_links_to_the_app_and_escapes_the_host() {
+        for (accept, text) in [
+            ("it-IT,it;q=0.9,en;q=0.8", "ti ha invitato"),
+            ("de,en;q=0.5,it;q=0.3", "invited you"),
+            ("fr", "invited you"),
+        ] {
+            let html = render_invite(preferred_lang(accept), "https://relay.example", "alice");
+            assert!(html.contains(text), "{accept}");
+            assert!(html.contains(
+                "href=\"fedi3://invite?relay=https%3A%2F%2Frelay.example&amp;user=alice\""
+            ));
+            assert!(!html.contains("{{"));
+        }
+        let html = render_invite(Lang::En, "https://relay.example\"><script>", "alice");
+        assert!(!html.contains("<script>"));
     }
 
     #[test]

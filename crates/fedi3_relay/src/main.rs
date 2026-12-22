@@ -1517,6 +1517,7 @@ async fn main() {
         .route("/it", any(landing::root_it))
         .route("/en", get(landing::root_en))
         .route("/assets/landing/:name", get(landing::asset))
+        .route("/invite/:user", get(landing::invite))
         .route("/tunnel/:user", get(tunnel_ws))
         .route("/register", post(register))
         .route("/_fedi3/relay/push-config", get(operations::push_config))

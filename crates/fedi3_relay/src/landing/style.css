@@ -1133,3 +1133,43 @@ pre code {
     box-shadow: none;
   }
 }
+
+/* Invitation page (/invite/<user>). */
+.invite {
+  max-width: 620px;
+  margin: 0 auto;
+  padding: clamp(40px, 10vh, 96px) 20px 40px;
+}
+
+.invite h1 {
+  margin: 0 0 16px;
+  font-size: clamp(30px, 7vw, 46px);
+  line-height: 1.1;
+  letter-spacing: -0.03em;
+  overflow-wrap: anywhere;
+}
+
+.invite .lead {
+  margin: 0 0 28px;
+  color: var(--muted);
+}
+
+.invite-steps {
+  margin: 0 0 28px;
+  padding: 0 0 0 1.3em;
+}
+
+.invite-steps li {
+  margin-bottom: 28px;
+}
+
+.invite-steps p {
+  margin: 0 0 12px;
+}
+
+.invite .invite-note {
+  margin: 12px 0 0;
+  color: var(--muted);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}

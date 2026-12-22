@@ -16,6 +16,8 @@ import '../../model/core_config.dart';
 import '../../model/relay_directory.dart';
 import '../../services/call_ice_config.dart';
 import '../../services/identity_sync.dart';
+import '../../services/invite_inbox.dart';
+import '../../services/relay_capabilities.dart';
 import '../../services/relay_directory_service.dart';
 import '../../services/backup_codec.dart';
 import '../../state/app_state.dart';
@@ -23,6 +25,8 @@ import '../theme/ui_tokens.dart';
 import '../widgets/fedi3_ui.dart';
 import '../widgets/relay_latency_badge.dart';
 import 'link_device_screen.dart';
+import 'profile_screen.dart';
+import 'starter_packs_screen.dart';
 
 enum OnboardingMode { loginExisting, createNew }
 
@@ -59,6 +63,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   late final TextEditingController _webrtcIceCredential;
   late final TextEditingController _quickUrl;
   late final TextEditingController _quickToken;
+  final String _generatedToken = CoreConfig.randomToken();
+  bool _saving = false;
   bool _manualLogin = false;
   bool _p2pEnable = true;
   bool _webrtcEnable = false;
@@ -67,6 +73,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   String? _formError;
   bool _importing = false;
   bool _discovering = false;
+  Future<void>? _autoDiscovery;
   String? _relayDiscoveryError;
   final List<_RelayOption> _relayOptions = [];
   _RelayOption? _selectedRelay;
@@ -75,27 +82,28 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   void initState() {
     super.initState();
     final isCreate = widget.mode == OnboardingMode.createNew;
-    _username = TextEditingController(text: isCreate ? 'alice' : '');
-    _domain = TextEditingController(text: isCreate ? 'example.invalid' : '');
-    _publicBaseUrl = TextEditingController(
-      text: isCreate ? 'http://127.0.0.1:8787' : '',
-    );
-    _relayWs = TextEditingController(
-      text: isCreate ? 'ws://127.0.0.1:8787' : '',
-    );
-    _relayToken = TextEditingController(text: CoreConfig.randomToken());
-    _bind = TextEditingController(
-      text: isCreate ? '127.0.0.1:8788' : '127.0.0.1:8788',
-    );
+    _username = TextEditingController();
+    _domain = TextEditingController();
+    _publicBaseUrl = TextEditingController();
+    _relayWs = TextEditingController();
+    _relayToken = TextEditingController(text: _generatedToken);
+    _bind = TextEditingController(text: '127.0.0.1:8788');
     _internalToken = TextEditingController(text: CoreConfig.randomToken());
     _p2pRelayReserve = TextEditingController();
     _webrtcIceUrls = TextEditingController();
     _webrtcIceUsername = TextEditingController();
     _webrtcIceCredential = TextEditingController();
-    _quickUrl = TextEditingController(text: isCreate ? '' : '');
-    _quickToken = TextEditingController(text: isCreate ? '' : '');
+    _quickUrl = TextEditingController();
+    _quickToken = TextEditingController();
     _postDeliveryMode = CoreConfig.postDeliveryP2pRelay;
     _seedRelayOptions();
+    // A new user has no reason to know what a relay is: pick the fastest one,
+    // unless an invitation or the relay list already chose.
+    if (isCreate && widget.initialRelay == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _autoDiscovery = _discoverRelays();
+      });
+    }
   }
 
   @override
@@ -337,7 +345,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                 ),
               AuroraButton(
                 label: context.l10n.onboardingSave,
-                onPressed: _save,
+                onPressed: _saving ? null : _save,
                 icon: Icons.rocket_launch_rounded,
                 expand: true,
               ),
@@ -492,11 +500,11 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         _relayOptions
           ..clear()
           ..addAll(found);
-        final reachable = found.where((r) => r.latencyMs != null).toList();
-        _selectedRelay = reachable.isNotEmpty ? reachable.first : found.first;
-        if (reachable.isNotEmpty) {
-          _applyRelayOption(_selectedRelay!);
-        }
+        // Never replace an address the user is typing.
+        if (_customRelay) return;
+        // Ranked by latency: the first one is the fastest reachable relay.
+        _selectedRelay = found.first;
+        _applyRelayOption(found.first);
       });
     } catch (e) {
       if (!mounted) return;
@@ -581,6 +589,18 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   }
 
   Future<void> _save() async {
+    if (_saving) return;
+    setState(() => _saving = true);
+    try {
+      // The username may be ready before the relay has been chosen.
+      if (!_customRelay) await _autoDiscovery;
+      if (mounted) await _saveConfig();
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _saveConfig() async {
     final relayToken = _relayToken.text.trim();
     if (relayToken.length < 16) {
       if (!mounted) return;
@@ -595,9 +615,27 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       return;
     }
     setState(() => _formError = null);
+    // Relays only register lowercase names.
+    final create = widget.mode == OnboardingMode.createNew;
+    final username =
+        create ? _username.text.trim().toLowerCase() : _username.text.trim();
+    if (create && relayToken == _generatedToken) {
+      final refusal = await RelayCapabilities.registrationRefusal(
+          _publicBaseUrl.text.trim(), username);
+      if (!mounted) return;
+      if (refusal != null) {
+        setState(() => _formError = switch (refusal) {
+              RegistrationRefusal.closed =>
+                context.l10n.onboardingErrClosedRelay,
+              RegistrationRefusal.usernameTaken =>
+                context.l10n.onboardingErrUserTaken,
+            });
+        return;
+      }
+    }
     _autofillNetworkingDefaults(force: false);
     var cfg = CoreConfig(
-      username: _username.text.trim(),
+      username: username,
       domain: _domain.text.trim(),
       publicBaseUrl: _publicBaseUrl.text.trim(),
       relayWs: _relayWs.text.trim(),
@@ -691,7 +729,20 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       await _showRecoveryCode(cfg);
       if (!mounted) return;
     }
-    Navigator.of(context).popUntil((r) => r.isFirst);
+    final invite = InviteInbox.instance.take();
+    final navigator = Navigator.of(context);
+    navigator.popUntil((r) => r.isFirst);
+    if (create) {
+      unawaited(navigator.push(MaterialPageRoute<void>(
+        builder: (_) =>
+            StarterPacksScreen(appState: widget.appState, inviter: invite),
+      )));
+    } else if (invite != null) {
+      unawaited(navigator.push(MaterialPageRoute<void>(
+        builder: (_) =>
+            ProfileScreen(appState: widget.appState, actorUrl: invite.actorUrl),
+      )));
+    }
   }
 
   bool get _qrSupported =>

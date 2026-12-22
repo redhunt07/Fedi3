@@ -86,13 +86,28 @@ Animated tour:
 
 ## First start
 
-1. Open the app. If no configuration exists, the welcome screen is shown.
-2. Fill in:
-   - **Public domain**: the hostname through which you want to be reachable (e.g. `my.name`). It must point to your instance or to the relay you use.
-   - **Username**: only letters, digits and `_`, from 1 to 64 characters. It cannot be changed without migrating the account.
-   - **Local bind**: leave `127.0.0.1` unless you want to expose the core on the LAN.
-   - **Relay**: relay URL (`https://relay.example.org`) and the token obtained from registration. You can leave it empty for a P2P-only mode.
-3. Press **Start**. The app waits for the core to actually be listening before showing the timeline. If the core does not start, the error is shown in the setup screen.
+1. Open the app and choose **Create new account**.
+2. Type a **username**: lowercase letters, digits and `_`, from 1 to 64 characters. It cannot be changed without migrating the account.
+3. Leave the **relay** as it is: the app picks the fastest one in the [shared directory](relay_directory.md). Choose another from the list, or **Use custom relay settings** for your own. A relay that is closed to new accounts, or on which the name is taken, is reported before anything is created.
+4. Save. The app waits for the core to be listening; if it does not start, the error is shown on the same screen.
+5. **Who to follow** proposes people on your relay and lists by topic. Nobody is followed until you confirm. The page stays in **Settings** and in the empty Home.
+
+The lists come from [`starter-packs/`](../starter-packs/README.md) in the repository, where anyone can propose a change.
+
+## Invitations
+
+**Settings > Invite someone**, or the QR button on your profile, gives a link
+(`https://<relay>/invite/<user>`) and its QR code. The link holds only your public
+address: it gives no access to your account and does not expire.
+
+Whoever opens it finds a page with the downloads and the **Open in Fedi3**
+button. A new account created from the invitation uses your relay and finds you
+already selected among the people to follow; someone who already has an account
+sees your profile. On Android the button opens the app. On a computer choose
+**I have an invitation** in the welcome screen and paste the link.
+
+The page is served by the relay, which must run a version that includes it. When
+it does not, the app says so before you share the link.
 
 ## Branding
 
