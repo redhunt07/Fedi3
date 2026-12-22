@@ -5,6 +5,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+- Documents sent in chat are compressed before encryption when that makes them smaller. Contacts need version 0.12.12 or later to open them.
+
 ## [0.12.12] - 2026-12-22
 
 - Fix the app closing on Linux and Windows computers without video acceleration when it showed a portrait video recorded with a phone.
