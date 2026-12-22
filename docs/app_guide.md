@@ -124,6 +124,7 @@ The configuration is saved atomically in the app data directory, with `600` perm
 - Home is a single feed with every post that reaches you.
 - The filter button chooses the source: everything, accounts you follow, Discover (public posts from Fedi3 and the fediverse), the Fedi3 network only, or federated servers only. The same menu keeps only media, replies, boosts or mentions.
 - The filters in use are shown above the posts; tap their **x** to remove them. The feed starts again from everything when the app restarts.
+- The badge in the top right corner of a post shows the platform of the author's server, each with its own color, and the name of the instance. Hold it, or point at it with the mouse, for the version and the address. The app asks each server once for its public NodeInfo and keeps the answer on the device for 7 days; a server that does not answer has no badge.
 - Actions (like, boost, reply, delete) are available from the note menu.
 - The Federated source polls public posts from followed accounts, including pending follow requests; the Following source shows them only after the follow is accepted.
 - Profile pages keep the posts authored by that account and merge the public posts cached by the local core, ignoring activities from another identity.

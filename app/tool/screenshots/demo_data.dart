@@ -284,6 +284,26 @@ Object? demoResponse(Uri url) {
     if (path == '$base/outbox') return _collection(path, 0);
   }
   switch (path) {
+    case '/.well-known/nodeinfo':
+      return {
+        'links': [
+          {
+            'rel': 'http://nodeinfo.diaspora.software/ns/schema/2.0',
+            'href': 'https://${url.host}/nodeinfo/2.0',
+          },
+        ],
+      };
+    case '/nodeinfo/2.0':
+      final (software, name) = switch (url.host) {
+        'mastodon.example' => ('mastodon', 'Green Valley Social'),
+        'misskey.example' => ('misskey', 'Hoshi Island'),
+        _ => ('fedi3', 'Fedi3 relay'),
+      };
+      return {
+        'version': '2.0',
+        'software': {'name': software, 'version': '1.0.0'},
+        'metadata': {'nodeName': name},
+      };
     case '/_fedi3/timeline/unified':
       return {'items': _feed(), 'next': null};
     case '/_fedi3/timeline/stories':
