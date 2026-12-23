@@ -4,6 +4,10 @@ Official updates from the maintainers. This page is read directly from the Git
 repository and the client checks it periodically. The Italian counterpart is
 [ANNOUNCEMENTS.it.md](ANNOUNCEMENTS.it.md).
 
+## 2026-12-23 — Fedi3 0.12.13
+
+Fedi3 0.12.13 is available for Linux, Windows and Android. The app has a new look: full-width posts, photos and videos on phones, with stories, reels, profiles, chat, calls and settings redesigned. Calls come back by themselves when the network changes and go on with the screen off on Android; conferences no longer end when somebody leaves. There are video messages on every platform and a caption for each photo or video. The automatic cleanup that could delete your older photos and videos from the device is fixed: update as soon as you can. Search finds accents, emoji and accounts, and restricted posts, edits and deletions are checked better. Accounts stay the same; relay operators update the relay first, together with the TURN service. APKs retain the existing channel’s debug certificate. [Release and downloads](https://github.com/redhunt07/Fedi3/releases/tag/v0.12.13) · [Notes and limitations](docs/releases/v0.12.13.md).
+
 ## 2026-12-22 — Fedi3 0.12.12
 
 Fedi3 0.12.12 is available for Linux, Windows and Android. The GPS position and other private metadata are now removed from every photo and video you send; before, some files kept them. Videos are converted before they are sent, so they use less data and play everywhere, photos are lighter, and Android sends HEIC photos as JPEG. Uploads no longer stop after 15 seconds on slow connections. Portrait phone videos no longer close the desktop app. Reels are only in the Reels section and last 24 hours like stories; afterwards they stay in the media gallery of the profile. Files already published are not changed: delete and publish again a photo that shows a place you want to keep private. Accounts stay the same; relay operators update the relay first. APKs retain the existing channel’s debug certificate. [Release and downloads](https://github.com/redhunt07/Fedi3/releases/tag/v0.12.12) · [Notes and limitations](docs/releases/v0.12.12.md).

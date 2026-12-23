@@ -51,7 +51,7 @@ class CallParticipant {
   RTCVideoRenderer? renderer;
   bool connected = false;
 
-  /// What the other side says about itself; null for clients before 0.12.12,
+  /// What the other side says about itself; null for clients before 0.12.13,
   /// which do not say it.
   bool? mic;
   bool? camera;
@@ -621,7 +621,7 @@ class CallSession extends ChangeNotifier {
       if (ended) return;
       await _transport?.updateTracks();
       _announceState();
-      // Clients before 0.12.12 know only this signal.
+      // Clients before 0.12.13 know only this signal.
       if (!isConference) {
         unawaited(_signal('screen', data: {'enabled': media.sharing}));
       }
