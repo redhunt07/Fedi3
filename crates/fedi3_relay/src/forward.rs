@@ -144,9 +144,10 @@ pub(super) async fn forward_user_rest(
         return (StatusCode::TOO_MANY_REQUESTS, "rate limited").into_response();
     }
     // Per-user moderation on the inbox path: a blocked sender is acknowledged and dropped
-    // before it reaches the core, so the relay enforces the user's blocklist as well.
+    // before it reaches the core, so the relay enforces the user's blocklist as well. The
+    // answer is the one of a delivered activity: a block is nobody else's business.
     if method == Method::POST && rest == "inbox" && sender_blocked(&state, &user, &body).await {
-        return (StatusCode::ACCEPTED, "blocked").into_response();
+        return (StatusCode::ACCEPTED, "accepted").into_response();
     }
 
     // Allow internal UI/core endpoints to be accessed via the relay when the client
@@ -255,13 +256,41 @@ async fn send_to_peer(
     for (k, v) in resp_headers.iter() {
         if k == header::CONTENT_LENGTH
             || !peer_forward_header_allowed(k.as_str(), &resp_headers)
-            || k == header::SET_COOKIE
+            || !user_response_header_allowed(k)
         {
             continue;
         }
         out = out.header(k, v);
     }
-    Ok(out.body(axum::body::Body::from(bytes))?)
+    let mut response = out.body(axum::body::Body::from(bytes))?;
+    isolate_user_content(response.headers_mut());
+    Ok(response)
+}
+
+/// Policy of what users serve through the relay. It has the relay's own address, so a page
+/// among it must not run scripts there; pictures, audio and video still open.
+const USER_CONTENT_CSP: &str = "default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'; sandbox";
+
+/// Headers that would act on the whole address of the relay, not on the answer.
+fn user_response_header_allowed(name: &HeaderName) -> bool {
+    !matches!(
+        name.as_str(),
+        "set-cookie"
+            | "clear-site-data"
+            | "service-worker-allowed"
+            | "strict-transport-security"
+            | "alt-svc"
+            | "refresh"
+            | "content-security-policy"
+            | "x-content-type-options"
+    )
+}
+
+fn isolate_user_content(headers: &mut HeaderMap) {
+    headers.insert(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static(USER_CONTENT_CSP),
+    );
 }
 
 pub(super) fn peer_forward_header_allowed(name: &str, headers: &HeaderMap) -> bool {
@@ -958,9 +987,12 @@ pub(super) fn build_response(resp: RelayHttpResponse) -> Response {
             HeaderName::from_bytes(k.as_bytes()),
             HeaderValue::from_str(&v),
         ) {
-            headers.append(name, value);
+            if user_response_header_allowed(&name) {
+                headers.append(name, value);
+            }
         }
     }
+    isolate_user_content(&mut headers);
     let body = B64.decode(resp.body_b64.as_bytes()).unwrap_or_default();
     (status, headers, body).into_response()
 }

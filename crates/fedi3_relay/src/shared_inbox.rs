@@ -102,7 +102,7 @@ pub(super) async fn shared_inbox(
         allowed
     };
     if users.is_empty() {
-        return (StatusCode::ACCEPTED, "no local recipients").into_response();
+        return (StatusCode::ACCEPTED, "accepted").into_response();
     }
 
     if users.len() > state.cfg.max_inbox_fanout {

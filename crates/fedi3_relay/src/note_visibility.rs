@@ -222,6 +222,18 @@ async fn remove_notes(state: &AppState, ids: Vec<String>, signed: bool) -> Resul
     Ok(removed.len())
 }
 
+async fn is_known_author(state: &AppState, signer: &str, note_id: &str) -> bool {
+    let note_id = note_id.to_string();
+    let author = state
+        .db
+        .run(move |db| db.relay_note_author(&note_id))
+        .await
+        .ok()
+        .flatten()
+        .flatten();
+    author.as_deref() == Some(signer)
+}
+
 /// Indexes the public notes of an activity whose signature was verified, and
 /// withdraws a note that its author made private.
 pub(super) async fn index_signed_activity(state: &AppState, signer: &str, body: &Bytes) {
@@ -231,7 +243,10 @@ pub(super) async fn index_signed_activity(state: &AppState, signer: &str, body: 
     for note in extract_notes_from_value(&activity) {
         let Some(id) = note_id(&note) else { continue };
         let author = note.get("attributedTo").and_then(|v| v.as_str());
-        let from_author = signer_owns_note(signer, &id, author);
+        // The address does not say it when the identity lives on another host than the
+        // posts. Then only the author of the copy we already have may change it.
+        let from_author = signer_owns_note(signer, &id, author)
+            || (author == Some(signer) && is_known_author(state, signer, &id).await);
         if is_public(&note) {
             index_note(state, &note, from_author).await;
         } else if from_author {

@@ -30,7 +30,7 @@ fn alert(c: &rusqlite::Connection, id: &str, ts: i64, eligible: bool) -> Result<
 
 pub(crate) fn record(state: &ApState, activity: &Value, historical: bool) -> Result<bool> {
     schema(&state.social)?;
-    let id = crate::ap::activity_dedup_id(activity);
+    let id = crate::ap::stored_activity_id(state, activity);
     let mut c = state.social.connect()?;
     let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     let ts = tx

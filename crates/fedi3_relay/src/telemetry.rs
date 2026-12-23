@@ -536,7 +536,12 @@ async fn exchange_telemetry(
     let url = format!("{relay_url}/_fedi3/relay/telemetry");
     ensure_fetch_target_allowed(&url, state.cfg.allow_private_remote_fetch).await?;
     let mut request = state.http.post(url).json(telemetry);
-    if let Some(token) = &state.cfg.telemetry_token {
+    // The other relays are known from hearsay and must not learn the shared token.
+    let configured = state.cfg.seed_relays.iter().any(|seed| {
+        seed.trim_end_matches('/')
+            .eq_ignore_ascii_case(relay_url.trim_end_matches('/'))
+    });
+    if let Some(token) = state.cfg.telemetry_token.as_ref().filter(|_| configured) {
         request = request.header("X-Fedi3-Telemetry-Token", token);
     }
     let response = request.send().await?.error_for_status()?;
@@ -558,6 +563,25 @@ async fn exchange_telemetry(
     Ok(remote)
 }
 
+/// How much of one telemetry message is stored. A relay sends far less than this.
+const MAX_TELEMETRY_RELAYS: usize = 500;
+const MAX_TELEMETRY_ACCOUNTS: usize = 2000;
+
+/// An account that another relay may introduce: a plausible one, and not hosted here.
+fn introduced_account<'a>(
+    state: &AppState,
+    username: &'a str,
+    actor_url: &'a str,
+) -> Option<(&'a str, &'a str)> {
+    let (username, actor_url) = (username.trim(), actor_url.trim());
+    let plausible = !username.is_empty()
+        && username.len() <= 128
+        && actor_url.len() <= 2048
+        && (actor_url.starts_with("https://") || actor_url.starts_with("http://"));
+    (plausible && !note_visibility::relay_hosts_note(&relay_self_base(&state.cfg), actor_url))
+        .then_some((username, actor_url))
+}
+
 /// Stores what a relay says about itself, its users and the relays it knows. The caller has
 /// checked the signature, the pinned key and the origin.
 async fn store_verified_telemetry(state: &AppState, remote: &RelayTelemetry) {
@@ -574,27 +598,42 @@ async fn store_verified_telemetry(state: &AppState, remote: &RelayTelemetry) {
         warn!(relay_url = %remote.relay_url, "telemetry not stored: {e:#}");
         return;
     }
-    for url in &remote.relays {
+    for url in remote.relays.iter().take(MAX_TELEMETRY_RELAYS) {
+        if url.len() > 2048 {
+            continue;
+        }
         if url.starts_with("http://") || url.starts_with("https://") {
             // Hearsay: it makes the relay known, not alive.
             let _ = state.db.add_relay_if_unknown(url).await;
         }
     }
-    for user in &remote.users {
-        let (username, actor_url) = (user.username.trim(), user.actor_url.trim());
-        if username.is_empty() || actor_url.is_empty() {
+    for user in remote.users.iter().take(MAX_TELEMETRY_ACCOUNTS) {
+        let Some((username, actor_url)) =
+            introduced_account(state, &user.username, &user.actor_url)
+        else {
             continue;
-        }
+        };
         let _ = state
             .db
             .upsert_relay_user_directory(username, actor_url, &remote.relay_url)
             .await;
         index_remote_user(state, username, actor_url);
     }
-    for peer in &remote.peers {
+    let connected: std::collections::HashSet<String> = state
+        .peer_sessions
+        .read()
+        .await
+        .values()
+        .map(|session| session.peer_id.clone())
+        .collect();
+    for peer in remote.peers.iter().take(MAX_TELEMETRY_ACCOUNTS) {
         let peer_id = peer.peer_id.trim();
-        let (username, actor_url) = (peer.username.trim(), peer.actor_url.trim());
-        if peer_id.is_empty() || username.is_empty() || actor_url.is_empty() {
+        let Some((username, actor_url)) =
+            introduced_account(state, &peer.username, &peer.actor_url)
+        else {
+            continue;
+        };
+        if peer_id.is_empty() || peer_id.len() > 128 || connected.contains(peer_id) {
             continue;
         }
         let _ = state

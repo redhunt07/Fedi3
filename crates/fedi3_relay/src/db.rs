@@ -1919,7 +1919,8 @@ CREATE INDEX IF NOT EXISTS forward_receipts_created ON forward_receipts(created_
 
     /// Stores a public note unless it was deleted. `from_author` is true when the note
     /// comes from its author or home server: it can then lift a deletion that was only
-    /// inferred, never one the author signed. Returns whether the note was stored.
+    /// inferred, never one the author signed. From anybody else a note is only stored when
+    /// it is new. Returns whether the note was stored.
     pub(super) fn upsert_relay_note(
         &self,
         note: &RelayNoteIndex,
@@ -1940,6 +1941,10 @@ CREATE INDEX IF NOT EXISTS forward_receipts_created ON forward_receipts(created_
                 if tx
                     .prepare("SELECT 1 FROM relay_note_tombstones WHERE note_id=?1")?
                     .exists(params![note.note_id])?
+                    || (!from_author
+                        && tx
+                            .prepare("SELECT 1 FROM relay_notes WHERE note_id=?1")?
+                            .exists(params![note.note_id])?)
                 {
                     return Ok(false);
                 }
@@ -1983,6 +1988,13 @@ CREATE INDEX IF NOT EXISTS forward_receipts_created ON forward_receipts(created_
                         &[&note.note_id],
                     )?
                     .is_some()
+                    || (!from_author
+                        && tx
+                            .query_opt(
+                                "SELECT 1 FROM relay_notes WHERE note_id=$1",
+                                &[&note.note_id],
+                            )?
+                            .is_some())
                 {
                     return Ok(false);
                 }
@@ -2342,17 +2354,29 @@ CREATE INDEX IF NOT EXISTS forward_receipts_created ON forward_receipts(created_
         )
     }
 
-    pub(super) fn count_webrtc_signals_for_peer(&self, to_peer_id: &str) -> Result<u64> {
-        self.count(
+    /// Signals waiting for a device: all of them, and the ones from `from_actor`.
+    pub(super) fn count_webrtc_signals(
+        &self,
+        to_peer_id: &str,
+        from_actor: &str,
+    ) -> Result<(u64, u64)> {
+        let all = self.count(
             "SELECT COUNT(*) FROM webrtc_signals WHERE to_peer_id=?1",
             &[&to_peer_id],
-        )
+        )?;
+        let own = self.count(
+            "SELECT COUNT(*) FROM webrtc_signals WHERE to_peer_id=?1 AND from_actor=?2",
+            &[&to_peer_id, &from_actor],
+        )?;
+        Ok((all, own))
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn insert_webrtc_signal(
         &self,
         signal_id: &str,
         to_peer_id: &str,
+        to_actor: Option<&str>,
         from_actor: &str,
         session_id: &str,
         kind: &str,
@@ -2361,10 +2385,11 @@ CREATE INDEX IF NOT EXISTS forward_receipts_created ON forward_receipts(created_
         self.execute(
             r#"
             INSERT INTO webrtc_signals(
-              signal_id, to_peer_id, from_actor, session_id, kind, payload_json, created_at_ms
-            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+              signal_id, to_peer_id, from_actor, session_id, kind, payload_json, created_at_ms, to_actor
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
             ON CONFLICT(signal_id) DO UPDATE SET
               to_peer_id=excluded.to_peer_id,
+              to_actor=excluded.to_actor,
               from_actor=excluded.from_actor,
               session_id=excluded.session_id,
               kind=excluded.kind,
@@ -2379,15 +2404,19 @@ CREATE INDEX IF NOT EXISTS forward_receipts_created ON forward_receipts(created_
                 &kind,
                 &payload_json,
                 &now_ms(),
+                &to_actor,
             ],
         )?;
         Ok(())
     }
 
+    /// Signals for a device of `actor`. The device id comes from the profile, where
+    /// anybody can write any id, so a signal that names its recipient goes only to them.
     #[allow(clippy::type_complexity)]
     pub(super) fn list_webrtc_signals(
         &self,
         to_peer_id: &str,
+        actor: &str,
         limit: u32,
     ) -> Result<Vec<(String, String, String, String, String)>> {
         let limit = limit.clamp(1, 200) as i64;
@@ -2395,16 +2424,21 @@ CREATE INDEX IF NOT EXISTS forward_receipts_created ON forward_receipts(created_
             r#"
             SELECT signal_id, from_actor, session_id, kind, payload_json
             FROM webrtc_signals
-            WHERE to_peer_id=?1
+            WHERE to_peer_id=?1 AND (to_actor IS NULL OR to_actor=?2)
             ORDER BY created_at_ms ASC
-            LIMIT ?2
+            LIMIT ?3
             "#,
-            &[&to_peer_id, &limit],
+            &[&to_peer_id, &actor, &limit],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
         )
     }
 
-    pub(super) fn delete_webrtc_signals(&self, to_peer_id: &str, ids: &[String]) -> Result<u64> {
+    pub(super) fn delete_webrtc_signals(
+        &self,
+        to_peer_id: &str,
+        actor: &str,
+        ids: &[String],
+    ) -> Result<u64> {
         if ids.is_empty() {
             return Ok(0);
         }
@@ -2418,10 +2452,11 @@ CREATE INDEX IF NOT EXISTS forward_receipts_created ON forward_receipts(created_
                         .collect::<Vec<_>>()
                         .join(", ");
                     let sql = format!(
-                        "DELETE FROM webrtc_signals WHERE to_peer_id=?1 AND signal_id IN ({placeholders})"
+                        "DELETE FROM webrtc_signals WHERE to_peer_id=?1 AND (to_actor IS NULL OR to_actor=?2) AND signal_id IN ({placeholders})"
                     );
-                    let mut params: Vec<&dyn rusqlite::ToSql> = Vec::with_capacity(chunk.len() + 1);
+                    let mut params: Vec<&dyn rusqlite::ToSql> = Vec::with_capacity(chunk.len() + 2);
                     params.push(&to_peer_id);
+                    params.push(&actor);
                     params.extend(chunk.iter().map(|id| id as &dyn rusqlite::ToSql));
                     let n = tx.execute(&sql, rusqlite::params_from_iter(params))?;
                     deleted = deleted.saturating_add(n as u64);
@@ -2433,9 +2468,9 @@ CREATE INDEX IF NOT EXISTS forward_receipts_created ON forward_receipts(created_
                 let mut conn = self.open_pg_conn()?;
                 let mut deleted: u64 = 0;
                 for chunk in ids.chunks(DB_BATCH_DELETE_MAX) {
-                    let params: &[&(dyn ToSql + Sync)] = &[&to_peer_id, &chunk];
+                    let params: &[&(dyn ToSql + Sync)] = &[&to_peer_id, &actor, &chunk];
                     let n = conn.execute(
-                        "DELETE FROM webrtc_signals WHERE to_peer_id=$1 AND signal_id = ANY($2)",
+                        "DELETE FROM webrtc_signals WHERE to_peer_id=$1 AND (to_actor IS NULL OR to_actor=$2) AND signal_id = ANY($3)",
                         params,
                     )?;
                     deleted = deleted.saturating_add(n);

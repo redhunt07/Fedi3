@@ -118,6 +118,7 @@ CREATE TABLE IF NOT EXISTS webrtc_signals (
   payload_json TEXT NOT NULL,
   created_at_ms BIGINT NOT NULL
 );
+ALTER TABLE webrtc_signals ADD COLUMN IF NOT EXISTS to_actor TEXT;
 CREATE INDEX IF NOT EXISTS idx_webrtc_to_created ON webrtc_signals(to_peer_id, created_at_ms DESC);
 
 CREATE TABLE IF NOT EXISTS media_items (

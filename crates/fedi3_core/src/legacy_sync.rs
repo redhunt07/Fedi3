@@ -234,7 +234,7 @@ async fn poll_actor_outbox(
             if !own {
                 continue;
             }
-            let dedup_id = ap::activity_dedup_id_public(&activity);
+            let dedup_id = ap::stored_activity_id(state, &activity);
             match social.mark_inbox_seen(&dedup_id) {
                 Ok(true) => {}
                 // A run of known posts is not proof that older pages are cached.

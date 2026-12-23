@@ -82,8 +82,8 @@ pub(super) async fn add_security_headers(
         );
     }
     if let Some(csp) = &state.cfg.csp {
-        headers.insert(
-            "Content-Security-Policy",
+        // What users serve has a stricter one.
+        headers.entry("Content-Security-Policy").or_insert(
             HeaderValue::from_str(csp)
                 .unwrap_or_else(|_| HeaderValue::from_static("default-src 'none'")),
         );

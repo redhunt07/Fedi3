@@ -122,35 +122,47 @@ type Sessions = Arc<tokio::sync::Mutex<HashMap<String, Session>>>;
 /// Requests that may be connecting at the same time. An unreachable peer takes
 /// the whole connect timeout, and must not hold back requests to other peers.
 const MAX_PARALLEL_REQUESTS: usize = 8;
+/// Connections opened by others that are kept at the same time, in all and for each account.
+const MAX_INCOMING_SESSIONS: usize = 64;
+const MAX_INCOMING_PER_ACTOR: usize = 8;
 const MAX_PENDING_SESSIONS: usize = 128;
 const MAX_PENDING_PER_SESSION: usize = 64;
 const PENDING_CANDIDATE_TTL_MS: i64 = 60_000;
 
 /// ICE candidates received before the remote description they belong to. The two
 /// travel as separate signals, so candidates often overtake the offer or answer.
+/// They are kept by sender: only the other side of a session adds candidates to it.
 #[derive(Default)]
-struct PendingCandidates(std::sync::Mutex<HashMap<String, (i64, Vec<RTCIceCandidateInit>)>>);
+struct PendingCandidates(
+    std::sync::Mutex<HashMap<(String, String), (i64, Vec<RTCIceCandidateInit>)>>,
+);
+
+fn pending_key(actor: &str, session_id: &str) -> (String, String) {
+    (
+        actor.trim_end_matches('/').to_string(),
+        session_id.to_string(),
+    )
+}
 
 impl PendingCandidates {
-    fn push(&self, session_id: &str, candidate: RTCIceCandidateInit) {
+    fn push(&self, actor: &str, session_id: &str, candidate: RTCIceCandidateInit) {
         let mut map = self.0.lock().unwrap();
+        let key = pending_key(actor, session_id);
         // Anyone can send signals for sessions that never start.
-        if !map.contains_key(session_id) && map.len() >= MAX_PENDING_SESSIONS {
+        if !map.contains_key(&key) && map.len() >= MAX_PENDING_SESSIONS {
             return;
         }
-        let (_, list) = map
-            .entry(session_id.to_string())
-            .or_insert_with(|| (now_ms(), Vec::new()));
+        let (_, list) = map.entry(key).or_insert_with(|| (now_ms(), Vec::new()));
         if list.len() < MAX_PENDING_PER_SESSION {
             list.push(candidate);
         }
     }
 
-    fn take(&self, session_id: &str) -> Vec<RTCIceCandidateInit> {
+    fn take(&self, actor: &str, session_id: &str) -> Vec<RTCIceCandidateInit> {
         self.0
             .lock()
             .unwrap()
-            .remove(session_id)
+            .remove(&pending_key(actor, session_id))
             .map(|(_, list)| list)
             .unwrap_or_default()
     }
@@ -161,6 +173,22 @@ impl PendingCandidates {
             .unwrap()
             .retain(|_, (at, _)| now.saturating_sub(*at) < PENDING_CANDIDATE_TTL_MS);
     }
+}
+
+impl Session {
+    /// Session ids are no secret: only the account the session is with may signal in it.
+    fn is_with(&self, actor: &str) -> bool {
+        crate::ap::same_actor(&self.remote_actor, actor)
+    }
+}
+
+/// Whether another connection from `actor` fits. Ours are not counted: we choose them.
+async fn accepts_session(sessions: &Sessions, cfg: &ManagerCfg, actor: &str) -> bool {
+    let ours = format!("{}-", cfg.self_peer_id);
+    let guard = sessions.lock().await;
+    let incoming = || guard.values().filter(|s| !s.session_id.starts_with(&ours));
+    incoming().count() < MAX_INCOMING_SESSIONS
+        && incoming().filter(|s| s.is_with(actor)).count() < MAX_INCOMING_PER_ACTOR
 }
 
 /// Removes a session and tells the waiting request, if any, why it ended.
@@ -461,10 +489,12 @@ async fn signed_get_json(
     serde_json::from_str(&text).context("parse json")
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn send_signal(
     http: &reqwest::Client,
     cfg: &ManagerCfg,
     remote_relay_base: &str,
+    to_actor: &str,
     to_peer_id: &str,
     session_id: &str,
     kind: &str,
@@ -476,6 +506,7 @@ async fn send_signal(
     );
     let body = serde_json::json!({
       "to_peer_id": to_peer_id,
+      "to_actor": to_actor,
       "session_id": session_id,
       "kind": kind,
       "payload": payload,
@@ -518,22 +549,17 @@ async fn new_peer_connection(cfg: &ManagerCfg) -> Result<Arc<RTCPeerConnection>>
         .context("new peer connection")
 }
 
-async fn resolve_peer_id_from_actor(
-    http: &reqwest::Client,
-    actor_url: &str,
-) -> Result<Option<String>> {
-    let resp = send_with_retry(
-        || {
-            http.get(actor_url).header(
-                "Accept",
-                "application/activity+json, application/ld+json; profile=\"https://www.w3.org/ns/activitystreams\"",
-            )
-        },
-        3,
-    )
-    .await?;
-    let text = resp.text().await.unwrap_or_default();
-    let v: serde_json::Value = serde_json::from_str(&text).unwrap_or(serde_json::Value::Null);
+async fn resolve_peer_id_from_actor(actor_url: &str) -> Result<Option<String>> {
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        "accept",
+        "application/activity+json, application/ld+json; profile=\"https://www.w3.org/ns/activitystreams\""
+            .parse()
+            .expect("static header"),
+    );
+    let resp = crate::net_policy::get_checked(actor_url, headers).await?;
+    let body = crate::net_policy::read_capped(resp, crate::net_policy::MAX_ACTOR_DOC_BYTES).await?;
+    let v: serde_json::Value = serde_json::from_slice(&body).unwrap_or(serde_json::Value::Null);
     let pid = v
         .get("endpoints")
         .and_then(|e| e.get("fedi3PeerId"))
@@ -603,6 +629,7 @@ async fn send_request(
                         &http2,
                         &cfg2,
                         &remote_relay_base2,
+                        &peer_actor_url2,
                         &peer_id2,
                         &session_id2,
                         "candidate",
@@ -713,6 +740,7 @@ async fn send_request(
         http,
         cfg,
         &remote_relay_base,
+        &peer_actor_url,
         &peer_id,
         &session_id,
         "offer",
@@ -924,11 +952,14 @@ where
                             continue;
                         }
                         drop(guard);
+                        if !accepts_session(&sessions, &cfg, &m.from_actor).await {
+                            warn!(from_actor=%m.from_actor, "webrtc offer refused: too many connections");
+                            ack_ids.push(m.id);
+                            continue;
+                        }
 
                         // Ensure we know the remote peer id to respond.
-                        let remote_peer_id = match resolve_peer_id_from_actor(&http, &m.from_actor)
-                            .await
-                        {
+                        let remote_peer_id = match resolve_peer_id_from_actor(&m.from_actor).await {
                             Ok(Some(pid)) => pid,
                             _ => {
                                 warn!(from_actor=%m.from_actor, "webrtc signal ignored: cannot resolve remote peer id");
@@ -982,7 +1013,7 @@ where
                                     let Some(cand) = cand else { return };
                             if let Ok(init) = cand.to_json() {
                                 let payload = serde_json::to_value(&init).unwrap_or(serde_json::Value::Null);
-                                if let Err(e) = send_signal(&http2, &cfg2, &remote_relay_base2, &remote_peer_id2, &session_id2, "candidate", payload).await {
+                                if let Err(e) = send_signal(&http2, &cfg2, &remote_relay_base2, &from_actor2, &remote_peer_id2, &session_id2, "candidate", payload).await {
                                     warn!(to=%from_actor2, "webrtc send candidate failed: {e:#}");
                                 }
                             }
@@ -1068,6 +1099,7 @@ where
                             &http,
                             &cfg,
                             &remote_relay_base,
+                            &m.from_actor,
                             &remote_peer_id,
                             &session_id,
                             "answer",
@@ -1078,7 +1110,7 @@ where
                             warn!("webrtc send answer failed: {e:#}");
                         }
 
-                        for c in pending_candidates.take(&session_id) {
+                        for c in pending_candidates.take(&m.from_actor, &session_id) {
                             let _ = pc.add_ice_candidate(c).await;
                         }
                         watch_connection(&pc, &sessions, &metrics, &session_id);
@@ -1114,11 +1146,14 @@ where
                             }
                         };
                         let mut guard = sessions.lock().await;
-                        if let Some(s) = guard.get_mut(&session_id) {
+                        if let Some(s) = guard
+                            .get_mut(&session_id)
+                            .filter(|s| s.is_with(&m.from_actor))
+                        {
                             match s.pc.set_remote_description(answer).await {
                                 Ok(()) => {
                                     s.remote_ready = true;
-                                    for c in pending_candidates.take(&session_id) {
+                                    for c in pending_candidates.take(&m.from_actor, &session_id) {
                                         let _ = s.pc.add_ice_candidate(c).await;
                                     }
                                 }
@@ -1142,11 +1177,14 @@ where
                         };
                         let mut guard = sessions.lock().await;
                         match guard.get_mut(&session_id) {
+                            Some(s) if !s.is_with(&m.from_actor) => {
+                                warn!(from_actor=%m.from_actor, "webrtc candidate from a stranger ignored");
+                            }
                             Some(s) if s.remote_ready => {
                                 let _ = s.pc.add_ice_candidate(cand).await;
                                 s.last_used_ms = now_ms();
                             }
-                            _ => pending_candidates.push(&session_id, cand),
+                            _ => pending_candidates.push(&m.from_actor, &session_id, cand),
                         }
                         ack_ids.push(m.id);
                         continue;
@@ -1196,6 +1234,7 @@ mod tests {
         let pending = PendingCandidates::default();
         for n in 0..MAX_PENDING_PER_SESSION + 5 {
             pending.push(
+                "https://a.test/users/alice",
                 "s",
                 RTCIceCandidateInit {
                     candidate: format!("candidate:{n}"),
@@ -1203,13 +1242,17 @@ mod tests {
                 },
             );
         }
-        let list = pending.take("s");
+        // Somebody else's candidates for the same session stay apart.
+        let eve = "https://a.test/users/eve";
+        pending.push(eve, "s", RTCIceCandidateInit::default());
+        let list = pending.take("https://a.test/users/alice/", "s");
         assert_eq!(list.len(), MAX_PENDING_PER_SESSION);
         assert_eq!(list[0].candidate, "candidate:0");
-        assert!(pending.take("s").is_empty());
+        assert_eq!(pending.take(eve, "s").len(), 1);
+        assert!(pending.take(eve, "s").is_empty());
 
         for n in 0..MAX_PENDING_SESSIONS + 5 {
-            pending.push(&format!("s{n}"), RTCIceCandidateInit::default());
+            pending.push(eve, &format!("s{n}"), RTCIceCandidateInit::default());
         }
         assert_eq!(pending.0.lock().unwrap().len(), MAX_PENDING_SESSIONS);
         pending.cleanup(now_ms() + PENDING_CANDIDATE_TTL_MS + 1);
