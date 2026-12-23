@@ -18,7 +18,7 @@ Fill in the essential fields:
 
 - `FEDI3_DOMAIN=relay.example.org` — the real domain of the relay.
 - `FEDI3_RELAY_ADMIN_TOKEN=<token>` — at least 32 characters (`openssl rand -hex 32`). The relay refuses to start if it is shorter.
-- `FEDI3_RELAY_TELEMETRY_TOKEN=<token>` — optional; it authenticates relay-to-relay telemetry exchanges (`X-Fedi3-Telemetry-Token`). It does not replace the admin token for metrics.
+- `FEDI3_RELAY_TELEMETRY_TOKEN=<token>` — optional; it authenticates relay-to-relay telemetry exchanges (`X-Fedi3-Telemetry-Token`). It is sent only to the relays in `FEDI3_RELAY_SEED_RELAYS`. It does not replace the admin token for metrics.
 - `FEDI3_RELAY_PG_PASSWORD=<password>` — mandatory, the compose stops if it is missing.
 - `FEDI3_RELAY_DB_DRIVER=postgres`; leave `FEDI3_RELAY_DB_URL` empty for the Compose service.
   The URL is composed from `FEDI3_RELAY_PG_USER`, `FEDI3_RELAY_PG_PASSWORD` and

@@ -53,6 +53,10 @@ pub(super) fn migrate_sqlite_schema(conn: &Connection) -> Result<()> {
             "admin_audit.user_agent",
             "ALTER TABLE admin_audit ADD COLUMN user_agent TEXT NULL",
         ),
+        (
+            "webrtc_signals.to_actor",
+            "ALTER TABLE webrtc_signals ADD COLUMN to_actor TEXT NULL",
+        ),
     ];
     for (label, sql) in MIGRATIONS {
         match conn.execute(sql, []) {

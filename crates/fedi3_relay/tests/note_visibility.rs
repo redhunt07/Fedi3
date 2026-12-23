@@ -340,3 +340,41 @@ async fn local_outbox_hides_followers_posts_and_forgets_deleted_ones() {
     tokio::time::sleep(Duration::from_secs(1)).await;
     assert_eq!(note_ids(&synced(&relay).await), vec![kept]);
 }
+
+#[tokio::test]
+async fn only_the_author_changes_an_indexed_note() {
+    let relay = TestRelay::start().await;
+    relay.register("alice", TOKEN).await;
+    let mock = spawn_mock_actor(String::new()).await;
+    let bob = Signer::new(&mock.base_url, "bob");
+    mock.set_actor_json(bob.actor_json("bob"));
+    let other = spawn_mock_actor(String::new()).await;
+    let eve = Signer::new(&other.base_url, "eve");
+    other.set_actor_json(eve.actor_json("eve"));
+
+    let to = json!([PUBLIC, format!("{}/users/alice", relay.base_url())]);
+    let post = |signer: &Signer, n: u32, id: &str, content: &str| {
+        json!({"id": format!("{}/activities/{n}", signer.actor_url), "type": "Create",
+            "actor": signer.actor_url, "to": to, "object": {"id": id, "type": "Note",
+            "attributedTo": signer.actor_url, "content": content, "to": to}})
+    };
+    // Bob's identity is on one host and his second post on another.
+    let own = format!("{}/objects/1", bob.actor_url);
+    let elsewhere = "https://posts.example/users/bob/objects/2".to_string();
+    let content = |sync: &Value, id: &str| {
+        let items = sync["items"].as_array().unwrap();
+        let item = items.iter().find(|item| item["note"]["id"] == *id).unwrap();
+        item["note"]["content"].as_str().unwrap().to_string()
+    };
+    for (n, id) in [own, elsewhere].iter().enumerate() {
+        let n = n as u32 * 10;
+        let first = post(&bob, n, id, "first");
+        assert_eq!(signed_inbox_post(&relay, &bob, &first).await, 202);
+        let forged = post(&eve, n, id, "forged");
+        signed_inbox_post(&relay, &eve, &forged).await;
+        assert_eq!(content(&synced(&relay).await, id), "first");
+        let edited = post(&bob, n + 1, id, "edited");
+        assert_eq!(signed_inbox_post(&relay, &bob, &edited).await, 202);
+        assert_eq!(content(&synced(&relay).await, id), "edited");
+    }
+}

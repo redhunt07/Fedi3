@@ -357,6 +357,22 @@ services:
         else
           ext=""
         fi
+        # Nobody reaches the server's own network through TURN. Two people on the
+        # same server meet on its external address, which stays allowed.
+        deny=""
+        for range in 0.0.0.0-0.255.255.255 10.0.0.0-10.255.255.255 \
+          100.64.0.0-100.127.255.255 127.0.0.0-127.255.255.255 \
+          169.254.0.0-169.254.255.255 172.16.0.0-172.31.255.255 \
+          192.0.0.0-192.0.0.255 192.168.0.0-192.168.255.255 \
+          198.18.0.0-198.19.255.255 240.0.0.0-255.255.255.255 \
+          ::1-::1 ::ffff:0:0-::ffff:ffff:ffff \
+          fc00::-fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff \
+          fe80::-febf:ffff:ffff:ffff:ffff:ffff:ffff:ffff; do
+          deny="$${deny} --denied-peer-ip=$${range}"
+        done
+        if [ -n "$${TURN_EXTERNAL_IP:-}" ]; then
+          deny="$${deny} --allowed-peer-ip=$${TURN_EXTERNAL_IP}"
+        fi
         exec turnserver -n --log-file=stdout --fingerprint --no-cli \
           --realm="$${TURN_REALM:?set TURN_REALM in .env}" \
           --listening-port="$${TURN_PORT:-3478}" \
@@ -364,7 +380,7 @@ services:
           $${ext} \
           --min-port="$${TURN_MIN_PORT:-49152}" \
           --max-port="$${TURN_MAX_PORT:-65535}" \
-          $${auth} --no-tlsv1 --no-tlsv1_1
+          $${auth} $${deny} --no-multicast-peers --no-tlsv1 --no-tlsv1_1
     logging: *default-logging
 
 volumes:

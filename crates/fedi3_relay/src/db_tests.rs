@@ -187,12 +187,14 @@ fn exercise(db: &Db) -> Vec<String> {
         insert_chat_spool("alice", "two");
         prune_chat_spool(0);
         // Signals and duplicates.
-        insert_webrtc_signal("s1", "device", "alice", "call", "offer", "{}");
-        insert_webrtc_signal("s1", "device", "alice", "call", "answer", "{}");
-        count_webrtc_signals_for_peer("device");
-        list_webrtc_signals("device", 10);
-        delete_webrtc_signals("device", &["s1".to_string()]);
-        count_webrtc_signals_for_peer("device");
+        insert_webrtc_signal("s1", "device", None, "alice", "call", "offer", "{}");
+        insert_webrtc_signal("s1", "device", Some("bob"), "alice", "call", "answer", "{}");
+        count_webrtc_signals("device", "alice");
+        list_webrtc_signals("device", "bob", 10);
+        list_webrtc_signals("device", "eve", 10);
+        delete_webrtc_signals("device", "eve", &["s1".to_string()]);
+        delete_webrtc_signals("device", "bob", &["s1".to_string()]);
+        count_webrtc_signals("device", "alice");
         insert_inbox_dedupe("activity", "alice");
         insert_inbox_dedupe("activity", "alice");
         delete_inbox_dedupe("activity", "alice");
