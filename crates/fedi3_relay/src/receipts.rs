@@ -185,6 +185,7 @@ pub(super) async fn forward(
         )
         .await;
     }
+    // The inner step answers for an unknown user and for a database that does not reply.
     if !is_valid_username(&user) || !state.db.user_exists(&user).await.unwrap_or(false) {
         return super::forward_to_user_inner(
             state,

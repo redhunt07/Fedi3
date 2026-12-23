@@ -538,6 +538,17 @@ CREATE INDEX IF NOT EXISTS forward_receipts_created ON forward_receipts(created_
         Ok(())
     }
 
+    /// Adds a relay named by others. Only a direct contact refreshes `last_seen_ms`, or two
+    /// relays would keep a dead one alive by naming it to each other.
+    pub(super) fn add_relay_if_unknown(&self, relay_url: &str) -> Result<()> {
+        self.execute(
+            "INSERT INTO relay_registry(relay_url, last_seen_ms) VALUES (?1, ?2)
+             ON CONFLICT(relay_url) DO NOTHING",
+            &[&relay_url.trim_end_matches('/'), &now_ms()],
+        )?;
+        Ok(())
+    }
+
     #[allow(clippy::type_complexity)]
     pub(super) fn list_relays(
         &self,

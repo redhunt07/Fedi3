@@ -482,11 +482,11 @@ pub(super) async fn handle_tunnel(
     let user_writer = user.clone();
     let mut writer = tokio::spawn(async move {
         while let Some(msg) = rx.recv().await {
-            let id = msg.id.clone();
-            inflight_writer
-                .write()
-                .await
-                .insert(id.clone(), msg.resp_tx);
+            // The caller gave up while the request was in the queue, and it may already be
+            // in the spool: sending it now would deliver it twice.
+            if msg.resp_tx.is_closed() {
+                continue;
+            }
             let json = match serde_json::to_string(&msg.req) {
                 Ok(v) => v,
                 Err(e) => {
@@ -494,6 +494,12 @@ pub(super) async fn handle_tunnel(
                     continue;
                 }
             };
+            {
+                let mut inflight = inflight_writer.write().await;
+                // Callers that stopped waiting without removing their entry.
+                inflight.retain(|_, waiting| !waiting.is_closed());
+                inflight.insert(msg.id, msg.resp_tx);
+            }
             if ws_tx.send(Message::Text(json)).await.is_err() {
                 break;
             }

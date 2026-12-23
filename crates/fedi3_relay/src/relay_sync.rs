@@ -81,107 +81,143 @@ pub(super) async fn relay_sync_notes(
     .into_response()
 }
 
-pub(super) async fn sync_relays_once(state: &AppState) -> Result<()> {
-    let self_url = state.cfg.public_url.clone();
-    let relays = {
-        let db = state.db.clone();
-        let mut out = db
-            .list_relays(500)
-            .await
-            .unwrap_or_default()
-            .into_iter()
-            .map(|(url, _, _, _, _)| url)
-            .collect::<Vec<_>>();
-        for r in &state.cfg.seed_relays {
-            out.push(r.clone());
-        }
-        out.sort();
-        out.dedup();
-        if let Some(self_url) = &self_url {
-            out.retain(|u| u != self_url);
-        }
-        out
-    };
-
-    for relay_url in relays {
-        if let Err(e) = sync_relay_notes(state, &relay_url).await {
-            error!(relay_url = %relay_url, "relay sync failed: {e:#}");
-        }
-    }
-    Ok(())
+pub(super) async fn sync_relays_once(state: &AppState) {
+    futures_util::stream::iter(known_relays(state).await)
+        .for_each_concurrent(RELAY_PARALLEL, |relay_url| async move {
+            if let Err(e) = sync_relay_notes(state, &relay_url).await {
+                debug!(%relay_url, "relay sync skipped: {e:#}");
+            }
+        })
+        .await;
 }
 
+/// Pages read from a relay met for the first time: only its recent posts matter.
+const FIRST_SYNC_PAGES: u32 = 3;
+/// Upper bound for a relay already known, after a long interruption.
+const MAX_SYNC_PAGES: u32 = 50;
+/// Smallest page worth asking for when the posts are large.
+const MIN_SYNC_PAGE: u32 = 10;
+
+/// Copies the public posts indexed by `relay_url` since the last sync.
+///
+/// Pages go from the newest post backwards, so the mark moves only once they reach the
+/// previous one: after an interruption the next sync reads the same pages again, and no post
+/// in between is lost.
 pub(super) async fn sync_relay_notes(state: &AppState, relay_url: &str) -> Result<()> {
     let key = format!("relay_sync_last_ms:{relay_url}");
-    let last_seen = {
-        let db = state.db.clone();
-        db.relay_meta_get(&key)
-            .await
-            .ok()
-            .flatten()
-            .and_then(|v| v.parse::<i64>().ok())
+    let last_seen = state
+        .db
+        .relay_meta_get(&key)
+        .await?
+        .and_then(|v| v.parse::<i64>().ok());
+    let max_pages = if last_seen.is_some() {
+        MAX_SYNC_PAGES
+    } else {
+        FIRST_SYNC_PAGES
     };
-    let limit = state.cfg.relay_sync_limit.clamp(1, 200);
+    let mut limit = state.cfg.relay_sync_limit.clamp(1, 200);
     let mut cursor = None;
-    let mut since = last_seen;
-    let mut max_seen = last_seen.unwrap_or(0);
-    let mut pages = 0u32;
+    let mut newest = last_seen;
 
-    while pages < 3 {
-        let mut url = format!(
-            "{}/_fedi3/relay/sync/notes?limit={}",
-            relay_url.trim_end_matches('/'),
-            limit
-        );
-        if let Some(s) = since {
-            url.push_str(&format!("&since={s}"));
-        }
-        if let Some(c) = cursor {
-            url.push_str(&format!("&cursor={c}"));
-        }
-        let accept = "application/activity+json, application/ld+json; profile=\"https://www.w3.org/ns/activitystreams\", application/json";
-        let data = match fetch_peer_json::<RelaySyncNotesResponse>(
-            state,
-            &url,
-            accept,
-            MAX_PEER_PAGE_BYTES,
-        )
-        .await
-        {
-            Ok(v) => v,
-            Err(e) => {
-                debug!(%url, "relay sync page skipped: {e:#}");
+    for _ in 0..max_pages {
+        let page = fetch_notes_page(state, relay_url, &mut limit, last_seen, cursor).await?;
+        // First the deletions: a note in the same answer was published again.
+        note_visibility::apply_peer_deletions(state, relay_url, page.deleted).await;
+        let mut reached_last_sync = page.items.is_empty();
+        for item in page.items {
+            // Pages after the first are not bounded by the last sync.
+            if last_seen.is_some_and(|seen| item.created_at_ms <= seen) {
+                reached_last_sync = true;
                 break;
             }
-        };
-        // First the deletions: a note in the same answer was published again.
-        note_visibility::apply_peer_deletions(state, relay_url, data.deleted).await;
-        if data.items.is_empty() {
-            break;
-        }
-        let db = state.db.clone();
-        for item in data.items {
-            if item.created_at_ms > max_seen {
-                max_seen = item.created_at_ms;
-            }
+            newest = newest.max(Some(item.created_at_ms));
             if let Some(indexed) = note_to_index(&item.note) {
                 let from_home = note_visibility::relay_hosts_note(relay_url, &indexed.note_id);
-                let _ = db.upsert_relay_note(&indexed, from_home).await;
+                state.db.upsert_relay_note(&indexed, from_home).await?;
             }
         }
-        drop(db);
-        pages += 1;
-        if let Some(next) = data.next.and_then(|v| v.parse::<i64>().ok()) {
-            cursor = Some(next);
-            since = None;
-        } else {
+        cursor = page.next.and_then(|v| v.parse::<i64>().ok());
+        if reached_last_sync || cursor.is_none() {
             break;
         }
     }
 
-    if max_seen > last_seen.unwrap_or(0) {
-        let db = state.db.clone();
-        let _ = db.relay_meta_set(&key, &max_seen.to_string()).await;
+    match newest {
+        Some(newest) if Some(newest) != last_seen => {
+            state.db.relay_meta_set(&key, &newest.to_string()).await
+        }
+        _ => Ok(()),
+    }
+}
+
+/// Reads one page, asking for fewer posts while the answer is too large. Without this a run
+/// of long posts would stop the sync with that relay for good.
+async fn fetch_notes_page(
+    state: &AppState,
+    relay_url: &str,
+    limit: &mut u32,
+    since: Option<i64>,
+    cursor: Option<i64>,
+) -> Result<RelaySyncNotesResponse> {
+    loop {
+        let mut url = format!("{relay_url}/_fedi3/relay/sync/notes?limit={limit}");
+        match (cursor, since) {
+            (Some(cursor), _) => url.push_str(&format!("&cursor={cursor}")),
+            (None, Some(since)) => url.push_str(&format!("&since={since}")),
+            (None, None) => {}
+        }
+        match fetch_peer_json(state, &url, ACCEPT_ACTIVITY, MAX_PEER_PAGE_BYTES).await {
+            Err(e) if e.is::<BodyTooLarge>() && *limit > MIN_SYNC_PAGE => {
+                *limit = (*limit / 2).max(MIN_SYNC_PAGE);
+            }
+            page => return page,
+        }
+    }
+}
+
+/// How long the users of a peer stay known after its last answer. A peer that is restarting
+/// must not turn its users into unknown ones.
+const REMOTE_USER_TTL_MS: i64 = 24 * 60 * 60 * 1000;
+
+#[derive(Deserialize)]
+struct PeerUsers {
+    #[serde(default)]
+    users: Vec<String>,
+}
+
+/// Learns which users live on the configured peer relays, so that requests addressed to a
+/// user hosted elsewhere can be routed to their home relay.
+pub(super) async fn sync_peer_users(state: &AppState) {
+    let peers = match state.db.list_peers().await {
+        Ok(peers) => peers,
+        Err(e) => {
+            error!("peer list unavailable: {e:#}");
+            return;
+        }
+    };
+    futures_util::stream::iter(peers)
+        .for_each_concurrent(RELAY_PARALLEL, |(peer_url, _)| async move {
+            if let Err(e) = sync_users_of_peer(state, &peer_url).await {
+                debug!(%peer_url, "peer user sync skipped: {e:#}");
+            }
+        })
+        .await;
+    if let Err(e) = state
+        .db
+        .prune_remote_users(now_ms() - REMOTE_USER_TTL_MS)
+        .await
+    {
+        error!("peer user cleanup failed: {e:#}");
+    }
+}
+
+async fn sync_users_of_peer(state: &AppState, peer_url: &str) -> Result<()> {
+    let url = format!("{}/_fedi3/relay/users", peer_url.trim_end_matches('/'));
+    let directory: PeerUsers =
+        fetch_peer_json(state, &url, "application/json", MAX_PEER_PAGE_BYTES).await?;
+    state.db.mark_peer_seen(peer_url).await?;
+    for user in directory.users {
+        state.db.upsert_remote_user(&user, peer_url).await?;
     }
     Ok(())
 }

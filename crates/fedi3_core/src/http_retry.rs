@@ -10,74 +10,51 @@ use std::time::Duration;
 
 use crate::net_metrics::NetMetrics;
 
-pub async fn send_with_retry<F>(mut build: F, attempts: u32) -> Result<Response>
+pub async fn send_with_retry<F>(build: F, attempts: u32) -> Result<Response>
 where
     F: FnMut() -> RequestBuilder,
 {
-    let max_attempts = attempts.clamp(1, 5);
-    let mut backoff = Duration::from_millis(200);
-    for attempt in 0..max_attempts {
-        match build().send().await {
-            Ok(resp) => {
-                let status = resp.status();
-                if should_retry_status(status) && attempt + 1 < max_attempts {
-                    sleep_with_jitter(backoff).await;
-                    backoff = backoff.saturating_mul(2).min(Duration::from_secs(5));
-                    continue;
-                }
-                return Ok(resp);
-            }
-            Err(e) => {
-                if attempt + 1 >= max_attempts {
-                    return Err(e.into());
-                }
-                sleep_with_jitter(backoff).await;
-                backoff = backoff.saturating_mul(2).min(Duration::from_secs(5));
-            }
-        }
-    }
-    unreachable!("retry loop should return or error");
+    retry(build, attempts, None).await
 }
 
 pub async fn send_with_retry_metrics<F>(
-    mut build: F,
+    build: F,
     attempts: u32,
     metrics: &NetMetrics,
 ) -> Result<Response>
 where
     F: FnMut() -> RequestBuilder,
 {
-    let max_attempts = attempts.clamp(1, 5);
+    retry(build, attempts, Some(metrics)).await
+}
+
+/// Sends the request until it gets a final answer. The last answer or error is returned as
+/// it is, also when it is a temporary one.
+async fn retry<F>(mut build: F, attempts: u32, metrics: Option<&NetMetrics>) -> Result<Response>
+where
+    F: FnMut() -> RequestBuilder,
+{
+    let mut remaining = attempts.clamp(1, 5);
     let mut backoff = Duration::from_millis(200);
-    for attempt in 0..max_attempts {
-        match build().send().await {
-            Ok(resp) => {
-                let status = resp.status();
-                if should_retry_status(status) {
-                    metrics.http_error();
-                    if attempt + 1 < max_attempts {
-                        sleep_with_jitter(backoff).await;
-                        backoff = backoff.saturating_mul(2).min(Duration::from_secs(5));
-                        continue;
-                    }
-                }
-                return Ok(resp);
-            }
-            Err(e) => {
-                if e.is_timeout() {
-                    metrics.http_timeout();
-                } else {
-                    metrics.http_error();
-                }
-                if attempt + 1 >= max_attempts {
-                    return Err(e.into());
-                }
-                sleep_with_jitter(backoff).await;
-                backoff = backoff.saturating_mul(2).min(Duration::from_secs(5));
+    loop {
+        remaining -= 1;
+        let result = build().send().await;
+        let temporary = match &result {
+            Ok(response) => should_retry_status(response.status()),
+            Err(_) => true,
+        };
+        if let Some(metrics) = metrics.filter(|_| temporary) {
+            match &result {
+                Err(e) if e.is_timeout() => metrics.http_timeout(),
+                _ => metrics.http_error(),
             }
         }
+        if !temporary || remaining == 0 {
+            return Ok(result?);
+        }
+        sleep_with_jitter(backoff).await;
+        backoff = backoff.saturating_mul(2).min(Duration::from_secs(5));
     }
-    unreachable!("retry loop should return or error");
 }
 
 fn should_retry_status(status: StatusCode) -> bool {

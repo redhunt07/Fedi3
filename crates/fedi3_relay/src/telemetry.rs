@@ -233,13 +233,12 @@ pub(super) async fn relay_telemetry_post(
         return (StatusCode::BAD_REQUEST, "missing signature_b64").into_response();
     }
 
-    // Store incoming relay + its advertised relays.
-    let db = state.db.clone();
-
-    if let Ok(Some(existing)) = db.get_relay_pubkey_b64(&input.relay_url).await {
-        if existing.trim() != provided_pk {
-            return (StatusCode::UNAUTHORIZED, "relay pubkey mismatch").into_response();
+    match state.db.get_relay_pubkey_b64(&input.relay_url).await {
+        Ok(Some(pinned)) if pinned.trim() != provided_pk => {
+            return (StatusCode::UNAUTHORIZED, "relay pubkey mismatch").into_response()
         }
+        Ok(_) => {}
+        Err(e) => return (StatusCode::BAD_GATEWAY, format!("db error: {e}")).into_response(),
     }
     if let Err(_e) = verify_telemetry_signature(&input) {
         return (StatusCode::UNAUTHORIZED, "bad telemetry signature").into_response();
@@ -277,58 +276,7 @@ pub(super) async fn relay_telemetry_post(
         _ => return (StatusCode::UNAUTHORIZED, "relay origin proof failed").into_response(),
     }
 
-    let telemetry_json = serde_json::to_string(&input).ok();
-    let _ = db
-        .upsert_relay(
-            &input.relay_url,
-            input.base_domain.clone(),
-            telemetry_json,
-            Some(provided_pk.clone()),
-        )
-        .await;
-    for r in &input.relays {
-        if r.starts_with("http://") || r.starts_with("https://") {
-            let _ = db.upsert_relay(r, None, None, None).await;
-        }
-    }
-    for u in &input.users {
-        let username = u.username.trim();
-        let actor_url = u.actor_url.trim();
-        if username.is_empty() || actor_url.is_empty() {
-            continue;
-        }
-        let _ = db
-            .upsert_relay_user_directory(username, actor_url, &input.relay_url)
-            .await;
-        let stub = actor_stub_from_actor_url(username, actor_url, &user_base_template(&state.cfg));
-        let doc = MeiliUserDoc {
-            id: meili_doc_id(actor_url),
-            username: username.to_string(),
-            actor_url: actor_url.to_string(),
-            actor_json: Some(serde_json::to_string(&stub).unwrap_or_default()),
-            updated_at_ms: now_ms(),
-        };
-        state.meili_index_user(doc);
-    }
-    for p in &input.peers {
-        let peer_id = p.peer_id.trim();
-        let username = p.username.trim();
-        let actor_url = p.actor_url.trim();
-        if peer_id.is_empty() || username.is_empty() || actor_url.is_empty() {
-            continue;
-        }
-        let _ = db.upsert_peer_directory(peer_id, username, actor_url).await;
-        let stub = actor_stub_from_actor_url(username, actor_url, &user_base_template(&state.cfg));
-        let doc = MeiliUserDoc {
-            id: meili_doc_id(actor_url),
-            username: username.to_string(),
-            actor_url: actor_url.to_string(),
-            actor_json: Some(serde_json::to_string(&stub).unwrap_or_default()),
-            updated_at_ms: now_ms(),
-        };
-        state.meili_index_user(doc);
-    }
-    drop(db);
+    store_verified_telemetry(&state, &input).await;
 
     // Reply with our telemetry snapshot (includes our known relays list).
     match build_self_telemetry(&state).await {
@@ -363,12 +311,15 @@ pub(super) async fn build_self_telemetry(state: &AppState) -> Result<RelayTeleme
         let db = state.db.clone();
         let total_users = db.count_users_total().await.unwrap_or(0);
         let total_peers_seen = db.count_peers_seen_since(cutoff_ms).await.unwrap_or(0);
+        // Only the relays that answered us. Repeating the others would keep a relay that
+        // no longer exists in every registry for ever.
         let relays = db
             .list_relays(500)
             .await
             .unwrap_or_default()
             .into_iter()
-            .map(|(url, _, _, _, _)| url)
+            .filter(|(_, _, _, telemetry, _)| telemetry.is_some())
+            .map(|(url, ..)| url)
             .collect::<Vec<_>>();
         let relay_sync = db.list_relay_sync_state().await.unwrap_or_default();
         let mut relays_total = 0u64;
@@ -533,127 +484,134 @@ pub(super) fn verify_telemetry_signature(t: &RelayTelemetry) -> Result<()> {
     Ok(())
 }
 
+/// Relays contacted at the same time. Most of the known ones can be offline, and each
+/// costs a full connection timeout.
+pub(super) const RELAY_PARALLEL: usize = 8;
+
+/// Every other relay this one knows, with the configured ones.
+pub(super) async fn known_relays(state: &AppState) -> Vec<String> {
+    let mut relays: Vec<String> = state
+        .db
+        .list_relays(500)
+        .await
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(url, ..)| url)
+        .chain(state.cfg.seed_relays.iter().cloned())
+        .map(|url| url.trim_end_matches('/').to_string())
+        .collect();
+    relays.sort();
+    relays.dedup();
+    if let Some(own) = &state.cfg.public_url {
+        relays.retain(|url| url != own.trim_end_matches('/'));
+    }
+    relays
+}
+
 pub(super) async fn push_telemetry_once(state: &AppState) -> Result<()> {
-    let Some(self_url) = state.cfg.public_url.clone() else {
+    if state.cfg.public_url.is_none() {
         return Ok(());
-    };
+    }
     let telemetry = build_self_telemetry(state).await?;
+    futures_util::stream::iter(known_relays(state).await)
+        .for_each_concurrent(RELAY_PARALLEL, |relay_url| {
+            let telemetry = &telemetry;
+            async move {
+                match exchange_telemetry(state, &relay_url, telemetry).await {
+                    Ok(remote) => store_verified_telemetry(state, &remote).await,
+                    Err(e) => debug!(%relay_url, "telemetry exchange skipped: {e:#}"),
+                }
+            }
+        })
+        .await;
+    Ok(())
+}
 
-    let targets = {
-        let db = state.db.clone();
-        let mut out = db
-            .list_relays(500)
-            .await
-            .unwrap_or_default()
-            .into_iter()
-            .map(|(url, _, _, _, _)| url)
-            .collect::<Vec<_>>();
-        // Ensure seeds are included.
-        for r in &state.cfg.seed_relays {
-            out.push(r.clone());
-        }
-        out.sort();
-        out.dedup();
-        out.retain(|u| u != &self_url);
-        out
-    };
+/// Sends our telemetry to `relay_url` and returns its own, once verified.
+async fn exchange_telemetry(
+    state: &AppState,
+    relay_url: &str,
+    telemetry: &RelayTelemetry,
+) -> Result<RelayTelemetry> {
+    let url = format!("{relay_url}/_fedi3/relay/telemetry");
+    ensure_fetch_target_allowed(&url, state.cfg.allow_private_remote_fetch).await?;
+    let mut request = state.http.post(url).json(telemetry);
+    if let Some(token) = &state.cfg.telemetry_token {
+        request = request.header("X-Fedi3-Telemetry-Token", token);
+    }
+    let response = request.send().await?.error_for_status()?;
+    // Telemetry replies can carry hundreds of relay/user/peer entries, so
+    // treat them as a collection page rather than tiny metadata.
+    let body = read_body_capped(response, MAX_PEER_PAGE_BYTES).await?;
+    let remote: RelayTelemetry = serde_json::from_slice(&body)?;
+    anyhow::ensure!(
+        remote.relay_url.trim_end_matches('/') == relay_url,
+        "the answer is about another relay"
+    );
+    verify_telemetry_signature(&remote)?;
+    if let Some(pinned) = state.db.get_relay_pubkey_b64(relay_url).await? {
+        anyhow::ensure!(
+            Some(pinned.as_str()) == remote.sign_pubkey_b64.as_deref(),
+            "the signing key changed"
+        );
+    }
+    Ok(remote)
+}
 
-    for relay_url in targets {
-        let url = format!("{}/_fedi3/relay/telemetry", relay_url.trim_end_matches('/'));
-        if let Err(e) =
-            ensure_fetch_target_allowed(&url, state.cfg.allow_private_remote_fetch).await
-        {
-            debug!(relay_url = %relay_url, "telemetry push skipped: {e:#}");
-            continue;
-        }
-        let mut req = state.http.post(url).json(&telemetry);
-        if let Some(tok) = &state.cfg.telemetry_token {
-            req = req.header("X-Fedi3-Telemetry-Token", tok);
-        }
-        let resp = match req.send().await {
-            Ok(r) => r,
-            Err(_) => continue,
-        };
-        if !resp.status().is_success() {
-            continue;
-        }
-        // Telemetry replies can carry hundreds of relay/user/peer entries, so
-        // treat them as a collection page rather than tiny metadata.
-        let body = match read_body_capped(resp, MAX_PEER_PAGE_BYTES).await {
-            Ok(body) => body,
-            Err(e) => {
-                debug!(relay_url = %relay_url, "telemetry response skipped: {e:#}");
-                continue;
-            }
-        };
-        if let Ok(remote) = serde_json::from_slice::<RelayTelemetry>(&body) {
-            if remote.relay_url.trim_end_matches('/') != relay_url.trim_end_matches('/')
-                || verify_telemetry_signature(&remote).is_err()
-            {
-                continue;
-            }
-            match state.db.get_relay_pubkey_b64(&relay_url).await {
-                Ok(Some(pinned)) if Some(pinned.as_str()) != remote.sign_pubkey_b64.as_deref() => {
-                    continue
-                }
-                Err(_) => continue,
-                _ => {}
-            }
-            let telemetry_json = serde_json::to_string(&remote).ok();
-            let db = state.db.clone();
-            let _ = db
-                .upsert_relay(
-                    &remote.relay_url,
-                    remote.base_domain.clone(),
-                    telemetry_json,
-                    remote.sign_pubkey_b64.clone(),
-                )
-                .await;
-            for r in remote.relays {
-                if r.starts_with("http://") || r.starts_with("https://") {
-                    let _ = db.upsert_relay(&r, None, None, None).await;
-                }
-            }
-            for u in &remote.users {
-                let username = u.username.trim();
-                let actor_url = u.actor_url.trim();
-                if username.is_empty() || actor_url.is_empty() {
-                    continue;
-                }
-                let _ = db
-                    .upsert_relay_user_directory(username, actor_url, &remote.relay_url)
-                    .await;
-                let stub =
-                    actor_stub_from_actor_url(username, actor_url, &user_base_template(&state.cfg));
-                let doc = MeiliUserDoc {
-                    id: meili_doc_id(actor_url),
-                    username: username.to_string(),
-                    actor_url: actor_url.to_string(),
-                    actor_json: Some(serde_json::to_string(&stub).unwrap_or_default()),
-                    updated_at_ms: now_ms(),
-                };
-                state.meili_index_user(doc);
-            }
-            for p in &remote.peers {
-                let peer_id = p.peer_id.trim();
-                let username = p.username.trim();
-                let actor_url = p.actor_url.trim();
-                if peer_id.is_empty() || username.is_empty() || actor_url.is_empty() {
-                    continue;
-                }
-                let _ = db.upsert_peer_directory(peer_id, username, actor_url).await;
-                let stub =
-                    actor_stub_from_actor_url(username, actor_url, &user_base_template(&state.cfg));
-                let doc = MeiliUserDoc {
-                    id: meili_doc_id(actor_url),
-                    username: username.to_string(),
-                    actor_url: actor_url.to_string(),
-                    actor_json: Some(serde_json::to_string(&stub).unwrap_or_default()),
-                    updated_at_ms: now_ms(),
-                };
-                state.meili_index_user(doc);
-            }
+/// Stores what a relay says about itself, its users and the relays it knows. The caller has
+/// checked the signature, the pinned key and the origin.
+async fn store_verified_telemetry(state: &AppState, remote: &RelayTelemetry) {
+    let stored = state
+        .db
+        .upsert_relay(
+            &remote.relay_url,
+            remote.base_domain.clone(),
+            serde_json::to_string(remote).ok(),
+            remote.sign_pubkey_b64.clone(),
+        )
+        .await;
+    if let Err(e) = stored {
+        warn!(relay_url = %remote.relay_url, "telemetry not stored: {e:#}");
+        return;
+    }
+    for url in &remote.relays {
+        if url.starts_with("http://") || url.starts_with("https://") {
+            // Hearsay: it makes the relay known, not alive.
+            let _ = state.db.add_relay_if_unknown(url).await;
         }
     }
-    Ok(())
+    for user in &remote.users {
+        let (username, actor_url) = (user.username.trim(), user.actor_url.trim());
+        if username.is_empty() || actor_url.is_empty() {
+            continue;
+        }
+        let _ = state
+            .db
+            .upsert_relay_user_directory(username, actor_url, &remote.relay_url)
+            .await;
+        index_remote_user(state, username, actor_url);
+    }
+    for peer in &remote.peers {
+        let peer_id = peer.peer_id.trim();
+        let (username, actor_url) = (peer.username.trim(), peer.actor_url.trim());
+        if peer_id.is_empty() || username.is_empty() || actor_url.is_empty() {
+            continue;
+        }
+        let _ = state
+            .db
+            .upsert_peer_directory(peer_id, username, actor_url)
+            .await;
+        index_remote_user(state, username, actor_url);
+    }
+}
+
+fn index_remote_user(state: &AppState, username: &str, actor_url: &str) {
+    let stub = actor_stub_from_actor_url(username, actor_url, &user_base_template(&state.cfg));
+    state.meili_index_user(MeiliUserDoc {
+        id: meili_doc_id(actor_url),
+        username: username.to_string(),
+        actor_url: actor_url.to_string(),
+        actor_json: Some(stub.to_string()),
+        updated_at_ms: now_ms(),
+    });
 }
