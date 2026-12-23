@@ -11106,10 +11106,15 @@ async fn notifications_get(state: &ApState, req: Request<Body>) -> Response<Body
     let mut cache: std::collections::HashMap<String, serde_json::Value> =
         std::collections::HashMap::new();
     let hidden = crate::moderation::Hidden::load(state);
+    let mut next = page.next;
+    let mut read_until = None;
     for (raw, ts) in page.items {
         if items.len() as u32 >= limit {
+            // The rest of what was read belongs to the next page.
+            next = read_until;
             break;
         }
+        read_until = Some(ts.to_string());
         if let Ok(mut v) = serde_json::from_slice::<serde_json::Value>(&raw) {
             hydrate_activity(state, &mut v, &mut cache);
             if let Some(ty) = v.get("type").and_then(|v| v.as_str()) {
@@ -11131,7 +11136,7 @@ async fn notifications_get(state: &ApState, req: Request<Body>) -> Response<Body
 
     axum::Json(serde_json::json!({
       "items": items,
-      "next": page.next,
+      "next": next,
     }))
     .into_response()
 }

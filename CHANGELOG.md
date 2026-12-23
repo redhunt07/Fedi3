@@ -9,6 +9,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - Captions: every photo, video or file attached to a post or a reply can have its own caption. It appears with the media in the feed and in full in the viewer, and reaches the other platforms as the media description (alt text on Mastodon). Descriptions written on other platforms are shown in the same way.
 - Fix photos and videos of your own posts being deleted from your device: the automatic cleanup kept only the 50 most recent ones, or 200 MB. Your files are now never deleted, and the space limit applies only to what is kept of other people.
 - Relay: search, synchronization between relays and the profile copy shown while you are offline contain only public and unlisted posts. Anything else stored by earlier versions is removed when the updated relay starts.
+- Timelines, stories and reels open faster, above all after weeks of use: the app reads only the posts it shows instead of everything it stored.
+- Notifications: scrolling back no longer skips some of them.
 - Relay: deleted posts also disappear from relay search and from the other relays, instead of staying up to 30 days.
 - Relay: fix hashtag suggestions, hashtag search on SQLite and the paging of profiles read through another relay. The profile of an offline user shows the newest posts.
 - Relay: the online status of contacts is delivered only to connected apps and no longer stored with the messages. It woke a phone in the background every minute, which connected and disconnected each time, and slowly filled the space reserved for its messages. Stored status is removed when the updated relay starts.

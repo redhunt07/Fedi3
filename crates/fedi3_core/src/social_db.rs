@@ -827,6 +827,7 @@ impl SocialDb {
             ],
         )?;
         ensure_columns(&conn, "reactions", &[("content", "TEXT NULL")])?;
+        crate::feeds::create_indexes(&conn)?;
         // H-39 migration: databases created before visibility support have no column. NULL is
         // interpreted as "public" by the queries below, so old rows stay visible.
         ensure_columns(&conn, "outbox_items", &[("visibility", "TEXT NULL")])?;
@@ -1505,205 +1506,6 @@ impl SocialDb {
         Ok((count, bytes.max(0) as u64))
     }
 
-    pub fn list_global_feed(
-        &self,
-        limit: u32,
-        cursor_ms: Option<i64>,
-    ) -> Result<CollectionPage<GlobalFeedItem>> {
-        let conn = self.connect()?;
-        let total: i64 = conn.query_row("SELECT COUNT(*) FROM global_feed", [], |r| r.get(0))?;
-        let total = total as u64;
-        let limit = limit.min(200).max(1);
-        let (sql, params_vec): (String, Vec<rusqlite::types::Value>) = if let Some(c) = cursor_ms {
-            (
-                "SELECT activity_id, created_at_ms, actor_id, activity_json FROM global_feed WHERE created_at_ms < ?1 ORDER BY created_at_ms DESC LIMIT ?2"
-                    .to_string(),
-                vec![c.into(), (limit as i64).into()],
-            )
-        } else {
-            (
-                "SELECT activity_id, created_at_ms, actor_id, activity_json FROM global_feed ORDER BY created_at_ms DESC LIMIT ?1"
-                    .to_string(),
-                vec![(limit as i64).into()],
-            )
-        };
-
-        let mut stmt = conn.prepare(&sql)?;
-        let mut rows = stmt.query(rusqlite::params_from_iter(params_vec))?;
-        let mut items = Vec::new();
-        let mut last_created: Option<i64> = None;
-        while let Some(row) = rows.next()? {
-            let activity_id: String = row.get(0)?;
-            let created_at_ms: i64 = row.get(1)?;
-            let actor_id: Option<String> = row.get(2)?;
-            let activity_json: Vec<u8> = row.get(3)?;
-            last_created = Some(created_at_ms);
-            items.push(GlobalFeedItem {
-                activity_id,
-                created_at_ms,
-                actor_id,
-                activity_json,
-            });
-        }
-
-        if let Some(id0) = items.first().map(|i| i.activity_id.clone()) {
-            let _ = conn.execute(
-                "UPDATE global_feed SET last_access_ms=?2 WHERE activity_id=?1",
-                params![id0, now_ms()],
-            );
-        }
-
-        let next = if items.len() as u32 == limit {
-            last_created.map(|v| v.to_string())
-        } else {
-            None
-        };
-        Ok(CollectionPage { total, items, next })
-    }
-
-    pub fn list_federated_feed(
-        &self,
-        limit: u32,
-        cursor_ms: Option<i64>,
-    ) -> Result<CollectionPage<GlobalFeedItem>> {
-        let conn = self.connect()?;
-        let total: i64 = conn.query_row("SELECT COUNT(*) FROM federated_feed", [], |r| r.get(0))?;
-        let total = total as u64;
-        let limit = limit.min(200).max(1);
-        let (sql, params_vec): (String, Vec<rusqlite::types::Value>) = if let Some(c) = cursor_ms {
-            (
-                "SELECT activity_id, created_at_ms, actor_id, activity_json FROM federated_feed WHERE created_at_ms < ?1 ORDER BY created_at_ms DESC LIMIT ?2"
-                    .to_string(),
-                vec![c.into(), (limit as i64).into()],
-            )
-        } else {
-            (
-                "SELECT activity_id, created_at_ms, actor_id, activity_json FROM federated_feed ORDER BY created_at_ms DESC LIMIT ?1"
-                    .to_string(),
-                vec![(limit as i64).into()],
-            )
-        };
-
-        let mut stmt = conn.prepare(&sql)?;
-        let mut rows = stmt.query(rusqlite::params_from_iter(params_vec))?;
-        let mut items = Vec::new();
-        let mut last_created: Option<i64> = None;
-        while let Some(row) = rows.next()? {
-            let activity_id: String = row.get(0)?;
-            let created_at_ms: i64 = row.get(1)?;
-            let actor_id: Option<String> = row.get(2)?;
-            let activity_json: Vec<u8> = row.get(3)?;
-            last_created = Some(created_at_ms);
-            items.push(GlobalFeedItem {
-                activity_id,
-                created_at_ms,
-                actor_id,
-                activity_json,
-            });
-        }
-
-        if let Some(id0) = items.first().map(|i| i.activity_id.clone()) {
-            let _ = conn.execute(
-                "UPDATE federated_feed SET last_access_ms=?2 WHERE activity_id=?1",
-                params![id0, now_ms()],
-            );
-        }
-
-        let next = if items.len() as u32 == limit {
-            last_created.map(|v| v.to_string())
-        } else {
-            None
-        };
-        Ok(CollectionPage { total, items, next })
-    }
-
-    pub fn list_home_feed(
-        &self,
-        limit: u32,
-        cursor_ms: Option<i64>,
-    ) -> Result<CollectionPage<GlobalFeedItem>> {
-        let conn = self.connect()?;
-        let accepted = FollowingStatus::Accepted as u32;
-        let limit = limit.min(200).max(1) as i64;
-
-        let total: u64 = conn.query_row(
-            r#"
-            SELECT COUNT(*) FROM (
-              SELECT activity_id AS id, created_at_ms AS ts FROM inbox_items
-              WHERE actor_id IN (SELECT actor_id FROM following WHERE status=?1)
-              UNION ALL
-              SELECT id AS id, created_at_ms AS ts FROM outbox_items
-            )
-            "#,
-            params![accepted as i64],
-            |r| r.get::<_, i64>(0).map(|v| v as u64),
-        )?;
-
-        let (sql, params_vec): (String, Vec<rusqlite::types::Value>) = if let Some(c) = cursor_ms {
-            (
-                r#"
-                SELECT activity_id, created_at_ms, actor_id, activity_json
-                FROM (
-                  SELECT activity_id, created_at_ms, actor_id, activity_json
-                  FROM inbox_items
-                  WHERE actor_id IN (SELECT actor_id FROM following WHERE status=?1)
-                  UNION ALL
-                  SELECT id AS activity_id, created_at_ms, NULL AS actor_id, activity_json
-                  FROM outbox_items
-                )
-                WHERE created_at_ms < ?2
-                ORDER BY created_at_ms DESC
-                LIMIT ?3
-                "#
-                .to_string(),
-                vec![accepted.into(), c.into(), limit.into()],
-            )
-        } else {
-            (
-                r#"
-                SELECT activity_id, created_at_ms, actor_id, activity_json
-                FROM (
-                  SELECT activity_id, created_at_ms, actor_id, activity_json
-                  FROM inbox_items
-                  WHERE actor_id IN (SELECT actor_id FROM following WHERE status=?1)
-                  UNION ALL
-                  SELECT id AS activity_id, created_at_ms, NULL AS actor_id, activity_json
-                  FROM outbox_items
-                )
-                ORDER BY created_at_ms DESC
-                LIMIT ?2
-                "#
-                .to_string(),
-                vec![accepted.into(), limit.into()],
-            )
-        };
-
-        let mut stmt = conn.prepare(&sql)?;
-        let mut rows = stmt.query(rusqlite::params_from_iter(params_vec))?;
-        let mut items = Vec::new();
-        let mut last_created: Option<i64> = None;
-        while let Some(row) = rows.next()? {
-            let activity_id: String = row.get(0)?;
-            let created_at_ms: i64 = row.get(1)?;
-            let actor_id: Option<String> = row.get(2)?;
-            let activity_json: Vec<u8> = row.get(3)?;
-            last_created = Some(created_at_ms);
-            items.push(GlobalFeedItem {
-                activity_id,
-                created_at_ms,
-                actor_id,
-                activity_json,
-            });
-        }
-
-        let next = if items.len() as i64 == limit {
-            last_created.map(|v| v.to_string())
-        } else {
-            None
-        };
-        Ok(CollectionPage { total, items, next })
-    }
-
     /// Discover combines the public P2P and federation caches, excluding private
     /// inbox/outbox history. Deduplicate before applying the pagination window.
     pub fn list_discover_feed(
@@ -1751,179 +1553,6 @@ impl SocialDb {
             items
                 .last()
                 .map(|item| format!("{}:{}", item.created_at_ms, item.activity_id))
-        } else {
-            None
-        };
-        Ok(CollectionPage { total, items, next })
-    }
-
-    /// Dedicated visual feed, using the same audience-filtered sources as Home.
-    /// Filter before pagination so text-heavy timelines cannot bury visual posts.
-    pub fn list_visual_feed(
-        &self,
-        kind: &str,
-        limit: u32,
-        cursor: Option<(i64, &str)>,
-    ) -> Result<CollectionPage<GlobalFeedItem>> {
-        let conn = self.connect()?;
-        let limit = limit.clamp(1, 200) as usize;
-        let (cursor_ms, cursor_id) = cursor.unwrap_or((i64::MAX, ""));
-        let mut stmt = conn.prepare(
-            r#"
-            WITH candidates AS (
-              SELECT activity_id, created_at_ms, actor_id, activity_json FROM global_feed
-              UNION ALL
-              SELECT activity_id, created_at_ms, actor_id, activity_json FROM federated_feed
-              UNION ALL
-              SELECT activity_id, created_at_ms, actor_id, activity_json FROM inbox_items
-                WHERE actor_id IN (SELECT actor_id FROM following WHERE status=?1)
-              UNION ALL
-              SELECT id, created_at_ms, NULL, activity_json FROM outbox_items
-            ), visual AS (
-              SELECT activity_id, MAX(created_at_ms) AS ts, actor_id, activity_json
-              FROM candidates
-              WHERE CASE WHEN json_valid(CAST(activity_json AS TEXT))
-                THEN json_extract(CAST(activity_json AS TEXT), '$.type') = 'Create'
-                 AND json_extract(CAST(activity_json AS TEXT), '$.object.fedi3MediaKind') = ?2
-                 AND (?2 != 'story' OR julianday(json_extract(CAST(activity_json AS TEXT), '$.object.expiresAt')) > julianday('now'))
-                 -- A reel leaves the feed a day after it was published, or received
-                 -- when its date is in the future.
-                 AND (?2 != 'reel' OR (created_at_ms > ?6
-                   AND julianday(json_extract(CAST(activity_json AS TEXT), '$.object.published')) > julianday('now', '-1 day')))
-                ELSE 0 END
-              GROUP BY activity_id
-            )
-            SELECT activity_id, ts, actor_id, activity_json FROM visual
-            WHERE ts < ?3 OR (ts = ?3 AND activity_id < ?4)
-            ORDER BY ts DESC, activity_id DESC LIMIT ?5
-        "#,
-        )?;
-        let mut rows = stmt.query(params![
-            FollowingStatus::Accepted as u32,
-            kind,
-            cursor_ms,
-            cursor_id,
-            limit as i64 + 1,
-            now_ms() - 86_400_000
-        ])?;
-        let mut items = Vec::new();
-        while let Some(row) = rows.next()? {
-            items.push(GlobalFeedItem {
-                activity_id: row.get(0)?,
-                created_at_ms: row.get(1)?,
-                actor_id: row.get(2)?,
-                activity_json: row.get(3)?,
-            });
-        }
-        let has_more = items.len() > limit;
-        items.truncate(limit);
-        let next = if has_more {
-            items
-                .last()
-                .map(|item| format!("{}:{}", item.created_at_ms, item.activity_id))
-        } else {
-            None
-        };
-        Ok(CollectionPage {
-            total: items.len() as u64,
-            items,
-            next,
-        })
-    }
-
-    pub fn list_unified_feed(
-        &self,
-        limit: u32,
-        cursor_ms: Option<i64>,
-    ) -> Result<CollectionPage<GlobalFeedItem>> {
-        let conn = self.connect()?;
-        let accepted = FollowingStatus::Accepted as u32;
-        let limit = limit.min(200).max(1) as i64;
-
-        let total: u64 = conn.query_row(
-            r#"
-            SELECT COUNT(*) FROM (
-              SELECT activity_id AS id, created_at_ms AS ts FROM global_feed
-              UNION ALL
-              SELECT activity_id AS id, created_at_ms AS ts FROM federated_feed
-              UNION ALL
-              SELECT activity_id AS id, created_at_ms AS ts FROM inbox_items
-              WHERE actor_id IN (SELECT actor_id FROM following WHERE status=?1)
-              UNION ALL
-              SELECT id AS id, created_at_ms AS ts FROM outbox_items
-            )
-            "#,
-            params![accepted as i64],
-            |r| r.get::<_, i64>(0).map(|v| v as u64),
-        )?;
-
-        let (sql, params_vec): (String, Vec<rusqlite::types::Value>) = if let Some(c) = cursor_ms {
-            (
-                r#"
-                SELECT activity_id, created_at_ms, actor_id, activity_json
-                FROM (
-                  SELECT activity_id, created_at_ms, actor_id, activity_json FROM global_feed
-                  UNION ALL
-                  SELECT activity_id, created_at_ms, actor_id, activity_json FROM federated_feed
-                  UNION ALL
-                  SELECT activity_id, created_at_ms, actor_id, activity_json
-                  FROM inbox_items
-                  WHERE actor_id IN (SELECT actor_id FROM following WHERE status=?1)
-                  UNION ALL
-                  SELECT id AS activity_id, created_at_ms, NULL AS actor_id, activity_json
-                  FROM outbox_items
-                )
-                WHERE created_at_ms < ?2
-                ORDER BY created_at_ms DESC
-                LIMIT ?3
-                "#
-                .to_string(),
-                vec![accepted.into(), c.into(), limit.into()],
-            )
-        } else {
-            (
-                r#"
-                SELECT activity_id, created_at_ms, actor_id, activity_json
-                FROM (
-                  SELECT activity_id, created_at_ms, actor_id, activity_json FROM global_feed
-                  UNION ALL
-                  SELECT activity_id, created_at_ms, actor_id, activity_json FROM federated_feed
-                  UNION ALL
-                  SELECT activity_id, created_at_ms, actor_id, activity_json
-                  FROM inbox_items
-                  WHERE actor_id IN (SELECT actor_id FROM following WHERE status=?1)
-                  UNION ALL
-                  SELECT id AS activity_id, created_at_ms, NULL AS actor_id, activity_json
-                  FROM outbox_items
-                )
-                ORDER BY created_at_ms DESC
-                LIMIT ?2
-                "#
-                .to_string(),
-                vec![accepted.into(), limit.into()],
-            )
-        };
-
-        let mut stmt = conn.prepare(&sql)?;
-        let mut rows = stmt.query(rusqlite::params_from_iter(params_vec))?;
-        let mut items = Vec::new();
-        let mut last_created: Option<i64> = None;
-        while let Some(row) = rows.next()? {
-            let activity_id: String = row.get(0)?;
-            let created_at_ms: i64 = row.get(1)?;
-            let actor_id: Option<String> = row.get(2)?;
-            let activity_json: Vec<u8> = row.get(3)?;
-            last_created = Some(created_at_ms);
-            items.push(GlobalFeedItem {
-                activity_id,
-                created_at_ms,
-                actor_id,
-                activity_json,
-            });
-        }
-
-        let next = if items.len() as i64 == limit {
-            last_created.map(|v| v.to_string())
         } else {
             None
         };
@@ -5846,7 +5475,7 @@ impl SocialDb {
             .collect();
         for thread in threads {
             snapshot.threads.extend(
-                conn.prepare_cached(
+                conn.prepare(
                     "SELECT thread_id, kind, title, created_at_ms, updated_at_ms
                      FROM chat_threads WHERE thread_id=?1",
                 )?
@@ -5862,7 +5491,7 @@ impl SocialDb {
                 .collect::<rusqlite::Result<Vec<_>>>()?,
             );
             snapshot.members.extend(
-                conn.prepare_cached(
+                conn.prepare(
                     "SELECT thread_id, actor_id, role, added_at_ms
                      FROM chat_members WHERE thread_id=?1",
                 )?
@@ -5877,7 +5506,7 @@ impl SocialDb {
                 .collect::<rusqlite::Result<Vec<_>>>()?,
             );
             snapshot.pins.extend(
-                conn.prepare_cached(
+                conn.prepare(
                     "SELECT thread_id, message_id, pinned_by, pinned_at_ms
                      FROM chat_pins WHERE thread_id=?1",
                 )?
@@ -5894,7 +5523,7 @@ impl SocialDb {
         }
         for message in &snapshot.messages {
             snapshot.statuses.extend(
-                conn.prepare_cached(
+                conn.prepare(
                     "SELECT message_id, actor_id, status, updated_at_ms
                      FROM chat_message_status WHERE message_id=?1",
                 )?
@@ -5909,7 +5538,7 @@ impl SocialDb {
                 .collect::<rusqlite::Result<Vec<_>>>()?,
             );
             snapshot.reactions.extend(
-                conn.prepare_cached(
+                conn.prepare(
                     "SELECT message_id, actor_id, reaction, created_at_ms
                      FROM chat_message_reactions WHERE message_id=?1",
                 )?
@@ -6632,7 +6261,7 @@ fn escape_like(input: &str) -> String {
         .replace('_', "\\_")
 }
 
-fn now_ms() -> i64 {
+pub(crate) fn now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
