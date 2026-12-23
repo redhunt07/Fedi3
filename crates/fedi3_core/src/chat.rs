@@ -414,8 +414,14 @@ pub async fn store_incoming_payload(
                 return Ok(());
             }
             if crate::conference::ConferenceWire::is_conference(action) {
+                if now_ms().saturating_sub(env.created_at_ms) > 60_000 {
+                    return Ok(());
+                }
                 if let Err(e) = handle_inbound_conference(state, env, payload).await {
                     warn!(thread=%env.thread_id, action=%action, "conference signal failed: {e}");
+                }
+                if is_ephemeral(payload) {
+                    return Ok(());
                 }
             }
         }
@@ -461,11 +467,22 @@ async fn handle_inbound_conference(
     let raw: serde_json::Value = serde_json::from_str(payload.text.as_deref().unwrap_or("{}"))?;
     let data = raw.get("data").unwrap_or(&raw);
     let wire: crate::conference::ConferenceWire = serde_json::from_value(data.clone())?;
+    if !state.conference.first_delivery(&env.message_id) {
+        return Ok(());
+    }
     let outbound = state
         .conference
         .on_inbound(&env.sender_actor, &wire)
         .await?;
-    crate::ap::send_conference_signals(state, env.thread_id.trim(), outbound).await;
+    if wire.action != crate::conference::ACTION_HOST {
+        // The app reads the new offer or candidate now instead of at its next poll.
+        let _ = state.ui_events.send(UiEvent::new(
+            "chat",
+            Some("call".to_string()),
+            Some(env.thread_id.trim().to_string()),
+        ));
+    }
+    crate::ap::send_conference_signals(state, outbound).await;
     Ok(())
 }
 
@@ -612,7 +629,8 @@ pub fn store_incoming_payload_db(
         // offer/answer/ICE delivered from the relay spool after a retry is
         // still useful. Dropping those after a minute left calls connected on
         // signaling yet without media.
-        let max_age_ms = if action == "invite" { 60_000 } else { 600_000 };
+        let rings = matches!(action, "invite" | crate::conference::ACTION_START);
+        let max_age_ms = if rings { 60_000 } else { 600_000 };
         if now_ms().saturating_sub(env.created_at_ms) > max_age_ms {
             return Ok(());
         }
@@ -624,7 +642,7 @@ pub fn store_incoming_payload_db(
             // else. The call state (answered, declined, left) matters here:
             // it stops this device ringing. SDP and ICE belong to the device
             // that owns the call.
-            if !matches!(action, "invite" | "accept" | "decline" | "reject" | "leave") {
+            if !is_call_state(action) {
                 return Ok(());
             }
             None
@@ -925,6 +943,10 @@ pub async fn self_sync_chat_payload(
     payload: &ChatPayload,
     envelope_message_id: &str,
 ) -> bool {
+    if payload.op == "call" && !payload.action.as_deref().is_some_and(is_call_state) {
+        // SDP and ICE belong to the device that owns the call.
+        return true;
+    }
     let Some(relay_base) = state
         .cfg
         .relay_base_url
@@ -1132,6 +1154,13 @@ fn schedule_hybrid_rescan(state: &ApState) -> Result<()> {
     state.social.set_local_meta(CHAT_SPOOL_AFTER_META, "0")
 }
 
+/// Signals that say whether a call rings, was answered or is over. The others
+/// set up the media and only matter to the two devices that talk.
+fn is_call_state(action: &str) -> bool {
+    matches!(action, "invite" | "accept" | "decline" | "reject" | "leave")
+        || crate::conference::ConferenceWire::is_call_state(action)
+}
+
 /// Live signals, device activity and watched stories travel as chat envelopes but never become
 /// part of a conversation.
 pub(crate) fn is_ephemeral(payload: &ChatPayload) -> bool {
@@ -1139,10 +1168,11 @@ pub(crate) fn is_ephemeral(payload: &ChatPayload) -> bool {
         || payload.op == crate::story_seen::OP
         || payload.op == crate::contact_keys::OP
         || (payload.op == "call"
-            && payload
-                .action
-                .as_deref()
-                .is_some_and(crate::live::LiveWire::is_live))
+            && payload.action.as_deref().is_some_and(|action| {
+                crate::live::LiveWire::is_live(action)
+                    || (crate::conference::ConferenceWire::is_conference(action)
+                        && !crate::conference::ConferenceWire::is_call_state(action))
+            }))
 }
 
 struct SpoolPoller {

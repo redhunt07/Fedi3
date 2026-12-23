@@ -12586,14 +12586,31 @@ mod request_origin_tests {
 // ---- Conference (SFU-lite) -------------------------------------------------
 
 /// Sends conference signals over the signed chat envelope, one per recipient.
-pub async fn send_conference_signals(
-    state: &ApState,
-    thread_id: &str,
-    outbound: Vec<crate::conference::Outbound>,
-) {
+pub async fn send_conference_signals(state: &ApState, outbound: Vec<crate::conference::Outbound>) {
+    // In order for each recipient, but side by side: somebody who is offline
+    // must not hold the offers for the others.
+    let mut queues: Vec<(String, Vec<crate::conference::Outbound>)> = Vec::new();
     for signal in outbound {
+        match queues.iter_mut().find(|(to, _)| *to == signal.to_actor) {
+            Some((_, queue)) => queue.push(signal),
+            None => queues.push((signal.to_actor.clone(), vec![signal])),
+        }
+    }
+    futures_util::future::join_all(
+        queues
+            .into_iter()
+            .map(|(_, queue)| send_conference_queue(state, queue)),
+    )
+    .await;
+}
+
+async fn send_conference_queue(state: &ApState, queue: Vec<crate::conference::Outbound>) {
+    for signal in queue {
+        let thread_id = signal.thread_id.as_str();
+        // The room is the call: every signal of it carries the same id, so that
+        // a device that rings knows when the call was answered or is over.
         let data = serde_json::json!({
-            "call_id": format!("urn:fedi3:chat:conf:{}", chat::random_id()),
+            "call_id": signal.wire.room_id,
             "action": signal.wire.action,
             "to": signal.to_actor,
             "data": signal.wire,
@@ -12602,7 +12619,7 @@ pub async fn send_conference_signals(
             op: "call".to_string(),
             text: Some(serde_json::to_string(&data).unwrap_or_default()),
             reply_to: None,
-            message_id: Some(format!("urn:fedi3:chat:conf:{}", chat::random_id())),
+            message_id: Some(signal.wire.room_id.clone()),
             status: None,
             thread_id: Some(thread_id.to_string()),
             attachments: None,
@@ -12635,6 +12652,9 @@ struct ConferenceStartReq {
     host_peer_id: Option<String>,
     #[serde(default)]
     members: Option<Vec<String>>,
+    /// `audio` or `video`.
+    #[serde(default)]
+    media: Option<String>,
 }
 
 async fn conference_start_post(state: &ApState, req: Request<Body>) -> Response<Body> {
@@ -12679,11 +12699,14 @@ async fn conference_start_post(state: &ApState, req: Request<Body>) -> Response<
             &room_id,
             input.host_peer_id.as_deref().unwrap_or_default(),
             members,
+            input
+                .media
+                .filter(|media| matches!(media.as_str(), "audio" | "video")),
         )
         .await
     {
         Ok(started) => {
-            send_conference_signals(state, &input.thread_id, started.outbound).await;
+            send_conference_signals_later(state, started.outbound);
             axum::Json(serde_json::json!({
                 "ok": true,
                 "room_id": started.room_id,
@@ -12735,7 +12758,7 @@ async fn conference_join_post(state: &ApState, req: Request<Body>) -> Response<B
     {
         Ok(outbound) => {
             let sent = outbound.len();
-            send_conference_signals(state, &input.thread_id, outbound).await;
+            send_conference_signals_later(state, outbound);
             axum::Json(serde_json::json!({"ok": true, "sent": sent})).into_response()
         }
         Err(e) => simple(StatusCode::CONFLICT, &e.to_string()),
@@ -12744,9 +12767,10 @@ async fn conference_join_post(state: &ApState, req: Request<Body>) -> Response<B
 
 #[derive(serde::Deserialize)]
 struct ConferenceSdpReq {
-    #[serde(default)]
-    thread_id: Option<String>,
     sdp: String,
+    /// `offer_id` of the state the answer was made for.
+    #[serde(default)]
+    offer_id: Option<String>,
 }
 
 async fn conference_answer_post(state: &ApState, req: Request<Body>) -> Response<Body> {
@@ -12762,13 +12786,13 @@ async fn conference_answer_post(state: &ApState, req: Request<Body>) -> Response
         Ok(v) => v,
         Err(_) => return simple(StatusCode::BAD_REQUEST, "invalid json"),
     };
-    match state.conference.app_answer(&input.sdp).await {
+    match state
+        .conference
+        .app_answer(&input.sdp, input.offer_id.as_deref())
+        .await
+    {
         Ok(outbound) => {
-            let thread_id = match input.thread_id {
-                Some(t) => t,
-                None => current_conference_thread(state).await,
-            };
-            send_conference_signals(state, &thread_id, outbound).await;
+            send_conference_signals_later(state, outbound);
             axum::Json(serde_json::json!({"ok": true})).into_response()
         }
         Err(e) => simple(StatusCode::CONFLICT, &e.to_string()),
@@ -12777,8 +12801,6 @@ async fn conference_answer_post(state: &ApState, req: Request<Body>) -> Response
 
 #[derive(serde::Deserialize)]
 struct ConferenceCandidateReq {
-    #[serde(default)]
-    thread_id: Option<String>,
     candidate: serde_json::Value,
 }
 
@@ -12797,11 +12819,7 @@ async fn conference_candidate_post(state: &ApState, req: Request<Body>) -> Respo
     };
     match state.conference.app_candidate(input.candidate).await {
         Ok(outbound) => {
-            let thread_id = match input.thread_id {
-                Some(t) => t,
-                None => current_conference_thread(state).await,
-            };
-            send_conference_signals(state, &thread_id, outbound).await;
+            send_conference_signals_later(state, outbound);
             axum::Json(serde_json::json!({"ok": true})).into_response()
         }
         Err(e) => simple(StatusCode::CONFLICT, &e.to_string()),
@@ -12813,9 +12831,8 @@ async fn conference_leave_post(state: &ApState, req: Request<Body>) -> Response<
     if let Err(resp) = require_internal(state, &parts.headers) {
         return resp;
     }
-    let thread_id = current_conference_thread(state).await;
     let outbound = state.conference.leave().await;
-    send_conference_signals(state, &thread_id, outbound).await;
+    send_conference_signals_later(state, outbound);
     axum::Json(serde_json::json!({"ok": true})).into_response()
 }
 
@@ -12834,12 +12851,10 @@ async fn conference_poll_get(state: &ApState, req: Request<Body>) -> Response<Bo
     if let Err(resp) = require_internal(state, &parts.headers) {
         return resp;
     }
+    let connected = chat_query_value(parts.uri.query().unwrap_or(""), "connected") == "1";
+    let outbound = state.conference.tick(connected).await;
+    send_conference_signals_later(state, outbound);
     let candidates = state.conference.take_app_candidates().await;
-    let mut outbound = state.conference.poll_candidates().await;
-    outbound.extend(state.conference.heartbeat().await);
-    outbound.extend(state.conference.evaluate_host_loss().await);
-    let thread_id = current_conference_thread(state).await;
-    send_conference_signals(state, &thread_id, outbound).await;
     axum::Json(serde_json::json!({
         "ok": true,
         "state": state.conference.state_json().await,
@@ -12848,15 +12863,14 @@ async fn conference_poll_get(state: &ApState, req: Request<Body>) -> Response<Bo
     .into_response()
 }
 
-async fn current_conference_thread(state: &ApState) -> String {
-    state
-        .conference
-        .state_json()
-        .await
-        .get("thread_id")
-        .and_then(|v| v.as_str())
-        .unwrap_or_default()
-        .to_string()
+/// Sends the signals without keeping the app waiting: a delivery can take
+/// seconds, and the poll of the app must not stop meanwhile.
+fn send_conference_signals_later(state: &ApState, outbound: Vec<crate::conference::Outbound>) {
+    if outbound.is_empty() {
+        return;
+    }
+    let state = state.clone();
+    tokio::spawn(async move { send_conference_signals(&state, outbound).await });
 }
 
 // ---- Live broadcasts --------------------------------------------------------
