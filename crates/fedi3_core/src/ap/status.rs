@@ -14,13 +14,7 @@ pub(super) async fn power_set(state: &ApState, req: Request<Body>) -> Response<B
     if let Err(resp) = require_internal(state, &parts.headers) {
         return resp;
     }
-    let raw = parts
-        .uri
-        .query()
-        .unwrap_or_default()
-        .split('&')
-        .find_map(|kv| kv.strip_prefix("mode="))
-        .unwrap_or_default();
+    let raw = query_param(parts.uri.query().unwrap_or(""), "mode").unwrap_or_default();
     let Some(mode) = crate::power::parse_mode(raw) else {
         return simple(
             StatusCode::BAD_REQUEST,

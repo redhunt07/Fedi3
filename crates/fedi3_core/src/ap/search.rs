@@ -12,45 +12,15 @@ pub(super) async fn search_notes(state: &ApState, req: Request<Body>) -> Respons
         return resp;
     }
     let query = parts.uri.query().unwrap_or("");
-    let q = query
-        .split('&')
-        .find(|p| p.starts_with("q="))
-        .and_then(|p| p.split_once('='))
-        .map(|(_, v)| url_decode(v))
-        .unwrap_or_default();
-    let tag = query
-        .split('&')
-        .find(|p| p.starts_with("tag="))
-        .and_then(|p| p.split_once('='))
-        .map(|(_, v)| url_decode(v))
-        .unwrap_or_default();
+    let q = query_text(query, "q").unwrap_or_default();
+    let tag = query_text(query, "tag").unwrap_or_default();
     if q.trim().is_empty() && tag.trim().is_empty() {
         return simple(StatusCode::BAD_REQUEST, "missing query");
     }
-    let source = query
-        .split('&')
-        .find(|p| p.starts_with("source="))
-        .and_then(|p| p.split_once('='))
-        .map(|(_, v)| url_decode(v))
-        .unwrap_or_else(|| "all".to_string());
-    let consistency = query
-        .split('&')
-        .find(|p| p.starts_with("consistency="))
-        .and_then(|p| p.split_once('='))
-        .map(|(_, v)| url_decode(v))
-        .unwrap_or_else(|| "full".to_string());
-    let limit = query
-        .split('&')
-        .find(|p| p.starts_with("limit="))
-        .and_then(|p| p.split_once('='))
-        .and_then(|(_, v)| v.parse::<u32>().ok())
-        .unwrap_or(30)
-        .min(100);
-    let cursor = query
-        .split('&')
-        .find(|p| p.starts_with("cursor="))
-        .and_then(|p| p.split_once('='))
-        .and_then(|(_, v)| v.parse::<i64>().ok());
+    let source = query_text(query, "source").unwrap_or_else(|| "all".to_string());
+    let consistency = query_text(query, "consistency").unwrap_or_else(|| "full".to_string());
+    let limit = query_number::<u32>(query, "limit").unwrap_or(30).min(100);
+    let cursor = query_number::<i64>(query, "cursor");
 
     let source = normalize_search_source(&source);
     let consistency = normalize_search_consistency(&consistency);
@@ -153,39 +123,14 @@ pub(super) async fn search_users(state: &ApState, req: Request<Body>) -> Respons
         return resp;
     }
     let query = parts.uri.query().unwrap_or("");
-    let q = query
-        .split('&')
-        .find(|p| p.starts_with("q="))
-        .and_then(|p| p.split_once('='))
-        .map(|(_, v)| url_decode(v))
-        .unwrap_or_default();
+    let q = query_text(query, "q").unwrap_or_default();
     if q.trim().is_empty() {
         return simple(StatusCode::BAD_REQUEST, "missing query");
     }
-    let source = query
-        .split('&')
-        .find(|p| p.starts_with("source="))
-        .and_then(|p| p.split_once('='))
-        .map(|(_, v)| url_decode(v))
-        .unwrap_or_else(|| "all".to_string());
-    let consistency = query
-        .split('&')
-        .find(|p| p.starts_with("consistency="))
-        .and_then(|p| p.split_once('='))
-        .map(|(_, v)| url_decode(v))
-        .unwrap_or_else(|| "full".to_string());
-    let limit = query
-        .split('&')
-        .find(|p| p.starts_with("limit="))
-        .and_then(|p| p.split_once('='))
-        .and_then(|(_, v)| v.parse::<u32>().ok())
-        .unwrap_or(30)
-        .min(100);
-    let cursor = query
-        .split('&')
-        .find(|p| p.starts_with("cursor="))
-        .and_then(|p| p.split_once('='))
-        .and_then(|(_, v)| v.parse::<i64>().ok());
+    let source = query_text(query, "source").unwrap_or_else(|| "all".to_string());
+    let consistency = query_text(query, "consistency").unwrap_or_else(|| "full".to_string());
+    let limit = query_number::<u32>(query, "limit").unwrap_or(30).min(100);
+    let cursor = query_number::<i64>(query, "cursor");
 
     let source = normalize_search_source(&source);
     let consistency = normalize_search_consistency(&consistency);
@@ -262,13 +207,7 @@ pub(super) async fn trending_hashtags(state: &ApState, req: Request<Body>) -> Re
         return resp;
     }
     let query = parts.uri.query().unwrap_or("");
-    let limit = query
-        .split('&')
-        .find(|p| p.starts_with("limit="))
-        .and_then(|p| p.split_once('='))
-        .and_then(|(_, v)| v.parse::<u32>().ok())
-        .unwrap_or(10)
-        .min(50);
+    let limit = query_number::<u32>(query, "limit").unwrap_or(10).min(50);
     match state.social.list_trending_hashtags(limit) {
         Ok(rows) => {
             let items: Vec<serde_json::Value> = rows
@@ -290,31 +229,10 @@ pub(super) async fn search_hashtags(state: &ApState, req: Request<Body>) -> Resp
         return resp;
     }
     let query = parts.uri.query().unwrap_or("");
-    let q = query
-        .split('&')
-        .find(|p| p.starts_with("q="))
-        .and_then(|p| p.split_once('='))
-        .map(|(_, v)| url_decode(v))
-        .unwrap_or_default();
-    let source = query
-        .split('&')
-        .find(|p| p.starts_with("source="))
-        .and_then(|p| p.split_once('='))
-        .map(|(_, v)| url_decode(v))
-        .unwrap_or_else(|| "all".to_string());
-    let consistency = query
-        .split('&')
-        .find(|p| p.starts_with("consistency="))
-        .and_then(|p| p.split_once('='))
-        .map(|(_, v)| url_decode(v))
-        .unwrap_or_else(|| "full".to_string());
-    let limit = query
-        .split('&')
-        .find(|p| p.starts_with("limit="))
-        .and_then(|p| p.split_once('='))
-        .and_then(|(_, v)| v.parse::<u32>().ok())
-        .unwrap_or(30)
-        .min(100);
+    let q = query_text(query, "q").unwrap_or_default();
+    let source = query_text(query, "source").unwrap_or_else(|| "all".to_string());
+    let consistency = query_text(query, "consistency").unwrap_or_else(|| "full".to_string());
+    let limit = query_number::<u32>(query, "limit").unwrap_or(30).min(100);
 
     let source = normalize_search_source(&source);
     let consistency = normalize_search_consistency(&consistency);

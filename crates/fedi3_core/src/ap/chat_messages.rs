@@ -190,18 +190,8 @@ pub(super) async fn chat_thread_messages_get(
         return simple(StatusCode::BAD_REQUEST, "missing thread_id");
     }
     let query = parts.uri.query().unwrap_or("");
-    let limit = query
-        .split('&')
-        .find(|p| p.starts_with("limit="))
-        .and_then(|p| p.split_once('='))
-        .and_then(|(_, v)| v.parse::<u32>().ok())
-        .unwrap_or(50)
-        .min(200);
-    let cursor = query
-        .split('&')
-        .find(|p| p.starts_with("cursor="))
-        .and_then(|p| p.split_once('='))
-        .and_then(|(_, v)| v.parse::<i64>().ok());
+    let limit = query_number::<u32>(query, "limit").unwrap_or(50).min(200);
+    let cursor = query_number::<i64>(query, "cursor");
     match chat::list_messages(state, &thread_id, limit, cursor) {
         Ok(page) => axum::Json(serde_json::json!({
             "total": page.total,
@@ -896,17 +886,7 @@ pub(super) async fn chat_thread_search_get(state: &ApState, req: Request<Body>) 
 }
 
 pub(super) fn chat_query_value(query: &str, key: &str) -> String {
-    query
-        .split('&')
-        .find_map(|pair| {
-            let (k, v) = pair.split_once('=')?;
-            if k == key {
-                Some(url_decode(v))
-            } else {
-                None
-            }
-        })
-        .unwrap_or_default()
+    query_text(query, key).unwrap_or_default()
 }
 
 pub(super) async fn send_chat_pin(

@@ -9,19 +9,8 @@ use super::*;
 pub(super) async fn p2p_sync_outbox(state: &ApState, req: Request<Body>) -> Response<Body> {
     let (parts, _body) = req.into_parts();
     let query = parts.uri.query().unwrap_or("");
-    let limit = query
-        .split('&')
-        .find(|p| p.starts_with("limit="))
-        .and_then(|p| p.split_once('='))
-        .and_then(|(_, v)| v.parse::<u32>().ok())
-        .unwrap_or(50)
-        .min(200);
-    let since = query
-        .split('&')
-        .find(|p| p.starts_with("since="))
-        .and_then(|p| p.split_once('='))
-        .and_then(|(_, v)| v.parse::<i64>().ok())
-        .unwrap_or(0);
+    let limit = query_number::<u32>(query, "limit").unwrap_or(50).min(200);
+    let since = query_number::<i64>(query, "since").unwrap_or(0);
 
     let (rows, latest_ms) = match state.social.list_outbox_since(since, limit) {
         Ok(v) => v,
@@ -149,19 +138,8 @@ pub(super) async fn device_outbox(state: &ApState, req: Request<Body>) -> Respon
     }
 
     let query = parts.uri.query().unwrap_or("");
-    let limit = query
-        .split('&')
-        .find(|p| p.starts_with("limit="))
-        .and_then(|p| p.split_once('='))
-        .and_then(|(_, v)| v.parse::<u32>().ok())
-        .unwrap_or(50)
-        .min(200);
-    let since = query
-        .split('&')
-        .find(|p| p.starts_with("since="))
-        .and_then(|p| p.split_once('='))
-        .and_then(|(_, v)| v.parse::<i64>().ok())
-        .unwrap_or(0);
+    let limit = query_number::<u32>(query, "limit").unwrap_or(50).min(200);
+    let since = query_number::<i64>(query, "since").unwrap_or(0);
 
     let (rows, latest_ms) = match state.social.list_outbox_since_with_ts(since, limit) {
         Ok(v) => v,
@@ -235,19 +213,8 @@ pub(super) async fn device_inbox(state: &ApState, req: Request<Body>) -> Respons
     }
 
     let query = parts.uri.query().unwrap_or("");
-    let limit = query
-        .split('&')
-        .find(|p| p.starts_with("limit="))
-        .and_then(|p| p.split_once('='))
-        .and_then(|(_, v)| v.parse::<u32>().ok())
-        .unwrap_or(50)
-        .min(200);
-    let since = query
-        .split('&')
-        .find(|p| p.starts_with("since="))
-        .and_then(|p| p.split_once('='))
-        .and_then(|(_, v)| v.parse::<i64>().ok())
-        .unwrap_or(0);
+    let limit = query_number::<u32>(query, "limit").unwrap_or(50).min(200);
+    let since = query_number::<i64>(query, "since").unwrap_or(0);
 
     let (rows, latest_ms) = match state.social.list_inbox_since_with_ts(since, limit) {
         Ok(v) => v,

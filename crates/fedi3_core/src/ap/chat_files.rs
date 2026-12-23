@@ -90,14 +90,7 @@ pub(super) async fn store_encrypted(
 /// players that look at the extension.
 pub(super) async fn chat_media_get(state: &ApState, req: Request<Body>) -> Response<Body> {
     let query = req.uri().query().unwrap_or("");
-    let param = |name: &str| {
-        query
-            .split('&')
-            .filter_map(|pair| pair.split_once('='))
-            .find(|(key, _)| *key == name)
-            .map(|(_, value)| url_decode(value))
-            .unwrap_or_default()
-    };
+    let param = |name: &str| query_text(query, name).unwrap_or_default();
     let (src, media_type, thumb) = (param("src"), param("type"), param("preview"));
     if !crate::chat_media::address_signature_matches(
         &state.internal_token,
@@ -244,14 +237,7 @@ pub(super) async fn chat_contact_keys_get(state: &ApState, req: Request<Body>) -
         return resp;
     }
     let query = req.uri().query().unwrap_or("");
-    let param = |name: &str| {
-        query
-            .split('&')
-            .filter_map(|pair| pair.split_once('='))
-            .find(|(key, _)| *key == name)
-            .map(|(_, value)| url_decode(value))
-            .filter(|value| !value.trim().is_empty())
-    };
+    let param = |name: &str| query_text(query, name).filter(|value| !value.trim().is_empty());
     let keys = if let Some(actor) = param("actor") {
         let lookup = state.key_resolver.resolve_actor_summary_for_key_id(&actor);
         // A contact never written to has no entry yet; a known one works offline too.

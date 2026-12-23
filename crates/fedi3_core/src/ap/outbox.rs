@@ -37,11 +37,7 @@ pub(super) async fn outbox_get(
     let col = format!("{base}/users/{}/outbox", state.cfg.username);
     let query = req.uri().query().unwrap_or("");
     let is_page = query.contains("page=");
-    let cursor = query
-        .split('&')
-        .find(|p| p.starts_with("cursor="))
-        .and_then(|p| p.split_once('='))
-        .map(|(_, v)| v.to_string());
+    let cursor = query_param(query, "cursor").map(str::to_string);
 
     if !is_page {
         let total = state

@@ -621,14 +621,9 @@ pub(super) fn enqueue_object_fetch(
 }
 
 pub(super) fn is_actor_value(v: &serde_json::Value) -> bool {
-    matches!(
-        v.get("type").and_then(|t| t.as_str()),
-        Some("Person")
-            | Some("Service")
-            | Some("Organization")
-            | Some("Group")
-            | Some("Application")
-    )
+    v["type"]
+        .as_str()
+        .is_some_and(|ty| crate::social_db::ACTOR_TYPES.contains(&ty))
 }
 
 pub(super) fn activity_from_note(note: &serde_json::Value) -> Option<serde_json::Value> {
