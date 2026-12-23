@@ -39,7 +39,7 @@ pub use moderation::*;
 pub use objects::*;
 use outbox::*;
 pub(crate) use pool::*;
-use prune::*;
+pub use prune::*;
 pub use relays::*;
 
 #[derive(Clone)]
