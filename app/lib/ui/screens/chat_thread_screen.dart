@@ -93,8 +93,8 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
   Timer? _messagePoll;
   StreamSubscription<bool>? _activity;
   bool _pendingMessageRefresh = false;
-  // Last loaded message ids: the safety-net poll skips rebuilding the list and
-  // refetching reactions when nothing changed.
+  // Last loaded messages and their edits: the safety-net poll skips rebuilding
+  // the list when nothing changed.
   String _lastSnapshot = '';
   final Set<String> _reactedIds = {};
   int _lastCallSignalMs = 0;
@@ -937,10 +937,10 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
     }
     final cfg = widget.appState.config;
     if (cfg == null || !widget.appState.isRunning) return;
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
+    // A refresh of a chat that is already shown has nothing to draw.
+    final quiet = reset && _messages.isNotEmpty && _error == null;
+    _loading = true;
+    if (!quiet) setState(() => _error = null);
     try {
       final api = CoreApi(config: cfg);
       final resp = await api.fetchChatMessages(
@@ -969,7 +969,9 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
         }
       }
       final next = resp['next'];
-      final snapshot = items.map((item) => item.messageId).join('|');
+      final snapshot = items
+          .map((m) => '${m.messageId} ${m.editedAtMs} ${m.deleted}')
+          .join('|');
       final unchanged =
           reset && snapshot == _lastSnapshot && titleFromSystem == null;
       _lastSnapshot = snapshot;
@@ -1031,8 +1033,9 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
             }
           })));
         }
-        await _markSeen();
-        await _markThreadSeen(latestMs: items.first.createdAtMs);
+        // Written to the disk: the ticks and the reactions do not wait for it.
+        unawaited(_markSeen());
+        unawaited(_markThreadSeen(latestMs: items.first.createdAtMs));
       }
       final ids =
           items.map((m) => m.messageId).where((id) => id.isNotEmpty).toList();
@@ -1041,10 +1044,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
         // Reactions rarely change and cost one request per poll: fetch them
         // only for messages this screen has never loaded.
         final freshIds = ids.where((id) => !_reactedIds.contains(id)).toList();
-        if (freshIds.isNotEmpty) {
-          _reactedIds.addAll(freshIds);
-          await _loadReactions(freshIds);
-        }
+        if (freshIds.isNotEmpty) await _loadReactions(freshIds);
       }
     } catch (e) {
       final msg = e.toString();
@@ -1052,7 +1052,8 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
       _scheduleRetryIfOffline(msg);
     } finally {
       if (mounted) {
-        setState(() => _loading = false);
+        _loading = false;
+        if (!quiet) setState(() {});
         if (_pendingMessageRefresh) {
           _pendingMessageRefresh = false;
           unawaited(_loadMessages(reset: true));
@@ -1147,7 +1148,9 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
             merged[entry.key] = summary;
           }
         }
-        setState(() => _statusMap = merged);
+        final changed = merged.length != _statusMap.length ||
+            merged.entries.any((e) => !e.value.sameAs(_statusMap[e.key]));
+        if (changed) setState(() => _statusMap = merged);
       }
       if (fresh.isNotEmpty) {
         unawaited(ChatStatusStore.merge({
@@ -1187,7 +1190,14 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
         }
         map[msgId] = reactions;
       }
-      if (mounted) setState(() => _reactions = map);
+      if (!mounted) return;
+      _reactedIds.addAll(messageIds);
+      // The answer is only about these messages: the others keep theirs.
+      setState(() => _reactions = {
+            for (final entry in _reactions.entries)
+              if (!messageIds.contains(entry.key)) entry.key: entry.value,
+            ...map,
+          });
     } catch (_) {
       // best-effort
     }
@@ -3286,6 +3296,13 @@ class _StatusSummary {
   int delivered = 0;
   int seen = 0;
   int queued = 0;
+
+  bool sameAs(_StatusSummary? other) =>
+      other != null &&
+      sent == other.sent &&
+      delivered == other.delivered &&
+      seen == other.seen &&
+      queued == other.queued;
 
   void add(String status) {
     final s = status.toLowerCase();
