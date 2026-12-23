@@ -32,7 +32,8 @@ class LinkPreviewCard extends StatelessWidget {
         }
         if (p == null) return _fallback(host: host, url: u);
         if (p.webVideo != null || (p.videoUrl ?? '').trim().isNotEmpty) {
-          return _VideoPreviewCard(preview: p);
+          // The key drops the video of the old link when a post is edited.
+          return _VideoPreviewCard(key: ValueKey(u), preview: p);
         }
 
         final title = p.title.isNotEmpty ? p.title : host;
@@ -204,7 +205,7 @@ class _CopyLinkButton extends StatelessWidget {
 }
 
 class _VideoPreviewCard extends StatefulWidget {
-  const _VideoPreviewCard({required this.preview});
+  const _VideoPreviewCard({super.key, required this.preview});
 
   final LinkPreview preview;
 
