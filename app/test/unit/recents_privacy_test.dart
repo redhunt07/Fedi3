@@ -7,7 +7,6 @@ import 'dart:io';
 
 import 'package:fedi3/services/app_lock.dart';
 import 'package:fedi3/services/recents_privacy.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
