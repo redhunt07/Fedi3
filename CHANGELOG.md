@@ -26,6 +26,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - Messages from other servers: a message is accepted late only when it really waited in a mailbox, and a sender can no longer declare it.
 - Relay: search shows a post as its author wrote it, whoever passes it on. What users serve through the relay cannot run scripts or set cookies on its address, a blocked sender gets the same answer as the others, and another relay cannot change what is known about accounts hosted here.
 - Relay: `FEDI3_RELAY_TELEMETRY_TOKEN` is sent only to the relays in `FEDI3_RELAY_SEED_RELAYS`. Relays that share the token must list each other there.
+- TURN: it works on a server behind a home router (`TURN_PRIVATE_IP`), also when the public address changes (`TURN_EXTERNAL_HOST`), and relays only the UDP traffic that calls use.
 - Link previews: the app reads only the start of a page and never asks an address of the home network for one.
 - P2P mailbox: when a mailbox is full, the oldest message of the sender who fills it is dropped, not the messages of the others.
 - TURN: calls can no longer be used to reach the private network of the server. Update the compose file and restart the TURN service.

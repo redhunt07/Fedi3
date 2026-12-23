@@ -47,6 +47,13 @@ Compila i campi essenziali:
   i client risolvono l'indirizzo del proxy, lo STUN continua a funzionare ma
   ogni allocazione TURN fallisce. Senza TURN le chiamate
   falliscono quando entrambi gli interlocutori sono dietro NAT simmetrico o VPN.
+  Dietro il router di casa impostare `TURN_PRIVATE_IP` sull'indirizzo del server
+  nella rete locale, e inoltrargli `TURN_PORT` (UDP e TCP) e l'intervallo UDP
+  `TURN_MIN_PORT`-`TURN_MAX_PORT`. Se l'indirizzo pubblico cambia nel tempo,
+  impostare `TURN_EXTERNAL_HOST` su un nome DNS dinamico, non dietro un CDN:
+  viene usato al posto di `TURN_EXTERNAL_IP`, e coturn si riavvia da solo entro
+  pochi minuti dal cambio. Un nome che porta a un indirizzo privato viene
+  rifiutato.
   Il container TURN riceve solo le proprie impostazioni; il segreto condiviso è
   l’unico valore necessario a entrambe le parti.
   Healthcheck STUN e limite memoria sono presenti anche nel compose standalone.

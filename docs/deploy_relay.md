@@ -50,6 +50,13 @@ Fill in the essential fields:
   address on both sides. Binding the relay sockets to `0.0.0.0` without that
   mapping makes coturn reject peers that live on the relay's public IP, which
   breaks TURN whenever two allocations share the same server.
+  Behind a home router set `TURN_PRIVATE_IP` to the address of the server in the
+  local network, and forward `TURN_PORT` (UDP and TCP) and the UDP range
+  `TURN_MIN_PORT`-`TURN_MAX_PORT` to it. If the public address changes over
+  time, set `TURN_EXTERNAL_HOST` to a dynamic DNS name, not proxied by a CDN:
+  it is used in place of `TURN_EXTERNAL_IP`, and coturn restarts by itself
+  within a few minutes of a change. A name that leads to a private address is
+  refused.
   The TURN container receives its own settings (realm, external IP, port
   range, static account) through its environment block, because the shell
   entrypoint reads them at runtime; the shared secret is the only value both
