@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-use crate::social_db::SocialDb;
+use crate::social_db::{Authors, ByteLimit, SocialDb};
 use anyhow::{Context, Result};
 use std::path::{Path, PathBuf};
 use tokio::sync::watch;
@@ -128,363 +128,249 @@ async fn run_once(
     queue: &crate::delivery_queue::DeliveryQueue,
     data_dir: &Path,
 ) -> Result<()> {
-    let now = now_ms();
-
     // H-40: delivery jobs are otherwise never deleted.
-    let delivered_cutoff =
-        cfg.delivered_jobs_retention_days.unwrap_or(7).max(1) as i64 * 24 * 3600 * 1000;
-    let dead_cutoff = cfg.dead_jobs_retention_days.unwrap_or(30).max(1) as i64 * 24 * 3600 * 1000;
     let pruned = queue
-        .prune_delivery_jobs(delivered_cutoff, dead_cutoff)
+        .prune_delivery_jobs(
+            days_ms(cfg.delivered_jobs_retention_days.unwrap_or(7).max(1)),
+            days_ms(cfg.dead_jobs_retention_days.unwrap_or(30).max(1)),
+        )
         .await?;
-    if pruned > 0 {
-        info!(pruned, "gc pruned delivery_jobs");
-    }
+    log_pruned("delivery_jobs", pruned);
 
     if let Some(max) = cfg.inbox_max_items {
-        let deleted = tokio::task::spawn_blocking({
-            let s = social.clone();
-            move || s.prune_inbox_items(max)
-        })
-        .await??;
-        if deleted > 0 {
-            info!(deleted, "gc pruned inbox_items");
-        }
+        prune(social, "inbox_items", move |s| s.prune_inbox_items(max)).await?;
     }
-
     if let Some(days) = cfg.inbox_seen_ttl_days {
-        let cutoff = now.saturating_sub((days as i64).saturating_mul(24 * 3600 * 1000));
-        let deleted = tokio::task::spawn_blocking({
-            let s = social.clone();
-            move || s.prune_inbox_seen_before(cutoff)
+        let cutoff = days_ago(days);
+        prune(social, "inbox_seen", move |s| {
+            s.prune_inbox_seen_before(cutoff)
         })
-        .await??;
-        if deleted > 0 {
-            info!(deleted, "gc pruned inbox_seen");
-        }
+        .await?;
     }
 
     // Always prune persistent anti-abuse windows and audit logs to avoid unbounded growth.
-    {
-        let cutoff = now.saturating_sub(3_i64.saturating_mul(24 * 3600 * 1000));
-        let deleted = tokio::task::spawn_blocking({
-            let s = social.clone();
-            move || s.prune_inbox_quota_before(cutoff)
-        })
-        .await??;
-        if deleted > 0 {
-            info!(deleted, "gc pruned inbox_quota");
-        }
-    }
-    {
-        let cutoff = now.saturating_sub(30_i64.saturating_mul(24 * 3600 * 1000));
-        let deleted = tokio::task::spawn_blocking({
-            let s = social.clone();
-            move || s.prune_audit_events_before(cutoff)
-        })
-        .await??;
-        if deleted > 0 {
-            info!(deleted, "gc pruned audit_events");
-        }
-    }
-    {
-        let cutoff = now.saturating_sub(24 * 3600 * 1000);
-        let deleted = tokio::task::spawn_blocking({
-            let s = social.clone();
-            move || s.prune_chat_call_signals_before(cutoff)
-        })
-        .await??;
-        if deleted > 0 {
-            info!(deleted, "gc pruned chat_call_signals");
-        }
-    }
+    let cutoff = days_ago(3);
+    prune(social, "inbox_quota", move |s| {
+        s.prune_inbox_quota_before(cutoff)
+    })
+    .await?;
+    let cutoff = days_ago(30);
+    prune(social, "audit_events", move |s| {
+        s.prune_audit_events_before(cutoff)
+    })
+    .await?;
+    let cutoff = days_ago(1);
+    prune(social, "chat_call_signals", move |s| {
+        s.prune_chat_call_signals_before(cutoff)
+    })
+    .await?;
 
     if let Some(max) = cfg.global_feed_max_items {
-        let deleted = tokio::task::spawn_blocking({
-            let s = social.clone();
-            move || s.prune_global_feed_to_max(max)
+        prune(social, "global_feed max", move |s| {
+            s.prune_global_feed_to_max(max)
         })
-        .await??;
-        if deleted > 0 {
-            info!(deleted, "gc pruned global_feed max");
-        }
+        .await?;
     }
     if let Some(days) = cfg.global_feed_ttl_days {
-        let cutoff = now.saturating_sub((days as i64).saturating_mul(24 * 3600 * 1000));
+        let cutoff = days_ago(days);
         let batch = cfg.global_feed_prune_batch.unwrap_or(1000).max(100);
-        loop {
-            let deleted = tokio::task::spawn_blocking({
-                let s = social.clone();
-                move || s.prune_global_feed_before(cutoff, batch)
-            })
-            .await??;
-            if deleted == 0 {
-                break;
-            }
-            info!(deleted, "gc pruned global_feed ttl");
-            if deleted < batch as u64 {
-                break;
-            }
-        }
-    }
-
-    if let Some(max) = cfg.federated_feed_max_items {
-        let deleted = tokio::task::spawn_blocking({
-            let s = social.clone();
-            move || s.prune_federated_feed_to_max(max)
+        prune_batches(social, "global_feed ttl", batch, move |s| {
+            s.prune_global_feed_before(cutoff, batch)
         })
-        .await??;
-        if deleted > 0 {
-            info!(deleted, "gc pruned federated_feed max");
-        }
+        .await?;
+    }
+    if let Some(max) = cfg.federated_feed_max_items {
+        prune(social, "federated_feed max", move |s| {
+            s.prune_federated_feed_to_max(max)
+        })
+        .await?;
     }
     if let Some(days) = cfg.federated_feed_ttl_days {
-        let cutoff = now.saturating_sub((days as i64).saturating_mul(24 * 3600 * 1000));
+        let cutoff = days_ago(days);
         let batch = cfg.federated_feed_prune_batch.unwrap_or(1000).max(100);
-        loop {
-            let deleted = tokio::task::spawn_blocking({
-                let s = social.clone();
-                move || s.prune_federated_feed_before(cutoff, batch)
-            })
-            .await??;
-            if deleted == 0 {
-                break;
-            }
-            info!(deleted, "gc pruned federated_feed ttl");
-            if deleted < batch as u64 {
-                break;
-            }
-        }
+        prune_batches(social, "federated_feed ttl", batch, move |s| {
+            s.prune_federated_feed_before(cutoff, batch)
+        })
+        .await?;
     }
 
+    prune_objects(cfg, social).await?;
+    prune_media(cfg, social, &data_dir.join("media")).await
+}
+
+async fn prune_objects(cfg: &StorageConfig, social: &SocialDb) -> Result<()> {
     let batch = cfg.object_prune_batch.unwrap_or(1000).max(100);
-    if cfg.cache_only_followed_fedi3.unwrap_or(false) {
-        // Per-actor quotas first (to cap growth deterministically).
-        let obj_batch = cfg.max_objects_per_actor_batch.unwrap_or(2000).max(100);
-        let obj_bytes_actors = cfg.max_object_bytes_actors_per_run.unwrap_or(25).max(1);
-        let obj_bytes_deletes = cfg
-            .max_object_bytes_deletes_per_actor
-            .unwrap_or(500)
-            .max(10);
-
-        if let Some(max_bytes) = cfg.other_max_object_bytes_per_actor {
-            let deleted = tokio::task::spawn_blocking({
-                let s = social.clone();
-                move || {
-                    s.prune_object_bytes_per_actor_other(
-                        max_bytes,
-                        obj_bytes_actors,
-                        obj_bytes_deletes,
-                    )
-                }
-            })
-            .await??;
-            if deleted > 0 {
-                info!(deleted, "gc pruned objects per-actor bytes (other)");
-            }
-        }
-        if let Some(max_bytes) = cfg.followed_fedi3_max_object_bytes_per_actor {
-            let deleted = tokio::task::spawn_blocking({
-                let s = social.clone();
-                move || {
-                    s.prune_object_bytes_per_actor_followed_fedi3(
-                        max_bytes,
-                        obj_bytes_actors,
-                        obj_bytes_deletes,
-                    )
-                }
-            })
-            .await??;
-            if deleted > 0 {
-                info!(
-                    deleted,
-                    "gc pruned objects per-actor bytes (followed fedi3)"
-                );
-            }
-        }
-
-        if let Some(max) = cfg.other_max_objects_per_actor {
-            loop {
-                let deleted = tokio::task::spawn_blocking({
-                    let s = social.clone();
-                    move || s.prune_objects_per_actor_other(max, obj_batch)
-                })
-                .await??;
-                if deleted == 0 {
-                    break;
-                }
-                info!(deleted, "gc pruned objects per-actor (other)");
-                if deleted < obj_batch as u64 {
-                    break;
-                }
-            }
-        }
-        if let Some(max) = cfg.followed_fedi3_max_objects_per_actor {
-            loop {
-                let deleted = tokio::task::spawn_blocking({
-                    let s = social.clone();
-                    move || s.prune_objects_per_actor_followed_fedi3(max, obj_batch)
-                })
-                .await??;
-                if deleted == 0 {
-                    break;
-                }
-                info!(deleted, "gc pruned objects per-actor (followed fedi3)");
-                if deleted < obj_batch as u64 {
-                    break;
-                }
-            }
-        }
-
-        if let Some(days) = cfg.other_object_ttl_days {
-            let cutoff = now.saturating_sub((days as i64).saturating_mul(24 * 3600 * 1000));
-            loop {
-                let deleted = tokio::task::spawn_blocking({
-                    let s = social.clone();
-                    move || s.prune_objects_other_before(cutoff, batch)
-                })
-                .await??;
-                if deleted == 0 {
-                    break;
-                }
-                info!(deleted, "gc pruned objects (other)");
-                if deleted < batch as u64 {
-                    break;
-                }
-            }
-        }
+    if !cfg.cache_only_followed_fedi3.unwrap_or(false) {
         if let Some(days) = cfg.followed_fedi3_object_ttl_days {
-            let cutoff = now.saturating_sub((days as i64).saturating_mul(24 * 3600 * 1000));
-            loop {
-                let deleted = tokio::task::spawn_blocking({
-                    let s = social.clone();
-                    move || s.prune_objects_followed_fedi3_before(cutoff, batch)
-                })
-                .await??;
-                if deleted == 0 {
-                    break;
-                }
-                info!(deleted, "gc pruned objects (followed fedi3)");
-                if deleted < batch as u64 {
-                    break;
-                }
-            }
-        }
-    } else if let Some(days) = cfg.followed_fedi3_object_ttl_days {
-        let cutoff = now.saturating_sub((days as i64).saturating_mul(24 * 3600 * 1000));
-        loop {
-            let deleted = tokio::task::spawn_blocking({
-                let s = social.clone();
-                move || s.prune_objects_before(cutoff, batch)
+            let cutoff = days_ago(days);
+            prune_batches(social, "objects", batch, move |s| {
+                s.prune_objects_before(None, cutoff, batch)
             })
-            .await??;
-            if deleted == 0 {
-                break;
-            }
-            info!(deleted, "gc pruned objects");
-            if deleted < batch as u64 {
-                break;
-            }
+            .await?;
         }
+        return Ok(());
     }
 
-    // Per-actor media quotas (DB + files).
-    let media_batch = cfg.max_media_items_per_actor_batch.unwrap_or(500).max(50);
-    let media_bytes_actors = cfg.max_media_bytes_actors_per_run.unwrap_or(25).max(1);
-    let media_bytes_deletes = cfg.max_media_bytes_deletes_per_actor.unwrap_or(200).max(10);
+    // Per-actor quotas first (to cap growth deterministically).
+    for (authors, max_bytes) in [
+        (Authors::Others, cfg.other_max_object_bytes_per_actor),
+        (
+            Authors::FollowedFedi3,
+            cfg.followed_fedi3_max_object_bytes_per_actor,
+        ),
+    ] {
+        let Some(max_bytes) = max_bytes else { continue };
+        let limit = ByteLimit {
+            max_bytes,
+            max_actors: cfg.max_object_bytes_actors_per_run.unwrap_or(25),
+            max_deletes: cfg
+                .max_object_bytes_deletes_per_actor
+                .unwrap_or(500)
+                .max(10),
+        };
+        prune(
+            social,
+            &format!("objects per-actor bytes ({authors:?})"),
+            move |s| s.prune_object_bytes_per_actor(authors, limit),
+        )
+        .await?;
+    }
 
-    if let Some(max_bytes) = cfg.other_max_media_bytes_per_actor {
-        let names = tokio::task::spawn_blocking({
-            let s = social.clone();
-            move || {
-                s.prune_media_bytes_per_actor_other(
-                    max_bytes,
-                    media_bytes_actors,
-                    media_bytes_deletes,
-                )
-            }
+    let actor_batch = cfg.max_objects_per_actor_batch.unwrap_or(2000).max(100);
+    for (authors, max) in [
+        (Authors::Others, cfg.other_max_objects_per_actor),
+        (
+            Authors::FollowedFedi3,
+            cfg.followed_fedi3_max_objects_per_actor,
+        ),
+    ] {
+        let Some(max) = max else { continue };
+        prune_batches(
+            social,
+            &format!("objects per-actor ({authors:?})"),
+            actor_batch,
+            move |s| s.prune_objects_per_actor(authors, max, actor_batch),
+        )
+        .await?;
+    }
+
+    for (authors, days) in [
+        (Authors::Others, cfg.other_object_ttl_days),
+        (Authors::FollowedFedi3, cfg.followed_fedi3_object_ttl_days),
+    ] {
+        let Some(days) = days else { continue };
+        let cutoff = days_ago(days);
+        prune_batches(social, &format!("objects ({authors:?})"), batch, move |s| {
+            s.prune_objects_before(Some(authors), cutoff, batch)
         })
-        .await??;
-        if !names.is_empty() {
-            delete_local_media_files(&data_dir.join("media"), &names)?;
-            info!(
-                deleted = names.len(),
-                "gc pruned media per-actor bytes (other)"
-            );
-        }
+        .await?;
     }
-    if let Some(max_bytes) = cfg.followed_fedi3_max_media_bytes_per_actor {
-        let names = tokio::task::spawn_blocking({
-            let s = social.clone();
-            move || {
-                s.prune_media_bytes_per_actor_followed_fedi3(
-                    max_bytes,
-                    media_bytes_actors,
-                    media_bytes_deletes,
-                )
-            }
+    Ok(())
+}
+
+/// Per-actor media quotas (database and files), then the size of the whole directory.
+/// M-19: they apply regardless of `cache_only_followed_fedi3`.
+async fn prune_media(cfg: &StorageConfig, social: &SocialDb, dir: &Path) -> Result<()> {
+    for (authors, max_bytes) in [
+        (Authors::Others, cfg.other_max_media_bytes_per_actor),
+        (
+            Authors::FollowedFedi3,
+            cfg.followed_fedi3_max_media_bytes_per_actor,
+        ),
+    ] {
+        let Some(max_bytes) = max_bytes else { continue };
+        let limit = ByteLimit {
+            max_bytes,
+            max_actors: cfg.max_media_bytes_actors_per_run.unwrap_or(25),
+            max_deletes: cfg.max_media_bytes_deletes_per_actor.unwrap_or(200).max(10),
+        };
+        let names = blocking(social, move |s| {
+            s.prune_media_bytes_per_actor(authors, limit)
         })
-        .await??;
-        if !names.is_empty() {
-            delete_local_media_files(&data_dir.join("media"), &names)?;
-            info!(
-                deleted = names.len(),
-                "gc pruned media per-actor bytes (followed fedi3)"
-            );
-        }
+        .await?;
+        delete_local_media_files(dir, &names);
+        log_pruned(
+            &format!("media per-actor bytes ({authors:?})"),
+            names.len() as u64,
+        );
     }
 
-    // M-19: per-actor media quotas for non-followed actors must stay active regardless of
-    // `cache_only_followed_fedi3`.
-    if let Some(max) = cfg.other_max_media_items_per_actor {
+    let batch = cfg.max_media_items_per_actor_batch.unwrap_or(500).max(50);
+    for (authors, max) in [
+        (Authors::Others, cfg.other_max_media_items_per_actor),
+        (
+            Authors::FollowedFedi3,
+            cfg.followed_fedi3_max_media_items_per_actor,
+        ),
+    ] {
+        let Some(max) = max else { continue };
         loop {
-            let local_names = tokio::task::spawn_blocking({
-                let s = social.clone();
-                move || s.prune_media_per_actor_other(max, media_batch)
+            let names = blocking(social, move |s| {
+                s.prune_media_per_actor(authors, max, batch)
             })
-            .await??;
-            if local_names.is_empty() {
-                break;
-            }
-            delete_local_media_files(&data_dir.join("media"), &local_names)?;
-            info!(
-                deleted = local_names.len(),
-                "gc pruned media per-actor (other)"
+            .await?;
+            delete_local_media_files(dir, &names);
+            log_pruned(
+                &format!("media per-actor ({authors:?})"),
+                names.len() as u64,
             );
-            if local_names.len() < media_batch as usize {
-                break;
-            }
-        }
-    }
-    if let Some(max) = cfg.followed_fedi3_max_media_items_per_actor {
-        loop {
-            let local_names = tokio::task::spawn_blocking({
-                let s = social.clone();
-                move || s.prune_media_per_actor_followed_fedi3(max, media_batch)
-            })
-            .await??;
-            if local_names.is_empty() {
-                break;
-            }
-            delete_local_media_files(&data_dir.join("media"), &local_names)?;
-            info!(
-                deleted = local_names.len(),
-                "gc pruned media per-actor (followed fedi3)"
-            );
-            if local_names.len() < media_batch as usize {
+            if names.len() < batch as usize {
                 break;
             }
         }
     }
 
     if let Some(max_bytes) = cfg.media_max_local_cache_bytes {
-        prune_media_dir(&data_dir.join("media"), max_bytes, social).await?;
+        prune_media_dir(dir, max_bytes, social).await?;
     }
-
     Ok(())
 }
 
-fn delete_local_media_files(dir: &Path, names: &[String]) -> Result<()> {
+/// Runs `work` away from the async threads: the database is synchronous.
+async fn blocking<T: Send + 'static>(
+    social: &SocialDb,
+    work: impl FnOnce(&SocialDb) -> Result<T> + Send + 'static,
+) -> Result<T> {
+    let social = social.clone();
+    tokio::task::spawn_blocking(move || work(&social)).await?
+}
+
+async fn prune(
+    social: &SocialDb,
+    what: &str,
+    work: impl FnOnce(&SocialDb) -> Result<u64> + Send + 'static,
+) -> Result<u64> {
+    let deleted = blocking(social, work).await?;
+    log_pruned(what, deleted);
+    Ok(deleted)
+}
+
+/// Repeats `work`, which deletes at most `batch` rows, until nothing is left to delete.
+async fn prune_batches(
+    social: &SocialDb,
+    what: &str,
+    batch: u32,
+    work: impl FnOnce(&SocialDb) -> Result<u64> + Send + Copy + 'static,
+) -> Result<()> {
+    while prune(social, what, work).await? >= u64::from(batch) {}
+    Ok(())
+}
+
+fn log_pruned(what: &str, deleted: u64) {
+    if deleted > 0 {
+        info!(deleted, "gc pruned {what}");
+    }
+}
+
+fn days_ms(days: u32) -> i64 {
+    i64::from(days) * 24 * 3600 * 1000
+}
+
+fn days_ago(days: u32) -> i64 {
+    now_ms().saturating_sub(days_ms(days))
+}
+
+fn delete_local_media_files(dir: &Path, names: &[String]) {
     for n in names {
         if n.contains("..") || n.contains('/') || n.contains('\\') {
             continue;
@@ -497,7 +383,6 @@ fn delete_local_media_files(dir: &Path, names: &[String]) -> Result<()> {
             let _ = std::fs::remove_file(dir.join(thumb));
         }
     }
-    Ok(())
 }
 
 async fn prune_media_dir(dir: &Path, max_bytes: u64, social: &SocialDb) -> Result<()> {
@@ -612,15 +497,24 @@ mod tests {
                 .count()
         };
 
-        let by_count = social.prune_media_per_actor_other(3, 100).unwrap();
+        let by_count = social
+            .prune_media_per_actor(Authors::Others, 3, 100)
+            .unwrap();
         assert_eq!(by_count.len(), 1);
         let by_size = social
-            .prune_media_bytes_per_actor_other(200, 10, 10)
+            .prune_media_bytes_per_actor(
+                Authors::Others,
+                ByteLimit {
+                    max_bytes: 200,
+                    max_actors: 10,
+                    max_deletes: 10,
+                },
+            )
             .unwrap();
         assert_eq!(by_size.len(), 1);
         let pruned = [by_count, by_size].concat();
         assert!(pruned.iter().all(|n| n.starts_with("other")), "{pruned:?}");
-        delete_local_media_files(&media, &pruned).unwrap();
+        delete_local_media_files(&media, &pruned);
         assert_eq!((files("own"), files("other")), (8, 4));
 
         // The files of this account alone are over the limit: the rest fits, and stays.
