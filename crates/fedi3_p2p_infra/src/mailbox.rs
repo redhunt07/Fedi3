@@ -72,60 +72,7 @@ impl MailboxStore {
             // Cleanup expired.
             let _ = conn.execute("DELETE FROM mailbox_messages WHERE expires_at_ms <= ?1", params![now]);
 
-            // Enforce max_per_peer by deleting oldest.
-            let count: i64 = conn.query_row(
-                "SELECT COUNT(*) FROM mailbox_messages WHERE to_peer_id = ?1",
-                params![to_peer_id],
-                |r| r.get(0),
-            )?;
-            if count > max_per_peer as i64 {
-                let to_delete = count - max_per_peer as i64;
-                let mut stmt = conn.prepare(
-                    r#"
-                    SELECT id FROM mailbox_messages
-                    WHERE to_peer_id = ?1
-                    ORDER BY created_at_ms ASC
-                    LIMIT ?2
-                    "#,
-                )?;
-                let rows = stmt
-                    .query_map(params![to_peer_id, to_delete], |r| r.get::<_, String>(0))?
-                    .collect::<rusqlite::Result<Vec<_>>>()?;
-                for id in rows {
-                    let _ = conn.execute(
-                        "DELETE FROM mailbox_messages WHERE id = ?1 AND to_peer_id = ?2",
-                        params![id, to_peer_id],
-                    );
-                }
-            }
-
-            // Enforce max_bytes_per_peer by deleting oldest until under limit.
-            let total_bytes: i64 = conn.query_row(
-                "SELECT COALESCE(SUM(size_bytes), 0) FROM mailbox_messages WHERE to_peer_id = ?1",
-                params![to_peer_id],
-                |r| r.get(0),
-            )?;
-            let mut over: i128 = (total_bytes as i128).saturating_sub(max_bytes_per_peer as i128);
-            if over > 0 {
-                let mut stmt = conn.prepare(
-                    r#"
-                    SELECT id, size_bytes FROM mailbox_messages
-                    WHERE to_peer_id = ?1
-                    ORDER BY created_at_ms ASC
-                    "#,
-                )?;
-                let mut rows = stmt.query(params![to_peer_id])?;
-                while over > 0 {
-                    let Some(row) = rows.next()? else { break };
-                    let id: String = row.get(0)?;
-                    let sz: i64 = row.get(1)?;
-                    let _ = conn.execute(
-                        "DELETE FROM mailbox_messages WHERE id = ?1 AND to_peer_id = ?2",
-                        params![id, to_peer_id],
-                    );
-                    over = over.saturating_sub(sz as i128);
-                }
-            }
+            make_room(&conn, &to_peer_id, max_per_peer, max_bytes_per_peer)?;
             Ok(())
         })
         .await??;
@@ -210,6 +157,49 @@ impl MailboxStore {
 pub struct MailboxMessage {
     pub id: String,
     pub req: RelayHttpRequest,
+}
+
+/// Brings a mailbox back within its limits. The oldest message of the sender
+/// that takes the most space goes first, so that nobody can push out what the
+/// others left there.
+fn make_room(conn: &Connection, to_peer_id: &str, max_count: u32, max_bytes: u64) -> Result<()> {
+    let max_bytes = i64::try_from(max_bytes).unwrap_or(i64::MAX);
+    loop {
+        let (count, bytes): (i64, i64) = conn.query_row(
+            "SELECT COUNT(*), COALESCE(SUM(size_bytes), 0) FROM mailbox_messages WHERE to_peer_id = ?1",
+            params![to_peer_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        let heaviest = if bytes > max_bytes {
+            "SUM(size_bytes)"
+        } else if count > i64::from(max_count) {
+            "COUNT(*)"
+        } else {
+            return Ok(());
+        };
+        let removed = conn.execute(
+            &format!(
+                r#"
+                DELETE FROM mailbox_messages WHERE id = (
+                    SELECT id FROM mailbox_messages
+                    WHERE to_peer_id = ?1 AND from_peer_id = (
+                        SELECT from_peer_id FROM mailbox_messages
+                        WHERE to_peer_id = ?1
+                        GROUP BY from_peer_id
+                        ORDER BY {heaviest} DESC, MAX(created_at_ms) DESC
+                        LIMIT 1
+                    )
+                    ORDER BY created_at_ms ASC, rowid ASC
+                    LIMIT 1
+                )
+                "#
+            ),
+            params![to_peer_id],
+        )?;
+        if removed == 0 {
+            return Ok(());
+        }
+    }
 }
 
 fn init_db(path: &Path) -> Result<()> {
@@ -315,6 +305,32 @@ mod tests {
         assert!(store.poll("to", 50).await.unwrap().is_empty());
         for suffix in ["", "-wal", "-shm"] {
             let _ = std::fs::remove_file(format!("{}{suffix}", db.display()));
+        }
+    }
+
+    #[tokio::test]
+    async fn a_full_mailbox_drops_the_messages_of_whoever_fills_it() {
+        let by_count = (4, 64 * 1024 * 1024);
+        let by_size = (100, 40 * 1024);
+        for (max_count, max_bytes) in [by_count, by_size] {
+            let db = std::env::temp_dir().join(format!("fedi3-mailbox-{}.db", crate::random_id()));
+            let store = MailboxStore::open(&db, max_count, max_bytes, 3600).unwrap();
+            let friend = request("friend", 100);
+            store
+                .put("friend", "to", "friend", &friend, 3600)
+                .await
+                .unwrap();
+            for i in 0..10 {
+                let id = format!("m{i}");
+                let req = request(&id, 10 * 1024);
+                store.put("noisy", "to", &id, &req, 3600).await.unwrap();
+            }
+            let left: Vec<_> = store.poll("to", 50).await.unwrap();
+            let left: Vec<_> = left.iter().map(|m| m.id.as_str()).collect();
+            assert_eq!(left, ["friend", "m7", "m8", "m9"]);
+            for suffix in ["", "-wal", "-shm"] {
+                let _ = std::fs::remove_file(format!("{}{suffix}", db.display()));
+            }
         }
     }
 }
