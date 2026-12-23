@@ -9,7 +9,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - Dark theme on phones: the bar with the system buttons follows the theme of the app, and links have its color instead of a dark purple.
 - Android: the Back button returns to the home from the other sections, instead of closing the app.
 - Feed: the play button goes away when a video starts by itself, and older posts that arrive late are no longer counted as new.
-- Notifications: older ones are looked for by themselves when a page has none for you, and **Load more** no longer stays under an empty list.
+- Notifications: follows, replies and mentions no longer stay hidden behind the posts of a busy feed. Older ones are looked for by themselves when a page has none for you, and **Load more** no longer stays under an empty list.
+- Link previews: an article is no longer shown as a video because of the logo of its site.
+- Settings: the search ignores accents.
 - Profiles: a picture without a small preview is shown in the gallery instead of a gray square.
 - Chat: the list of conversations shows changes to a group in your language.
 - Write a post: the text takes the whole page, with who can read it under your name and a single bar of tools above the keyboard. Formatting opens only when you ask for it, and photos are larger, with their caption beside them.

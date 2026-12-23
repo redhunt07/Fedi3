@@ -331,8 +331,13 @@ class LinkPreviewRepository {
       if (resolved != null) return resolved;
     }
 
-    final jsonLd = RegExp(r'"contentUrl"\s*:\s*"([^"]+)"').firstMatch(html);
-    if (jsonLd != null) return resolve(jsonLd.group(1));
+    // Pictures, such as the logo of the site, have a `contentUrl` too.
+    for (final m in RegExp(r'"contentUrl"\s*:\s*"([^"]+)"').allMatches(html)) {
+      final resolved = resolve(m.group(1)?.replaceAll(r'\/', '/'));
+      if (resolved != null && _looksLikeVideoFile(Uri.parse(resolved).path)) {
+        return resolved;
+      }
+    }
     return null;
   }
 

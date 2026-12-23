@@ -1336,6 +1336,73 @@ async fn notifications_are_all_there_when_scrolling_back() {
     assert_eq!(seen, (1..=10).rev().collect::<Vec<_>>());
 }
 
+/// A busy feed must not hide who followed, answered or mentioned the account.
+#[tokio::test]
+async fn notifications_are_found_under_the_posts_of_the_feed() {
+    let core = TestCore::new().unwrap();
+    let db = SocialDb::open(core.db_path()).unwrap();
+    let me = core.actor_url();
+    let store = |ts: i64, activity: Value| {
+        db.store_inbox_activity_at(
+            activity["id"].as_str().unwrap(),
+            ts,
+            activity["actor"].as_str(),
+            activity["type"].as_str(),
+            json_body(&activity),
+        )
+        .unwrap();
+    };
+    let post = |id: String, extra: Value| {
+        let mut object = serde_json::json!({
+            "id": format!("https://remote.example/notes/{id}"), "type": "Note",
+            "attributedTo": "https://remote.example/users/bob", "content": "x",
+        });
+        object
+            .as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        serde_json::json!({
+            "id": format!("https://remote.example/a/{id}"), "type": "Create",
+            "actor": "https://remote.example/users/bob", "object": object,
+        })
+    };
+    store(
+        1,
+        serde_json::json!({
+            "id": "https://remote.example/follow", "type": "Follow",
+            "actor": "https://remote.example/users/bob", "object": me,
+        }),
+    );
+    store(
+        2,
+        post(
+            "mention".into(),
+            serde_json::json!({"tag": [{"type": "Mention", "href": me}]}),
+        ),
+    );
+    for i in 0..300 {
+        store(10 + i, post(format!("post{i}"), serde_json::json!({})));
+    }
+    // More answers between other people than one read holds.
+    for i in 0..300 {
+        let reply = serde_json::json!({"inReplyTo": "https://remote.example/notes/0"});
+        store(1000 + i, post(format!("reply{i}"), reply));
+    }
+    let page: Value = core
+        .get("/_fedi3/notifications?limit=50")
+        .await
+        .json()
+        .await
+        .unwrap();
+    let seen: Vec<_> = page["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| item["ts"].as_i64().unwrap())
+        .collect();
+    assert_eq!(seen, [2, 1], "{page}");
+}
+
 /// Addresses carry accents and emoji as percent-encoded UTF-8.
 #[tokio::test]
 async fn searches_accept_accents_and_emoji() {

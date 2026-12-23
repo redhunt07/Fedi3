@@ -117,4 +117,24 @@ void main() {
     expect(preview?.description, 'E\' più "alta" <ora>');
     expect(preview?.imageUrl, 'https://example.org/a.jpg?w=1&h=2');
   });
+
+  test('the logo of a site is not a video', () async {
+    http.Response page(String address) => http.Response(
+          '<title>News</title><script type="application/ld+json">'
+          '{"logo":{"contentUrl":"https://example.org/logo.png"},'
+          '"x":{"contentUrl":"$address"}}</script>',
+          200,
+          headers: {'content-type': 'text/html'},
+        );
+    CoreHttp.useTestClient(MockClient((request) async => page(
+        request.url.path == '/article'
+            ? 'https://example.org/cover.jpg'
+            : 'https://example.org/clip.mp4')));
+    final article =
+        await LinkPreviewRepository.instance.get('https://example.org/article');
+    expect(article?.videoUrl, isNull);
+    final clip =
+        await LinkPreviewRepository.instance.get('https://example.org/clip');
+    expect(clip?.videoUrl, 'https://example.org/clip.mp4');
+  });
 }
