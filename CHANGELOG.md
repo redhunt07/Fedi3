@@ -20,6 +20,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - Write a post: the text takes the whole page, with who can read it under your name and a single bar of tools above the keyboard. Formatting opens only when you ask for it, and photos are larger, with their caption beside them.
 - Live: the name and picture of who broadcasts are always in sight, commands are on the side, and two taps on the video send a heart.
 - Relays, relay administration, backup, account and server, and audio have the look of the other settings. Tokens and passwords are covered until you ask to see them, and the relay administration asks for its token only once.
+- Updates: on Linux and Windows the app installs a new version only if it carries the signature of the project, besides matching its checksum.
+- App lock: on Android 13 and later the system keeps no picture of the app in the list of recent apps while a PIN is on.
 - TURN: it works on a server behind a home router (`TURN_PRIVATE_IP`), also when the public address changes (`TURN_EXTERNAL_HOST`), and relays only the UDP traffic that calls use.
 - Link previews: the app reads only the start of a page and never asks an address of the home network for one.
 - P2P mailbox: when a mailbox is full, the oldest message of the sender who fills it is dropped, not the messages of the others.

@@ -64,9 +64,10 @@ warnings even when they are not blocking vulnerabilities.
 3. Build core and client from the same commit. A plain Linux Flutter build does
    not automatically bundle the newly built core: use packaging scripts, or run
    `scripts/build_core.sh release` after `flutter build linux --release` to copy it.
-4. A tag creates a draft in CI; `codex/release/vX.Y.Z` requests automatic
-   publication and must point to current `main`. Do not use that branch as an
-   ordinary working area. See [updates](updates.md).
+4. `codex/release/vX.Y.Z` creates a draft in CI and must point to current `main`.
+   Do not use that branch as an ordinary working area. The draft is signed and
+   published with `scripts/sign_release.py publish vX.Y.Z` from the computer that
+   holds the signing key. See [updates](updates.md).
 5. CI builds AppImage, Windows ZIP, Android APKs and DEB. Android signing secrets
    must exist and preserve the signing identity of earlier updates. Debug-key
    APKs do not constitute distribution packages signed for that channel.

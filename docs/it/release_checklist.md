@@ -70,9 +70,10 @@ anche quando non costituiscono vulnerabilità bloccanti.
    Linux non include automaticamente il core appena compilato: usa gli script
    di packaging, oppure ricopia il core con `scripts/build_core.sh release`
    dopo `flutter build linux --release`.
-4. Un tag produce una bozza tramite CI; `codex/release/vX.Y.Z` richiede invece
-   la pubblicazione automatica e deve puntare al `main` corrente. Non usare quel
-   ramo come semplice area di lavoro. Vedi [aggiornamenti](updates.md).
+4. `codex/release/vX.Y.Z` produce una bozza tramite CI e deve puntare al `main`
+   corrente. Non usare quel ramo come semplice area di lavoro. La bozza si firma e
+   si pubblica con `scripts/sign_release.py publish vX.Y.Z` dal computer che ha la
+   chiave di firma. Vedi [aggiornamenti](updates.md).
 5. La CI produce AppImage, ZIP Windows, APK Android e DEB. I segreti di firma
    Android devono essere presenti e mantenere la stessa identità di firma
    degli aggiornamenti precedenti. Un APK con chiave debug non equivale a un
