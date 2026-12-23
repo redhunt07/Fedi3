@@ -37,6 +37,7 @@ use std::ffi::{c_char, CString};
 pub mod account_sync;
 pub mod ap;
 pub mod chat;
+mod chat_delivery;
 pub mod chat_history;
 pub mod chat_media;
 pub mod client_auth;

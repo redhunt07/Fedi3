@@ -355,7 +355,7 @@ mod tests {
     fn a_verified_contact_is_held_until_the_new_key_is_accepted() {
         let (_dir, db) = open();
         db.observe_contact_key(BOB, "k1", 1).unwrap();
-        db.enqueue_chat_delivery("thread", BOB, "m1", b"{}", 900)
+        db.enqueue_chat_delivery("thread", BOB, "m1", b"{}", 900, 900)
             .unwrap();
         assert!(db
             .decide_contact_key(BOB, "k1", Decision::Verify, 10)
@@ -375,7 +375,7 @@ mod tests {
             .unwrap();
         let key = db.get_contact_key(BOB).unwrap().unwrap();
         assert!(!key.held() && !key.changed() && !key.verified);
-        assert_eq!(db.due_chat_deliveries(1, 10).unwrap().len(), 1);
+        assert_eq!(db.pending_chat_actors().unwrap(), [(BOB.to_string(), 0)]);
     }
 
     #[test]
