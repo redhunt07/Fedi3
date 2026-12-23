@@ -99,16 +99,16 @@ pub(super) async fn forward_user_root(
 
     let path = format!("/users/{user}");
     let query = raw_query.map(|q| format!("?{q}")).unwrap_or_default();
-    let local = {
-        let db = state.db.clone();
-        db.user_exists(&user).await.unwrap_or(false)
-    };
-    if !local {
-        if let Some(resp) =
-            forward_to_peer(&state, &user, &method, &path, &query, &headers, &body).await
-        {
-            return resp.into_response();
+    match state.db.user_exists(&user).await {
+        Ok(true) => {}
+        Ok(false) => {
+            if let Some(resp) =
+                forward_to_peer(&state, &user, &method, &path, &query, &headers, &body).await
+            {
+                return resp;
+            }
         }
+        Err(e) => return user_lookup_failed(&user, &e),
     }
     forward_to_user(state, user, method, &path, query, headers, body).await
 }
@@ -159,15 +159,15 @@ pub(super) async fn forward_user_rest(
         format!("/users/{user}/{rest}")
     };
     let query = raw_query.map(|q| format!("?{q}")).unwrap_or_default();
-    let local = {
-        let db = state.db.clone();
-        db.user_exists(&user).await.unwrap_or(false)
+    let local = match state.db.user_exists(&user).await {
+        Ok(local) => local,
+        Err(e) => return user_lookup_failed(&user, &e),
     };
     if !local {
         if let Some(resp) =
             forward_to_peer(&state, &user, &method, &path, &query, &headers, &body).await
         {
-            return resp.into_response();
+            return resp;
         }
     } else if method == Method::POST && rest == "_fedi3/chat/inbox" {
         // The spool is the durable copy for every client of the account. Store
@@ -177,8 +177,20 @@ pub(super) async fn forward_user_rest(
     forward_to_user(state, user, method, &path, query, headers, body).await
 }
 
-/// Route a request for a user hosted on a peer relay (relay mesh). Returns `None` when the
-/// user is unknown, the hop budget is exhausted, or the peer call fails.
+/// Answer when the database cannot say whether a user exists. Senders take a 404 for a
+/// deleted account and stop delivering, so it must never stand for a temporary fault.
+pub(super) fn user_lookup_failed(user: &str, error: &anyhow::Error) -> Response {
+    error!(%user, "user lookup failed: {error:#}");
+    (
+        StatusCode::SERVICE_UNAVAILABLE,
+        "user lookup temporarily unavailable",
+    )
+        .into_response()
+}
+
+/// Route a request for a user hosted on a peer relay (relay mesh). Returns `None` when no
+/// peer is known to host the user or the hop budget is exhausted. A peer that cannot be
+/// reached answers 502: the user exists, and the sender must try again.
 pub(super) async fn forward_to_peer(
     state: &AppState,
     user: &str,
@@ -188,10 +200,10 @@ pub(super) async fn forward_to_peer(
     headers: &HeaderMap,
     body: &Bytes,
 ) -> Option<Response> {
-    let relay_url = {
-        let db = state.db.clone();
-        db.get_remote_user_relay(user).await.ok().flatten()
-    }?;
+    let relay_url = match state.db.get_remote_user_relay(user).await {
+        Ok(relay_url) => relay_url?,
+        Err(e) => return Some(user_lookup_failed(user, &e)),
+    };
     let hops = headers
         .get("x-fedi3-hops")
         .and_then(|v| v.to_str().ok())
@@ -207,25 +219,38 @@ pub(super) async fn forward_to_peer(
         url.push('?');
         url.push_str(query);
     }
-    ensure_fetch_target_allowed(&url, state.cfg.allow_private_remote_fetch)
-        .await
-        .ok()?;
+    match send_to_peer(state, &url, hops + 1, method, headers, body).await {
+        Ok(response) => Some(response),
+        Err(e) => {
+            warn!(%user, %relay_url, "home relay unreachable: {e:#}");
+            Some((StatusCode::BAD_GATEWAY, "home relay unreachable").into_response())
+        }
+    }
+}
+
+async fn send_to_peer(
+    state: &AppState,
+    url: &str,
+    hops: u32,
+    method: &Method,
+    headers: &HeaderMap,
+    body: &Bytes,
+) -> Result<Response> {
+    ensure_fetch_target_allowed(url, state.cfg.allow_private_remote_fetch).await?;
     let mut req = state
         .http
-        .request(method.clone(), &url)
-        .header("x-fedi3-hops", (hops + 1).to_string());
+        .request(method.clone(), url)
+        .header("x-fedi3-hops", hops.to_string());
     for (k, v) in headers.iter() {
         if !peer_forward_header_allowed(k.as_str(), headers) {
             continue;
         }
         req = req.header(k, v);
     }
-    let resp = req.body(body.clone()).send().await.ok()?;
+    let resp = req.body(body.clone()).send().await?;
     let status = resp.status();
     let resp_headers = resp.headers().clone();
-    let bytes = read_body_capped(resp, state.cfg.max_body_bytes)
-        .await
-        .ok()?;
+    let bytes = read_body_capped(resp, state.cfg.max_body_bytes).await?;
     let mut out = Response::builder().status(status);
     for (k, v) in resp_headers.iter() {
         if k == header::CONTENT_LENGTH
@@ -236,7 +261,7 @@ pub(super) async fn forward_to_peer(
         }
         out = out.header(k, v);
     }
-    out.body(axum::body::Body::from(bytes)).ok()
+    Ok(out.body(axum::body::Body::from(bytes))?)
 }
 
 pub(super) fn peer_forward_header_allowed(name: &str, headers: &HeaderMap) -> bool {
@@ -317,11 +342,14 @@ pub(super) async fn forward_to_user_inner(
     if !is_valid_username(&user) {
         return (StatusCode::BAD_REQUEST, "invalid user").into_response();
     }
-    {
-        let db = state.db.clone();
-        if !db.user_exists(&user).await.unwrap_or(false) {
-            return (StatusCode::NOT_FOUND, "not found").into_response();
-        }
+    match state.db.user_exists(&user).await {
+        Ok(true) => {}
+        Ok(false) => return (StatusCode::NOT_FOUND, "not found").into_response(),
+        Err(e) => return user_lookup_failed(&user, &e),
+    }
+    // A frame that is too long closes the tunnel, for every other request as well.
+    if body.len() > fedi3_protocol::MAX_TUNNEL_BODY_BYTES {
+        return (StatusCode::PAYLOAD_TOO_LARGE, "body too large").into_response();
     }
 
     // If the user is offline, still serve cached profile/collections to improve
@@ -575,8 +603,13 @@ pub(super) async fn forward_to_user_inner(
     // Any retryable failure is queued for the next reconnect instead of being
     // lost (H-11 / C4). GETs are cache/fetch probes and are not spooled, so a
     // slow client cannot flood the spool with background cache reads.
-    if allow_spool && method != Method::GET && (resp.status == 429 || resp.status >= 500) {
-        let _ = spool_request(&state, &user, &method, path, &query, &headers, &body).await;
+    if allow_spool
+        && method != Method::GET
+        && (resp.status == 429 || resp.status >= 500)
+        && spool_request(&state, &user, &method, path, &query, &headers, &body).await
+        && is_inbox_path(&user, path)
+    {
+        return queued_for_delivery();
     }
 
     if method == Method::GET && resp.status == 200 {
@@ -691,8 +724,24 @@ pub(super) fn encrypt_spool_body(
     Some((ciphertext, B64.encode(wrapped), B64.encode(nonce)))
 }
 
-/// Queue a request for delivery on the next tunnel reconnect (spool) and
-/// answer 503. Returns false when spooling itself failed.
+/// Whether `path` is an ActivityPub inbox, where accepting an activity for later delivery
+/// is a complete answer.
+fn is_inbox_path(user: &str, path: &str) -> bool {
+    path == "/inbox"
+        || path
+            .strip_prefix("/users/")
+            .and_then(|rest| rest.strip_suffix("/inbox"))
+            == Some(user)
+}
+
+/// The relay keeps the activity until the device takes it. Any other answer would make the
+/// sender repeat it, and every repetition would be stored and delivered again.
+fn queued_for_delivery() -> Response {
+    (StatusCode::ACCEPTED, "queued for delivery").into_response()
+}
+
+/// Queue a request for delivery on the next tunnel reconnect (spool).
+/// Returns false when spooling itself failed.
 pub(super) async fn spool_request(
     state: &AppState,
     user: &str,
@@ -702,6 +751,10 @@ pub(super) async fn spool_request(
     headers: &HeaderMap,
     body: &Bytes,
 ) -> bool {
+    if body.len() > fedi3_protocol::MAX_SPOOLED_BODY_BYTES {
+        warn!(%user, bytes = body.len(), "request too large for the spool");
+        return false;
+    }
     let actor_json = {
         let db = state.db.clone();
         db.get_actor_cache(user).await.ok().flatten()
@@ -743,7 +796,8 @@ pub(super) async fn spool_request(
 }
 
 /// Failure path for a forward: spool the request so it is retried after the
-/// user reconnects, then return 503/504/429 to the caller (H-11 / C4).
+/// user reconnects (H-11 / C4). The sender of a queued activity gets 202; every other
+/// caller gets the failure, because it waits for an answer the relay does not have.
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn forward_failure(
     state: &AppState,
@@ -757,8 +811,12 @@ pub(super) async fn forward_failure(
     reason: &'static str,
     allow_spool: bool,
 ) -> Response {
-    if allow_spool && *method != Method::GET {
-        let _ = spool_request(state, user, method, path, query, headers, body).await;
+    if allow_spool
+        && *method != Method::GET
+        && spool_request(state, user, method, path, query, headers, body).await
+        && is_inbox_path(user, path)
+    {
+        return queued_for_delivery();
     }
     (status, reason).into_response()
 }

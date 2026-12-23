@@ -91,31 +91,7 @@ impl Delivery {
             .error_for_status()
             .with_context(|| format!("actor not ok: {actor_url}"))?;
 
-        // H-04: capped streaming read instead of an unbounded `text()`.
-        let body =
-            crate::net_policy::read_capped(resp, crate::net_policy::MAX_ACTOR_DOC_BYTES).await?;
-        let text = String::from_utf8_lossy(&body);
-        let actor: ActorDoc = serde_json::from_str(&text)
-            .with_context(|| format!("parse actor json from {actor_url}"))?;
-        let public_key_pem = actor.publicKey.as_ref().map(|p| p.public_key_pem.clone());
-
-        if let Some(endpoints) = actor.endpoints {
-            if let Some(shared) = endpoints.shared_inbox {
-                return Ok(ActorInfo {
-                    inbox: shared,
-                    p2p_peer_id: endpoints.fedi3_peer_id,
-                    p2p_peer_addrs: endpoints.fedi3_peer_addrs.unwrap_or_default(),
-                    public_key_pem,
-                });
-            }
-        }
-        let inbox = actor.inbox.ok_or_else(|| anyhow!("actor missing inbox"))?;
-        Ok(ActorInfo {
-            inbox,
-            p2p_peer_id: actor.fedi3_peer_id,
-            p2p_peer_addrs: actor.fedi3_peer_addrs.unwrap_or_default(),
-            public_key_pem,
-        })
+        read_actor_info(resp, actor_url).await
     }
 
     pub async fn resolve_actor_info_signed(
@@ -161,31 +137,7 @@ impl Delivery {
             .error_for_status()
             .with_context(|| format!("actor not ok (signed): {actor_url}"))?;
 
-        // H-04: capped streaming read.
-        let body =
-            crate::net_policy::read_capped(resp, crate::net_policy::MAX_ACTOR_DOC_BYTES).await?;
-        let text = String::from_utf8_lossy(&body);
-        let actor: ActorDoc = serde_json::from_str(&text)
-            .with_context(|| format!("parse actor json from {actor_url}"))?;
-        let public_key_pem = actor.publicKey.as_ref().map(|p| p.public_key_pem.clone());
-
-        if let Some(endpoints) = actor.endpoints {
-            if let Some(shared) = endpoints.shared_inbox {
-                return Ok(ActorInfo {
-                    inbox: shared,
-                    p2p_peer_id: endpoints.fedi3_peer_id,
-                    p2p_peer_addrs: endpoints.fedi3_peer_addrs.unwrap_or_default(),
-                    public_key_pem,
-                });
-            }
-        }
-        let inbox = actor.inbox.ok_or_else(|| anyhow!("actor missing inbox"))?;
-        Ok(ActorInfo {
-            inbox,
-            p2p_peer_id: actor.fedi3_peer_id,
-            p2p_peer_addrs: actor.fedi3_peer_addrs.unwrap_or_default(),
-            public_key_pem,
-        })
+        read_actor_info(resp, actor_url).await
     }
 
     pub async fn deliver_json(
@@ -463,7 +415,7 @@ struct ActorPublicKey {
     public_key_pem: String,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 struct ActorEndpoints {
     #[serde(rename = "sharedInbox")]
     shared_inbox: Option<String>,
@@ -479,6 +431,29 @@ pub struct ActorInfo {
     pub p2p_peer_id: Option<String>,
     pub p2p_peer_addrs: Vec<String>,
     pub public_key_pem: Option<String>,
+}
+
+async fn read_actor_info(resp: reqwest::Response, actor_url: &str) -> Result<ActorInfo> {
+    // H-04: capped streaming read instead of an unbounded `text()`.
+    let body = crate::net_policy::read_capped(resp, crate::net_policy::MAX_ACTOR_DOC_BYTES).await?;
+    parse_actor_info(&body).with_context(|| format!("parse actor json from {actor_url}"))
+}
+
+fn parse_actor_info(body: &[u8]) -> Result<ActorInfo> {
+    let actor: ActorDoc = serde_json::from_slice(body)?;
+    let endpoints = actor.endpoints.unwrap_or_default();
+    Ok(ActorInfo {
+        inbox: endpoints
+            .shared_inbox
+            .or(actor.inbox)
+            .ok_or_else(|| anyhow!("actor missing inbox"))?,
+        p2p_peer_id: endpoints.fedi3_peer_id.or(actor.fedi3_peer_id),
+        p2p_peer_addrs: endpoints
+            .fedi3_peer_addrs
+            .or(actor.fedi3_peer_addrs)
+            .unwrap_or_default(),
+        public_key_pem: actor.publicKey.map(|key| key.public_key_pem),
+    })
 }
 
 fn headers_to_vec(headers: &HeaderMap) -> Vec<(String, String)> {
@@ -577,4 +552,24 @@ pub(crate) fn remote_failure_status(error: &anyhow::Error) -> Option<u16> {
 
 pub(crate) fn permanent_failure(error: &anyhow::Error) -> bool {
     matches!(remote_failure_status(error), Some(404 | 410))
+}
+
+#[cfg(test)]
+mod actor_info_tests {
+    use super::*;
+
+    #[test]
+    fn peer_hints_are_found_with_or_without_a_shared_inbox() {
+        let peer = "12D3KooWTestPeer";
+        for doc in [
+            serde_json::json!({ "inbox": "https://a.test/inbox", "fedi3PeerId": peer }),
+            serde_json::json!({ "inbox": "https://a.test/inbox", "endpoints": { "fedi3PeerId": peer } }),
+            serde_json::json!({ "endpoints": { "sharedInbox": "https://a.test/inbox" }, "fedi3PeerId": peer }),
+        ] {
+            let info = parse_actor_info(doc.to_string().as_bytes()).unwrap();
+            assert_eq!(info.inbox, "https://a.test/inbox");
+            assert_eq!(info.p2p_peer_id.as_deref(), Some(peer), "{doc}");
+        }
+        assert!(parse_actor_info(b"{}").is_err());
+    }
 }

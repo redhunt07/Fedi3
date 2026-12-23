@@ -69,16 +69,15 @@ pub(super) async fn shared_inbox(
         Err(e) => return (StatusCode::BAD_REQUEST, format!("bad json: {e}")).into_response(),
     };
     // Only recipients that exist on this relay are ours (RI-05).
-    let users: Vec<String> = {
-        let db = state.db.clone();
-        let mut local = Vec::new();
-        for user in users {
-            if db.user_exists(&user).await.unwrap_or(false) {
-                local.push(user);
-            }
+    let mut local = Vec::new();
+    for user in users {
+        match state.db.user_exists(&user).await {
+            Ok(true) => local.push(user),
+            Ok(false) => {}
+            Err(e) => return user_lookup_failed(&user, &e),
         }
-        local
-    };
+    }
+    let users = local;
     if users.is_empty() && is_delete {
         return (StatusCode::ACCEPTED, "accepted").into_response();
     }
@@ -124,85 +123,94 @@ pub(super) async fn shared_inbox(
         return (StatusCode::TOO_MANY_REQUESTS, "rate limited").into_response();
     }
 
-    let activity_id = extract_activity_id(&body);
-    let total = users.len() as u32;
-    let mut delivered = 0u32;
-    let mut spooled = 0u32;
-    let mut duplicate = 0u32;
     note_visibility::index_signed_activity(&state, &verified_actor, &body).await;
 
-    for user in &users {
-        // Dedupe per (activity_id, recipient): sender retries must not deliver
-        // the same activity twice (H-20 / RI-06 / SEC-12).
-        if let Some(aid) = activity_id.as_deref() {
-            let inserted = {
-                let db = state.db.clone();
-                db.insert_inbox_dedupe(aid, user).await.unwrap_or(true)
-            };
-            if !inserted {
-                duplicate += 1;
-                continue;
-            }
-        }
-
-        let mut ok = false;
-        let is_online = { state.tunnels.read().await.contains_key(user) };
-        if is_online {
-            let resp = forward_to_user(
-                state.clone(),
-                user.clone(),
-                Method::POST,
-                "/inbox",
-                String::new(),
-                headers.clone(),
-                body.clone(),
-            )
-            .await;
-            if resp.status().is_success() {
-                delivered += 1;
-                ok = true;
-            } else {
-                let status = resp.status();
-                if status == StatusCode::TOO_MANY_REQUESTS || status.is_server_error() {
-                    // forward_to_user already queued the request in the spool.
-                    spooled += 1;
-                    ok = true;
-                } else if spool_request(&state, user, &Method::POST, "/inbox", "", &headers, &body)
-                    .await
-                {
-                    spooled += 1;
-                    ok = true;
-                }
-            }
-        } else {
-            match state.db.is_user_enabled(user).await {
-                Ok(true) => {
-                    if spool_request(&state, user, &Method::POST, "/inbox", "", &headers, &body)
-                        .await
-                    {
-                        spooled += 1;
-                        ok = true;
-                    }
-                }
-                Ok(false) => {}
-                Err(e) => error!(%user, "db error: {e}"),
-            }
-        }
-
-        if !ok {
-            if let Some(aid) = activity_id.as_deref() {
-                let db = state.db.clone();
-                let _ = db.delete_inbox_dedupe(aid, user).await;
-            }
+    // On its own task: the server drops this handler when the sender hangs up, and an
+    // activity already marked as seen but not yet stored would be lost for good.
+    let deliveries = tokio::spawn(deliver_to_users(state, users, headers, body));
+    match deliveries.await {
+        Ok(true) => (StatusCode::ACCEPTED, "accepted").into_response(),
+        Ok(false) => (StatusCode::SERVICE_UNAVAILABLE, "delivery incomplete").into_response(),
+        Err(e) => {
+            error!("shared inbox delivery failed: {e}");
+            (StatusCode::SERVICE_UNAVAILABLE, "delivery incomplete").into_response()
         }
     }
+}
 
-    let accounted = delivered + spooled + duplicate;
-    if accounted == 0 || accounted < total {
-        (StatusCode::SERVICE_UNAVAILABLE, "delivery incomplete").into_response()
-    } else {
-        (StatusCode::ACCEPTED, "accepted").into_response()
+/// Recipients of one activity served at the same time: a device that does not answer must
+/// not hold back the others.
+const SHARED_INBOX_PARALLEL: usize = 8;
+
+/// Hands the activity to every user. False when one was neither reached nor queued.
+async fn deliver_to_users(
+    state: AppState,
+    users: Vec<String>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> bool {
+    let activity_id = extract_activity_id(&body);
+    futures_util::stream::iter(users)
+        .map(|user| {
+            let (state, activity_id) = (&state, activity_id.as_deref());
+            let (headers, body) = (&headers, &body);
+            async move { deliver_to_user(state, &user, activity_id, headers, body).await }
+        })
+        .buffer_unordered(SHARED_INBOX_PARALLEL)
+        .fold(true, |all, delivered| async move { all && delivered })
+        .await
+}
+
+async fn deliver_to_user(
+    state: &AppState,
+    user: &str,
+    activity_id: Option<&str>,
+    headers: &HeaderMap,
+    body: &Bytes,
+) -> bool {
+    match state.db.is_user_enabled(user).await {
+        Ok(true) => {}
+        // Dropped, not refused: a suspended account must not make the sender repeat the
+        // activity for everybody else, and finally give up on this whole relay.
+        Ok(false) => return true,
+        Err(e) => {
+            error!(%user, "db error: {e}");
+            return false;
+        }
     }
+    // Dedupe per (activity_id, recipient): sender retries must not deliver
+    // the same activity twice (H-20 / RI-06 / SEC-12).
+    if let Some(aid) = activity_id {
+        if !state
+            .db
+            .insert_inbox_dedupe(aid, user)
+            .await
+            .unwrap_or(true)
+        {
+            return true;
+        }
+    }
+    // Queues the activity when the device is offline or answers with a temporary error.
+    let response = forward_to_user(
+        state.clone(),
+        user.to_owned(),
+        Method::POST,
+        "/inbox",
+        String::new(),
+        headers.clone(),
+        body.clone(),
+    )
+    .await;
+    // A device that refuses the activity may accept it later, after an update for example.
+    let accepted = response.status().is_success()
+        || (response.status().is_client_error()
+            && spool_request(state, user, &Method::POST, "/inbox", "", headers, body).await);
+    if !accepted {
+        if let Some(aid) = activity_id {
+            let _ = state.db.delete_inbox_dedupe(aid, user).await;
+        }
+    }
+    accepted
 }
 
 /// Extract the ActivityPub activity id used for relay-side dedupe.

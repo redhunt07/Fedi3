@@ -5,6 +5,17 @@
 
 use serde::{Deserialize, Serialize};
 
+/// Longest tunnel frame every released core and relay accepts. A longer one makes the
+/// receiver close the whole tunnel, so neither side may send it.
+pub const MAX_TUNNEL_FRAME_BYTES: usize = 16 * 1024 * 1024;
+/// Room for the JSON around the body: identifiers, path, query and headers.
+const TUNNEL_FRAME_OVERHEAD: usize = 1024 * 1024;
+/// Largest body one tunnel frame can carry. Frames hold it as base64.
+pub const MAX_TUNNEL_BODY_BYTES: usize = (MAX_TUNNEL_FRAME_BYTES - TUNNEL_FRAME_OVERHEAD) / 4 * 3;
+/// Largest request body a relay may queue: it is delivered later inside an encrypted
+/// envelope, which encodes it in base64 once more.
+pub const MAX_SPOOLED_BODY_BYTES: usize = (MAX_TUNNEL_BODY_BYTES - TUNNEL_FRAME_OVERHEAD) / 4 * 3;
+
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct RelayHttpRequest {
     pub id: String,

@@ -94,6 +94,49 @@ async fn fetch_relay_infra(http: &reqwest::Client, url: &str) -> Option<Vec<Stri
     (!addrs.is_empty()).then_some(addrs)
 }
 
+/// Keeps the relay's P2P addresses up to date for the swarm and for the mailbox
+/// senders: a device that starts offline learns them only here.
+async fn refresh_relay_infra(
+    http: reqwest::Client,
+    url: String,
+    known_relays: Vec<String>,
+    delivery: Arc<Delivery>,
+    updates: tokio::sync::mpsc::Sender<Vec<String>>,
+    mut shutdown: tokio::sync::watch::Receiver<bool>,
+) {
+    const REFRESH_SECS: u64 = 300;
+    let mut retry_secs = 5;
+    while !*shutdown.borrow() {
+        let pause = match fetch_relay_infra(&http, &url).await {
+            Some(addrs) => {
+                let mut targets = known_relays.clone();
+                targets.extend(addrs.iter().filter(|a| !known_relays.contains(a)).cloned());
+                delivery
+                    .set_mailbox_targets_from_relay_reserve(targets)
+                    .await;
+                if updates.send(addrs).await.is_err() {
+                    return;
+                }
+                retry_secs = 5;
+                REFRESH_SECS
+            }
+            None => {
+                let pause = retry_secs;
+                retry_secs = (retry_secs * 2).min(REFRESH_SECS);
+                pause
+            }
+        };
+        tokio::select! {
+            _ = tokio::time::sleep(std::time::Duration::from_secs(pause)) => {}
+            changed = shutdown.changed() => {
+                if changed.is_err() {
+                    return;
+                }
+            }
+        }
+    }
+}
+
 #[derive(Clone, serde::Deserialize, serde::Serialize)]
 pub struct CoreStartConfig {
     pub username: String,
@@ -812,36 +855,8 @@ fn run_core(
                 None => tracing::debug!(%url, "relay p2p infra fetch failed; will retry"),
             }
         }
+        let known_relays = p2p_cfg.relay_reserve.clone().unwrap_or_default();
         let (relay_update_tx, relay_update_rx) = tokio::sync::mpsc::channel::<Vec<String>>(4);
-        let mut relay_refresh = None;
-        if let Some(url) = relay_infra_url.clone() {
-            let http = http.clone();
-            let mut shutdown = shutdown_rx.clone();
-            relay_refresh = Some(tokio::spawn(async move {
-                let mut delay = 5u64;
-                loop {
-                    let addrs = fetch_relay_infra(&http, &url).await;
-                    let succeeded = addrs.is_some();
-                    if let Some(addrs) = addrs {
-                        if relay_update_tx.send(addrs).await.is_err() {
-                            break;
-                        }
-                    }
-                    let sleep_for = if succeeded { 300 } else { delay };
-                    tokio::select! {
-                        _ = tokio::time::sleep(std::time::Duration::from_secs(sleep_for)) => {}
-                        _ = shutdown.changed() => {
-                            if *shutdown.borrow() { break; }
-                        }
-                    }
-                    if !succeeded {
-                        delay = (delay * 2).min(300);
-                    } else {
-                        delay = 5;
-                    }
-                }
-            }));
-        }
         let p2p_keypair = if p2p_cfg.enable {
             Some(crate::p2p::load_or_generate_keypair(&data_dir)?)
         } else {
@@ -1484,8 +1499,15 @@ fn run_core(
                 }
             }
         }
-        if let Some(h) = relay_refresh {
-            shutdown_handles.push(h);
+        if let Some(url) = relay_infra_url {
+            shutdown_handles.push(tokio::spawn(refresh_relay_infra(
+                http.clone(),
+                url,
+                known_relays,
+                state.delivery.clone(),
+                relay_update_tx,
+                shutdown_rx.clone(),
+            )));
         }
 
         // WebRTC (ICE/TURN) fallback for “zero-setup” NAT traversal.

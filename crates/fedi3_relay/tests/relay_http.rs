@@ -707,6 +707,60 @@ async fn slow_tunnel_times_out_and_spools() {
     hold.abort();
 }
 
+/// Tunnel of alice that reads every request and never answers.
+async fn silent_tunnel(relay: &TestRelay) -> tokio::task::JoinHandle<()> {
+    let url = relay.ws_url(&format!("/tunnel/alice?token={}", user_token()));
+    let (mut ws, _) = tokio_tungstenite::connect_async(url).await.unwrap();
+    // The relay asks for the hello as soon as the tunnel is registered.
+    tokio::time::timeout(Duration::from_secs(3), ws.next())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    tokio::spawn(async move { while let Some(Ok(_)) = ws.next().await {} })
+}
+
+#[tokio::test]
+async fn oversized_request_does_not_close_the_tunnel() {
+    let relay = TestRelay::start_with_env(&[("FEDI3_RELAY_TUNNEL_TIMEOUT_SECS", "1")]).await;
+    relay.register("alice", &user_token()).await;
+    let tunnel = silent_tunnel(&relay).await;
+    let resp = relay
+        .post_bytes_with("/users/alice/inbox", &vec![b'x'; 13 * 1024 * 1024], &[])
+        .await;
+    assert_eq!(resp.status(), 413);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(!tunnel.is_finished(), "anybody could disconnect the device");
+    // A stored copy would close every later tunnel as well.
+    assert_eq!(spool_count(&relay, "alice"), 0);
+    tunnel.abort();
+}
+
+#[tokio::test]
+async fn sender_that_hangs_up_does_not_lose_the_activity() {
+    let relay = TestRelay::start_with_env(&[("FEDI3_RELAY_TUNNEL_TIMEOUT_SECS", "2")]).await;
+    relay.register("alice", &user_token()).await;
+    let tunnel = silent_tunnel(&relay).await;
+    let actor = spawn_mock_actor(String::new()).await;
+    let signer = Signer::new(&actor.base_url, "bob");
+    actor.set_actor_json(signer.actor_json("bob"));
+    let activity = activity_to(
+        &relay,
+        "https://remote.example/activities/hang-up",
+        &signer.actor_url,
+        &[local_actor_url(&relay, "alice")],
+    );
+    let impatient = tokio::time::timeout(
+        Duration::from_millis(1000),
+        signed_post(&relay, &signer, "/inbox", &activity, true),
+    )
+    .await;
+    assert!(impatient.is_err(), "the sender must hang up first");
+    tokio::time::sleep(Duration::from_millis(2500)).await;
+    assert_eq!(spool_count(&relay, "alice"), 1);
+    tunnel.abort();
+}
+
 #[tokio::test]
 async fn reconnect_does_not_lose_new_tunnel() {
     let relay = TestRelay::start().await;

@@ -146,8 +146,8 @@ async fn relay_mesh_routes_and_moderation_blocks() {
         .await;
     assert_eq!(
         post.status(),
-        reqwest::StatusCode::SERVICE_UNAVAILABLE,
-        "expected spool 503 from the home relay, got {}",
+        reqwest::StatusCode::ACCEPTED,
+        "the home relay should accept what it stores, got {}",
         post.status()
     );
     let spooled = relay_a

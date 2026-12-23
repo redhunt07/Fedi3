@@ -21,6 +21,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - Posts: editing one of your posts keeps its line breaks, a link written as plain text gets its preview, and a new search no longer shows a post under the name and picture of the author of a previous result.
 - Status: with **Online** chosen, you are shown away when the app is in the background or after 5 minutes without doing anything, unless a video or audio is playing, and offline when it is closed. With several devices, busy on any of them wins, then online, then away. Contacts need this version to see it; for phones in the background, update the relay too.
 - Privacy: knowing the exact address of a followers-only post, a direct post or a message received from another server is no longer enough to read it. The app now shows it only to its audience, and a deleted post is no longer served to others.
+- Messages and posts reach more people when a direct connection is not possible: a copy left in the mailbox of your relay no longer replaces the delivery through the recipient's relay, which may be another one.
+- Messages that waited in a mailbox for more than a few minutes are no longer refused, a large mailbox no longer gets stuck, and a phone that starts without a connection finds its mailbox when the connection comes back.
+- Devices linked to the same account keep finding each other: announcing one no longer hides the others, and an invalid record published by someone else is ignored.
+- In the background, sending directly to a contact works again. The direct connection restarts by itself after an error instead of waiting for the app to be reopened.
+- Less data and battery: the profiles of the accounts you follow are no longer downloaded every 30 seconds to look for new posts, and unreachable devices are asked less often.
+- Relay: a request that is too large receives 413 instead of disconnecting the recipient's device, again and again at every reconnection.
+- Relay: an activity is not lost when the sender closes the connection before the answer, and the sender receives 202 once it is stored for an offline user, so it does not send it again.
+- Relay: relays exchange data in parallel, so a slow or unreachable one no longer delays the others, an interrupted exchange resumes without skipping posts, and relays that no longer exist leave the list.
 - Chat: group notices, reactions and edits reach members who were offline when they were made, and accounts without a direct connection. Messages keep being tried for a whole day, no longer about 40 minutes, and somebody offline no longer slows down the messages for the others.
 - Chat: editing a message with a photo or a file no longer removes it.
 - Calls: a call that loses the network comes back by itself, also when the Wi-Fi changes to mobile data. The screen says who is connecting, reconnecting or muted and how good the connection is.

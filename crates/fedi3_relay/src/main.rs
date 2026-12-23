@@ -77,6 +77,8 @@ mod media_store;
 mod meili;
 mod middleware;
 mod moves;
+#[cfg(test)]
+mod network_tests;
 mod note_visibility;
 mod notes;
 mod operations;
@@ -384,41 +386,11 @@ async fn main() {
     {
         let peer_state = state.clone();
         tokio::spawn(async move {
-            let secs = peer_state.cfg.peer_sync_secs.max(5);
-            let mut interval = tokio::time::interval(Duration::from_secs(secs));
+            let mut interval =
+                tokio::time::interval(Duration::from_secs(peer_state.cfg.peer_sync_secs.max(5)));
             loop {
                 interval.tick().await;
-                let peers = {
-                    let db = peer_state.db.clone();
-                    db.list_peers().await.unwrap_or_default()
-                };
-                for (url, _) in peers {
-                    let dir_url = format!("{}/_fedi3/relay/users", url.trim_end_matches('/'));
-                    let resp = peer_state.http.get(&dir_url).send().await;
-                    if let Ok(resp) = resp {
-                        if resp.status().is_success() {
-                            if let Ok(value) = resp.json::<serde_json::Value>().await {
-                                let users: Vec<String> = value
-                                    .get("users")
-                                    .and_then(|u| u.as_array())
-                                    .map(|a| {
-                                        a.iter()
-                                            .filter_map(|u| u.as_str().map(|s| s.to_string()))
-                                            .collect()
-                                    })
-                                    .unwrap_or_default();
-                                let db = peer_state.db.clone();
-                                let _ = db.mark_peer_seen(&url).await;
-                                for u in users {
-                                    let _ = db.upsert_remote_user(&u, &url).await;
-                                }
-                            }
-                        }
-                    }
-                }
-                let cutoff = now_ms() - (secs as i64 * 1000 * 5);
-                let db = peer_state.db.clone();
-                let _ = db.prune_remote_users(cutoff).await;
+                sync_peer_users(&peer_state).await;
             }
         });
     }
@@ -571,9 +543,7 @@ async fn main() {
         ));
         loop {
             interval.tick().await;
-            if let Err(e) = sync_relays_once(&relay_sync_state).await {
-                error!("relay sync failed: {e:#}");
-            }
+            sync_relays_once(&relay_sync_state).await;
         }
     });
 

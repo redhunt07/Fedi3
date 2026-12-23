@@ -163,9 +163,13 @@ pub(super) async fn spool_chat_envelope(
     }
     state.account_events.wake(&user);
     operations::notify_user(&state, &user);
-    // Live delivery is best effort. The spool already owns durability, so a
-    // tunnel that is down must not turn into a sender retry.
-    let _ = forward_to_user(state, user, method, &path, query, headers, body).await;
+    // Live delivery is best effort. The chat spool already owns durability, so a
+    // tunnel that is down must neither turn into a sender retry nor leave a second
+    // copy in the request spool.
+    let _ = receipts::forward(
+        state, user, method, &path, query, headers, body, false, None,
+    )
+    .await;
     (StatusCode::ACCEPTED, "accepted").into_response()
 }
 

@@ -137,19 +137,33 @@ pub(super) async fn ensure_fetch_target_allowed(url: &str, allow_private: bool) 
     Ok(())
 }
 
+/// The peer answered with more than the caller accepts: asking for less can work.
+#[derive(Debug)]
+pub(super) struct BodyTooLarge {
+    max_bytes: usize,
+}
+
+impl std::fmt::Display for BodyTooLarge {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "response body exceeds {} bytes", self.max_bytes)
+    }
+}
+
+impl std::error::Error for BodyTooLarge {}
+
 /// Read a response body with a hard streaming cap. `Content-Length` is checked
 /// first, but the streaming limit is authoritative (a peer can lie or omit it).
 pub(super) async fn read_body_capped(resp: reqwest::Response, max_bytes: usize) -> Result<Vec<u8>> {
     if let Some(len) = resp.content_length() {
         if len > max_bytes as u64 {
-            anyhow::bail!("response body too large: {len} bytes > {max_bytes}");
+            return Err(BodyTooLarge { max_bytes }.into());
         }
     }
     let mut body = Vec::new();
     let mut resp = resp;
     while let Some(chunk) = resp.chunk().await? {
         if body.len().saturating_add(chunk.len()) > max_bytes {
-            anyhow::bail!("response body exceeded {max_bytes} bytes");
+            return Err(BodyTooLarge { max_bytes }.into());
         }
         body.extend_from_slice(&chunk);
     }

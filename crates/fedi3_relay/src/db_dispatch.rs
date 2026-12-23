@@ -151,6 +151,11 @@ impl DbDispatch {
         })
         .await
     }
+    pub(super) async fn add_relay_if_unknown(&self, relay_url: &str) -> Result<()> {
+        let relay_url = relay_url.to_string();
+        self.run(move |db| db.add_relay_if_unknown(&relay_url))
+            .await
+    }
     pub(super) async fn list_relays(
         &self,
         limit: u32,
