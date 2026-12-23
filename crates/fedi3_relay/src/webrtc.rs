@@ -15,6 +15,9 @@ pub(super) struct WebRtcSignalPollQuery {
 #[derive(Debug, serde::Deserialize)]
 pub(super) struct WebRtcSignalSendReq {
     pub(super) to_peer_id: String,
+    /// Account the device belongs to. Apps before 0.12.13 do not name it.
+    #[serde(default)]
+    pub(super) to_actor: Option<String>,
     pub(super) session_id: String,
     pub(super) kind: String, // offer|answer|candidate
     pub(super) payload: serde_json::Value,
@@ -61,6 +64,13 @@ pub(super) async fn webrtc_signal_send(
     if session_id.is_empty() || session_id.len() > 128 {
         return (StatusCode::BAD_REQUEST, "invalid session_id").into_response();
     }
+    let to_actor = req
+        .to_actor
+        .map(|v| v.trim().trim_end_matches('/').to_string())
+        .filter(|v| !v.is_empty());
+    if to_actor.as_ref().is_some_and(|v| v.len() > 2048) {
+        return (StatusCode::BAD_REQUEST, "invalid to_actor").into_response();
+    }
     let kind = req.kind.trim().to_ascii_lowercase();
     if kind != "offer" && kind != "answer" && kind != "candidate" {
         return (StatusCode::BAD_REQUEST, "invalid kind").into_response();
@@ -81,11 +91,15 @@ pub(super) async fn webrtc_signal_send(
         }
     };
 
-    // Backpressure / anti-abuse: cap queued signals per peer.
+    // Backpressure / anti-abuse: cap queued signals per peer, and let nobody use more
+    // than half of the queue.
     {
         let db = state.db.clone();
-        match db.count_webrtc_signals_for_peer(&to_peer_id).await {
-            Ok(n) if n >= state.cfg.webrtc_signal_max_per_peer as u64 => {
+        match db.count_webrtc_signals(&to_peer_id, &actor).await {
+            Ok((all, own))
+                if all >= state.cfg.webrtc_signal_max_per_peer as u64
+                    || own >= state.cfg.webrtc_signal_max_per_peer.div_ceil(2) as u64 =>
+            {
                 return (StatusCode::TOO_MANY_REQUESTS, "queue full").into_response();
             }
             Ok(_) => {}
@@ -101,6 +115,7 @@ pub(super) async fn webrtc_signal_send(
             .insert_webrtc_signal(
                 &signal_id,
                 &to_peer_id,
+                to_actor.as_deref(),
                 &actor,
                 &session_id,
                 &kind,
@@ -161,7 +176,10 @@ pub(super) async fn webrtc_signal_poll(
 
     let rows = {
         let db = state.db.clone();
-        match db.list_webrtc_signals(&to_peer_id, limit).await {
+        match db
+            .list_webrtc_signals(&to_peer_id, actor.trim_end_matches('/'), limit)
+            .await
+        {
             Ok(v) => v,
             Err(e) => return (StatusCode::BAD_GATEWAY, format!("db error: {e}")).into_response(),
         }
@@ -215,7 +233,7 @@ pub(super) async fn webrtc_signal_ack(
         return (StatusCode::BAD_REQUEST, "invalid to_peer_id").into_response();
     }
 
-    let (_actor, actor_json) = match verify_actor_signature_for_request(
+    let (actor, actor_json) = match verify_actor_signature_for_request(
         &state,
         &Method::POST,
         &uri.0,
@@ -236,7 +254,10 @@ pub(super) async fn webrtc_signal_ack(
 
     let deleted = {
         let db = state.db.clone();
-        match db.delete_webrtc_signals(&to_peer_id, &req.ids).await {
+        match db
+            .delete_webrtc_signals(&to_peer_id, actor.trim_end_matches('/'), &req.ids)
+            .await
+        {
             Ok(v) => v,
             Err(e) => return (StatusCode::BAD_GATEWAY, format!("db error: {e}")).into_response(),
         }

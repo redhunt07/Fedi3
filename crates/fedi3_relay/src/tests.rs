@@ -204,7 +204,14 @@ async fn mesh_forward_does_not_disclose_credentials_to_peer() {
                         if let Some(sender) = sent.lock().unwrap().take() {
                             let _ = sender.send(headers);
                         }
-                        ([("Set-Cookie", "peer-secret=1")], "ok")
+                        (
+                            [
+                                ("Set-Cookie", "peer-secret=1"),
+                                ("Content-Security-Policy", "script-src *"),
+                                ("Content-Type", "text/html"),
+                            ],
+                            "ok",
+                        )
                     }
                 }),
             ),
@@ -240,6 +247,14 @@ async fn mesh_forward_does_not_disclose_credentials_to_peer() {
         url.trim_start_matches("http://")
     );
     assert!(!response.headers().contains_key("set-cookie"));
+    let policies: Vec<_> = response
+        .headers()
+        .get_all("content-security-policy")
+        .iter()
+        .map(|v| v.to_str().unwrap())
+        .collect();
+    assert_eq!(policies.len(), 1);
+    assert!(policies[0].contains("default-src 'none'") && policies[0].contains("sandbox"));
     server.abort();
 }
 
@@ -865,11 +880,11 @@ fn deleting_user_removes_owned_metadata_and_preserves_other_signals() {
     conn.execute("INSERT INTO peer_directory(peer_id,username,actor_url,updated_at_ms) VALUES ('alice-peer','alice',?1,0)",[actor]).unwrap();
     conn.execute_batch("INSERT INTO user_blocks VALUES ('alice','actor','blocked',0); INSERT INTO user_moves VALUES ('alice','https://new.example/users/alice',0); INSERT INTO relay_outbox_index VALUES ('alice',0,1);").unwrap();
     conn.execute(
-        "INSERT INTO webrtc_signals VALUES ('owned','alice-peer',?1,'call','offer','{}',0)",
+        "INSERT INTO webrtc_signals(signal_id,to_peer_id,from_actor,session_id,kind,payload_json,created_at_ms) VALUES ('owned','alice-peer',?1,'call','offer','{}',0)",
         [actor],
     )
     .unwrap();
-    conn.execute_batch("INSERT INTO webrtc_signals VALUES ('foreign','other-peer','https://else.example/users/bob','call','offer','{}',0)").unwrap();
+    conn.execute_batch("INSERT INTO webrtc_signals(signal_id,to_peer_id,from_actor,session_id,kind,payload_json,created_at_ms) VALUES ('foreign','other-peer','https://else.example/users/bob','call','offer','{}',0)").unwrap();
     conn.execute("INSERT INTO relay_notes(note_id,actor_id,content_text,content_html,note_json,created_at_ms) VALUES ('alice-note',?1,'text','text','{}',0)",[actor]).unwrap();
     conn.execute_batch("INSERT INTO relay_note_tags VALUES ('alice-note','tag')")
         .unwrap();

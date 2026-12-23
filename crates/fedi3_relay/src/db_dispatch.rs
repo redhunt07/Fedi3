@@ -792,15 +792,22 @@ impl DbDispatch {
         self.run(move |db| db.get_outbox_index_state(&username))
             .await
     }
-    pub(super) async fn count_webrtc_signals_for_peer(&self, to_peer_id: &str) -> Result<u64> {
+    pub(super) async fn count_webrtc_signals(
+        &self,
+        to_peer_id: &str,
+        from_actor: &str,
+    ) -> Result<(u64, u64)> {
         let to_peer_id = to_peer_id.to_owned();
-        self.run(move |db| db.count_webrtc_signals_for_peer(&to_peer_id))
+        let from_actor = from_actor.to_owned();
+        self.run(move |db| db.count_webrtc_signals(&to_peer_id, &from_actor))
             .await
     }
+    #[allow(clippy::too_many_arguments)]
     pub(super) async fn insert_webrtc_signal(
         &self,
         signal_id: &str,
         to_peer_id: &str,
+        to_actor: Option<&str>,
         from_actor: &str,
         session_id: &str,
         kind: &str,
@@ -808,6 +815,7 @@ impl DbDispatch {
     ) -> Result<()> {
         let signal_id = signal_id.to_owned();
         let to_peer_id = to_peer_id.to_owned();
+        let to_actor = to_actor.map(str::to_owned);
         let from_actor = from_actor.to_owned();
         let session_id = session_id.to_owned();
         let kind = kind.to_owned();
@@ -816,6 +824,7 @@ impl DbDispatch {
             db.insert_webrtc_signal(
                 &signal_id,
                 &to_peer_id,
+                to_actor.as_deref(),
                 &from_actor,
                 &session_id,
                 &kind,
@@ -827,20 +836,24 @@ impl DbDispatch {
     pub(super) async fn list_webrtc_signals(
         &self,
         to_peer_id: &str,
+        actor: &str,
         limit: u32,
     ) -> Result<Vec<(String, String, String, String, String)>> {
         let to_peer_id = to_peer_id.to_owned();
-        self.run(move |db| db.list_webrtc_signals(&to_peer_id, limit))
+        let actor = actor.to_owned();
+        self.run(move |db| db.list_webrtc_signals(&to_peer_id, &actor, limit))
             .await
     }
     pub(super) async fn delete_webrtc_signals(
         &self,
         to_peer_id: &str,
+        actor: &str,
         ids: &[String],
     ) -> Result<u64> {
         let to_peer_id = to_peer_id.to_owned();
+        let actor = actor.to_owned();
         let ids = ids.to_vec();
-        self.run(move |db| db.delete_webrtc_signals(&to_peer_id, &ids))
+        self.run(move |db| db.delete_webrtc_signals(&to_peer_id, &actor, &ids))
             .await
     }
 }
