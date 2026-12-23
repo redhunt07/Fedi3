@@ -210,7 +210,7 @@ La configurazione viene salvata in modo atomico nella directory dati dell'app, c
 
 - Il campo in alto cerca tra tutte le opzioni, anche quelle dentro le altre pagine.
 - **Avanzate**: account e server, rete, relay e strumenti per sviluppatori.
-- **Sicurezza > Blocco dell'app**: un PIN da 4 a 8 cifre, e l'impronta o il volto dove il dispositivo li ha, chiesto all'avvio e dopo il tempo che scegli. Finché è attivo le notifiche non mostrano il testo dei messaggi. Copre l'interfaccia; non cifra i file sul disco, che restano protetti dal sistema. Un PIN dimenticato non si può reimpostare: reinstalla e accedi con la chiave di recupero o da un altro dispositivo.
+- **Sicurezza > Blocco dell'app**: un PIN da 4 a 8 cifre, e l'impronta o il volto dove il dispositivo li ha, chiesto all'avvio e dopo il tempo che scegli. Finché è attivo le notifiche non mostrano il testo dei messaggi, e l'elenco delle app recenti non mostra che cosa era aperto. Copre l'interfaccia; non cifra i file sul disco, che restano protetti dal sistema. Un PIN dimenticato non si può reimpostare: reinstalla e accedi con la chiave di recupero o da un altro dispositivo.
 - **Sicurezza**: token del relay, rotazione della chiave, visibilità del profilo.
 - **Privacy**: consenso alla telemetria (opzionale), cache dei media, blocco per dominio.
 - **Moderazione**: account bloccati, account silenziati e server bloccati, ognuno con il pulsante per annullare la scelta. Blocca, silenzia e segnala sono nel menu di ogni post, profilo, reel e chat diretta. Il blocco chiude i follow nei due sensi e ferma post, messaggi e chiamate; il silenziamento nasconde solo post e avvisi. La segnalazione arriva agli amministratori del tuo relay e, per gli account di altri server, anche ai loro.

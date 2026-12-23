@@ -202,7 +202,7 @@ The configuration is saved atomically in the app data directory, with `600` perm
 
 - The field at the top searches all the options, also those inside the other pages.
 - **Advanced**: account and server, network, relays and developer tools.
-- **Security > App lock**: a PIN of 4 to 8 digits, and fingerprint or face where the device has them, asked when the app starts and after the time you choose. Notifications do not show the text of messages while it is on. It covers the interface; it does not encrypt the files on the disk, which stay protected by the system. A forgotten PIN cannot be reset: reinstall and sign in with the recovery key or another device.
+- **Security > App lock**: a PIN of 4 to 8 digits, and fingerprint or face where the device has them, asked when the app starts and after the time you choose. Notifications do not show the text of messages while it is on, and the list of recent apps does not show what was open. It covers the interface; it does not encrypt the files on the disk, which stay protected by the system. A forgotten PIN cannot be reset: reinstall and sign in with the recovery key or another device.
 - **Security**: relay token, key rotation, profile visibility.
 - **Privacy**: telemetry consent (optional), media cache, per-domain blocking.
 - **Moderation**: blocked accounts, muted accounts and blocked servers, each with the button that takes the choice back. Block, mute and report are in the menu of every post, profile, reel and direct chat. A block ends both follows and stops posts, messages and calls; a mute only hides posts and alerts. A report goes to the administrators of your relay and, for accounts of other servers, to theirs.

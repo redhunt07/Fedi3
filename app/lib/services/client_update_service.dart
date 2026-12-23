@@ -7,11 +7,14 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
+import 'package:cryptography/cryptography.dart'
+    show Ed25519, KeyPairType, Signature, SimplePublicKey;
 import 'package:http/http.dart' as http;
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:pub_semver/pub_semver.dart';
 
 import '../core/core_http.dart';
+import 'release_keys.dart';
 
 class ClientUpdateException implements Exception {
   const ClientUpdateException(this.message);
@@ -36,13 +39,15 @@ class ClientUpdate {
       required this.releaseUrl,
       required this.notes,
       required this.asset,
-      required this.checksums});
+      required this.checksums,
+      required this.signature});
   final Version version;
   final Version currentVersion;
   final Uri releaseUrl;
   final String notes;
   final ClientUpdateAsset? asset;
   final ClientUpdateAsset? checksums;
+  final ClientUpdateAsset? signature;
   bool get available => version > currentVersion;
 }
 
@@ -56,8 +61,11 @@ class VerifiedClientUpdate {
 
 /// Read-only GitHub Releases checks. Never sends credentials or telemetry.
 class ClientUpdateService {
-  ClientUpdateService({http.Client? client}) : _client = client;
+  ClientUpdateService({http.Client? client, List<String> keys = releaseKeys})
+      : _client = client,
+        _keys = keys;
   final http.Client? _client;
+  final List<String> _keys;
   static final latestUrl =
       Uri.parse('https://api.github.com/repos/redhunt07/Fedi3/releases/latest');
   static const repositoryUrl = 'https://github.com/redhunt07/Fedi3';
@@ -135,7 +143,8 @@ class ClientUpdateService {
         releaseUrl: expectedPage,
         notes: raw['body'] is String ? raw['body'] : '',
         asset: find(assetName(os, architecture)),
-        checksums: find('checksums.txt'));
+        checksums: find('checksums.txt'),
+        signature: find('checksums.txt.sig'));
   }
 
   Future<List<int>?> _read(Uri url,
@@ -169,13 +178,17 @@ class ClientUpdateService {
   }
 
   Future<String> _checksum(ClientUpdate update, ClientUpdateAsset asset) async {
-    if (asset.digest != null) return asset.digest!;
     final checksums = update.checksums;
-    if (checksums == null) {
-      throw const ClientUpdateException('Release has no SHA256 checksum');
+    final signature = update.signature;
+    if (checksums == null || signature == null) {
+      throw const ClientUpdateException('Release is not signed');
     }
-    final bytes = await _read(checksums.url, maxBytes: 64 * 1024);
-    final matches = LineSplitter.split(utf8.decode(bytes!))
+    final bytes = (await _read(checksums.url, maxBytes: 64 * 1024))!;
+    final signed = (await _read(signature.url, maxBytes: 1024))!;
+    if (!await _isSigned(update.version, bytes, signed)) {
+      throw const ClientUpdateException('Invalid release signature');
+    }
+    final matches = LineSplitter.split(utf8.decode(bytes))
         .map((line) => RegExp(r'^([a-fA-F0-9]{64}) [ *](.+)$').firstMatch(line))
         .where((m) => m != null && m.group(2) == asset.name)
         .toList();
@@ -183,7 +196,35 @@ class ClientUpdateService {
       throw const ClientUpdateException(
           'Missing or ambiguous package checksum');
     }
-    return matches.single!.group(1)!.toLowerCase();
+    final digest = matches.single!.group(1)!.toLowerCase();
+    if (asset.digest != null && asset.digest != digest) {
+      throw const ClientUpdateException('Conflicting package checksums');
+    }
+    return digest;
+  }
+
+  /// Whether one of the keys of the app signed these checksums for [version].
+  /// The version is part of the signed text, otherwise the files of an old
+  /// release could be offered again as a new one.
+  Future<bool> _isSigned(
+      Version version, List<int> checksums, List<int> signature) async {
+    final List<int> raw;
+    try {
+      raw = base64Decode(ascii.decode(signature).trim());
+    } on FormatException {
+      return false;
+    }
+    if (raw.length != 64) return false;
+    final message = [...utf8.encode('fedi3-release v$version\n'), ...checksums];
+    for (final key in _keys) {
+      final publicKey =
+          SimplePublicKey(base64Decode(key), type: KeyPairType.ed25519);
+      if (await Ed25519()
+          .verify(message, signature: Signature(raw, publicKey: publicKey))) {
+        return true;
+      }
+    }
+    return false;
   }
 
   Future<VerifiedClientUpdate> download(
