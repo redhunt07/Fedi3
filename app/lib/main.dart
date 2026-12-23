@@ -20,7 +20,7 @@ import 'state/config_store.dart';
 import 'ui/app_root.dart';
 import 'core/core_api.dart';
 import 'core/fedi3_core.dart' show CorePowerMode;
-import 'l10n/gen/app_localizations.dart';
+import 'l10n/l10n_ext.dart';
 import 'services/app_lock.dart';
 import 'services/core_event_stream.dart';
 import 'services/call_activity_marker.dart';
@@ -166,7 +166,7 @@ Future<void> backgroundMain() async {
   final cfg = appState.config;
   debugPrint('[bg] cfg=${cfg != null}');
   if (cfg == null) return;
-  final l10n = lookupAppLocalizations(PlatformDispatcher.instance.locale);
+  final l10n = systemLocalizations();
   final lastChatSeen = appState.prefs.lastChatSeenMs;
 
   StreamSubscription<CoreEvent>? events;

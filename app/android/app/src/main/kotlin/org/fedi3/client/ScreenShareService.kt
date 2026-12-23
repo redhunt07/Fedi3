@@ -114,7 +114,7 @@ class ScreenShareService : Service() {
 
     companion object {
         private const val CHANNEL_ID = "fedi3_screenshare"
-        private const val NOTIFICATION_ID = 1004
+        private const val NOTIFICATION_ID = 1006
 
         /**
          * True once the service runs as a mediaProjection foreground service.

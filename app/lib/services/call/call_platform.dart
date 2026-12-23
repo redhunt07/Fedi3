@@ -6,6 +6,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import '../../l10n/l10n_ext.dart';
+
 /// Keeps a call alive on Android while the app is not on the screen.
 ///
 /// Android silences the microphone of an app in the background unless a
@@ -20,16 +22,26 @@ class CallPlatform {
 
   static bool get _supported => defaultTargetPlatform == TargetPlatform.android;
 
+  /// Starts the service, or tells it that the call changed. [nearEar] means
+  /// that the sound comes from the earpiece.
   static Future<void> start({
     required String title,
     required bool video,
+    required bool nearEar,
     required Future<void> Function() onHangUp,
   }) async {
     if (!_supported) return;
     _channel.setMethodCallHandler((call) async {
       if (call.method == 'hangUp') await onHangUp();
     });
-    await _invoke('start', {'title': title, 'video': video});
+    final l10n = systemLocalizations();
+    await _invoke('start', {
+      'title': title,
+      'text': video ? l10n.callVideo : l10n.callAudio,
+      'hangUp': l10n.callEnd,
+      'video': video,
+      'nearEar': nearEar,
+    });
   }
 
   static Future<void> stop() async {

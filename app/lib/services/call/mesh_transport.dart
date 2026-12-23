@@ -65,6 +65,9 @@ class MeshTransport extends CallTransport {
   /// Time between two attempts to repair a connection.
   static const _retryEvery = Duration(seconds: 8);
 
+  /// An offer without an answer was probably lost and is sent again sooner.
+  static const _offerAgain = Duration(seconds: 4);
+
   /// A short interruption repairs itself faster than a new exchange would.
   static const _grace = Duration(seconds: 3);
 
@@ -144,7 +147,7 @@ class MeshTransport extends CallTransport {
       await remove(actor);
       rethrow;
     }
-    _watch(peer, _retryEvery);
+    _watch(peer, offers ? _offerAgain : _retryEvery);
     return peer;
   }
 
@@ -371,7 +374,8 @@ class MeshTransport extends CallTransport {
         return;
       }
       await _repair(peer);
-      if (!peer.connected) _watch(peer, _retryEvery);
+      if (peer.connected) return;
+      _watch(peer, peer.openOffer == null ? _retryEvery : _offerAgain);
     });
   }
 

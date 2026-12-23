@@ -201,8 +201,7 @@ class CallSession extends ChangeNotifier {
       await finish(CallEnd.failed);
       return;
     }
-    unawaited(CallPlatform.start(
-        title: title, video: media.cameraOn, onHangUp: hangUp));
+    _updatePlatform();
     unawaited(_iceServers());
     _listen();
     _setPhase(incoming ? CallPhase.connecting : CallPhase.ringing);
@@ -585,11 +584,8 @@ class CallSession extends ChangeNotifier {
   Future<void> toggleCamera() async {
     final opened = await media.setCamera(!media.cameraOn);
     if (ended) return;
-    if (opened) {
-      await _transport?.updateTracks();
-      unawaited(
-          CallPlatform.start(title: title, video: true, onHangUp: hangUp));
-    }
+    if (opened) await _transport?.updateTracks();
+    _updatePlatform();
     _announceState();
     _changed();
   }
@@ -601,6 +597,7 @@ class CallSession extends ChangeNotifier {
 
   Future<void> toggleSpeaker() async {
     await media.setSpeaker(!media.speakerOn);
+    _updatePlatform();
     _changed();
   }
 
@@ -649,6 +646,16 @@ class CallSession extends ChangeNotifier {
         }));
       }
     });
+  }
+
+  void _updatePlatform() {
+    if (ended) return;
+    unawaited(CallPlatform.start(
+      title: title,
+      video: media.cameraOn,
+      nearEar: !media.speakerOn && !media.cameraOn,
+      onHangUp: hangUp,
+    ));
   }
 
   // ---- Network -------------------------------------------------------------
