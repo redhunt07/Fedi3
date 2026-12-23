@@ -172,7 +172,7 @@ class _FediMediaPlayerState extends State<FediMediaPlayer> {
     });
     _durationSub = _player.stream.duration.listen((v) {
       // Of a video opened from a later moment, only the rest is counted here.
-      if (!mounted || _seekingTo != null || _offset > Duration.zero) return;
+      if (!mounted || _seekingTo != null || _hlsFolder != null) return;
       setState(() => _duration = v);
     });
     _volumeSub = _player.stream.volume.listen((v) {
@@ -187,8 +187,8 @@ class _FediMediaPlayerState extends State<FediMediaPlayer> {
       setState(() => _buffering = v);
     });
     _tracksSub = _player.stream.tracks.listen((tracks) {
-      // Opened from a later moment, a video has one picture: see [_openFrom].
-      if (!mounted || _offset > Duration.zero) return;
+      // The playlist that [_openFrom] writes has one of the pictures only.
+      if (!mounted || _hlsFolder != null) return;
       final video = tracks.video
           .where((t) => t.id != 'auto' && t.id != 'no')
           .toList(growable: false);
@@ -219,6 +219,8 @@ class _FediMediaPlayerState extends State<FediMediaPlayer> {
       _seekDelay?.cancel();
       _seekingTo = null;
       _hls = null;
+      _drop(_hlsFolder);
+      _hlsFolder = null;
       _height = null;
       _open();
     }
@@ -241,14 +243,14 @@ class _FediMediaPlayerState extends State<FediMediaPlayer> {
     _offset = Duration.zero;
     _startLimit?.cancel();
     _startLimit = Timer(_startTimeout, () {
-      if (_duration == Duration.zero) _fail();
+      if (_player.state.duration == Duration.zero) _fail();
     });
     try {
       await _player.setPlaylistMode(
           widget.loop ? PlaylistMode.single : PlaylistMode.none);
       await _player.setVolume(_volume);
       final startAt = widget.startAt ?? Duration.zero;
-      if (_segmented && startAt > Duration.zero && await _playable() != null) {
+      if (_segmented && await _playable() != null) {
         if (mounted && u == widget.url.trim()) {
           await _openFrom(startAt, play: autoplay);
         }
@@ -308,6 +310,14 @@ class _FediMediaPlayerState extends State<FediMediaPlayer> {
     });
   }
 
+  static void _drop(Directory? folder) {
+    try {
+      folder?.deleteSync(recursive: true);
+    } on FileSystemException {
+      // The system empties its temporary folder by itself.
+    }
+  }
+
   /// Opens the video again from [moment], with its first segments left out.
   Future<void> _openFrom(Duration moment, {bool play = true}) async {
     _seekingTo = moment;
@@ -317,35 +327,35 @@ class _FediMediaPlayerState extends State<FediMediaPlayer> {
     try {
       final hls = await _playable();
       if (hls == null || !current()) return;
-      var source = (path: url, start: Duration.zero);
-      final before = _hlsFolder;
-      Directory? folder;
-      if (moment > Duration.zero) {
-        folder = await Directory.systemTemp.createTemp('fedi3_video');
+      final folder = await Directory.systemTemp.createTemp('fedi3_video');
+      final ({String path, Duration start}) source;
+      try {
         source = await hls.write(folder, moment, height: _height);
+      } catch (_) {
+        _drop(folder);
+        rethrow;
       }
-      if (!current()) {
-        folder?.deleteSync(recursive: true);
-        return;
-      }
-      _hlsFolder = folder;
       // Alone, the end of the video would repeat.
-      await _player.setPlaylistMode(widget.loop && folder == null
+      await _player.setPlaylistMode(widget.loop && source.start == Duration.zero
           ? PlaylistMode.single
           : PlaylistMode.none);
+      if (!current()) {
+        _drop(folder);
+        return;
+      }
+      final before = _hlsFolder;
+      _hlsFolder = folder;
       setState(() {
         _offset = source.start;
         _position = source.start;
         _duration = hls.duration;
-        if (folder != null) {
-          _videoTracks = [
-            for (final height in hls.heights)
-              VideoTrack('$height', null, null, h: height),
-          ];
-        }
+        _videoTracks = [
+          for (final height in hls.heights)
+            VideoTrack('$height', null, null, h: height),
+        ];
       });
       await _player.open(Media(source.path), play: play);
-      before?.deleteSync(recursive: true);
+      _drop(before);
     } catch (_) {
       _fail();
     } finally {
@@ -379,6 +389,8 @@ class _FediMediaPlayerState extends State<FediMediaPlayer> {
   void _togglePlay() {
     if (_playing) {
       _player.pause();
+    } else if (_player.state.completed && _offset > Duration.zero) {
+      _openFrom(Duration.zero);
     } else {
       _player.play();
     }
@@ -413,7 +425,8 @@ class _FediMediaPlayerState extends State<FediMediaPlayer> {
 
   Future<void> _setVideoTrack(VideoTrack track) async {
     _height = track.h;
-    if (_offset > Duration.zero) {
+    // FFmpeg loses its place in these when the picture changes, too.
+    if (_hlsFolder != null) {
       await _openFrom(_position, play: _playing);
       return;
     }
@@ -472,7 +485,7 @@ class _FediMediaPlayerState extends State<FediMediaPlayer> {
     _tracksSub?.cancel();
     _completedSub?.cancel();
     final folder = _hlsFolder;
-    _player.dispose().whenComplete(() => folder?.deleteSync(recursive: true));
+    _player.dispose().whenComplete(() => _drop(folder));
     super.dispose();
   }
 

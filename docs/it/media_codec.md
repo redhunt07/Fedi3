@@ -164,7 +164,8 @@ scraping di:
 - Altre pagine: `og:video`/`twitter:player:stream`, tag `<video>`/`<source>` e
   JSON-LD `contentUrl`; gli URL relativi sono risolti rispetto alla pagina.
 - FFmpeg prima della 8.0 perde il segno quando salta in una playlist HLS fatta di
-  pezzi MP4. Per un salto oltre la parte caricata, `HlsSeek` scrive una copia della
+  pezzi MP4, o ne cambia l'immagine. Per aprirla, per cambiare qualità e per un
+  salto oltre la parte caricata, `HlsSeek` scrive una copia della
   playlist senza i pezzi precedenti, con una sola immagine e il suo audio, e il
   player apre quella. Le altre playlist si spostano come al solito.
 - File diretti e manifest HLS/DASH (`mp4`, `webm`, `mov`, `m3u8`, `mpd`) sono
