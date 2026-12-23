@@ -5,7 +5,9 @@
 
 import 'package:fedi3/core/core_http.dart';
 import 'package:fedi3/state/app_state.dart';
+import 'package:fedi3/ui/screens/profile_edit_screen.dart';
 import 'package:fedi3/ui/screens/profile_screen.dart';
+import 'package:fedi3/ui/widgets/profile_header.dart';
 import 'package:fedi3/ui/widgets/timeline_activity_card.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -104,7 +106,7 @@ void main() {
         tester, ProfileScreen(appState: app, actorUrl: actor['id'] as String));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 200));
-    await tester.drag(find.byType(ListView).first, const Offset(0, -500));
+    await tester.drag(find.byType(NestedScrollView), const Offset(0, -500));
     for (var i = 0;
         i < 50 &&
             find
@@ -180,7 +182,7 @@ void main() {
     }
     expect(cards, findsOneWidget);
     await tester.tap(find.text('Media'));
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(cards, findsNothing);
     expect(find.byIcon(Icons.play_arrow_rounded), findsOneWidget);
   });
@@ -244,5 +246,101 @@ void main() {
     await settle();
     expect(loads(), 2);
     expect(find.byType(TimelineActivityCard), findsOneWidget);
+  });
+
+  testWidgets('the name moves to the bar and every tab starts below it',
+      (tester) async {
+    await setUpPumpEnv(tester);
+    tester.view
+      ..physicalSize = const Size(400, 800)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    const actor = 'https://fedi3.test/users/long';
+    final client = FakeHttpClient(defaultResponse: FakeHttpResponse(body: '{}'))
+      ..json('GET', '/users/long',
+          {..._actorDoc(), 'id': actor, 'outbox': '', 'name': 'Long'})
+      ..json('GET', '/_fedi3/profile/activities', {
+        'items': [
+          for (var i = 0; i < 12; i++)
+            {
+              'id': 'https://fedi3.test/activities/$i',
+              'type': 'Create',
+              'actor': actor,
+              'object': {
+                'id': 'https://fedi3.test/notes/$i',
+                'type': 'Note',
+                'attributedTo': actor,
+                'content': '<p>post $i</p>',
+                if (i.isOdd) 'inReplyTo': 'https://other.test/n/$i',
+              },
+            }
+        ],
+        'next': null,
+      });
+    CoreHttp.useTestClient(client);
+    addTearDown(CoreHttp.reset);
+    final app = await _runningApp();
+    await pumpScreen(tester, ProfileScreen(appState: app, actorUrl: actor));
+    await tester.pumpAndSettle();
+    expect(find.text('Long'), findsWidgets);
+
+    await tester.drag(find.byType(NestedScrollView), const Offset(0, -700));
+    await tester.pumpAndSettle();
+    final tabs = tester.getRect(find.byType(TabBar));
+    expect(tabs.top, kToolbarHeight);
+    expect(
+        find.descendant(
+            of: find.byType(ProfileBar), matching: find.text('Long')),
+        findsOneWidget);
+
+    await tester.tap(find.text('Replies'));
+    await tester.pumpAndSettle();
+    final first = find.byType(TimelineActivityCard).hitTestable().first;
+    expect(tester.getTopLeft(first).dy, greaterThan(tabs.bottom - 0.01));
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('changes to the profile show at once and are not lost by mistake',
+      (tester) async {
+    await setUpPumpEnv(tester);
+    tester.view
+      ..physicalSize = const Size(400, 900)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    CoreHttp.useTestClient(
+        FakeHttpClient(defaultResponse: FakeHttpResponse(body: '{}')));
+    addTearDown(CoreHttp.reset);
+    final app = await _runningApp();
+    await pumpScreen(
+        tester,
+        Builder(
+          builder: (context) => TextButton(
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                builder: (_) => ProfileEditScreen(appState: app))),
+            child: const Text('open'),
+          ),
+        ));
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    TextButton save() => tester.widget(find.widgetWithText(TextButton, 'Save'));
+    expect(save().onPressed, isNull);
+
+    await tester.enterText(find.byType(TextField).first, 'New name');
+    await tester.pump();
+    expect(find.text('New name'), findsNWidgets(2));
+    expect(save().onPressed, isNotNull);
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('Discard the changes?'), findsOneWidget);
+    await tester.tap(find.text('Keep editing'));
+    await tester.pumpAndSettle();
+    expect(find.byType(ProfileEditScreen), findsOneWidget);
+
+    await tester.tap(find.widgetWithText(TextButton, 'Save'));
+    await tester.pumpAndSettle();
+    expect(app.config!.displayName, 'New name');
+    expect(find.byType(ProfileEditScreen), findsNothing);
+    await tester.pumpWidget(const SizedBox());
   });
 }

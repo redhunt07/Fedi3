@@ -5,6 +5,7 @@
 
 import 'package:material_ui/material_ui.dart';
 
+import 'page_transitions.dart';
 import 'ui_tokens.dart';
 
 /// Fedi3 "Aurora" theme.
@@ -127,6 +128,7 @@ class MisskeyTheme {
       primaryTextTheme: text,
       hoverColor: scheme.onSurface.withAlpha(isDark ? 10 : 8),
       highlightColor: scheme.primary.withAlpha(18),
+      pageTransitionsTheme: appPageTransitions,
       appBarTheme: AppBarTheme(
         backgroundColor: background,
         foregroundColor: scheme.onSurface,
@@ -288,14 +290,15 @@ class MisskeyTheme {
         backgroundColor: isDark ? const Color(0xFF0F1116) : card,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
-        height: 68,
-        indicatorColor: selectedTint,
+        height: 62,
+        // The filled icon marks the section: no pill to repaint behind it.
+        indicatorColor: Colors.transparent,
         indicatorShape: pill,
         labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
         iconTheme: WidgetStateProperty.resolveWith((states) => IconThemeData(
-              size: 24,
+              size: 26,
               color: states.contains(WidgetState.selected)
-                  ? scheme.primary
+                  ? scheme.onSurface
                   : scheme.onSurfaceVariant,
             )),
         labelTextStyle: WidgetStateProperty.resolveWith(

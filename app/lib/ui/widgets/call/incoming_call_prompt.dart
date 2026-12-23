@@ -17,6 +17,9 @@ import '../../../services/notification_service.dart';
 import '../../../services/sound_service.dart';
 import '../../../state/app_state.dart';
 import '../../screens/call_screen.dart';
+import '../../theme/misskey_theme.dart';
+import '../../theme/ui_tokens.dart';
+import 'call_person.dart';
 
 /// Rings for the calls of every chat, wherever the user is in the app.
 class IncomingCallListener {
@@ -150,6 +153,7 @@ class IncomingCallListener {
   }
 }
 
+/// The whole screen of a phone, a card on a computer.
 class IncomingCallDialog extends StatelessWidget {
   const IncomingCallDialog(
       {super.key, required this.call, required this.onAnswer});
@@ -159,55 +163,143 @@ class IncomingCallDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final l10n = context.l10n;
-    final theme = Theme.of(context);
-    final kind = call.isVideo ? l10n.callIncomingVideo : l10n.callIncomingAudio;
+    final phone = MediaQuery.sizeOf(context).width < UiTokens.desktopBreakpoint;
+    final body = _body(context, phone);
     return PopScope(
       // The back button must not silently refuse a call.
       canPop: false,
-      child: AlertDialog(
-        title: Text(l10n.callIncoming),
-        content: Row(
-          children: [
-            CircleAvatar(
-              radius: 24,
-              backgroundColor: theme.colorScheme.primary.withAlpha(35),
-              child: Icon(
-                call.isGroup
-                    ? Icons.groups_rounded
-                    : call.isVideo
-                        ? Icons.videocam_rounded
-                        : Icons.call_rounded,
-                color: theme.colorScheme.primary,
+      child: Theme(
+        data: MisskeyTheme.dark(accent: Theme.of(context).colorScheme.primary),
+        child: phone
+            ? Dialog.fullscreen(
+                backgroundColor: const Color(UiTokens.darkBg),
+                child: DecoratedBox(
+                  decoration: callBackdrop,
+                  child: SafeArea(child: body),
+                ),
+              )
+            : Dialog(
+                clipBehavior: Clip.antiAlias,
+                child: DecoratedBox(
+                  decoration: callBackdrop,
+                  child: SizedBox(width: 360, child: body),
+                ),
               ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(call.title),
-                  Text(
-                    call.isGroup ? '${call.caller} · $kind' : kind,
-                    style: theme.textTheme.labelSmall,
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => onAnswer(false),
-            child: Text(l10n.callDecline),
+      ),
+    );
+  }
+
+  Widget _body(BuildContext context, bool phone) {
+    final l10n = context.l10n;
+    final kind = call.isVideo ? l10n.callIncomingVideo : l10n.callIncomingAudio;
+    final who = CallPerson(
+      actor: call.isGroup ? '' : call.from,
+      name: call.title,
+      builder: (context, name, imageUrl) => Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          CallAvatar(
+            name: name,
+            imageUrl: imageUrl,
+            group: call.isGroup,
+            size: phone ? 128 : 96,
+            ringing: true,
           ),
-          FilledButton(
-            onPressed: () => onAnswer(true),
-            child: Text(l10n.callAccept),
+          const SizedBox(height: 8),
+          Text(
+            name,
+            textAlign: TextAlign.center,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+                fontSize: 27, fontWeight: FontWeight.w700, color: Colors.white),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            call.isGroup ? '${call.caller} · $kind' : kind,
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 15, color: Colors.white70),
           ),
         ],
       ),
     );
+    final answers = Row(
+      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+      children: [
+        _AnswerButton(
+          icon: Icons.call_end_rounded,
+          label: l10n.callDecline,
+          color: const Color(0xFFF0384F),
+          onTap: () => onAnswer(false),
+        ),
+        _AnswerButton(
+          icon: call.isVideo ? Icons.videocam_rounded : Icons.call_rounded,
+          label: l10n.callAccept,
+          color: const Color(0xFF1FA463),
+          onTap: () => onAnswer(true),
+        ),
+      ],
+    );
+    if (!phone) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(24, 28, 24, 24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [who, const SizedBox(height: 28), answers],
+        ),
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 24),
+      child: Column(
+        children: [
+          Expanded(child: Center(child: SingleChildScrollView(child: who))),
+          answers,
+          const SizedBox(height: 36),
+        ],
+      ),
+    );
   }
+}
+
+class _AnswerButton extends StatelessWidget {
+  const _AnswerButton({
+    required this.icon,
+    required this.label,
+    required this.color,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final Color color;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => MergeSemantics(
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Material(
+                color: color,
+                shape: const CircleBorder(),
+                child: InkWell(
+                  customBorder: const CircleBorder(),
+                  onTap: onTap,
+                  child: SizedBox.square(
+                    dimension: 74,
+                    child: Icon(icon, size: 34, color: Colors.white),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 10),
+              Text(label,
+                  style: const TextStyle(fontSize: 14, color: Colors.white)),
+            ],
+          ),
+        ),
+      );
 }

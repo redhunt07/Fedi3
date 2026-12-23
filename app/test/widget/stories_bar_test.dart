@@ -247,6 +247,59 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('dragging a story down closes it, a small drag does not',
+      (tester) async {
+    await setUpPumpEnv(tester);
+    addTearDown(StorySeenStore.clear);
+    final client = FakeHttpClient();
+    client.handler = (request) => FakeHttpResponse(
+            body: jsonEncode(switch (request.url.path) {
+          '/_fedi3/timeline/stories' => {
+              'items': [
+                for (final user in ['ann', 'ben'])
+                  visual(user, 'story', const Duration(minutes: 1)),
+              ]
+            },
+          _ => {'items': []},
+        }));
+    CoreHttp.useTestClient(client);
+    addTearDown(CoreHttp.reset);
+    final app =
+        buildTestAppState(config: buildTestConfig(), core: FakeCoreRuntime());
+    await app.startCore();
+    await pumpScreen(tester, Scaffold(body: StoriesBar(appState: app)));
+    Future<void> settle() async {
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    await settle();
+    final ring = tester.getCenter(find.text('ann'));
+    await tester.tap(find.text('ann'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 20));
+    // It grows out of the picture of the author.
+    final close = find.byIcon(Icons.close_rounded);
+    expect((tester.getCenter(close).dx - ring.dx).abs(), lessThan(200));
+    await settle();
+    // While it fills the screen the page below is not painted.
+    expect(find.byType(StoriesBar), findsNothing);
+
+    await tester.drag(find.byType(StoryViewerScreen), const Offset(0, 90));
+    await tester.pump();
+    expect(find.byType(StoriesBar), findsOneWidget);
+    await settle();
+    expect(find.byType(StoryViewerScreen), findsOneWidget);
+    expect(find.byType(StoriesBar), findsNothing);
+
+    await tester.drag(find.byType(StoryViewerScreen), const Offset(0, 300));
+    await settle();
+    expect(find.byType(StoryViewerScreen), findsNothing);
+    expect(find.byType(StoriesBar), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   test('what the core could not store is stored later, per account', () async {
     StorySeenStore.clear();
     addTearDown(StorySeenStore.clear);

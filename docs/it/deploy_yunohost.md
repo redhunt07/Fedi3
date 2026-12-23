@@ -197,13 +197,13 @@ Modalità relay:
 
 1. Primo avvio: URL base pubblico `https://relay.example.org`, WebSocket del
    relay `wss://relay.example.org` e un token utente di almeno 16 caratteri.
-2. **Impostazioni → Rete → Relay admin**: incolla il token admin da
+2. **Impostazioni → Avanzate → Rete → Relay admin**: incolla il token admin da
    `relay-secrets.txt` e registra lo stesso nome utente con il token utente.
 3. Il tunnel si collega dopo la registrazione.
 
 Bootstrap P2P:
 
-- **Impostazioni → Rete → Nodi bootstrap Fedi3 indipendenti**: aggiungi i
+- **Impostazioni → Avanzate → Rete → Nodi bootstrap Fedi3 indipendenti**: aggiungi i
   multiaddr da `relay-secrets.txt`.
 
 TURN, se abilitato:

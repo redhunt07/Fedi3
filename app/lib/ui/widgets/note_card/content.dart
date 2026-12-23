@@ -13,8 +13,19 @@ class _AttachmentsGrid extends StatelessWidget {
     required this.autoplay,
     required this.muted,
     required this.resolveUrl,
+    required this.edge,
+    required this.heroScope,
   });
 
+  /// Pixels a picture is decoded at: the viewer asks for the same ones, to
+  /// start from the picture already in memory.
+  static int previewWidth(BuildContext context, int count) =>
+      ((count > 1 ? 350 : 700) * MediaQuery.devicePixelRatioOf(context))
+          .round();
+
+  /// The media touch the edges of the screen: no rounded corners.
+  final bool edge;
+  final Object heroScope;
   final List<NoteAttachment> attachments;
   final void Function(int index) onOpen;
   final bool autoplay;
@@ -28,7 +39,8 @@ class _AttachmentsGrid extends StatelessWidget {
     if (items.isEmpty) return const SizedBox.shrink();
     final count = items.length.clamp(1, 4);
     final display = items.take(count).toList();
-    final dpr = MediaQuery.of(context).devicePixelRatio;
+    final radius = edge ? 0.0 : 12.0;
+    final cacheWidth = previewWidth(context, items.length);
 
     if (count == 1) {
       final a = display.first;
@@ -39,8 +51,9 @@ class _AttachmentsGrid extends StatelessWidget {
         aspectRatio: a.aspectRatio,
         blurhash: a.blurhash,
         description: a.description,
-        cacheWidth: (700 * dpr).round(),
-        borderRadius: 12,
+        cacheWidth: cacheWidth,
+        borderRadius: radius,
+        heroTag: (heroScope, attachments.indexOf(a)),
         onOpen: () => onOpen(attachments.indexOf(a)),
         autoplay: autoplay,
         muted: muted,
@@ -57,7 +70,7 @@ class _AttachmentsGrid extends StatelessWidget {
             borderRadius: BorderRadius.circular(8),
             onTap: () => onOpen(attachments.indexOf(a)),
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(4, 6, 4, 2),
+              padding: EdgeInsets.fromLTRB(edge ? 14 : 4, 8, edge ? 14 : 4, 2),
               child: Text(
                 caption,
                 maxLines: 4,
@@ -71,50 +84,73 @@ class _AttachmentsGrid extends StatelessWidget {
       );
     }
 
-    return GridView.count(
-      crossAxisCount: 2,
-      mainAxisSpacing: 6,
-      crossAxisSpacing: 6,
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      children: [
-        for (var i = 0; i < display.length; i++)
-          Stack(
-            fit: StackFit.expand,
-            children: [
-              InlineMediaTile(
-                url: resolveUrl(display[i].url),
-                mediaType: display[i].mediaType,
-                blurhash: display[i].blurhash,
-                description: display[i].description,
-                // The last tile may carry the "+N" of the hidden media.
-                caption:
-                    i == display.length - 1 && items.length > display.length
-                        ? null
-                        : display[i].caption,
-                cacheWidth: (350 * dpr).round(),
-                borderRadius: 12,
-                onOpen: () => onOpen(attachments.indexOf(display[i])),
-                autoplay: autoplay,
-                muted: muted,
-                poster: true,
-              ),
-              if (i == display.length - 1 && items.length > display.length)
-                Container(
+    Widget tile(int i) => Stack(
+          fit: StackFit.expand,
+          children: [
+            InlineMediaTile(
+              url: resolveUrl(display[i].url),
+              mediaType: display[i].mediaType,
+              blurhash: display[i].blurhash,
+              description: display[i].description,
+              // The last tile may carry the "+N" of the hidden media.
+              caption: i == display.length - 1 && items.length > display.length
+                  ? null
+                  : display[i].caption,
+              cacheWidth: cacheWidth,
+              borderRadius: radius,
+              heroTag: (heroScope, attachments.indexOf(display[i])),
+              onOpen: () => onOpen(attachments.indexOf(display[i])),
+              muted: muted,
+              poster: true,
+            ),
+            if (i == display.length - 1 && items.length > display.length)
+              // The tap goes through to the tile.
+              IgnorePointer(
+                child: Container(
                   decoration: BoxDecoration(
                     color: Colors.black.withAlpha(120),
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(radius),
                   ),
                   alignment: Alignment.center,
                   child: Text(
                     '+${items.length - display.length}',
                     style: const TextStyle(
-                        fontWeight: FontWeight.w800, fontSize: 18),
+                        color: Colors.white,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 22),
                   ),
                 ),
-            ],
+              ),
+          ],
+        );
+    final gap = edge ? 2.0 : 6.0;
+    Widget column(List<int> tiles) => Expanded(
+          child: Column(
+            spacing: gap,
+            children: [for (final i in tiles) Expanded(child: tile(i))],
           ),
-      ],
+        );
+    // Two side by side, three with a tall one first, four in a square.
+    return AspectRatio(
+      aspectRatio: count == 4 ? 1 : 4 / 3,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: gap,
+        children: switch (count) {
+          2 => [
+              column([0]),
+              column([1])
+            ],
+          3 => [
+              column([0]),
+              column([1, 2])
+            ],
+          _ => [
+              column([0, 2]),
+              column([1, 3])
+            ],
+        },
+      ),
     );
   }
 }

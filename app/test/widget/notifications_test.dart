@@ -44,6 +44,63 @@ Map<String, dynamic> _like(String actor, String noteId) => {
     };
 
 void main() {
+  testWidgets('grouped by day, the photo of a post behind a warning is hidden',
+      (tester) async {
+    await setUpPumpEnv(tester);
+    final now = DateTime.now();
+    Map<String, dynamic> like(String who, int days, {bool sensitive = false}) =>
+        {
+          'ts': DateTime(now.year, now.month, now.day - days)
+              .millisecondsSinceEpoch,
+          'activity': {
+            'type': 'Like',
+            'actor': 'https://days.test/users/$who',
+            'object': {
+              'id': 'https://days.test/notes/$who',
+              'content': 'post $who',
+              'sensitive': sensitive,
+              'attachment': [
+                {
+                  'type': 'Document',
+                  'mediaType': 'image/png',
+                  'url': 'https://days.test/$who.png',
+                },
+              ],
+            },
+          },
+        };
+    final client = FakeHttpClient();
+    client.handler = (request) => FakeHttpResponse(
+        body: request.url.path == '/_fedi3/notifications'
+            ? jsonEncode({
+                'items': [
+                  like('a', 0),
+                  like('b', 1, sensitive: true),
+                  like('c', 3),
+                  like('d', 40),
+                ],
+              })
+            : (request.url.path == '/_fedi3/stream' ? '' : '{}'));
+    CoreHttp.useTestClient(client);
+    addTearDown(CoreHttp.reset);
+    final app = await _runningApp();
+    await pumpScreen(tester, NotificationsScreen(appState: app));
+    await tester.pumpAndSettle();
+    for (final day in ['Today', 'Yesterday', 'This week', 'Earlier']) {
+      expect(find.text(day), findsOneWidget, reason: day);
+    }
+    Finder photo(String who) => find.byWidgetPredicate((w) {
+          if (w is! Image) return false;
+          final image = w.image;
+          final source = image is ResizeImage ? image.imageProvider : image;
+          return source is NetworkImage &&
+              source.url == 'https://days.test/$who.png';
+        });
+    expect(photo('a'), findsOneWidget);
+    expect(photo('b'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('generic inbox activity does not refresh personal notifications',
       (tester) async {
     await setUpPumpEnv(tester);

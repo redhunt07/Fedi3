@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../l10n/l10n_ext.dart';
 import '../../model/ui_prefs.dart';
 import '../../state/app_state.dart';
+import '../widgets/settings_group.dart';
 
 class TranslationSettingsScreen extends StatefulWidget {
   const TranslationSettingsScreen({super.key, required this.appState});
@@ -53,141 +54,71 @@ class _TranslationSettingsScreenState extends State<TranslationSettingsScreen> {
 
         return Scaffold(
           appBar: AppBar(title: Text(context.l10n.translationTitle)),
-          body: ListView(
-            padding: const EdgeInsets.all(16),
+          body: SettingsPage(
             children: [
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(context.l10n.translationProviderLabel,
-                          style: const TextStyle(fontWeight: FontWeight.w800)),
-                      const SizedBox(height: 8),
-                      SegmentedButton<TranslationProvider>(
-                        segments: [
-                          ButtonSegment(
-                              value: TranslationProvider.deepl,
-                              label:
-                                  Text(context.l10n.translationProviderDeepL)),
-                          ButtonSegment(
-                              value: TranslationProvider.deeplx,
-                              label:
-                                  Text(context.l10n.translationProviderDeepLX)),
-                        ],
-                        selected: {provider},
-                        onSelectionChanged: (v) {
-                          widget.appState.updatePrefs((current) =>
-                              current.copyWith(translationProvider: v.first));
-                        },
+              SettingsGroup(
+                hint: context.l10n.translationTargetLabel(target),
+                children: [
+                  SettingsChoice<TranslationProvider>(
+                    title: context.l10n.translationProviderLabel,
+                    value: provider,
+                    options: {
+                      TranslationProvider.deepl:
+                          context.l10n.translationProviderDeepL,
+                      TranslationProvider.deeplx:
+                          context.l10n.translationProviderDeepLX,
+                    },
+                    onChanged: (value) => widget.appState.updatePrefs(
+                        (current) =>
+                            current.copyWith(translationProvider: value)),
+                  ),
+                  if (provider == TranslationProvider.deepl) ...[
+                    SettingsBody(
+                      title: context.l10n.translationAuthKeyLabel,
+                      child: TextField(
+                        controller: _authKeyCtrl,
+                        focusNode: _authFocus,
+                        obscureText: true,
+                        onChanged: (v) => widget.appState.updatePrefs(
+                            (current) =>
+                                current.copyWith(translationAuthKey: v.trim())),
+                        decoration: InputDecoration(
+                            hintText: context.l10n.translationAuthKeyHint),
                       ),
-                      const SizedBox(height: 10),
-                      Text(
-                        context.l10n.translationTargetLabel(target),
-                        style: TextStyle(
-                            color: Theme.of(context)
-                                .colorScheme
-                                .onSurface
-                                .withAlpha(160),
-                            fontSize: 12),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 10),
-              if (provider == TranslationProvider.deepl) ...[
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(context.l10n.translationAuthKeyLabel,
-                            style:
-                                const TextStyle(fontWeight: FontWeight.w800)),
-                        const SizedBox(height: 8),
-                        TextField(
-                          controller: _authKeyCtrl,
-                          focusNode: _authFocus,
-                          obscureText: true,
-                          onChanged: (v) => widget.appState.updatePrefs(
-                              (current) => current.copyWith(
-                                  translationAuthKey: v.trim())),
-                          decoration: InputDecoration(
-                            hintText: context.l10n.translationAuthKeyHint,
-                            border: const OutlineInputBorder(),
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        SwitchListTile(
-                          value: prefs.translationUsePro,
-                          onChanged: (v) => widget.appState.updatePrefs(
-                              (current) =>
-                                  current.copyWith(translationUsePro: v)),
-                          title: Text(context.l10n.translationUseProLabel),
-                          subtitle: Text(context.l10n.translationUseProHint),
-                        ),
-                      ],
                     ),
-                  ),
-                ),
-                const SizedBox(height: 10),
-              ],
-              if (provider == TranslationProvider.deeplx) ...[
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(context.l10n.translationDeepLXUrlLabel,
-                            style:
-                                const TextStyle(fontWeight: FontWeight.w800)),
-                        const SizedBox(height: 8),
-                        TextField(
-                          controller: _deeplxCtrl,
-                          focusNode: _deeplxFocus,
-                          onChanged: (v) => widget.appState.updatePrefs(
-                              (current) => current.copyWith(
-                                  translationDeepLxUrl: v.trim())),
-                          decoration: InputDecoration(
-                            hintText: context.l10n.translationDeepLXUrlHint,
-                            border: const OutlineInputBorder(),
-                          ),
-                        ),
-                      ],
+                    SettingsSwitch(
+                      title: context.l10n.translationUseProLabel,
+                      subtitle: context.l10n.translationUseProHint,
+                      value: prefs.translationUsePro,
+                      onChanged: (v) => widget.appState.updatePrefs(
+                          (current) => current.copyWith(translationUsePro: v)),
                     ),
-                  ),
-                ),
-                const SizedBox(height: 10),
-              ],
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(context.l10n.translationTimeoutLabel,
-                          style: const TextStyle(fontWeight: FontWeight.w800)),
-                      const SizedBox(height: 8),
-                      Slider(
-                        value: prefs.translationTimeoutMs
-                            .toDouble()
-                            .clamp(2000, 60000),
-                        min: 2000,
-                        max: 60000,
-                        divisions: 29,
-                        label: context.l10n.translationTimeoutValue(
-                            (prefs.translationTimeoutMs / 1000).round()),
+                  ],
+                  if (provider == TranslationProvider.deeplx)
+                    SettingsBody(
+                      title: context.l10n.translationDeepLXUrlLabel,
+                      child: TextField(
+                        controller: _deeplxCtrl,
+                        focusNode: _deeplxFocus,
                         onChanged: (v) => widget.appState.updatePrefs(
                             (current) => current.copyWith(
-                                translationTimeoutMs: v.round())),
+                                translationDeepLxUrl: v.trim())),
+                        decoration: InputDecoration(
+                            hintText: context.l10n.translationDeepLXUrlHint),
                       ),
-                    ],
+                    ),
+                  SettingsSlider(
+                    title: context.l10n.translationTimeoutLabel,
+                    label: context.l10n.translationTimeoutValue(
+                        (prefs.translationTimeoutMs / 1000).round()),
+                    value: prefs.translationTimeoutMs.toDouble(),
+                    min: 2000,
+                    max: 60000,
+                    divisions: 29,
+                    onChanged: (v) => widget.appState.updatePrefs((current) =>
+                        current.copyWith(translationTimeoutMs: v.round())),
                   ),
-                ),
+                ],
               ),
             ],
           ),

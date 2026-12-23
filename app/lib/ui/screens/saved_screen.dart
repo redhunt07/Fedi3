@@ -10,6 +10,8 @@ import '../../model/note_models.dart';
 import '../../state/app_state.dart';
 import '../../state/saved_notes_store.dart';
 import '../theme/ui_tokens.dart';
+import '../utils/post_layout.dart';
+import '../widgets/skeleton.dart';
 import '../widgets/fedi3_ui.dart';
 import '../widgets/note_card.dart';
 
@@ -49,7 +51,9 @@ class _SavedScreenState extends State<SavedScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final edge = postsEdgeToEdge(context);
     return Scaffold(
+      backgroundColor: postBackground(context),
       appBar: AppBar(
         title: Text(context.l10n.savedTitle),
         actions: [
@@ -61,7 +65,7 @@ class _SavedScreenState extends State<SavedScreen> {
         ],
       ),
       body: _loading
-          ? const Center(child: CircularProgressIndicator())
+          ? Skeleton.posts()
           : _entries.isEmpty
               ? EmptyState(
                   icon: Icons.bookmark_border_rounded,
@@ -71,9 +75,12 @@ class _SavedScreenState extends State<SavedScreen> {
               : RefreshIndicator(
                   onRefresh: _load,
                   child: ListView.separated(
-                    padding: const EdgeInsets.all(16),
+                    padding: edge
+                        ? const EdgeInsets.only(bottom: 16)
+                        : const EdgeInsets.all(16),
                     itemCount: _entries.length,
-                    separatorBuilder: (_, __) => const SizedBox(height: 12),
+                    separatorBuilder: (_, __) =>
+                        SizedBox(height: edge ? 0 : 12),
                     itemBuilder: (context, index) {
                       final entry = _entries[index];
                       final activity =
@@ -89,8 +96,9 @@ class _SavedScreenState extends State<SavedScreen> {
                           padding: const EdgeInsets.only(right: 20),
                           decoration: BoxDecoration(
                             color: Theme.of(context).colorScheme.errorContainer,
-                            borderRadius:
-                                BorderRadius.circular(UiTokens.radiusCard),
+                            borderRadius: edge
+                                ? null
+                                : BorderRadius.circular(UiTokens.radiusCard),
                           ),
                           child: Icon(Icons.delete_outline_rounded,
                               color: Theme.of(context)

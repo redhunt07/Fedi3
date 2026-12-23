@@ -14,11 +14,15 @@ import '../../model/note_models.dart';
 import '../../services/actor_repository.dart';
 import '../../state/app_state.dart';
 import '../../state/search_history_store.dart';
+import '../utils/post_layout.dart';
+import '../utils/reselect.dart';
 import '../widgets/fedi3_ui.dart';
 import '../widgets/network_error_card.dart';
 import '../widgets/note_card.dart';
+import '../widgets/skeleton.dart';
 import '../widgets/status_avatar.dart';
 import 'profile_screen.dart';
+import 'starter_packs_screen.dart';
 
 enum SearchTab { posts, users, hashtags }
 
@@ -40,7 +44,7 @@ class SearchScreen extends StatefulWidget {
 }
 
 class _SearchScreenState extends State<SearchScreen>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, ReselectAware {
   late final TextEditingController _searchCtrl;
   late final TabController _tabs;
   Timer? _debounce;
@@ -59,6 +63,13 @@ class _SearchScreenState extends State<SearchScreen>
   bool _usersLoadingMore = false;
   List<String> _history = const [];
   int _searchGen = 0;
+  List<_HashtagItem> _trending = const [];
+  bool _trendingAsked = false;
+  final _focus = FocusNode();
+
+  /// The button of the section pressed again is ready to type.
+  @override
+  void onReselect() => _focus.requestFocus();
 
   @override
   void initState() {
@@ -76,7 +87,11 @@ class _SearchScreenState extends State<SearchScreen>
       }
     });
     _loadHistory();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _runSearch());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _runSearch();
+    });
+    widget.appState.addListener(_onAppState);
+    _onAppState();
   }
 
   @override
@@ -85,6 +100,8 @@ class _SearchScreenState extends State<SearchScreen>
     _searchCtrl.removeListener(_onQueryChanged);
     _searchCtrl.dispose();
     _tabs.dispose();
+    _focus.dispose();
+    widget.appState.removeListener(_onAppState);
     super.dispose();
   }
 
@@ -120,6 +137,32 @@ class _SearchScreenState extends State<SearchScreen>
     });
   }
 
+  /// The core can start after this page.
+  void _onAppState() {
+    if (_trendingAsked || !widget.appState.isRunning) return;
+    _trendingAsked = true;
+    unawaited(_loadTrending());
+  }
+
+  Future<void> _loadTrending() async {
+    final cfg = widget.appState.config;
+    if (cfg == null) return;
+    try {
+      final resp = await CoreApi(config: cfg).fetchTrendingHashtags(limit: 12);
+      if (mounted) setState(() => _trending = _parseTags(resp['items']));
+    } catch (_) {
+      // The page is useful without them.
+    }
+  }
+
+  static List<_HashtagItem> _parseTags(Object? raw) => [
+        if (raw is List)
+          for (final item in raw.whereType<Map>())
+            if ((item['name']?.toString().trim() ?? '').isNotEmpty)
+              _HashtagItem(item['name'].toString().trim(),
+                  (item['count'] as num?)?.toInt() ?? 0),
+      ];
+
   Future<void> _loadHistory() async {
     final items = await SearchHistoryStore.read();
     if (!mounted) return;
@@ -136,6 +179,14 @@ class _SearchScreenState extends State<SearchScreen>
   Future<void> _runSearch({bool reset = true}) async {
     if (!mounted) return;
     final gen = ++_searchGen;
+    if (_query.isEmpty) {
+      // The page to discover is shown instead of the results.
+      setState(() {
+        _loading = false;
+        _error = null;
+      });
+      return;
+    }
     setState(() {
       _loading = true;
       _error = null;
@@ -306,17 +357,7 @@ class _SearchScreenState extends State<SearchScreen>
       source: _source.name,
       consistency: 'best',
     );
-    final list = <_HashtagItem>[];
-    final raw = resp['items'];
-    if (raw is List) {
-      for (final it in raw) {
-        if (it is! Map) continue;
-        final name = (it['name'] as String?)?.trim() ?? '';
-        final count = (it['count'] as num?)?.toInt() ?? 0;
-        if (name.isEmpty) continue;
-        list.add(_HashtagItem(name, count));
-      }
-    }
+    final list = _parseTags(resp['items']);
     if (mounted && searchGen == _searchGen) {
       setState(() => _tagItems = list);
     }
@@ -408,21 +449,41 @@ class _SearchScreenState extends State<SearchScreen>
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: postBackground(context),
       appBar: AppBar(
         title: Text(context.l10n.searchTitle),
       ),
       body: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
             child: TextField(
               controller: _searchCtrl,
+              focusNode: _focus,
               decoration: InputDecoration(
                 hintText: context.l10n.searchHint,
-                prefixIcon: const Icon(Icons.search),
-                border:
-                    OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
-                filled: true,
+                prefixIcon: const Icon(Icons.search_rounded),
+                suffixIcon: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    ValueListenableBuilder(
+                      valueListenable: _searchCtrl,
+                      builder: (context, value, _) => value.text.isEmpty
+                          ? const SizedBox.shrink()
+                          : IconButton(
+                              tooltip: context.l10n.searchClear,
+                              onPressed: () {
+                                _searchCtrl.clear();
+                                _query = '';
+                                _runSearch();
+                                _focus.requestFocus();
+                              },
+                              icon: const Icon(Icons.close_rounded),
+                            ),
+                    ),
+                    _sourceButton(context),
+                  ],
+                ),
               ),
               textInputAction: TextInputAction.search,
               onSubmitted: (_) {
@@ -431,119 +492,171 @@ class _SearchScreenState extends State<SearchScreen>
               },
             ),
           ),
-          if (_query.isEmpty && _history.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Text(context.l10n.searchRecent,
-                          style: Theme.of(context).textTheme.labelSmall),
-                      const Spacer(),
-                      TextButton(
-                        onPressed: () async {
-                          await SearchHistoryStore.clear();
-                          await _loadHistory();
-                        },
-                        child: Text(context.l10n.searchClearHistory),
-                      ),
-                    ],
-                  ),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 6,
-                    children: [
-                      for (final q in _history)
-                        ActionChip(
-                          label: Text(q),
-                          onPressed: () {
-                            _searchCtrl.text = q;
-                            _query = q;
-                            _runSearch();
-                          },
-                        ),
-                    ],
-                  ),
-                ],
-              ),
+          if (_query.isEmpty)
+            Expanded(child: _discover(context))
+          else ...[
+            TabBar(
+              controller: _tabs,
+              tabs: [
+                Tab(text: context.l10n.searchTabPosts),
+                Tab(text: context.l10n.searchTabUsers),
+                Tab(text: context.l10n.searchTabHashtags),
+              ],
             ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: SegmentedButton<SearchSource>(
-                showSelectedIcon: false,
-                segments: [
-                  ButtonSegment<SearchSource>(
-                      value: SearchSource.all,
-                      label: Text(context.l10n.searchSourceAll)),
-                  ButtonSegment<SearchSource>(
-                      value: SearchSource.local,
-                      label: Text(context.l10n.searchSourceLocal)),
-                  ButtonSegment<SearchSource>(
-                      value: SearchSource.relay,
-                      label: Text(context.l10n.searchSourceRelay)),
-                ],
-                selected: {_source},
-                onSelectionChanged: (next) {
-                  final selected = next.isEmpty ? SearchSource.all : next.first;
-                  if (selected == _source) return;
-                  setState(() => _source = selected);
-                  _runSearch();
-                },
-              ),
-            ),
-          ),
-          TabBar(
-            controller: _tabs,
-            tabs: [
-              Tab(text: context.l10n.searchTabPosts),
-              Tab(text: context.l10n.searchTabUsers),
-              Tab(text: context.l10n.searchTabHashtags),
-            ],
-          ),
-          Expanded(
-            child: _loading
-                ? const Center(child: CircularProgressIndicator())
-                : _error != null
-                    ? Padding(
-                        padding: const EdgeInsets.all(16),
-                        child: NetworkErrorCard(
-                          message: _error,
-                          onRetry: _runSearch,
+            Expanded(
+              child: _loading
+                  ? SingleChildScrollView(
+                      physics: const NeverScrollableScrollPhysics(),
+                      child: _activeTab == SearchTab.posts
+                          ? Skeleton.posts()
+                          : Skeleton.rows(avatar: 44),
+                    )
+                  : _error != null
+                      ? Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: NetworkErrorCard(
+                            message: _error,
+                            onRetry: _runSearch,
+                          ),
+                        )
+                      : TabBarView(
+                          controller: _tabs,
+                          children: [
+                            _buildNotes(context),
+                            _buildUsers(context),
+                            _buildHashtags(context),
+                          ],
                         ),
-                      )
-                    : TabBarView(
-                        controller: _tabs,
-                        children: [
-                          _buildNotes(context),
-                          _buildUsers(context),
-                          _buildHashtags(context),
-                        ],
-                      ),
-          ),
+            ),
+          ],
         ],
       ),
     );
   }
 
+  Widget _sourceButton(BuildContext context) {
+    final l10n = context.l10n;
+    return PopupMenuButton<SearchSource>(
+      tooltip: l10n.searchSourceTitle,
+      initialValue: _source,
+      icon: Icon(
+        Icons.tune_rounded,
+        color: _source == SearchSource.all
+            ? null
+            : Theme.of(context).colorScheme.primary,
+      ),
+      onSelected: (selected) {
+        if (selected == _source) return;
+        setState(() => _source = selected);
+        _runSearch();
+      },
+      itemBuilder: (context) => [
+        for (final (source, label) in [
+          (SearchSource.all, l10n.searchSourceAll),
+          (SearchSource.local, l10n.searchSourceLocal),
+          (SearchSource.relay, l10n.searchSourceRelay),
+        ])
+          CheckedPopupMenuItem(
+            value: source,
+            checked: source == _source,
+            child: Text(label),
+          ),
+      ],
+    );
+  }
+
+  /// Before anything is typed: what was searched, what people talk about and
+  /// who to follow.
+  Widget _discover(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    Widget header(String title, [Widget? action]) => Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 8, 4),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 40),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(title,
+                      style: const TextStyle(
+                          fontSize: 17, fontWeight: FontWeight.w700)),
+                ),
+                if (action != null) action,
+              ],
+            ),
+          ),
+        );
+    return ListView(
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+      padding: const EdgeInsets.only(bottom: 24),
+      children: [
+        if (_history.isNotEmpty) ...[
+          header(
+            context.l10n.searchRecent,
+            TextButton(
+              onPressed: () async {
+                await SearchHistoryStore.clear();
+                await _loadHistory();
+              },
+              child: Text(context.l10n.searchClearHistory),
+            ),
+          ),
+          for (final query in _history.take(6))
+            ListTile(
+              leading: const Icon(Icons.history_rounded),
+              title: Text(query, maxLines: 1, overflow: TextOverflow.ellipsis),
+              onTap: () {
+                _searchCtrl.text = query;
+                _query = query;
+                _runSearch();
+              },
+            ),
+        ],
+        if (_trending.isNotEmpty) ...[
+          header(context.l10n.trendingTitle),
+          for (final (index, tag) in _trending.take(10).indexed)
+            ListTile(
+              leading: SizedBox(
+                width: 24,
+                child: Text('${index + 1}',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                        color: scheme.onSurfaceVariant)),
+              ),
+              title: Text('#${tag.name.replaceFirst(RegExp(r'^#+'), '')}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontWeight: FontWeight.w600)),
+              subtitle: Text(context.l10n.searchTagCount(tag.count)),
+              onTap: () => _openHashtag(tag.name),
+            ),
+        ],
+        header(context.l10n.starterTitle),
+        ListTile(
+          leading: CircleAvatar(
+            backgroundColor: scheme.primary.withAlpha(36),
+            child: Icon(Icons.group_add_outlined, color: scheme.primary),
+          ),
+          title: Text(context.l10n.starterTileHint),
+          trailing: const Icon(Icons.chevron_right_rounded),
+          onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
+              builder: (_) => StarterPacksScreen(appState: widget.appState))),
+        ),
+      ],
+    );
+  }
+
   Widget _buildNotes(BuildContext context) {
-    if (_query.isEmpty) {
-      return EmptyState(
-        icon: Icons.search_rounded,
-        title: context.l10n.searchEmpty,
-      );
-    }
     if (_noteItems.isEmpty) {
       return EmptyState(
         icon: Icons.search_off_rounded,
         title: context.l10n.searchNoResults,
       );
     }
+    final edge = postsEdgeToEdge(context);
     return ListView.builder(
-      padding: const EdgeInsets.all(12),
+      padding: EdgeInsets.symmetric(horizontal: edge ? 0 : 12, vertical: 12),
       itemCount: _noteItems.length + (_notesNext != null ? 1 : 0) + 1,
       itemBuilder: (context, index) {
         if (index == 0) {
@@ -567,20 +680,20 @@ class _SearchScreenState extends State<SearchScreen>
         final item = _noteItems[adjusted];
         final source = item.raw['fedi3SearchSource'] as String?;
         return Padding(
-          padding: const EdgeInsets.only(bottom: 10),
-          child: Stack(
+          padding: EdgeInsets.only(bottom: edge ? 0 : 10),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              if (source != null)
+                Padding(
+                  padding: EdgeInsets.fromLTRB(edge ? 14 : 4, 8, 14, 2),
+                  child: _sourceBadge(context, source),
+                ),
               NoteCard(
                 appState: widget.appState,
                 item: item.item,
                 rawActivity: item.raw,
               ),
-              if (source != null)
-                Positioned(
-                  right: 8,
-                  top: 8,
-                  child: _sourceBadge(context, source),
-                ),
             ],
           ),
         );
@@ -589,12 +702,6 @@ class _SearchScreenState extends State<SearchScreen>
   }
 
   Widget _buildUsers(BuildContext context) {
-    if (_query.isEmpty) {
-      return EmptyState(
-        icon: Icons.search_rounded,
-        title: context.l10n.searchEmpty,
-      );
-    }
     if (_userItems.isEmpty) {
       return EmptyState(
         icon: Icons.search_off_rounded,

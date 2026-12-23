@@ -37,6 +37,7 @@ import 'screens/chat_screen.dart';
 import 'widgets/call/incoming_call_prompt.dart';
 import 'widgets/fedi3_ui.dart';
 import 'widgets/right_sidebar.dart';
+import 'utils/reselect.dart';
 import 'theme/ui_tokens.dart';
 
 class Shell extends StatefulWidget {
@@ -78,6 +79,9 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
     context: () => mounted ? context : null,
   );
   StreamSubscription<bool>? _activitySub;
+
+  /// One per page: the button of the open section was pressed again.
+  late final List<ReselectSignal> _reselect;
   late final AnimationController _sectionFade = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 220),
@@ -121,6 +125,7 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
     ];
     _reelsIndex = _pages.length;
     _pages.add(ReelsScreen(appState: widget.appState, active: false));
+    _reselect = [for (final _ in _pages) ReselectSignal()];
     _lastRunning = widget.appState.isRunning;
     _appStateListener = () {
       final running = widget.appState.isRunning;
@@ -263,6 +268,9 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
     _announcementsInitialCheck?.cancel();
     widget.appState.removeListener(_appStateListener);
     _sectionFade.dispose();
+    for (final signal in _reselect) {
+      signal.dispose();
+    }
     super.dispose();
   }
 
@@ -432,7 +440,10 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
       }
       return;
     }
-    if (_index == index) return;
+    if (_index == index) {
+      _reselect[index].emit();
+      return;
+    }
     // A pending "new message" banner must not linger over the chat list.
     ScaffoldMessenger.maybeOf(context)?.hideCurrentSnackBar();
     setState(() {
@@ -444,7 +455,7 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
     });
     if (index == 3) widget.appState.clearUnreadNotifications();
     if (!MediaQuery.of(context).disableAnimations) {
-      _sectionFade.forward(from: 0.35);
+      _sectionFade.forward(from: 0);
     }
   }
 
@@ -548,6 +559,13 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
     );
   }
 
+  /// The section that opens rises by a few pixels. Only its position changes: a
+  /// fade would draw the whole page into a separate layer at every frame.
+  Widget _enterSection(BuildContext context, Widget? child) {
+    final left = 1 - Curves.easeOutCubic.transform(_sectionFade.value);
+    return Transform.translate(offset: Offset(0, 14 * left), child: child);
+  }
+
   /// Every page stays mounted inside the IndexedStack, so their floating
   /// action buttons would otherwise expose duplicate default Hero tags to the
   /// navigator whenever a route is pushed (a debug assertion and a wrong hero
@@ -562,9 +580,12 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
             child: HeroMode(
               enabled: i == _index,
               child: PrimaryScrollController.none(
-                child: wide && i != 0 && i != 2 && i != _reelsIndex
-                    ? _CenteredSection(child: _pages[i])
-                    : _pages[i],
+                child: SectionReselect(
+                  signal: _reselect[i],
+                  child: wide && i != 0 && i != 2 && i != _reelsIndex
+                      ? _CenteredSection(child: _pages[i])
+                      : _pages[i],
+                ),
               ),
             ),
           ),
@@ -583,10 +604,7 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
         Scaffold(
           body: AnimatedBuilder(
             animation: _sectionFade,
-            builder: (context, child) => Opacity(
-              opacity: 0.55 + 0.45 * _sectionFade.value,
-              child: child,
-            ),
+            builder: _enterSection,
             child: IndexedStack(
               key: const ValueKey('shell-pages'),
               index: _index,
@@ -641,7 +659,7 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
                     Theme.of(context).navigationBarTheme.copyWith(
                           backgroundColor: Colors.black,
                           surfaceTintColor: Colors.transparent,
-                          indicatorColor: Colors.white24,
+                          indicatorColor: Colors.transparent,
                         ),
               ),
               child: bar,
@@ -680,10 +698,7 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
             Expanded(
               child: AnimatedBuilder(
                 animation: _sectionFade,
-                builder: (context, child) => Opacity(
-                  opacity: 0.55 + 0.45 * _sectionFade.value,
-                  child: child,
-                ),
+                builder: _enterSection,
                 child: IndexedStack(
                   key: const ValueKey('shell-pages'),
                   index: _index,

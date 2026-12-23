@@ -20,6 +20,10 @@ import '../../services/actor_repository.dart';
 import '../widgets/status_avatar.dart';
 import '../widgets/fedi3_ui.dart';
 import '../widgets/network_error_card.dart';
+import '../widgets/skeleton.dart';
+import '../utils/media_url.dart';
+import '../utils/reselect.dart';
+import '../utils/time_ago.dart';
 import '../theme/ui_tokens.dart';
 
 class NotificationsScreen extends StatefulWidget {
@@ -33,7 +37,16 @@ class NotificationsScreen extends StatefulWidget {
   State<NotificationsScreen> createState() => _NotificationsScreenState();
 }
 
-class _NotificationsScreenState extends State<NotificationsScreen> {
+class _NotificationsScreenState extends State<NotificationsScreen>
+    with ReselectAware {
+  final _scroll = ScrollController();
+
+  /// What came after this was not seen when the page was opened.
+  late int _newSince = widget.appState.prefs.lastNotificationsSeenMs;
+
+  @override
+  void onReselect() => scrollToStart(_scroll);
+
   bool _loading = false;
   bool _incrementalLoading = false;
   Timer? _poll;
@@ -96,6 +109,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   void didUpdateWidget(covariant NotificationsScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.active && !oldWidget.active) {
+      _newSince = widget.appState.prefs.lastNotificationsSeenMs;
       unawaited(_refreshIncremental());
       widget.appState.clearUnreadNotifications();
       unawaited(_markSeenNow());
@@ -110,6 +124,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     _streamRetry?.cancel();
     _loadRetry?.cancel();
     _streamSub?.cancel();
+    _scroll.dispose();
     widget.appState.removeListener(_appStateListener);
     super.dispose();
   }
@@ -335,6 +350,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
           key: ValueKey('notification:${_notificationKey(cluster.first)}'),
           appState: widget.appState,
           item: cluster.first,
+          fresh: _ts(cluster.first) > _newSince,
         ));
       } else {
         out.add(_NotificationCluster(
@@ -342,6 +358,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
               'notification-cluster:$clusterActor:$clusterType:${_notificationKey(cluster.first)}'),
           appState: widget.appState,
           items: List<Map<String, dynamic>>.of(cluster),
+          fresh: _ts(cluster.first) > _newSince,
         ));
       }
       cluster.clear();
@@ -350,21 +367,14 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     }
 
     for (final item in items) {
-      final ts = (item['ts'] is num)
-          ? (item['ts'] as num).toInt()
-          : int.tryParse(item['ts']?.toString() ?? '') ?? 0;
-      final bucket = _bucket(ts);
+      final bucket = _bucket(_ts(item));
       if (bucket != last) {
         flush();
         out.add(Padding(
-          padding: const EdgeInsets.fromLTRB(4, 14, 4, 6),
+          padding: const EdgeInsets.fromLTRB(16, 18, 16, 6),
           child: Text(
             bucket,
-            style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                  letterSpacing: 1.1,
-                  fontWeight: FontWeight.w800,
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                ),
+            style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
           ),
         ));
         last = bucket;
@@ -401,6 +411,9 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     if (day == today) return context.l10n.notificationsToday;
     if (day == today.subtract(const Duration(days: 1))) {
       return context.l10n.notificationsYesterday;
+    }
+    if (when.isAfter(today.subtract(const Duration(days: 6)))) {
+      return context.l10n.notificationsThisWeek;
     }
     return context.l10n.notificationsEarlier;
   }
@@ -482,23 +495,29 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                 onPressed: () async {
                   await _markSeenNow();
                   widget.appState.clearUnreadNotifications();
-                  if (mounted) setState(() {});
+                  if (mounted) {
+                    setState(() => _newSince =
+                        widget.appState.prefs.lastNotificationsSeenMs);
+                  }
                 },
-                icon: const Icon(Icons.mark_email_read_outlined),
+                icon: const Icon(Icons.done_all_rounded),
               ),
-              IconButton(
-                  onPressed: _loading ? null : _refresh,
-                  icon: const Icon(Icons.refresh)),
+              // A phone pulls the list down.
+              if (MediaQuery.sizeOf(context).width >=
+                  UiTokens.desktopBreakpoint)
+                IconButton(
+                    tooltip: context.l10n.chatRefresh,
+                    onPressed: _loading ? null : _refresh,
+                    icon: const Icon(Icons.refresh_rounded)),
             ],
           ),
-          body: RefreshIndicator(
-            onRefresh: _refresh,
-            child: ListView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.all(12),
-              children: [
-                SingleChildScrollView(
+          body: Column(
+            children: [
+              SizedBox(
+                width: double.infinity,
+                child: SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
                   child: Row(
                     children: [
                       for (final f in const [
@@ -512,6 +531,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                         Padding(
                           padding: const EdgeInsets.only(right: 8),
                           child: ChoiceChip(
+                            showCheckmark: false,
                             label: Text(_filterLabel(context, f.$2)),
                             selected: _filter == f.$1,
                             onSelected: (_) => setState(() => _filter = f.$1),
@@ -520,42 +540,262 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                     ],
                   ),
                 ),
-                const SizedBox(height: 8),
-                const SizedBox(height: 8),
-                if (_error != null)
-                  NetworkErrorCard(
-                    message: _error,
-                    onRetry: _refresh,
-                    compact: true,
-                  ),
-                if (filtered.isEmpty && !_loading && _error == null)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 20),
-                    child: EmptyState(
-                      icon: Icons.notifications_none_rounded,
-                      title: context.l10n.notificationsEmpty,
-                    ),
-                  ),
-                ..._groupedNotifications(context, filtered),
-                if (filtered.isNotEmpty || _loading || _cursor != null)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    child: Center(
-                      child: _loading
-                          ? const CircularProgressIndicator()
-                          : OutlinedButton(
-                              onPressed: canLoadMore ? _loadMore : null,
-                              child: Text(canLoadMore
-                                  ? context.l10n.listLoadMore
-                                  : context.l10n.listEnd),
+              ),
+              Expanded(
+                child: RefreshIndicator(
+                  onRefresh: _refresh,
+                  child: NotificationListener<ScrollUpdateNotification>(
+                    onNotification: (scroll) {
+                      // Older ones load before the end is reached.
+                      if (canLoadMore &&
+                          _error == null &&
+                          scroll.metrics.axis == Axis.vertical &&
+                          (scroll.scrollDelta ?? 0) > 0 &&
+                          scroll.metrics.extentAfter < 800) {
+                        unawaited(_loadMore());
+                      }
+                      return false;
+                    },
+                    child: ListView(
+                      controller: _scroll,
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      padding: const EdgeInsets.only(bottom: 24),
+                      children: [
+                        if (_error != null)
+                          Padding(
+                            padding: const EdgeInsets.all(12),
+                            child: NetworkErrorCard(
+                              message: _error,
+                              onRetry: _refresh,
+                              compact: true,
                             ),
+                          ),
+                        if (filtered.isEmpty && _loading) Skeleton.rows(),
+                        if (filtered.isEmpty && !_loading && _error == null)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 20),
+                            child: EmptyState(
+                              icon: Icons.notifications_none_rounded,
+                              title: context.l10n.notificationsEmpty,
+                            ),
+                          ),
+                        ..._groupedNotifications(context, filtered),
+                        if (_cursor != null ||
+                            (_loading && filtered.isNotEmpty))
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            child: Center(
+                              child: _loading
+                                  ? const SizedBox.square(
+                                      dimension: 24,
+                                      child: CircularProgressIndicator(
+                                          strokeWidth: 2.5),
+                                    )
+                                  : OutlinedButton(
+                                      onPressed: canLoadMore ? _loadMore : null,
+                                      child: Text(context.l10n.listLoadMore),
+                                    ),
+                            ),
+                          ),
+                      ],
                     ),
                   ),
-              ],
-            ),
+                ),
+              ),
+            ],
           ),
         );
       },
+    );
+  }
+}
+
+int _ts(Map<String, dynamic> item) => item['ts'] is num
+    ? (item['ts'] as num).toInt()
+    : int.tryParse(item['ts']?.toString() ?? '') ?? 0;
+
+/// What a notification does, on the corner of the picture of who did it.
+(IconData, Color) _typeLook(String type) => switch (type) {
+      'Follow' || 'Accept' => (
+          Icons.person_add_alt_1_rounded,
+          const Color(0xFF7C6CF6)
+        ),
+      'Reject' => (Icons.person_remove_rounded, const Color(0xFF8B93A5)),
+      'Like' => (Icons.favorite_rounded, const Color(0xFFF43F5E)),
+      'EmojiReact' => (Icons.emoji_emotions_rounded, const Color(0xFFF59E0B)),
+      'Announce' => (Icons.repeat_rounded, const Color(0xFF10B981)),
+      'Create' => (Icons.alternate_email_rounded, const Color(0xFF3B82F6)),
+      _ => (Icons.notifications_rounded, const Color(0xFF8B93A5)),
+    };
+
+/// One line of the list, from edge to edge.
+class _NotificationRow extends StatelessWidget {
+  const _NotificationRow({
+    required this.fresh,
+    required this.type,
+    required this.imageUrl,
+    required this.actorUrl,
+    required this.onTap,
+    required this.children,
+    this.onAvatarTap,
+    this.trailing,
+  });
+
+  final bool fresh;
+  final String type;
+  final String imageUrl;
+  final String actorUrl;
+  final VoidCallback onTap;
+  final VoidCallback? onAvatarTap;
+  final List<Widget> children;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final (icon, color) = _typeLook(type);
+    return Card(
+      margin: EdgeInsets.zero,
+      elevation: 0,
+      shape: const RoundedRectangleBorder(),
+      color: fresh ? scheme.primary.withAlpha(20) : Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              GestureDetector(
+                onTap: onAvatarTap,
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    StatusAvatar(
+                        imageUrl: imageUrl, size: 46, statusKey: actorUrl),
+                    Positioned(
+                      right: -4,
+                      bottom: -4,
+                      child: Container(
+                        width: 22,
+                        height: 22,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: color,
+                          border: Border.all(
+                              color: Theme.of(context).scaffoldBackgroundColor,
+                              width: 2),
+                        ),
+                        child: Icon(icon, size: 12, color: Colors.white),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: children,
+                ),
+              ),
+              if (trailing != null) ...[const SizedBox(width: 10), trailing!],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Name, then how long ago.
+class _NotificationTitle extends StatelessWidget {
+  const _NotificationTitle({required this.name, required this.ts, this.count});
+
+  final String name;
+  final int ts;
+
+  /// Notifications in this one.
+  final int? count;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Row(
+      children: [
+        Flexible(
+          child: Text(
+            name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
+          ),
+        ),
+        if (count != null) ...[
+          const SizedBox(width: 6),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+            decoration: BoxDecoration(
+              color: scheme.primary.withAlpha(30),
+              borderRadius: BorderRadius.circular(9),
+            ),
+            child: Text(
+              '×$count',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: scheme.primary,
+              ),
+            ),
+          ),
+        ],
+        if (ts > 0) ...[
+          const SizedBox(width: 8),
+          Text(
+            formatTimeShort(context, DateTime.fromMillisecondsSinceEpoch(ts)),
+            style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// The first photo of the post, unless it is behind a warning.
+class _PostThumb extends StatelessWidget {
+  const _PostThumb({required this.appState, required this.post});
+
+  final AppState appState;
+  final Map<String, dynamic>? post;
+
+  static String? urlOf(Map<String, dynamic>? post) {
+    if (post == null || post['sensitive'] == true) return null;
+    final raw = post['attachment'];
+    for (final item in raw is List ? raw : [raw]) {
+      if (item is! Map) continue;
+      final media = item['mediaType']?.toString() ?? '';
+      final url = item['url'];
+      if (url is! String || url.isEmpty) continue;
+      if (media.startsWith('image/') || item['type'] == 'Image') return url;
+    }
+    return null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final url = urlOf(post);
+    if (url == null) return const SizedBox.shrink();
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(8),
+      child: Image.network(
+        resolveLocalMediaUrl(appState.config, url),
+        width: 48,
+        height: 48,
+        fit: BoxFit.cover,
+        cacheWidth: (48 * MediaQuery.devicePixelRatioOf(context)).round(),
+        excludeFromSemantics: true,
+        errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+      ),
     );
   }
 }
@@ -653,10 +893,16 @@ String _plainText(Object? content) {
 
 class _NotificationItem extends StatefulWidget {
   const _NotificationItem(
-      {super.key, required this.appState, required this.item});
+      {super.key,
+      required this.appState,
+      required this.item,
+      required this.fresh});
 
   final AppState appState;
   final Map<String, dynamic> item;
+
+  /// Not seen before.
+  final bool fresh;
 
   @override
   State<_NotificationItem> createState() => _NotificationItemState();
@@ -725,14 +971,9 @@ class _NotificationItemState extends State<_NotificationItem> {
 
   @override
   Widget build(BuildContext context) {
-    final ts = (widget.item['ts'] is num)
-        ? (widget.item['ts'] as num).toInt()
-        : int.tryParse(widget.item['ts']?.toString() ?? '') ?? 0;
     final activity = _activity;
     final type = _normalizeNotificationType(activity);
     final label = _labelFor(context, type);
-    final when =
-        ts > 0 ? DateTime.fromMillisecondsSinceEpoch(ts).toLocal() : null;
     final profile = _actorProfile;
     final username = profile?.preferredUsername.isNotEmpty == true
         ? profile!.preferredUsername
@@ -744,150 +985,101 @@ class _NotificationItemState extends State<_NotificationItem> {
         ? _handle(username)
         : _notificationExcerpt(context, activity);
 
-    return Card(
-      child: InkWell(
-        borderRadius: BorderRadius.circular(UiTokens.radiusCard),
-        onTap: () {
-          if (type == 'Create') {
-            Navigator.of(context).push(
-              MaterialPageRoute(
-                builder: (_) => NoteDetailScreen(
-                    appState: widget.appState, activity: activity),
-              ),
-            );
-          } else if (_isPostInteraction(type)) {
-            _openInteractionPost(context, widget.appState, activity);
-          } else {
-            _openProfile();
-          }
-        },
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              GestureDetector(
-                onTap: _openProfile,
-                child: StatusAvatar(
-                  imageUrl: profile?.iconUrl ?? '',
-                  size: 40,
-                  showStatus: true,
-                  statusKey: _actorUrl,
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            _actorName(),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                                fontWeight: FontWeight.w800, fontSize: 13.5),
-                          ),
-                        ),
-                        if (when != null)
-                          Text(
-                            '${when.hour.toString().padLeft(2, '0')}:${when.minute.toString().padLeft(2, '0')}',
-                            style: TextStyle(
-                                color: Theme.of(context)
-                                    .colorScheme
-                                    .onSurfaceVariant,
-                                fontSize: 11),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 3),
-                    Row(
-                      children: [
-                        _leadingFor(type, activity),
-                        const SizedBox(width: 5),
-                        Expanded(
-                          child: Text(
-                            label,
-                            style: TextStyle(
-                                color: Theme.of(context)
-                                    .colorScheme
-                                    .onSurfaceVariant,
-                                fontSize: 12),
-                          ),
-                        ),
-                      ],
-                    ),
-                    if (excerpt.isNotEmpty) ...[
-                      const SizedBox(height: 6),
-                      Text(
-                        excerpt,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 12.5, height: 1.35),
-                      ),
-                    ],
-                    if (type == 'Follow' || type == 'Create') ...[
-                      const SizedBox(height: 6),
-                      Row(
-                        children: [
-                          if (type == 'Follow' && _actorUrl.isNotEmpty)
-                            TextButton(
-                              style: TextButton.styleFrom(
-                                visualDensity: VisualDensity.compact,
-                                padding:
-                                    const EdgeInsets.symmetric(horizontal: 8),
-                              ),
-                              onPressed: () async {
-                                final api =
-                                    CoreApi(config: widget.appState.config!);
-                                try {
-                                  await api.follow(_actorUrl);
-                                  if (!context.mounted) return;
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                      SnackBar(
-                                          content: Text(context.l10n
-                                              .notificationsFollowedBack)));
-                                } catch (e) {
-                                  if (!context.mounted) return;
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                      SnackBar(
-                                          content: Text(context.l10n
-                                              .notificationsFollowBackFailed(
-                                                  e.toString()))));
-                                }
-                              },
-                              child: Text(context.l10n.notificationsFollowBack),
-                            ),
-                          if (type == 'Create')
-                            TextButton(
-                              style: TextButton.styleFrom(
-                                visualDensity: VisualDensity.compact,
-                                padding:
-                                    const EdgeInsets.symmetric(horizontal: 8),
-                              ),
-                              onPressed: () {
-                                Navigator.of(context).push(
-                                  MaterialPageRoute(
-                                      builder: (_) => NoteDetailScreen(
-                                          appState: widget.appState,
-                                          activity: activity)),
-                                );
-                              },
-                              child: Text(context.l10n.notificationsReply),
-                            ),
-                        ],
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ],
+    final muted = Theme.of(context).colorScheme.onSurfaceVariant;
+    final emoji = _reactionEmoji(activity);
+    void open() {
+      if (type == 'Create') {
+        Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) =>
+                NoteDetailScreen(appState: widget.appState, activity: activity),
           ),
+        );
+      } else if (_isPostInteraction(type)) {
+        _openInteractionPost(context, widget.appState, activity);
+      } else {
+        _openProfile();
+      }
+    }
+
+    return _NotificationRow(
+      fresh: widget.fresh,
+      type: type,
+      imageUrl: profile?.iconUrl ?? '',
+      actorUrl: _actorUrl,
+      onTap: open,
+      onAvatarTap: _openProfile,
+      trailing: switch (type) {
+        'Follow' when _actorUrl.isNotEmpty => FilledButton.tonal(
+            style: FilledButton.styleFrom(
+              visualDensity: VisualDensity.compact,
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+            ),
+            onPressed: _followBack,
+            child: Text(context.l10n.notificationsFollowBack),
+          ),
+        'Create' => _thumb(
+            activity['object'] is Map ? activity['object'] as Map : const {}),
+        _ when _isPostInteraction(type) =>
+          _thumb(_notificationPost(activity) ?? const {}),
+        _ => null,
+      },
+      children: [
+        _NotificationTitle(name: _actorName(), ts: _ts(widget.item)),
+        const SizedBox(height: 2),
+        Row(
+          children: [
+            if (emoji.isNotEmpty) ...[
+              _ReactionEmoji(emoji: emoji, tags: activity['tag']),
+              const SizedBox(width: 5),
+            ],
+            Expanded(
+              child: Text(label, style: TextStyle(color: muted, fontSize: 14)),
+            ),
+          ],
         ),
-      ),
+        if (excerpt.isNotEmpty) ...[
+          const SizedBox(height: 4),
+          Text(
+            excerpt,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 14.5,
+              height: 1.35,
+              // The words of others stand out, one's own post is a reminder.
+              color: type == 'Create' ? null : muted,
+            ),
+          ),
+        ],
+        if (type == 'Create')
+          TextButton(
+            style: TextButton.styleFrom(
+              visualDensity: VisualDensity.compact,
+              padding: EdgeInsets.zero,
+              alignment: Alignment.centerLeft,
+            ),
+            onPressed: open,
+            child: Text(context.l10n.notificationsReply),
+          ),
+      ],
     );
+  }
+
+  Widget _thumb(Map post) =>
+      _PostThumb(appState: widget.appState, post: post.cast<String, dynamic>());
+
+  Future<void> _followBack() async {
+    final messenger = ScaffoldMessenger.of(context);
+    final l10n = context.l10n;
+    try {
+      await CoreApi(config: widget.appState.config!).follow(_actorUrl);
+      messenger.showSnackBar(
+          SnackBar(content: Text(l10n.notificationsFollowedBack)));
+    } catch (e) {
+      messenger.showSnackBar(
+          SnackBar(content: Text(l10n.notificationsFollowBackFailed('$e'))));
+    }
   }
 
   void _openProfile() {
@@ -898,26 +1090,6 @@ class _NotificationItemState extends State<_NotificationItem> {
             ProfileScreen(appState: widget.appState, actorUrl: _actorUrl),
       ),
     );
-  }
-
-  Widget _leadingFor(String type, Map<String, dynamic> activity) {
-    final emoji = _reactionEmoji(activity);
-    if (emoji.isEmpty) return _iconFor(type);
-    return _ReactionEmoji(emoji: emoji, tags: activity['tag']);
-  }
-
-  Widget _iconFor(String type) {
-    final icon = switch (type) {
-      'Follow' => Icons.person_add_alt,
-      'Accept' => Icons.person_add_alt_1,
-      'Reject' => Icons.person_remove,
-      'Like' => Icons.favorite,
-      'EmojiReact' => Icons.emoji_emotions,
-      'Announce' => Icons.repeat,
-      'Create' => Icons.alternate_email,
-      _ => Icons.notifications,
-    };
-    return Icon(icon, size: 15, color: Theme.of(context).colorScheme.primary);
   }
 
   String _labelFor(BuildContext context, String type) {
@@ -936,10 +1108,14 @@ class _NotificationItemState extends State<_NotificationItem> {
 
 class _NotificationCluster extends StatefulWidget {
   const _NotificationCluster(
-      {super.key, required this.appState, required this.items});
+      {super.key,
+      required this.appState,
+      required this.items,
+      required this.fresh});
 
   final AppState appState;
   final List<Map<String, dynamic>> items;
+  final bool fresh;
 
   @override
   State<_NotificationCluster> createState() => _NotificationClusterState();
@@ -1013,140 +1189,69 @@ class _NotificationClusterState extends State<_NotificationCluster> {
 
   @override
   Widget build(BuildContext context) {
-    final profile = _profile;
-    return Card(
-      child: InkWell(
-        borderRadius: BorderRadius.circular(UiTokens.radiusCard),
-        onTap: () => setState(() => _expanded = !_expanded),
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  StatusAvatar(
-                    imageUrl: profile?.iconUrl ?? '',
-                    size: 40,
-                    showStatus: true,
-                    statusKey: _actorUrl,
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                _name,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                    fontWeight: FontWeight.w800,
-                                    fontSize: 13.5),
-                              ),
-                            ),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 6, vertical: 2),
-                              decoration: BoxDecoration(
-                                color: Theme.of(context)
-                                    .colorScheme
-                                    .primary
-                                    .withAlpha(22),
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: Text(
-                                '×${widget.items.length}',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w700,
-                                  color: Theme.of(context).colorScheme.primary,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 3),
-                        Text(
-                          _label,
-                          style: TextStyle(
-                            color:
-                                Theme.of(context).colorScheme.onSurfaceVariant,
-                            fontSize: 12,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Icon(
-                    _expanded
-                        ? Icons.expand_less_rounded
-                        : Icons.expand_more_rounded,
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
-                ],
-              ),
-              if (_expanded) ...[
-                const SizedBox(height: 8),
-                for (final item in widget.items)
-                  Builder(builder: (context) {
-                    final activity = (item['activity'] is Map)
-                        ? (item['activity'] as Map).cast<String, dynamic>()
-                        : const <String, dynamic>{};
-                    final excerpt = _notificationExcerpt(context, activity);
-                    final ts = (item['ts'] is num)
-                        ? (item['ts'] as num).toInt()
-                        : int.tryParse(item['ts']?.toString() ?? '') ?? 0;
-                    final when = ts > 0
-                        ? DateTime.fromMillisecondsSinceEpoch(ts).toLocal()
-                        : null;
-                    return InkWell(
-                      onTap: () => _openInteractionPost(
-                          context, widget.appState, activity),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 5),
-                        child: Row(
-                          children: [
-                            if (_reactionEmoji(activity).isNotEmpty)
-                              _ReactionEmoji(
-                                  emoji: _reactionEmoji(activity),
-                                  tags: activity['tag'])
-                            else
-                              Icon(Icons.subdirectory_arrow_right_rounded,
-                                  size: 15,
-                                  color: Theme.of(context).colorScheme.primary),
-                            const SizedBox(width: 6),
-                            Expanded(
-                              child: Text(
-                                excerpt.isEmpty
-                                    ? context.l10n.notificationsGeneric
-                                    : excerpt,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(fontSize: 12),
-                              ),
-                            ),
-                            if (when != null)
-                              Text(
-                                '${when.hour.toString().padLeft(2, '0')}:${when.minute.toString().padLeft(2, '0')}',
-                                style: TextStyle(
-                                  fontSize: 10.5,
-                                  color: Theme.of(context)
-                                      .colorScheme
-                                      .onSurfaceVariant,
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                    );
-                  }),
-              ],
+    final muted = Theme.of(context).colorScheme.onSurfaceVariant;
+    final first = widget.items.first['activity'];
+    return _NotificationRow(
+      fresh: widget.fresh,
+      type: first is Map
+          ? _normalizeNotificationType(first.cast<String, dynamic>())
+          : '',
+      imageUrl: _profile?.iconUrl ?? '',
+      actorUrl: _actorUrl,
+      onTap: () => setState(() => _expanded = !_expanded),
+      trailing: Icon(
+          _expanded ? Icons.expand_less_rounded : Icons.expand_more_rounded,
+          color: muted),
+      children: [
+        _NotificationTitle(
+          name: _name,
+          ts: _ts(widget.items.first),
+          count: widget.items.length,
+        ),
+        const SizedBox(height: 2),
+        Text(_label, style: TextStyle(color: muted, fontSize: 14)),
+        if (_expanded) ...[
+          const SizedBox(height: 6),
+          for (final item in widget.items) _inside(context, item, muted),
+        ],
+      ],
+    );
+  }
+
+  Widget _inside(BuildContext context, Map<String, dynamic> item, Color muted) {
+    final activity = item['activity'] is Map
+        ? (item['activity'] as Map).cast<String, dynamic>()
+        : const <String, dynamic>{};
+    final excerpt = _notificationExcerpt(context, activity);
+    final emoji = _reactionEmoji(activity);
+    final ts = _ts(item);
+    return InkWell(
+      onTap: () => _openInteractionPost(context, widget.appState, activity),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 40),
+        child: Row(
+          children: [
+            if (emoji.isNotEmpty) ...[
+              _ReactionEmoji(emoji: emoji, tags: activity['tag']),
+              const SizedBox(width: 6),
             ],
-          ),
+            Expanded(
+              child: Text(
+                excerpt.isEmpty ? context.l10n.notificationsGeneric : excerpt,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 14),
+              ),
+            ),
+            if (ts > 0) ...[
+              const SizedBox(width: 8),
+              Text(
+                formatTimeShort(
+                    context, DateTime.fromMillisecondsSinceEpoch(ts)),
+                style: TextStyle(fontSize: 12, color: muted),
+              ),
+            ],
+          ],
         ),
       ),
     );

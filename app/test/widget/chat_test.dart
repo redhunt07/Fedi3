@@ -11,6 +11,7 @@ import 'package:fedi3/ui/screens/chat_screen.dart';
 import 'package:fedi3/ui/screens/chat_search_screen.dart';
 import 'package:fedi3/ui/screens/chat_thread_screen.dart';
 import 'package:fedi3/ui/screens/media_viewer_screen.dart';
+import 'package:fedi3/ui/widgets/chat/message_parts.dart';
 import 'package:fedi3/ui/widgets/inline_media_tile.dart';
 import 'package:fedi3/ui/screens/profile_screen.dart';
 import 'package:material_ui/material_ui.dart';
@@ -143,6 +144,119 @@ void main() {
     expect(find.textContaining('🦊'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
+
+  testWidgets('messages are grouped by day and author, a drag answers one',
+      (tester) async {
+    await setUpPumpEnv(tester);
+    final noon = DateTime(2024, 5, 4, 12).millisecondsSinceEpoch;
+    const minute = 60000;
+    final client = _attachmentClient(const {});
+    client.json('GET', '/_fedi3/chat/threads/t1', {
+      'items': [
+        _textMessage('m4', noon + 24 * 60 * minute, 'next day'),
+        _textMessage('m3', noon + 30 * minute, 'much later'),
+        _textMessage('m2', noon + minute, 'right after'),
+        _textMessage('m1', noon, 'first'),
+      ],
+      'next': null,
+    });
+    CoreHttp.useTestClient(client);
+    addTearDown(CoreHttp.reset);
+    final app = await _runningApp();
+    await pumpScreen(
+        tester, ChatThreadScreen(appState: app, threadId: 't1', title: 'Bob'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(DaySeparator), findsNWidgets(2));
+    expect(find.text('May 4, 2024'), findsOneWidget);
+    double top(String text) => tester.getTopLeft(find.text(text)).dy;
+    expect(top('right after') - top('first'),
+        lessThan(top('much later') - top('right after')));
+
+    // Half way nothing happens, further it answers.
+    await tester.drag(find.text('first'), const Offset(50, 0));
+    await tester.pumpAndSettle();
+    expect(find.byType(QuotedMessage), findsNothing);
+    await tester.drag(find.text('first'), const Offset(120, 0));
+    await tester.pumpAndSettle();
+    expect(tester.widget<QuotedMessage>(find.byType(QuotedMessage)).preview,
+        'first');
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a message that arrives while reading back is announced',
+      (tester) async {
+    await setUpPumpEnv(tester);
+    final client = _attachmentClient(const {});
+    final old = [
+      for (var i = 40; i > 0; i--) _textMessage('m$i', i * 1000, 'line $i'),
+    ];
+    client.json('GET', '/_fedi3/chat/threads/t1', {'items': old, 'next': null});
+    CoreHttp.useTestClient(client);
+    addTearDown(CoreHttp.reset);
+    final app = await _runningApp();
+    await pumpScreen(
+        tester, ChatThreadScreen(appState: app, threadId: 't1', title: 'Bob'));
+    await tester.pumpAndSettle();
+    await tester.drag(find.byType(ListView), const Offset(0, 700));
+    await tester.pumpAndSettle();
+    expect(find.text('line 40'), findsNothing);
+
+    client.json('GET', '/_fedi3/chat/threads/t1', {
+      'items': [_textMessage('m41', 41000, 'news'), ...old],
+      'next': null,
+    });
+    await tester.pump(const Duration(seconds: 15));
+    await tester.pumpAndSettle();
+    expect(find.text('news'), findsNothing);
+    expect(tester.widget<Badge>(find.byType(Badge)).isLabelVisible, isTrue);
+    await tester.tap(find.byTooltip('Go to the latest message'));
+    await tester.pumpAndSettle();
+    expect(find.text('news'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  for (final (role, group) in [
+    ('member', true),
+    ('admin', true),
+    ('owner', false),
+  ]) {
+    testWidgets(
+        'members of a ${group ? 'group' : 'direct chat'} seen by the $role',
+        (tester) async {
+      await setUpPumpEnv(tester);
+      final client = _attachmentClient(_textMessage('m1', 1000, 'hello'));
+      final self = buildTestConfig();
+      client.json('GET', '/_fedi3/chat/thread/members', {
+        'items': [
+          {
+            'actor_id': '${self.publicBaseUrl}/users/${self.username}',
+            'role': role
+          },
+          {'actor_id': 'https://fedi3.test/users/bob', 'role': 'member'},
+        ],
+      });
+      CoreHttp.useTestClient(client);
+      addTearDown(CoreHttp.reset);
+      final app = await _runningApp();
+      await pumpScreen(
+          tester,
+          ChatThreadScreen(
+              appState: app, threadId: 't1', title: 'Chat', isGroup: group));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Actions'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Members'));
+      await tester.pumpAndSettle();
+      final dialog = find.byType(AlertDialog);
+      // Everybody can add people to a group, only who runs it removes them.
+      expect(find.descendant(of: dialog, matching: find.byType(TextField)),
+          group ? findsOneWidget : findsNothing);
+      expect(find.byTooltip('Remove member'),
+          role == 'admin' ? findsOneWidget : findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
 
   testWidgets(
       'composer stays above Android navigation and recovers missed messages',

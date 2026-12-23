@@ -68,11 +68,12 @@
   "searchTabPosts": "Post",
   "searchTabUsers": "Utenti",
   "searchTabHashtags": "Hashtag",
-  "searchEmpty": "Scrivi per cercare",
   "searchRecent": "Ricerche recenti",
   "searchClearHistory": "Cancella cronologia",
   "searchNoResults": "Nessun risultato",
   "searchShowingFor": "Risultati per",
+  "searchSourceTitle": "Dove cercare",
+  "searchClear": "Cancella",
   "searchSourceAll": "Tutti",
   "searchSourceLocal": "Locale",
   "searchSourceRelay": "Relay",
@@ -242,6 +243,7 @@
   "chatDeleteGroupHint": "Il gruppo verrà eliminato per tutti i membri.",
   "chatLeaveGroup": "Esci dal gruppo",
   "chatLeaveGroupHint": "Il gruppo resterà disponibile per gli altri membri.",
+  "chatLatest": "Vai all’ultimo messaggio",
   "chatMoreActions": "Altre azioni",
   "chatPin": "Fissa chat",
   "chatUnpin": "Rimuovi fissata",
@@ -279,7 +281,7 @@
   "listNoItems": "Nessun elemento",
   "listEnd": "Fine",
   "listLoadMore": "Carica altro",
-  "timelineNewPosts": "{count} nuovi post",
+  "timelineNewPosts": "{count,plural,=1{1 nuovo post}other{{count} nuovi post}}",
   "@timelineNewPosts": {
     "placeholders": {
       "count": {
@@ -287,8 +289,6 @@
       }
     }
   },
-  "timelineShowNewPosts": "Mostra",
-  "timelineShowNewPostsHint": "Clicca per mostrare senza ricaricare",
   "timelineRefreshTitle": "Aggiorna",
   "timelineRefreshHint": "Recupera ciò che è stato pubblicato mentre eri offline",
   "activityBoost": "Boost",
@@ -373,6 +373,30 @@
   },
   "timeAgoYears": "{count,plural,=1{1 anno fa}other{{count} anni fa}}",
   "@timeAgoYears": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "timeShortMinutes": "{count} min",
+  "@timeShortMinutes": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "timeShortHours": "{count} h",
+  "@timeShortHours": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "timeShortDays": "{count} g",
+  "@timeShortDays": {
     "placeholders": {
       "count": {
         "type": "int"
@@ -659,6 +683,15 @@
       }
     }
   },
+  "settingsSearchHint": "Cerca nelle impostazioni",
+  "settingsNothingFound": "Nessuna impostazione trovata",
+  "settingsPrivacySection": "Privacy e sicurezza",
+  "settingsLookSection": "App",
+  "settingsAdvanced": "Avanzate",
+  "settingsAdvancedPageHint": "Server, relay, rete e diagnostica",
+  "settingsAccentName": "Colore",
+  "uiEmojiPickerHint": "Dimensione, colonne e stile",
+  "settingsSaved": "Impostazioni salvate",
   "settingsTitle": "Impostazioni",
   "settingsCore": "Core",
   "settingsCoreRunning": "In esecuzione (handle={handle})",
@@ -690,14 +723,31 @@
   "profileBio": "Bio",
   "profileFollowers": "Follower",
   "profileFollowing": "Seguiti",
+  "profileTabReplies": "Risposte",
+  "profileFollowed": "Segui già",
+  "profileRequested": "Richiesta inviata",
+  "profileMessage": "Messaggio",
+  "profileUnfollowTitle": "Smettere di seguire {name}?",
+  "@profileUnfollowTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "profileCopyHandle": "Copia indirizzo",
+  "profileHandleCopied": "Indirizzo copiato",
+  "profileDiscardTitle": "Scartare le modifiche?",
+  "profileDiscard": "Scarta",
+  "profileKeepEditing": "Continua a modificare",
+  "profileFieldRemove": "Rimuovi campo",
+  "profileChoosePhoto": "Scegli una foto",
   "profileAvatar": "Avatar",
   "profileBanner": "Banner",
-  "profilePickFile": "Scegli file",
   "profileFilePathHint": "Percorso file (desktop)",
   "profileUpload": "Carica",
-  "profileUploadOk": "OK: caricato",
   "profileSave": "Salva",
-  "profileSavedOk": "OK: salvato (core riavviato)",
+  "profileSavedOk": "Profilo salvato",
   "profileErrSave": "Salvataggio fallito: {error}",
   "@profileErrSave": {
     "placeholders": {
@@ -981,6 +1031,7 @@
   "notificationsEmpty": "Nessuna notifica",
   "notificationsToday": "Oggi",
   "notificationsYesterday": "Ieri",
+  "notificationsThisWeek": "Questa settimana",
   "notificationsEarlier": "Precedenti",
   "notificationsCoreNotRunning": "Core non avviato.",
   "notificationsGeneric": "Notifica",
@@ -1163,6 +1214,8 @@
   "timelineFilterMention": "Menzioni",
   "mediaDownload": "Scarica",
   "mediaShare": "Condividi",
+  "uiAutoplayTitle": "Riproduci i video da soli",
+  "uiAutoplayHint": "Nel feed, senza audio e solo con il Wi-Fi",
   "mediaAutoplayOn": "Riproduzione automatica attiva",
   "mediaAutoplayOff": "Riproduzione automatica disattivata",
   "mediaMuted": "Muto",
@@ -1404,6 +1457,9 @@
   "reelsCreate": "Crea un reel",
   "reelsLike": "Mi piace",
   "reelsComments": "Commenti",
+  "commentsEmpty": "Ancora nessun commento",
+  "commentsHint": "Aggiungi un commento…",
+  "reelsPosition": "Posizione nel video",
   "reelsShare": "Condividi",
   "reelsMore": "Altro",
   "reelsMute": "Disattiva audio",

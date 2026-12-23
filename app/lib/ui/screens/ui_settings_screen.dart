@@ -3,12 +3,13 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import '../utils/app_sheet.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/l10n_ext.dart';
 import '../../model/ui_prefs.dart';
 import '../../state/app_state.dart';
+import '../widgets/feed_video.dart';
+import '../widgets/settings_group.dart';
 import 'emoji_palette_screen.dart';
 import 'gif_settings_screen.dart';
 
@@ -17,286 +18,144 @@ class UiSettingsScreen extends StatelessWidget {
 
   final AppState appState;
 
+  static const _accents = <int>[
+    0xFF4AA8FF,
+    0xFF7B61FF,
+    0xFF00C2A8,
+    0xFFFF5C5C,
+    0xFFFFC542,
+    0xFF00A2FF,
+  ];
+
+  void _push(BuildContext context, Widget page) =>
+      Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
+
   @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: appState,
+    return ListenableBuilder(
+      listenable: appState,
       builder: (context, _) {
+        final l10n = context.l10n;
         final prefs = appState.prefs;
         return Scaffold(
-          appBar: AppBar(title: Text(context.l10n.uiSettingsTitle)),
-          body: ListView(
-            padding: const EdgeInsets.all(16),
+          appBar: AppBar(title: Text(l10n.uiSettingsTitle)),
+          body: SettingsPage(
             children: [
-              Card(
-                child: ListTile(
-                  title: Text(context.l10n.uiLanguage),
-                  subtitle: Text(_localeLabel(context, prefs.localeTag)),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => _pickLocale(context, prefs),
-                ),
-              ),
-              const SizedBox(height: 10),
-              Card(
-                child: ListTile(
-                  title: Text(context.l10n.gifSettingsTitle),
-                  subtitle: Text(context.l10n.gifSettingsHint),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute(
-                          builder: (_) =>
-                              GifSettingsScreen(appState: appState)),
-                    );
-                  },
-                ),
-              ),
-              const SizedBox(height: 10),
-              Card(
-                child: ListTile(
-                  title: Text(context.l10n.mediaQualityTitle),
-                  subtitle:
-                      Text(_mediaQualityLabel(context, prefs.mediaQuality)),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => _pickMediaQuality(context),
-                ),
-              ),
-              const SizedBox(height: 10),
-              Card(
-                child: ListTile(
-                  title: Text(context.l10n.uiTheme),
-                  subtitle: Text(_themeLabel(context, prefs.themeMode)),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => _pickTheme(context, prefs),
-                ),
-              ),
-              const SizedBox(height: 10),
-              Card(
-                child: ListTile(
-                  title: Text(context.l10n.uiDensity),
-                  subtitle: Text(_densityLabel(context, prefs.density)),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => _pickDensity(context, prefs),
-                ),
-              ),
-              const SizedBox(height: 10),
-              Card(
-                child: ListTile(
-                  title: Text(context.l10n.uiAccent),
-                  subtitle: Text(_accentLabel(prefs.accent)),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => _pickAccent(context, prefs),
-                ),
-              ),
-              const SizedBox(height: 10),
-              Card(
-                child: ListTile(
-                  title: Text(context.l10n.uiEmojiPaletteTitle),
-                  subtitle: Text(context.l10n.uiEmojiPaletteHint),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute(
-                          builder: (_) => const EmojiPaletteScreen()),
-                    );
-                  },
-                ),
-              ),
-              const SizedBox(height: 10),
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(context.l10n.uiEmojiPickerTitle,
-                          style: const TextStyle(fontWeight: FontWeight.w800)),
-                      const SizedBox(height: 10),
-                      Text(context.l10n.uiEmojiPickerSizeLabel,
-                          style: TextStyle(
-                              color: Theme.of(context)
-                                  .colorScheme
-                                  .onSurface
-                                  .withAlpha(179),
-                              fontSize: 12)),
-                      Slider(
-                        value: prefs.emojiPickerScale.clamp(0.7, 1.6),
-                        min: 0.7,
-                        max: 1.6,
-                        divisions: 9,
-                        label: prefs.emojiPickerScale.toStringAsFixed(2),
-                        onChanged: (v) => appState.updatePrefs(
-                            (current) => current.copyWith(emojiPickerScale: v)),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(context.l10n.uiEmojiPickerColumnsLabel,
-                          style: TextStyle(
-                              color: Theme.of(context)
-                                  .colorScheme
-                                  .onSurface
-                                  .withAlpha(179),
-                              fontSize: 12)),
-                      Slider(
-                        value: prefs.emojiPickerColumns.toDouble().clamp(5, 12),
-                        min: 5,
-                        max: 12,
-                        divisions: 7,
-                        label: prefs.emojiPickerColumns.toString(),
-                        onChanged: (v) => appState.updatePrefs((current) =>
-                            current.copyWith(emojiPickerColumns: v.round())),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(context.l10n.uiEmojiPickerStyleLabel,
-                          style: TextStyle(
-                              color: Theme.of(context)
-                                  .colorScheme
-                                  .onSurface
-                                  .withAlpha(179),
-                              fontSize: 12)),
-                      const SizedBox(height: 6),
-                      SegmentedButton<EmojiPickerStyle>(
-                        segments: [
-                          ButtonSegment(
-                              value: EmojiPickerStyle.image,
-                              label:
-                                  Text(context.l10n.uiEmojiPickerStyleImage)),
-                          ButtonSegment(
-                              value: EmojiPickerStyle.text,
-                              label: Text(context.l10n.uiEmojiPickerStyleText)),
-                        ],
-                        selected: {prefs.emojiPickerStyle},
-                        onSelectionChanged: (v) => appState.updatePrefs(
-                            (current) =>
-                                current.copyWith(emojiPickerStyle: v.first)),
-                      ),
-                      const SizedBox(height: 10),
-                      Text(context.l10n.uiEmojiPickerPresetLabel,
-                          style: TextStyle(
-                              color: Theme.of(context)
-                                  .colorScheme
-                                  .onSurface
-                                  .withAlpha(179),
-                              fontSize: 12)),
-                      const SizedBox(height: 6),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 6,
-                        children: [
-                          OutlinedButton(
-                            onPressed: () => appState.updatePrefs((current) =>
-                                current.copyWith(
-                                    emojiPickerScale: 0.85,
-                                    emojiPickerColumns: 10)),
-                            child:
-                                Text(context.l10n.uiEmojiPickerPresetCompact),
-                          ),
-                          OutlinedButton(
-                            onPressed: () => appState.updatePrefs((current) =>
-                                current.copyWith(
-                                    emojiPickerScale: 1.0,
-                                    emojiPickerColumns: 8)),
-                            child:
-                                Text(context.l10n.uiEmojiPickerPresetComfort),
-                          ),
-                          OutlinedButton(
-                            onPressed: () => appState.updatePrefs((current) =>
-                                current.copyWith(
-                                    emojiPickerScale: 1.3,
-                                    emojiPickerColumns: 6)),
-                            child: Text(context.l10n.uiEmojiPickerPresetLarge),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 10),
-                      Text(context.l10n.uiEmojiPickerPreviewLabel,
-                          style: TextStyle(
-                              color: Theme.of(context)
-                                  .colorScheme
-                                  .onSurface
-                                  .withAlpha(179),
-                              fontSize: 12)),
-                      const SizedBox(height: 6),
-                      LayoutBuilder(
-                        builder: (context, constraints) {
-                          const spacing = 8.0;
-                          final columns = prefs.emojiPickerColumns.clamp(4, 12);
-                          final size = ((constraints.maxWidth -
-                                      spacing * (columns - 1)) /
-                                  columns)
-                              .clamp(32.0, 64.0);
-                          final font =
-                              (20.0 * prefs.emojiPickerScale).clamp(16.0, 30.0);
-                          const samples = [
-                            '😀',
-                            '😄',
-                            '😍',
-                            '🥳',
-                            '✨',
-                            '🔥',
-                            '👍',
-                            '❤️',
-                            '🙏',
-                            '👀',
-                            '😂',
-                            '🤔'
-                          ];
-                          return Wrap(
-                            spacing: spacing,
-                            runSpacing: spacing,
-                            children: [
-                              for (final e in samples)
-                                Container(
-                                  width: size,
-                                  height: size,
-                                  alignment: Alignment.center,
-                                  decoration: BoxDecoration(
-                                    color: Theme.of(context)
-                                        .colorScheme
-                                        .surfaceContainerHighest,
-                                    borderRadius: BorderRadius.circular(12),
-                                  ),
-                                  child:
-                                      Text(e, style: TextStyle(fontSize: font)),
-                                ),
-                            ],
-                          );
-                        },
-                      ),
-                    ],
+              SettingsGroup(
+                hint: l10n.uiFontSizeHint,
+                children: [
+                  SettingsChoice<UiThemeMode>(
+                    icon: Icons.dark_mode_outlined,
+                    title: l10n.uiTheme,
+                    value: prefs.themeMode,
+                    options: {
+                      UiThemeMode.system: l10n.uiThemeSystem,
+                      UiThemeMode.light: l10n.uiThemeLight,
+                      UiThemeMode.dark: l10n.uiThemeDark,
+                    },
+                    onChanged: (value) => appState.updatePrefs(
+                        (current) => current.copyWith(themeMode: value)),
                   ),
-                ),
-              ),
-              const SizedBox(height: 10),
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(context.l10n.uiFontSize,
-                          style: const TextStyle(fontWeight: FontWeight.w800)),
-                      const SizedBox(height: 10),
-                      Slider(
-                        value: prefs.textScale.clamp(0.85, 1.25),
-                        min: 0.85,
-                        max: 1.25,
-                        divisions: 8,
-                        label: prefs.textScale.toStringAsFixed(2),
-                        onChanged: (v) => appState.updatePrefs(
-                            (current) => current.copyWith(textScale: v)),
-                      ),
-                      Text(
-                        context.l10n.uiFontSizeHint,
-                        style: TextStyle(
-                            color: Theme.of(context)
-                                .colorScheme
-                                .onSurface
-                                .withAlpha(179),
-                            fontSize: 12),
-                      ),
-                    ],
+                  SettingsBody(
+                    title: l10n.uiAccent,
+                    child: Wrap(
+                      spacing: 14,
+                      runSpacing: 10,
+                      children: [
+                        for (final (index, color) in _accents.indexed)
+                          _AccentDot(
+                            color: Color(color),
+                            label: '${l10n.settingsAccentName} ${index + 1}',
+                            selected: color == prefs.accent,
+                            onTap: () => appState.updatePrefs(
+                                (current) => current.copyWith(accent: color)),
+                          ),
+                      ],
+                    ),
                   ),
-                ),
+                  SettingsChoice<String>(
+                    icon: Icons.language_rounded,
+                    title: l10n.uiLanguage,
+                    value: prefs.localeTag.trim(),
+                    options: {
+                      '': l10n.uiLanguageSystem,
+                      'en': 'English',
+                      'it': 'Italiano',
+                    },
+                    onChanged: (value) => appState.updatePrefs(
+                        (current) => current.copyWith(localeTag: value)),
+                  ),
+                  SettingsChoice<UiDensity>(
+                    icon: Icons.density_medium_rounded,
+                    title: l10n.uiDensity,
+                    value: prefs.density,
+                    options: {
+                      UiDensity.normal: l10n.uiDensityNormal,
+                      UiDensity.compact: l10n.uiDensityCompact,
+                    },
+                    onChanged: (value) => appState.updatePrefs(
+                        (current) => current.copyWith(density: value)),
+                  ),
+                  SettingsSlider(
+                    title: l10n.uiFontSize,
+                    label: '${(prefs.textScale * 100).round()}%',
+                    value: prefs.textScale,
+                    min: 0.85,
+                    max: 1.25,
+                    divisions: 8,
+                    onChanged: (value) => appState.updatePrefs(
+                        (current) => current.copyWith(textScale: value)),
+                  ),
+                ],
+              ),
+              SettingsGroup(
+                children: [
+                  // Computers never play videos by themselves in the feed.
+                  if (FeedVideoStage.supported)
+                    SettingsSwitch(
+                      icon: Icons.play_circle_outline_rounded,
+                      title: l10n.uiAutoplayTitle,
+                      subtitle: l10n.uiAutoplayHint,
+                      value: prefs.mediaAutoplay,
+                      onChanged: (value) => appState.updatePrefs(
+                          (current) => current.copyWith(mediaAutoplay: value)),
+                    ),
+                  SettingsChoice<MediaQuality>(
+                    icon: Icons.high_quality_outlined,
+                    title: l10n.mediaQualityTitle,
+                    value: prefs.mediaQuality,
+                    options: {
+                      MediaQuality.standard: l10n.mediaQualityStandard,
+                      MediaQuality.high: l10n.mediaQualityHigh,
+                    },
+                    onChanged: (value) => appState.updatePrefs(
+                        (current) => current.copyWith(mediaQuality: value)),
+                  ),
+                  SettingsRow(
+                    icon: Icons.gif_box_outlined,
+                    title: l10n.gifSettingsTitle,
+                    subtitle: l10n.gifSettingsHint,
+                    onTap: () =>
+                        _push(context, GifSettingsScreen(appState: appState)),
+                  ),
+                ],
+              ),
+              SettingsGroup(
+                children: [
+                  SettingsRow(
+                    icon: Icons.emoji_emotions_outlined,
+                    title: l10n.uiEmojiPaletteTitle,
+                    subtitle: l10n.uiEmojiPaletteHint,
+                    onTap: () => _push(context, const EmojiPaletteScreen()),
+                  ),
+                  SettingsRow(
+                    icon: Icons.apps_rounded,
+                    title: l10n.uiEmojiPickerTitle,
+                    subtitle: l10n.uiEmojiPickerHint,
+                    onTap: () => _push(
+                        context, _EmojiPickerSettings(appState: appState)),
+                  ),
+                ],
               ),
             ],
           ),
@@ -304,174 +163,176 @@ class UiSettingsScreen extends StatelessWidget {
       },
     );
   }
+}
 
-  String _localeLabel(BuildContext context, String tag) {
-    final t = tag.trim();
-    if (t.isEmpty) return context.l10n.uiLanguageSystem;
-    if (t == 'it') return 'Italiano';
-    if (t == 'en') return 'English';
-    return t;
-  }
+class _AccentDot extends StatelessWidget {
+  const _AccentDot({
+    required this.color,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
 
-  String _themeLabel(BuildContext context, UiThemeMode mode) {
-    return switch (mode) {
-      UiThemeMode.system => context.l10n.uiThemeSystem,
-      UiThemeMode.light => context.l10n.uiThemeLight,
-      UiThemeMode.dark => context.l10n.uiThemeDark,
-    };
-  }
+  final Color color;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
 
-  String _densityLabel(BuildContext context, UiDensity density) {
-    return switch (density) {
-      UiDensity.normal => context.l10n.uiDensityNormal,
-      UiDensity.compact => context.l10n.uiDensityCompact,
-    };
-  }
-
-  String _accentLabel(int argb) =>
-      '0x${argb.toRadixString(16).padLeft(8, '0').toUpperCase()}';
-
-  Future<void> _pickLocale(BuildContext context, UiPrefs prefs) async {
-    final value = await showAppSheet<String>(
-      context: context,
-      builder: (context) => SafeArea(
-        child: ListView(
-          shrinkWrap: true,
-          children: [
-            ListTile(
-                title: Text(context.l10n.uiLanguageSystem),
-                onTap: () => Navigator.pop(context, '')),
-            const Divider(height: 1),
-            ListTile(
-                title: const Text('English'),
-                onTap: () => Navigator.pop(context, 'en')),
-            ListTile(
-                title: const Text('Italiano'),
-                onTap: () => Navigator.pop(context, 'it')),
-          ],
-        ),
-      ),
-    );
-    if (value == null) return;
-    await appState.updatePrefs((current) => current.copyWith(localeTag: value));
-  }
-
-  Future<void> _pickTheme(BuildContext context, UiPrefs prefs) async {
-    final value = await showAppSheet<UiThemeMode>(
-      context: context,
-      builder: (context) => SafeArea(
-        child: ListView(
-          shrinkWrap: true,
-          children: [
-            ListTile(
-                title: Text(context.l10n.uiThemeSystem),
-                onTap: () => Navigator.pop(context, UiThemeMode.system)),
-            ListTile(
-                title: Text(context.l10n.uiThemeLight),
-                onTap: () => Navigator.pop(context, UiThemeMode.light)),
-            ListTile(
-                title: Text(context.l10n.uiThemeDark),
-                onTap: () => Navigator.pop(context, UiThemeMode.dark)),
-          ],
-        ),
-      ),
-    );
-    if (value == null) return;
-    await appState.updatePrefs((current) => current.copyWith(themeMode: value));
-  }
-
-  String _mediaQualityLabel(BuildContext context, MediaQuality quality) =>
-      switch (quality) {
-        MediaQuality.standard => context.l10n.mediaQualityStandard,
-        MediaQuality.high => context.l10n.mediaQualityHigh,
-      };
-
-  Future<void> _pickMediaQuality(BuildContext context) async {
-    final value = await showAppSheet<MediaQuality>(
-      context: context,
-      builder: (context) => SafeArea(
-        child: ListView(
-          shrinkWrap: true,
-          children: [
-            for (final quality in MediaQuality.values)
-              ListTile(
-                title: Text(_mediaQualityLabel(context, quality)),
-                onTap: () => Navigator.pop(context, quality),
+  @override
+  Widget build(BuildContext context) => Semantics(
+        button: true,
+        selected: selected,
+        label: label,
+        child: InkResponse(
+          radius: 26,
+          onTap: onTap,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 160),
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: color,
+              border: Border.all(
+                color: selected
+                    ? Theme.of(context).colorScheme.onSurface
+                    : Colors.transparent,
+                width: 3,
               ),
-          ],
-        ),
-      ),
-    );
-    if (value == null) return;
-    await appState
-        .updatePrefs((current) => current.copyWith(mediaQuality: value));
-  }
-
-  Future<void> _pickDensity(BuildContext context, UiPrefs prefs) async {
-    final value = await showAppSheet<UiDensity>(
-      context: context,
-      builder: (context) => SafeArea(
-        child: ListView(
-          shrinkWrap: true,
-          children: [
-            ListTile(
-                title: Text(context.l10n.uiDensityNormal),
-                onTap: () => Navigator.pop(context, UiDensity.normal)),
-            ListTile(
-                title: Text(context.l10n.uiDensityCompact),
-                onTap: () => Navigator.pop(context, UiDensity.compact)),
-          ],
-        ),
-      ),
-    );
-    if (value == null) return;
-    await appState.updatePrefs((current) => current.copyWith(density: value));
-  }
-
-  Future<void> _pickAccent(BuildContext context, UiPrefs prefs) async {
-    const options = <int>[
-      0xFF4AA8FF,
-      0xFF7B61FF,
-      0xFF00C2A8,
-      0xFFFF5C5C,
-      0xFFFFC542,
-      0xFF00A2FF,
-    ];
-    final value = await showAppSheet<int>(
-      context: context,
-      builder: (context) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Wrap(
-            spacing: 12,
-            runSpacing: 12,
-            children: [
-              for (final c in options)
-                InkWell(
-                  onTap: () => Navigator.pop(context, c),
-                  borderRadius: BorderRadius.circular(12),
-                  child: Container(
-                    width: 48,
-                    height: 48,
-                    decoration: BoxDecoration(
-                      color: Color(c),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color: Theme.of(context)
-                            .colorScheme
-                            .onSurface
-                            .withAlpha(c == prefs.accent ? 200 : 80),
-                        width: c == prefs.accent ? 2 : 1,
-                      ),
-                    ),
-                  ),
-                ),
-            ],
+            ),
+            child: selected
+                ? const Icon(Icons.check_rounded, size: 20, color: Colors.white)
+                : null,
           ),
         ),
-      ),
-    );
-    if (value == null) return;
-    await appState.updatePrefs((current) => current.copyWith(accent: value));
-  }
+      );
+}
+
+class _EmojiPickerSettings extends StatelessWidget {
+  const _EmojiPickerSettings({required this.appState});
+
+  final AppState appState;
+
+  static const _samples = [
+    '😀',
+    '😄',
+    '😍',
+    '🥳',
+    '✨',
+    '🔥',
+    '👍',
+    '❤️',
+    '🙏',
+    '👀',
+    '😂',
+    '🤔'
+  ];
+
+  void _preset(double scale, int columns) => appState.updatePrefs((current) =>
+      current.copyWith(emojiPickerScale: scale, emojiPickerColumns: columns));
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: appState,
+        builder: (context, _) {
+          final l10n = context.l10n;
+          final prefs = appState.prefs;
+          return Scaffold(
+            appBar: AppBar(title: Text(l10n.uiEmojiPickerTitle)),
+            body: SettingsPage(
+              children: [
+                SettingsGroup(
+                  title: l10n.uiEmojiPickerPreviewLabel,
+                  children: [SettingsBody(child: _preview(context, prefs))],
+                ),
+                SettingsGroup(
+                  children: [
+                    SettingsBody(
+                      title: l10n.uiEmojiPickerPresetLabel,
+                      child: Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          OutlinedButton(
+                            onPressed: () => _preset(0.85, 10),
+                            child: Text(l10n.uiEmojiPickerPresetCompact),
+                          ),
+                          OutlinedButton(
+                            onPressed: () => _preset(1, 8),
+                            child: Text(l10n.uiEmojiPickerPresetComfort),
+                          ),
+                          OutlinedButton(
+                            onPressed: () => _preset(1.3, 6),
+                            child: Text(l10n.uiEmojiPickerPresetLarge),
+                          ),
+                        ],
+                      ),
+                    ),
+                    SettingsSlider(
+                      title: l10n.uiEmojiPickerSizeLabel,
+                      label: '${(prefs.emojiPickerScale * 100).round()}%',
+                      value: prefs.emojiPickerScale,
+                      min: 0.7,
+                      max: 1.6,
+                      divisions: 9,
+                      onChanged: (value) => appState.updatePrefs((current) =>
+                          current.copyWith(emojiPickerScale: value)),
+                    ),
+                    SettingsSlider(
+                      title: l10n.uiEmojiPickerColumnsLabel,
+                      label: '${prefs.emojiPickerColumns}',
+                      value: prefs.emojiPickerColumns.toDouble(),
+                      min: 5,
+                      max: 12,
+                      divisions: 7,
+                      onChanged: (value) => appState.updatePrefs((current) =>
+                          current.copyWith(emojiPickerColumns: value.round())),
+                    ),
+                    SettingsChoice<EmojiPickerStyle>(
+                      title: l10n.uiEmojiPickerStyleLabel,
+                      value: prefs.emojiPickerStyle,
+                      options: {
+                        EmojiPickerStyle.image: l10n.uiEmojiPickerStyleImage,
+                        EmojiPickerStyle.text: l10n.uiEmojiPickerStyleText,
+                      },
+                      onChanged: (value) => appState.updatePrefs((current) =>
+                          current.copyWith(emojiPickerStyle: value)),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          );
+        },
+      );
+
+  Widget _preview(BuildContext context, UiPrefs prefs) => LayoutBuilder(
+        builder: (context, box) {
+          const spacing = 8.0;
+          final columns = prefs.emojiPickerColumns.clamp(4, 12);
+          final size = ((box.maxWidth - spacing * (columns - 1)) / columns)
+              .clamp(24.0, 64.0);
+          return Wrap(
+            spacing: spacing,
+            runSpacing: spacing,
+            children: [
+              for (final emoji in _samples)
+                Container(
+                  width: size,
+                  height: size,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color:
+                        Theme.of(context).colorScheme.surfaceContainerHighest,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text(emoji,
+                      style: TextStyle(
+                          fontSize: (20.0 * prefs.emojiPickerScale)
+                              .clamp(16.0, 30.0))),
+                ),
+            ],
+          );
+        },
+      );
 }

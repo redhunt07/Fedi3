@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import '../../services/mobile_push_service.dart';
 import '../../l10n/l10n_ext.dart';
+import 'settings_group.dart';
 
 class MobilePushSettings extends StatefulWidget {
   const MobilePushSettings({super.key});
@@ -16,16 +17,22 @@ class _MobilePushSettingsState extends State<MobilePushSettings> {
     final service = MobilePushService.instance;
     final it = context.l10n.localeName == 'it';
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      SwitchListTile(
-          title: Text(it ? 'Notifiche push' : 'Push notifications'),
-          subtitle: Text(it
+      SettingsSwitch(
+          icon: Icons.notifications_none_rounded,
+          title: it ? 'Notifiche push' : 'Push notifications',
+          subtitle: it
               ? 'UnifiedPush su Android, APNs su iOS. Richiede un provider configurato sul relay.'
-              : 'UnifiedPush on Android, APNs on iOS. Requires a configured relay provider.'),
+              : 'UnifiedPush on Android, APNs on iOS. Requires a configured relay provider.',
           value: service.enabled,
           onChanged: busy ? null : (value) => _change(value)),
       ValueListenableBuilder(
           valueListenable: service.status,
-          builder: (context, value, _) => Text(_label(value, it))),
+          builder: (context, value, _) => _label(value, it).isEmpty
+              ? const SizedBox.shrink()
+              : Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                  child: Text(_label(value, it)),
+                )),
       if (error != null)
         Text(error!,
             style: TextStyle(color: Theme.of(context).colorScheme.error)),

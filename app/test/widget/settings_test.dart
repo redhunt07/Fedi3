@@ -7,8 +7,10 @@ import 'package:fedi3/core/core_http.dart';
 import 'package:fedi3/state/app_state.dart';
 import 'package:fedi3/state/config_store.dart';
 import 'package:fedi3/ui/screens/edit_config_screen.dart';
+import 'package:fedi3/ui/screens/networking_settings_screen.dart';
 import 'package:fedi3/ui/screens/privacy_settings_screen.dart';
 import 'package:fedi3/ui/screens/settings_screen.dart';
+import 'package:fedi3/ui/widgets/settings_group.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -85,6 +87,28 @@ void main() {
       expect(app.config!.toJson(), config.toJson());
       await tester.pumpWidget(const SizedBox());
     }
+  });
+
+  testWidgets('the search finds an option inside another page', (tester) async {
+    await setUpPumpEnv(tester);
+    CoreHttp.useTestClient(
+        FakeHttpClient(defaultResponse: FakeHttpResponse(body: '{}')));
+    addTearDown(CoreHttp.reset);
+    final app = buildTestAppState(config: buildTestConfig());
+    await pumpScreen(tester, SettingsScreen(appState: app));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'exchange signed');
+    await tester.pumpAndSettle();
+    final hit = find.byType(SettingsRow);
+    expect(hit, findsOneWidget);
+    await tester.tap(hit);
+    await tester.pumpAndSettle();
+    expect(find.byType(NetworkingSettingsScreen), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'zzzz');
+    await tester.pumpAndSettle();
+    expect(find.byType(SettingsRow), findsNothing);
   });
 
   testWidgets('removing the account asks first and offers the recovery key',

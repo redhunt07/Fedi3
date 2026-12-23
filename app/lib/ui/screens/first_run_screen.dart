@@ -325,120 +325,121 @@ class _FirstRunScreenState extends State<FirstRunScreen> {
   Widget _networkPreviewCard(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final muted = scheme.onSurface.withAlpha(160);
+    // Closed: whoever wants an account does not need to know what a relay is.
     return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                const Icon(Icons.public),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    context.l10n.firstRunRelayPreviewTitle,
-                    style: const TextStyle(fontWeight: FontWeight.w700),
-                  ),
-                ),
-                IconButton(
-                  tooltip: context.l10n.relayDirectoryRefresh,
-                  onPressed: _loadingPreview ? null : _loadPreview,
-                  icon: _loadingPreview
-                      ? const Icon(Icons.hourglass_top)
-                      : const Icon(Icons.refresh),
-                ),
-              ],
-            ),
-            const SizedBox(height: 2),
-            Text(
-              context.l10n.relayDirectoryHint,
-              style: TextStyle(color: muted, fontSize: 12),
-            ),
-            if (_loadingPreview && _relayLatencies.isEmpty)
-              Padding(
-                padding: const EdgeInsets.only(top: 10),
-                child: Row(
-                  children: [
-                    Icon(Icons.hourglass_top, size: 14, color: muted),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        context.l10n.relayDirectoryMeasuring,
-                        style: TextStyle(color: muted, fontSize: 12),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            if (_previewError != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: NetworkErrorCard(
-                  message:
-                      _previewError ?? context.l10n.firstRunRelayPreviewError,
-                  onRetry: _loadPreview,
-                  compact: true,
-                ),
-              ),
-            if (_previewError == null) ...[
-              const SizedBox(height: 8),
-              if (_relayLatencies.isEmpty)
-                Text(
-                  context.l10n.relayDirectoryEmpty,
-                  style: TextStyle(color: muted),
-                )
-              else
-                for (var i = 0; i < _relayLatencies.length; i++)
-                  _relayRow(context, i + 1, _relayLatencies[i]),
-              const SizedBox(height: 4),
-              // Let translated actions and large text wrap on narrow screens.
-              Wrap(
-                spacing: 8,
-                runSpacing: 4,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  if (_measuredAt != null)
-                    Text(
-                      context.l10n.relayLatencyMeasuredAt(
-                        _formatTime(_measuredAt!),
-                      ),
-                      style: TextStyle(color: muted, fontSize: 11),
-                    ),
-                  TextButton.icon(
-                    onPressed: () => launchUrl(
-                      Uri.parse(RelayDirectory.submitUrl),
-                      mode: LaunchMode.externalApplication,
-                    ),
-                    icon: const Icon(Icons.add, size: 16),
-                    label: Text(context.l10n.relayDirectoryAddYours),
-                  ),
-                ],
-              ),
-              const Divider(height: 20),
-              Text(
-                context.l10n.firstRunRelayPreviewPeers,
-                style: const TextStyle(fontWeight: FontWeight.w600),
-              ),
-              const SizedBox(height: 4),
-              if (_peerPreview.isEmpty)
-                Text(
-                  context.l10n.firstRunRelayPreviewEmpty,
-                  style: TextStyle(color: muted),
-                )
-              else
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children:
-                      _peerPreview.map((p) => Chip(label: Text(p))).toList(),
-                ),
-            ],
-          ],
+      clipBehavior: Clip.antiAlias,
+      child: ExpansionTile(
+        shape: const Border(),
+        leading: const Icon(Icons.public_rounded),
+        title: Text(
+          context.l10n.firstRunRelayPreviewTitle,
+          style: const TextStyle(fontWeight: FontWeight.w600),
         ),
+        childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+        children: [_networkPreview(context, muted)],
       ),
     );
   }
+
+  Widget _networkPreview(BuildContext context, Color muted) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Align(
+            alignment: Alignment.centerRight,
+            child: IconButton(
+              tooltip: context.l10n.relayDirectoryRefresh,
+              onPressed: _loadingPreview ? null : _loadPreview,
+              icon: _loadingPreview
+                  ? const Icon(Icons.hourglass_top)
+                  : const Icon(Icons.refresh),
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            context.l10n.relayDirectoryHint,
+            style: TextStyle(color: muted, fontSize: 12),
+          ),
+          if (_loadingPreview && _relayLatencies.isEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: Row(
+                children: [
+                  Icon(Icons.hourglass_top, size: 14, color: muted),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      context.l10n.relayDirectoryMeasuring,
+                      style: TextStyle(color: muted, fontSize: 12),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          if (_previewError != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: NetworkErrorCard(
+                message:
+                    _previewError ?? context.l10n.firstRunRelayPreviewError,
+                onRetry: _loadPreview,
+                compact: true,
+              ),
+            ),
+          if (_previewError == null) ...[
+            const SizedBox(height: 8),
+            if (_relayLatencies.isEmpty)
+              Text(
+                context.l10n.relayDirectoryEmpty,
+                style: TextStyle(color: muted),
+              )
+            else
+              for (var i = 0; i < _relayLatencies.length; i++)
+                _relayRow(context, i + 1, _relayLatencies[i]),
+            const SizedBox(height: 4),
+            // Let translated actions and large text wrap on narrow screens.
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                if (_measuredAt != null)
+                  Text(
+                    context.l10n.relayLatencyMeasuredAt(
+                      _formatTime(_measuredAt!),
+                    ),
+                    style: TextStyle(color: muted, fontSize: 11),
+                  ),
+                TextButton.icon(
+                  onPressed: () => launchUrl(
+                    Uri.parse(RelayDirectory.submitUrl),
+                    mode: LaunchMode.externalApplication,
+                  ),
+                  icon: const Icon(Icons.add, size: 16),
+                  label: Text(context.l10n.relayDirectoryAddYours),
+                ),
+              ],
+            ),
+            const Divider(height: 20),
+            Text(
+              context.l10n.firstRunRelayPreviewPeers,
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 4),
+            if (_peerPreview.isEmpty)
+              Text(
+                context.l10n.firstRunRelayPreviewEmpty,
+                style: TextStyle(color: muted),
+              )
+            else
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children:
+                    _peerPreview.map((p) => Chip(label: Text(p))).toList(),
+              ),
+          ],
+        ],
+      );
 
   Widget _relayRow(BuildContext context, int rank, RelayLatency latency) {
     final scheme = Theme.of(context).colorScheme;

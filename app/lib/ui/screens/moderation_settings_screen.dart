@@ -10,9 +10,9 @@ import '../../l10n/l10n_ext.dart';
 import '../../services/actor_repository.dart';
 import '../../state/app_state.dart';
 import '../../state/moderation_store.dart';
-import '../theme/ui_tokens.dart';
 import '../widgets/fedi3_ui.dart';
 import '../widgets/network_error_card.dart';
+import '../widgets/settings_group.dart';
 import '../widgets/status_avatar.dart';
 import 'profile_screen.dart';
 
@@ -105,63 +105,42 @@ class _ModerationSettingsScreenState extends State<ModerationSettingsScreen> {
               listenable: _store,
               builder: (context, _) => RefreshIndicator(
                 onRefresh: _load,
-                child: Center(
-                  child: SizedBox(
-                    width: UiTokens.contentMaxWidth,
-                    child: ListView(
-                      padding: EdgeInsets.fromLTRB(20, 12, 20,
-                          24 + MediaQuery.paddingOf(context).bottom),
-                      children: [
-                        if (_loading) const LinearProgressIndicator(),
-                        if (_error != null)
-                          NetworkErrorCard(
-                              message: _error, onRetry: _load, compact: true),
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(4, 8, 4, 0),
-                          child: Text(l.moderationIntro,
-                              style: TextStyle(
-                                  color: Theme.of(context)
-                                      .colorScheme
-                                      .onSurfaceVariant)),
-                        ),
-                        _section(l.moderationBlockedAccounts),
-                        _accounts(
-                          _store.blocked,
-                          empty: l.moderationNoBlockedAccounts,
-                          action: l.accountUnblockAction,
-                          onRemove: (actor) =>
-                              _store.setBlocked(_api, actor, false),
-                        ),
-                        _section(l.moderationMutedAccounts),
-                        _accounts(
-                          _store.muted,
-                          empty: l.moderationNoMutedAccounts,
-                          action: l.accountUnmuteAction,
-                          onRemove: (actor) =>
-                              _store.setMuted(_api, actor, false),
-                        ),
-                        _section(l.moderationBlockedServers),
-                        _servers(),
-                      ],
+                child: SettingsPage(
+                  children: [
+                    if (_loading) const LinearProgressIndicator(),
+                    if (_error != null)
+                      NetworkErrorCard(
+                          message: _error, onRetry: _load, compact: true),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+                      child: Text(l.moderationIntro,
+                          style: TextStyle(
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .onSurfaceVariant)),
                     ),
-                  ),
+                    _accounts(
+                      _store.blocked,
+                      title: l.moderationBlockedAccounts,
+                      empty: l.moderationNoBlockedAccounts,
+                      action: l.accountUnblockAction,
+                      onRemove: (actor) =>
+                          _store.setBlocked(_api, actor, false),
+                    ),
+                    _accounts(
+                      _store.muted,
+                      title: l.moderationMutedAccounts,
+                      empty: l.moderationNoMutedAccounts,
+                      action: l.accountUnmuteAction,
+                      onRemove: (actor) => _store.setMuted(_api, actor, false),
+                    ),
+                    _servers(),
+                  ],
                 ),
               ),
             ),
     );
   }
-
-  Widget _section(String title) => Padding(
-        padding: const EdgeInsets.fromLTRB(4, 22, 4, 8),
-        child: Text(
-          title.toUpperCase(),
-          style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                letterSpacing: 1.1,
-                fontWeight: FontWeight.w800,
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-              ),
-        ),
-      );
 
   Widget _empty(String text) => Padding(
         padding: const EdgeInsets.all(16),
@@ -172,57 +151,50 @@ class _ModerationSettingsScreenState extends State<ModerationSettingsScreen> {
 
   Widget _accounts(
     List<String> actors, {
+    required String title,
     required String empty,
     required String action,
     required Future<void> Function(String actor) onRemove,
   }) =>
-      GlassPanel(
-        padding: EdgeInsets.zero,
-        child: actors.isEmpty
-            ? _empty(empty)
-            : Column(
-                children: [
-                  for (final actor in actors)
-                    _AccountRow(
-                      key: ValueKey(actor),
-                      actor: actor,
-                      action: action,
-                      onAction: () => _run(() => onRemove(actor)),
-                      onOpen: () =>
-                          Navigator.of(context).push(MaterialPageRoute<void>(
-                        builder: (_) => ProfileScreen(
-                            appState: widget.appState, actorUrl: actor),
-                      )),
-                    ),
-                ],
-              ),
+      SettingsGroup(
+        title: title,
+        children: [
+          if (actors.isEmpty) _empty(empty),
+          for (final actor in actors)
+            _AccountRow(
+              key: ValueKey(actor),
+              actor: actor,
+              action: action,
+              onAction: () => _run(() => onRemove(actor)),
+              onOpen: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                builder: (_) =>
+                    ProfileScreen(appState: widget.appState, actorUrl: actor),
+              )),
+            ),
+        ],
       );
 
-  Widget _servers() => GlassPanel(
-        padding: EdgeInsets.zero,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (_store.domains.isEmpty)
-              _empty(context.l10n.moderationNoBlockedServers),
-            for (final domain in _store.domains)
-              ListTile(
-                leading: const Icon(Icons.dns_outlined),
-                title: Text(domain),
-                trailing: OutlinedButton(
-                  onPressed: () =>
-                      _run(() => _store.setDomainBlocked(_api, domain, false)),
-                  child: Text(context.l10n.accountUnblockAction),
-                ),
-              ),
-            const Divider(height: 1),
+  Widget _servers() => SettingsGroup(
+        title: context.l10n.moderationBlockedServers,
+        children: [
+          if (_store.domains.isEmpty)
+            _empty(context.l10n.moderationNoBlockedServers),
+          for (final domain in _store.domains)
             ListTile(
-              leading: const Icon(Icons.add_rounded),
-              title: Text(context.l10n.moderationAddServer),
-              onTap: _addServer,
+              leading: const Icon(Icons.dns_outlined),
+              title: Text(domain),
+              trailing: OutlinedButton(
+                onPressed: () =>
+                    _run(() => _store.setDomainBlocked(_api, domain, false)),
+                child: Text(context.l10n.accountUnblockAction),
+              ),
             ),
-          ],
-        ),
+          SettingsRow(
+            icon: Icons.add_rounded,
+            title: context.l10n.moderationAddServer,
+            onTap: _addServer,
+          ),
+        ],
       );
 }
 

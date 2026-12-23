@@ -286,21 +286,6 @@ class GlassPanel extends StatelessWidget {
         border: Border.all(
           color: highlight ? scheme.primary.withAlpha(90) : border,
         ),
-        boxShadow: isDark
-            ? [
-                BoxShadow(
-                  color: Colors.black.withAlpha(90),
-                  blurRadius: 26,
-                  offset: const Offset(0, 12),
-                ),
-              ]
-            : [
-                BoxShadow(
-                  color: scheme.shadow.withAlpha(10),
-                  blurRadius: 20,
-                  offset: const Offset(0, 8),
-                ),
-              ],
       ),
       // List tiles and buttons inside draw their ripples on this surface.
       child: Material(type: MaterialType.transparency, child: child),

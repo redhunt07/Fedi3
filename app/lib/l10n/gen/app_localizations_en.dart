@@ -203,9 +203,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get searchTabHashtags => 'Hashtags';
 
   @override
-  String get searchEmpty => 'Type to search';
-
-  @override
   String get searchRecent => 'Recent searches';
 
   @override
@@ -216,6 +213,12 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get searchShowingFor => 'Showing results for';
+
+  @override
+  String get searchSourceTitle => 'Where to search';
+
+  @override
+  String get searchClear => 'Clear';
 
   @override
   String get searchSourceAll => 'All';
@@ -659,6 +662,9 @@ class AppLocalizationsEn extends AppLocalizations {
       'The group will remain available to the other members.';
 
   @override
+  String get chatLatest => 'Go to the latest message';
+
+  @override
   String get chatMoreActions => 'More actions';
 
   @override
@@ -734,14 +740,14 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String timelineNewPosts(int count) {
-    return '$count new posts';
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count new posts',
+      one: '1 new post',
+    );
+    return '$_temp0';
   }
-
-  @override
-  String get timelineShowNewPosts => 'Show';
-
-  @override
-  String get timelineShowNewPostsHint => 'Click to show without reloading';
 
   @override
   String get timelineRefreshTitle => 'Refresh';
@@ -928,6 +934,21 @@ class AppLocalizationsEn extends AppLocalizations {
       one: '1 year ago',
     );
     return '$_temp0';
+  }
+
+  @override
+  String timeShortMinutes(int count) {
+    return '$count min';
+  }
+
+  @override
+  String timeShortHours(int count) {
+    return '$count h';
+  }
+
+  @override
+  String timeShortDays(int count) {
+    return '$count d';
   }
 
   @override
@@ -1406,6 +1427,34 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get settingsSearchHint => 'Search settings';
+
+  @override
+  String get settingsNothingFound => 'No setting found';
+
+  @override
+  String get settingsPrivacySection => 'Privacy and security';
+
+  @override
+  String get settingsLookSection => 'App';
+
+  @override
+  String get settingsAdvanced => 'Advanced';
+
+  @override
+  String get settingsAdvancedPageHint =>
+      'Server, relays, network and diagnostics';
+
+  @override
+  String get settingsAccentName => 'Color';
+
+  @override
+  String get uiEmojiPickerHint => 'Size, columns and style';
+
+  @override
+  String get settingsSaved => 'Settings saved';
+
+  @override
   String get settingsTitle => 'Settings';
 
   @override
@@ -1480,13 +1529,48 @@ class AppLocalizationsEn extends AppLocalizations {
   String get profileFollowing => 'Following';
 
   @override
+  String get profileTabReplies => 'Replies';
+
+  @override
+  String get profileFollowed => 'Following';
+
+  @override
+  String get profileRequested => 'Requested';
+
+  @override
+  String get profileMessage => 'Message';
+
+  @override
+  String profileUnfollowTitle(String name) {
+    return 'Stop following $name?';
+  }
+
+  @override
+  String get profileCopyHandle => 'Copy address';
+
+  @override
+  String get profileHandleCopied => 'Address copied';
+
+  @override
+  String get profileDiscardTitle => 'Discard the changes?';
+
+  @override
+  String get profileDiscard => 'Discard';
+
+  @override
+  String get profileKeepEditing => 'Keep editing';
+
+  @override
+  String get profileFieldRemove => 'Remove field';
+
+  @override
+  String get profileChoosePhoto => 'Choose a photo';
+
+  @override
   String get profileAvatar => 'Avatar';
 
   @override
   String get profileBanner => 'Banner';
-
-  @override
-  String get profilePickFile => 'Choose file';
 
   @override
   String get profileFilePathHint => 'File path (desktop)';
@@ -1495,13 +1579,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get profileUpload => 'Upload';
 
   @override
-  String get profileUploadOk => 'OK: uploaded';
-
-  @override
   String get profileSave => 'Save';
 
   @override
-  String get profileSavedOk => 'OK: saved (core restarted)';
+  String get profileSavedOk => 'Profile saved';
 
   @override
   String profileErrSave(String error) {
@@ -2077,6 +2158,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get notificationsYesterday => 'Yesterday';
 
   @override
+  String get notificationsThisWeek => 'This week';
+
+  @override
   String get notificationsEarlier => 'Earlier';
 
   @override
@@ -2570,6 +2654,12 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get mediaShare => 'Share';
+
+  @override
+  String get uiAutoplayTitle => 'Play videos by themselves';
+
+  @override
+  String get uiAutoplayHint => 'In the feed, without sound and only on Wi-Fi';
 
   @override
   String get mediaAutoplayOn => 'Autoplay on';
@@ -3156,6 +3246,15 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get reelsComments => 'Comments';
+
+  @override
+  String get commentsEmpty => 'No comments yet';
+
+  @override
+  String get commentsHint => 'Add a comment…';
+
+  @override
+  String get reelsPosition => 'Position in the video';
 
   @override
   String get reelsShare => 'Share';

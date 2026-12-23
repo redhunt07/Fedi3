@@ -11,6 +11,7 @@ import '../utils/media_url.dart';
 import '../utils/open_url.dart';
 import '../utils/blurhash_color.dart';
 import 'fedi_media_player.dart';
+import 'feed_video.dart';
 import 'network_preview.dart';
 
 class InlineMediaTile extends StatefulWidget {
@@ -29,7 +30,11 @@ class InlineMediaTile extends StatefulWidget {
     this.blurhash,
     this.description,
     this.caption,
+    this.heroTag,
   });
+
+  /// Shared with the viewer, which then opens from this place.
+  final Object? heroTag;
 
   /// Sender-announced width / height. When set, the tile reserves its final
   /// size before the bytes arrive, so the feed does not jump while scrolling.
@@ -54,6 +59,8 @@ class InlineMediaTile extends StatefulWidget {
   final VoidCallback onOpen;
   final int cacheWidth;
   final double borderRadius;
+
+  /// The video plays by itself, muted, while it is in view (see [FeedVideo]).
   final bool autoplay;
   final bool muted;
 
@@ -190,6 +197,17 @@ class _InlineMediaTileState extends State<InlineMediaTile> {
     );
   }
 
+  Widget _poster(String url) {
+    final poster = videoPosterUrl(url);
+    if (poster == null) return _posterFallback();
+    return NetworkPreview(
+      url: poster,
+      cacheWidth: widget.cacheWidth,
+      waiting: (_, __) => _posterFallback(),
+      failed: (_) => _posterFallback(),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final tile = _buildTile(context);
@@ -232,19 +250,21 @@ class _InlineMediaTileState extends State<InlineMediaTile> {
 
     if (!_isVideoOrAudio) {
       final ratio = widget.aspectRatio;
+      final heroTag = widget.heroTag;
+      final preview = NetworkPreview(
+        url: thumbUrl(url),
+        // Not every media has a preview.
+        fallbackUrl: url,
+        semanticLabel: widget.description ?? context.l10n.semanticsMedia,
+        cacheWidth: widget.cacheWidth,
+        waiting: _waiting,
+        failed: _broken,
+      );
       final image = ClipRRect(
         borderRadius: BorderRadius.circular(widget.borderRadius),
         child: InkWell(
           onTap: widget.onOpen,
-          child: NetworkPreview(
-            url: thumbUrl(url),
-            // Not every media has a preview.
-            fallbackUrl: url,
-            semanticLabel: widget.description ?? context.l10n.semanticsMedia,
-            cacheWidth: widget.cacheWidth,
-            waiting: _waiting,
-            failed: _broken,
-          ),
+          child: heroTag == null ? preview : Hero(tag: heroTag, child: preview),
         ),
       );
       if (ratio == null) return image;
@@ -278,15 +298,10 @@ class _InlineMediaTileState extends State<InlineMediaTile> {
                 fit: StackFit.expand,
                 children: [
                   if (widget.poster && !isAudio)
-                    if (videoPosterUrl(url) case final poster?)
-                      NetworkPreview(
-                        url: poster,
-                        cacheWidth: widget.cacheWidth,
-                        waiting: (_, __) => _posterFallback(),
-                        failed: (_) => _posterFallback(),
-                      )
+                    if (widget.autoplay && FeedVideoStage.supported)
+                      FeedVideo(url: url, poster: _poster(url))
                     else
-                      _posterFallback(),
+                      _poster(url),
                   InkWell(
                     onTap: () => setState(() => _showPlayer = true),
                     child: Container(
