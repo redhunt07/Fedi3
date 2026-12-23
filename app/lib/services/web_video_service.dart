@@ -10,7 +10,7 @@ import 'package:http/http.dart' as http;
 import '../core/core_http.dart';
 import 'public_web_address.dart';
 
-enum WebVideoHost { youtube, vimeo, dailymotion, peertube }
+enum WebVideoHost { youtube, vimeo, peertube }
 
 /// A video on a site that shows it in a web player of its own.
 class WebVideo {
@@ -48,13 +48,6 @@ class WebVideo {
       final id = path.where(RegExp(r'^\d+$').hasMatch).lastOrNull;
       return video(WebVideoHost.vimeo, id, r'\d+');
     }
-    if (on('dai.ly')) {
-      return video(WebVideoHost.dailymotion, path.firstOrNull, r'[a-zA-Z0-9]+');
-    }
-    if (on('dailymotion.com')) {
-      return video(
-          WebVideoHost.dailymotion, after(const {'video'}), r'[a-zA-Z0-9]+');
-    }
     if (peertube) {
       final id = after(const {'w', 'watch', 'embed'});
       return video(WebVideoHost.peertube, id, r'[a-zA-Z0-9-]{8,}');
@@ -86,7 +79,6 @@ class WebVideoService {
       return switch (video.host) {
         WebVideoHost.youtube => await _youtube(video.id),
         WebVideoHost.vimeo => await _vimeo(video),
-        WebVideoHost.dailymotion => await _dailymotion(video.id),
         WebVideoHost.peertube => await _peertube(video),
       };
     } catch (_) {
@@ -154,13 +146,6 @@ class WebVideoService {
       _text(_at(hls, ['default_cdn']))
     ]);
     return _public(_at(cdn, ['avc_url']) ?? _at(cdn, ['url']));
-  }
-
-  Future<String?> _dailymotion(String id) async {
-    final answer = await _ask(
-        Uri.https('www.dailymotion.com', '/player/metadata/video/$id'));
-    return _public(
-        _maps(_at(answer, ['qualities', 'auto'])).firstOrNull?['url']);
   }
 
   Future<String?> _peertube(WebVideo video) async {

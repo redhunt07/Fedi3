@@ -38,8 +38,6 @@ void main() {
       ('https://m.youtube.com/shorts/$id', WebVideoHost.youtube, id),
       ('https://www.youtube.com/live/$id', WebVideoHost.youtube, id),
       ('https://vimeo.com/channels/x/123', WebVideoHost.vimeo, '123'),
-      ('https://www.dailymotion.com/video/x9', WebVideoHost.dailymotion, 'x9'),
-      ('https://dai.ly/x9', WebVideoHost.dailymotion, 'x9'),
     ]) {
       expect(video(url).host, host, reason: url);
       expect(video(url).id, expected, reason: url);
@@ -222,23 +220,6 @@ void main() {
     expect(await WebVideoService.instance.resolve(page),
         'https://media.example/a.m3u8');
     expect(asked.single.url.query, 'h=abc123');
-  });
-
-  test('Dailymotion gives its playlist', () async {
-    serve({
-      'qualities': {
-        'auto': [
-          {
-            'type': 'application/x-mpegURL',
-            'url': 'https://media.example/d.m3u8'
-          }
-        ]
-      }
-    });
-    expect(
-        await WebVideoService.instance
-            .resolve(video('https://www.dailymotion.com/video/x9')),
-        'https://media.example/d.m3u8');
   });
 
   test('a page that says it is PeerTube has a video to play', () async {

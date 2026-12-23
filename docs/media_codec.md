@@ -150,7 +150,6 @@ opening a browser or a third-party embed. The resolver reverse-scrapes:
 - PeerTube (pages with `og:platform`): the `/api/v1/videos/{id}` answer of the
   server. The best file with a picture, up to 1080p, is preferred to the HLS
   playlist, which is used for lives.
-- Dailymotion: the HLS playlist of the public player metadata.
 - Vimeo: the public `player.vimeo.com/video/{id}/config` answer, except for
   encrypted videos.
 - Other pages: `og:video`/`twitter:player:stream`, `<video>`/`<source>` tags and
@@ -161,6 +160,8 @@ opening a browser or a third-party embed. The resolver reverse-scrapes:
 Stream addresses expire, so they are looked for at every play. A video that is
 encrypted, or whose site asks for a sign-in or a check, is not worked around: the
 card says that it can only be watched on its site and offers to open it.
+Dailymotion refuses most requests for its playlists at random, so its links open in
+the browser.
 
 ### Player controls
 

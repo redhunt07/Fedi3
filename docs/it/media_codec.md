@@ -158,7 +158,6 @@ scraping di:
 - PeerTube (pagine con `og:platform`): la risposta `/api/v1/videos/{id}` del
   server. Il miglior file con immagini, fino a 1080p, è preferito alla playlist
   HLS, usata per le dirette.
-- Dailymotion: la playlist HLS dei metadati pubblici del player.
 - Vimeo: la risposta pubblica `player.vimeo.com/video/{id}/config`, tranne per i
   video cifrati.
 - Altre pagine: `og:video`/`twitter:player:stream`, tag `<video>`/`<source>` e
@@ -169,6 +168,8 @@ scraping di:
 Gli indirizzi degli stream scadono, quindi vengono cercati a ogni riproduzione.
 Un video cifrato, o il cui sito chiede un accesso o una verifica, non viene
 aggirato: la card dice che si può guardare solo sul suo sito e propone di aprirlo.
+Dailymotion rifiuta a caso gran parte delle richieste delle sue playlist, quindi i
+suoi link si aprono nel browser.
 
 ### Controlli del player
 

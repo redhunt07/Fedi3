@@ -13,7 +13,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - Link previews: an article is no longer shown as a video that never starts because of its subtitles, its web player or the logo of the site: a tap opens it in the browser.
 - Feed and profiles: videos of PeerTube, tracks of Funkwhale, threads of Lemmy, events of Mobilizon, articles and polls are shown, with their title and picture. Videos and tracks play in the app.
 - Videos: one that cannot be played says so and offers to try again or to open it in the browser, instead of staying on its picture.
-- Links to videos: PeerTube and Dailymotion videos play in the app with their sound, like the YouTube and Vimeo ones that allow it. The others say that they can only be watched on their site and offer to open it.
+- Links to videos: PeerTube videos play in the app, like the YouTube and Vimeo ones that allow it. The others say that they can only be watched on their site and offer to open it.
 - Profiles: posts no longer show through the name and the followers after you turn the phone.
 - Settings: the search ignores accents.
 - Profiles: a picture without a small preview is shown in the gallery instead of a gray square.
