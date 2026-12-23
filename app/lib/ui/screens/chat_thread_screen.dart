@@ -106,6 +106,9 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
   String? _sendFingerprint;
   bool _sending = false;
   int _sendingNotes = 0;
+
+  /// Voice and video messages that did not leave. They exist only here.
+  final List<_UnsentNote> _unsentNotes = [];
   Map<String, _StatusSummary> _statusMap = const {};
   bool _olderRequested = false;
   final Set<String> _seenMessageIds = <String>{};
@@ -1064,55 +1067,73 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
         ? VideoRecorder.show(
             context, CoreApi(config: cfg), widget.appState.prefs)
         : VoiceRecorder.show(context));
-    if (note != null && mounted) await _sendNote(note);
+    if (note == null || !mounted) return;
+    final unsent = _UnsentNote(note, _newClientId(), _replyTo?.messageId);
+    _replyTo = null;
+    await _sendNote(unsent);
   }
 
   /// Sends a voice or video message on its own: a text that is being written
   /// stays where it is.
-  Future<void> _sendNote(RecordedNote note,
-      {String? clientId, Map<String, dynamic>? uploaded}) async {
+  Future<void> _sendNote(_UnsentNote unsent) async {
     final cfg = widget.appState.config;
     if (cfg == null) return;
-    // A retry with the same id is not delivered twice.
-    clientId ??= _newClientId();
-    final reply = _replyTo;
-    setState(() => _sendingNotes++);
+    final note = unsent.note;
+    setState(() {
+      _unsentNotes.remove(unsent);
+      _sendingNotes++;
+    });
     try {
       final api = CoreApi(config: cfg);
-      uploaded ??= await MediaUploadService.uploadChat(api,
-          bytes: note.bytes, filename: note.name);
+      final uploaded = unsent.uploaded ??= await MediaUploadService.uploadChat(
+          api,
+          bytes: note.bytes,
+          filename: note.name);
       await api.sendChatMessage(
         threadId: widget.threadId,
-        clientMessageId: clientId,
+        clientMessageId: unsent.clientId,
         recipients: const [],
         text: '',
         attachments: [
           {...uploaded, ...note.details}
         ],
-        replyTo: reply?.messageId,
+        replyTo: unsent.replyTo,
       );
-      if (!mounted) return;
-      if (identical(_replyTo, reply)) _replyTo = null;
-      await _loadMessages(reset: true);
+      if (mounted) await _loadMessages(reset: true);
     } catch (e) {
       if (!mounted) return;
-      final reason = e is MediaTooLargeException
-          ? context.l10n.visualFileTooLarge
-          : e.toString();
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        // The recording exists only here: it must not go away by itself.
-        duration: const Duration(minutes: 5),
-        content: Text(context.l10n.chatSendFailed(reason)),
-        action: SnackBarAction(
-          label: context.l10n.retry,
-          onPressed: () =>
-              _sendNote(note, clientId: clientId, uploaded: uploaded),
-        ),
-      ));
+      setState(() => _unsentNotes.add(unsent
+        ..error = e is MediaTooLargeException
+            ? context.l10n.visualFileTooLarge
+            : e.toString()));
     } finally {
       if (mounted) setState(() => _sendingNotes--);
     }
   }
+
+  Widget _buildUnsentNote(_UnsentNote unsent) => Row(
+        children: [
+          Icon(Icons.error_outline_rounded,
+              color: Theme.of(context).colorScheme.error),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              context.l10n.chatSendFailed(unsent.error),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          TextButton(
+            onPressed: () => _sendNote(unsent),
+            child: Text(context.l10n.retry),
+          ),
+          IconButton(
+            tooltip: context.l10n.voiceDiscard,
+            onPressed: () => setState(() => _unsentNotes.remove(unsent)),
+            icon: const Icon(Icons.delete_outline_rounded),
+          ),
+        ],
+      );
 
   static String _newClientId() => base64UrlEncode(
           List<int>.generate(18, (_) => Random.secure().nextInt(256)))
@@ -2495,6 +2516,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
+          for (final unsent in _unsentNotes) _buildUnsentNote(unsent),
           if (_replyTo != null)
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
@@ -2972,6 +2994,20 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
       ),
     );
   }
+}
+
+class _UnsentNote {
+  _UnsentNote(this.note, this.clientId, this.replyTo);
+
+  final RecordedNote note;
+
+  /// The same for every try, so that it is not delivered twice.
+  final String clientId;
+  final String? replyTo;
+
+  /// The attachment, once the file was uploaded.
+  Map<String, dynamic>? uploaded;
+  String error = '';
 }
 
 class _ChatSendButton extends StatelessWidget {

@@ -104,6 +104,9 @@ async fn main() -> anyhow::Result<()> {
             },
             false,
         )),
+        notes: Arc::new(fedi3_core::note_record::NoteRecorder::new(
+            data_dir.join("video-note"),
+        )),
         cfg: cfg.clone(),
         private_key_pem: identity.private_key_pem.clone(),
         key_resolver: Arc::new(KeyResolver::new()),

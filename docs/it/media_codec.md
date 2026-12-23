@@ -86,7 +86,8 @@ Le impostazioni di cattura usano codec efficienti in modo esplicito:
 
 - note audio: AAC-LC, 48 kHz, mono, 96 kbps (trasparente per la voce e circa un
   terzo del precedente payload 128 kbps stereo);
-- note video: 720p30 acquisite con l'encoder hardware della piattaforma;
+- note video: 480p a 1,5 Mbps con l'encoder del telefono o del Mac. Su Linux e Windows VP8
+  a 720p30 e Opus, registrati dal core e convertiti come gli altri video;
 - chiamate: Opus a 48 kHz mono con FEC in banda, vedere sotto.
 
 ### Metadati privati

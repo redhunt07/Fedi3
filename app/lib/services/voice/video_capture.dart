@@ -228,6 +228,24 @@ class CoreVideoCapture implements VideoCapture {
       ));
     }
     await connected.future.timeout(_connectWithin);
+    if (_media.mic != null) await _microphoneReady(pc);
+    await _api.recordVideoNote();
+  }
+
+  /// The microphone opens with the connection, and some take over a second:
+  /// the first words would be lost.
+  static Future<void> _microphoneReady(RTCPeerConnection pc) async {
+    final waited = Stopwatch()..start();
+    while (waited.elapsed < const Duration(seconds: 3)) {
+      final stats = await pc.getStats();
+      if (stats.any((report) =>
+          report.type == 'outbound-rtp' &&
+          report.values['kind'] == 'audio' &&
+          (num.tryParse('${report.values['packetsSent']}') ?? 0) > 0)) {
+        return;
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
   }
 
   /// A call starts with a poor picture and improves as it measures the network.

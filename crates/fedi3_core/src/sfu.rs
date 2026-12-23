@@ -200,6 +200,8 @@ impl SfuHost {
     /// for tracks that arrive from now on; `None` stops it.
     pub fn set_tap(&self, tap: Option<(String, Arc<dyn MediaTap>)>) {
         *self.inner.tap.lock().unwrap() = tap;
+        // Nothing can be decoded before the next keyframe.
+        self.inner.keyframe.notify_waiters();
     }
 
     pub fn stats(&self) -> &SfuStats {
@@ -750,24 +752,18 @@ impl PeerConnectionEventHandler for SfuHandler {
         let forward_inner = inner.clone();
         let forward_source = source.clone();
         let session = participant.session;
-        let tapped = slot == 0
-            && inner
-                .tap
-                .lock()
-                .unwrap()
-                .as_ref()
-                .is_some_and(|(id, _)| *id == source);
         let forwarder = tokio::spawn(async move {
             while let Some(event) = track.poll().await {
                 if let TrackRemoteEvent::OnRtpPacket(packet) = event {
-                    if tapped {
-                        // Read on every packet: the tap is removed when the
-                        // live stops while the track may still deliver.
+                    if slot == 0 {
+                        // Read on every packet: a recording begins and ends
+                        // while the track delivers.
                         let tap = forward_inner
                             .tap
                             .lock()
                             .unwrap()
                             .as_ref()
+                            .filter(|(id, _)| *id == forward_source)
                             .map(|(_, t)| t.clone());
                         if let Some(tap) = tap {
                             tap.on_rtp(kind, &packet);

@@ -81,8 +81,8 @@ Future<List<RecordedNote?>> _open(WidgetTester tester,
   await pumpScreen(
     tester,
     Builder(
-      builder: (context) => TextButton(
-        onPressed: () async => results.add(await show(context)),
+      builder: (context) => GestureDetector(
+        onTap: () async => results.add(await show(context)),
         child: const Text('open'),
       ),
     ),

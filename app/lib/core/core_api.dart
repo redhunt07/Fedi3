@@ -1936,6 +1936,13 @@ class CoreApi {
         : const [];
   }
 
+  /// Camera and microphone are ready: the core begins to write.
+  Future<void> recordVideoNote() => _request(
+        method: 'POST',
+        uri: _internal('/_fedi3/chat/video-note/record'),
+        headers: _internalHeaders,
+      );
+
   /// Ends the recording and returns the WebM file, or null when no picture
   /// arrived. The core does not keep it.
   Future<Uint8List?> finishVideoNote() async {

@@ -678,6 +678,7 @@ async fn route_request(state: &ApState, req: Request<Body>) -> Response<Body> {
         ("GET", "/_fedi3/chat/call/signals") => chat_call_signals_get(state, req).await,
         ("POST", "/_fedi3/chat/video-note/start") => video_note_start_post(state, req).await,
         ("POST", "/_fedi3/chat/video-note/answer") => video_note_answer_post(state, req).await,
+        ("POST", "/_fedi3/chat/video-note/record") => video_note_record_post(state, req).await,
         ("POST", "/_fedi3/chat/video-note/finish") => video_note_finish_post(state, req).await,
         ("POST", "/_fedi3/chat/video-note/cancel") => video_note_cancel_post(state, req).await,
         ("GET", "/_fedi3/conference/state") => conference_state_get(state, req).await,
@@ -12189,6 +12190,16 @@ async fn video_note_answer_post(state: &ApState, req: Request<Body>) -> Response
         Ok(candidates) => {
             axum::Json(serde_json::json!({"ok": true, "candidates": candidates})).into_response()
         }
+        Err(e) => simple(StatusCode::CONFLICT, &e.to_string()),
+    }
+}
+
+async fn video_note_record_post(state: &ApState, req: Request<Body>) -> Response<Body> {
+    if let Err(resp) = require_internal(state, req.headers()) {
+        return resp;
+    }
+    match state.notes.record().await {
+        Ok(()) => axum::Json(serde_json::json!({"ok": true})).into_response(),
         Err(e) => simple(StatusCode::CONFLICT, &e.to_string()),
     }
 }

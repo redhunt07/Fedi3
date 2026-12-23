@@ -67,8 +67,6 @@ impl NoteRecorder {
             ice_servers: Vec::new(),
             bind_addrs: vec!["0.0.0.0:0".to_string()],
         });
-        let tap: Arc<dyn MediaTap> = recorder.clone();
-        sfu.set_tap(Some((APP.to_string(), tap)));
         let session = Session { sfu, recorder, dir };
         let joined = match session.sfu.join(APP).await {
             Ok(joined) => joined,
@@ -89,6 +87,18 @@ impl NoteRecorder {
             .ok_or_else(|| anyhow!("no recording in progress"))?;
         session.sfu.apply_answer(APP, sdp, None).await?;
         Ok(session.sfu.take_candidates(APP))
+    }
+
+    /// Begins to write. The app says when: a microphone can take a second to
+    /// open, and what comes before is not part of the message.
+    pub async fn record(&self) -> Result<()> {
+        let guard = self.session.lock().await;
+        let session = guard
+            .as_ref()
+            .ok_or_else(|| anyhow!("no recording in progress"))?;
+        let tap: Arc<dyn MediaTap> = session.recorder.clone();
+        session.sfu.set_tap(Some((APP.to_string(), tap)));
+        Ok(())
     }
 
     /// Ends the recording and returns the WebM file, or `None` when no picture
@@ -125,11 +135,13 @@ mod tests {
         let notes = NoteRecorder::new(dir.clone());
         assert!(!dir.exists());
 
+        assert!(notes.record().await.is_err());
         assert!(notes.finish().await.is_err());
         let first = notes.start().await.unwrap();
         assert!(first.contains("m=video") && first.contains("m=audio"));
         // The app was closed and starts again.
         notes.start().await.unwrap();
+        notes.record().await.unwrap();
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
         assert_eq!(notes.finish().await.unwrap(), None);
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
