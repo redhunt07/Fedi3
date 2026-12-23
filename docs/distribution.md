@@ -101,7 +101,10 @@ Flatpak have separate application-data directories; switching launchers does
 not migrate accounts.
 
 The source manifest in `packaging/flatpak` builds Rust and Flutter inside the
-GNOME 50 SDK, using pinned source and mpv 0.41.0. For the local verified bundle,
+GNOME 50 SDK, using pinned source and mpv 0.41.0. It also builds `libavformat`
+of FFmpeg 7.1.3, the version of the runtime, with `ffmpeg-hls-seek.patch`: the
+original ends PeerTube videos after a jump. Drop both when the runtime moves to
+FFmpeg 8. For the local verified bundle,
 the same already-built Rust core and installed mpv dependency layer may be reused;
 the Flutter binary must be built inside the SDK to match its ABI. A GitHub .flatpak
 bundle is not publication on Flathub. Flathub submission still requires its own

@@ -28,6 +28,28 @@ cleanup:
   - /share/man
 
 modules:
+  # The FFmpeg of the runtime (7.1) stops when it seeks in PeerTube videos. Only
+  # its libavformat is replaced, by the same version with the fix: the codecs
+  # stay those of the runtime. Remove it when the runtime has FFmpeg 8.
+  - name: libavformat
+    buildsystem: simple
+    build-commands:
+      - >-
+        ./configure --prefix=/app --libdir=/app/lib --disable-static
+        --enable-shared --disable-programs --disable-doc --disable-avdevice
+        --disable-avfilter --disable-swscale --disable-postproc
+        --disable-autodetect --disable-encoders --disable-decoders
+        --disable-hwaccels --enable-gnutls --enable-gcrypt --enable-libxml2
+        --enable-zlib --enable-bzlib
+      - make -j"$FLATPAK_BUILDER_N_JOBS" libavformat/libavformat.so
+      - install -Dm755 libavformat/libavformat.so.61 /app/lib/libavformat.so.61
+    sources:
+      - type: archive
+        url: https://ffmpeg.org/releases/ffmpeg-7.1.3.tar.xz
+        sha256: f0bf043299db9e3caacb435a712fc541fbb07df613c4b893e8b77e67baf3adbe
+      - type: patch
+        path: ffmpeg-hls-seek.patch
+
   - mpv.json
 
   - name: fedi3

@@ -14,6 +14,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - Feed and profiles: videos of PeerTube, tracks of Funkwhale, threads of Lemmy, events of Mobilizon, articles and polls are shown, with their title and picture. Videos and tracks play in the app.
 - Videos: one that cannot be played says so and offers to try again or to open it in the browser, instead of staying on its picture.
 - Links to videos: PeerTube videos play in the app, like the YouTube and Vimeo ones that allow it. The others say that they can only be watched on their site and offer to open it.
+- Linux (Flatpak): a jump far ahead in a PeerTube video no longer ends it. The Flatpak carries a corrected copy of the FFmpeg library that reads the files.
 - Profiles: posts no longer show through the name and the followers after you turn the phone.
 - Settings: the search ignores accents.
 - Profiles: a picture without a small preview is shown in the gallery instead of a gray square.

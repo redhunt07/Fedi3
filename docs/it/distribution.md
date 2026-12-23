@@ -64,6 +64,9 @@ conservando `~/.var/app/org.fedi3.client` e Secret Service. Flatpak e AppImage
 usano directory dati separate; sostituire il collegamento non migra gli account.
 
 Il manifest sorgente usa GNOME SDK 50 e compila core Rust, Flutter e mpv.
+Compila anche `libavformat` di FFmpeg 7.1.3, la versione del runtime, con
+`ffmpeg-hls-seek.patch`: l'originale chiude i video PeerTube dopo un salto.
+Vanno tolti entrambi quando il runtime passa a FFmpeg 8.
 Il bundle locale può riutilizzare core già verificato e dipendenze mpv già
 installate, compilando Flutter nello SDK per compatibilità ABI. Un bundle
 su GitHub non significa che il programma sia stato pubblicato su Flathub.
