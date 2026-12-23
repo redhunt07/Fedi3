@@ -15,7 +15,8 @@ import 'package:record/record.dart';
 import '../../l10n/l10n_ext.dart';
 import '../../services/audio_devices.dart';
 import '../../state/app_state.dart';
-import '../theme/ui_tokens.dart';
+import '../widgets/settings_group.dart';
+import '../widgets/skeleton.dart';
 
 /// Desktop audio routing for calls.
 ///
@@ -272,236 +273,107 @@ class _AudioSettingsScreenState extends State<AudioSettingsScreen> {
     return false;
   }
 
-  String _selectedLabel(List<AudioDeviceOption> devices, String id) {
-    if (id.isEmpty) return context.l10n.audioSystemDefault;
-    for (final device in devices) {
-      if (device.id == id) return device.label;
-    }
-    return context.l10n.audioDeviceMissing;
+  /// The devices to choose from. One that was unplugged stays in the list, so
+  /// that it is clear why another one is used.
+  Map<String, String> _options(List<AudioDeviceOption> devices, String chosen) {
+    final options = {
+      '': context.l10n.audioSystemDefault,
+      for (final device in devices) device.id: device.label,
+    };
+    options.putIfAbsent(chosen, () => context.l10n.audioDeviceMissing);
+    return options;
   }
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final prefs = widget.appState.prefs;
     final scheme = Theme.of(context).colorScheme;
+    String hint(List<AudioDeviceOption> devices, List<String> lines) =>
+        [if (devices.isEmpty) l10n.audioNoDevices, ...lines].join('\n');
     return Scaffold(
-      appBar: AppBar(title: Text(context.l10n.audioSettingsTitle)),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-        children: [
-          Text(
-            context.l10n.audioSettingsHint,
-            style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12),
+      appBar: AppBar(
+        title: Text(l10n.audioSettingsTitle),
+        actions: [
+          IconButton(
+            tooltip: l10n.audioRefresh,
+            onPressed: _loading ? null : _load,
+            icon: const Icon(Icons.refresh_rounded),
           ),
-          const SizedBox(height: 12),
+        ],
+      ),
+      body: SettingsPage(
+        children: [
           if (_error != null)
             Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: Text(_error!,
-                  style: const TextStyle(color: Colors.redAccent)),
+              padding: const EdgeInsets.fromLTRB(4, 0, 4, 16),
+              child: Text(_error!, style: TextStyle(color: scheme.error)),
             ),
           if (_loading)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 24),
-              child: Center(child: CircularProgressIndicator()),
-            )
+            Skeleton.rows()
           else ...[
-            _card(
-              context,
-              title: context.l10n.audioInputTitle,
-              subtitle: context.l10n.audioInputHint,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _deviceDropdown(
-                    context,
-                    value: prefs.audioInputDeviceId,
-                    devices: _inputs,
-                    onChanged: _setInput,
-                  ),
-                  if (_inputs.isEmpty)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 6),
-                      child: Text(context.l10n.audioNoDevices,
-                          style: TextStyle(
-                              color: scheme.onSurfaceVariant, fontSize: 12)),
-                    ),
-                  const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      FilledButton.icon(
-                        onPressed: _startMicTest,
-                        icon: Icon(_testingMic
-                            ? Icons.stop_rounded
-                            : Icons.mic_rounded),
-                        label: Text(_testingMic
-                            ? context.l10n.audioStopTest
-                            : context.l10n.audioTestMic),
-                      ),
-                      const SizedBox(width: 12),
-                      if (_testingMic)
-                        Expanded(
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(6),
-                            child: LinearProgressIndicator(
-                              value: _level,
-                              minHeight: 8,
-                              backgroundColor: scheme.primary.withAlpha(30),
-                            ),
+            SettingsGroup(
+              hint: hint(_inputs, [
+                if (_usedDefaultMic && _testingMic) l10n.audioDefaultMicHint,
+                l10n.audioTestMicHint,
+              ]),
+              children: [
+                SettingsChoice<String>(
+                  icon: Icons.mic_none_rounded,
+                  title: l10n.audioInputTitle,
+                  value: prefs.audioInputDeviceId,
+                  options: _options(_inputs, prefs.audioInputDeviceId),
+                  onChanged: _setInput,
+                ),
+                SettingsRow(
+                  icon: _testingMic
+                      ? Icons.stop_circle_outlined
+                      : Icons.fiber_manual_record_outlined,
+                  title: _testingMic ? l10n.audioStopTest : l10n.audioTestMic,
+                  trailing: !_testingMic
+                      ? null
+                      : SizedBox(
+                          width: 140,
+                          child: LinearProgressIndicator(
+                            value: _level,
+                            minHeight: 8,
+                            borderRadius: BorderRadius.circular(4),
+                            backgroundColor: scheme.primary.withAlpha(30),
                           ),
                         ),
-                    ],
-                  ),
-                  if (_usedDefaultMic && _testingMic)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 6),
-                      child: Text(context.l10n.audioDefaultMicHint,
-                          style: TextStyle(
-                              color: scheme.onSurfaceVariant, fontSize: 12)),
-                    ),
-                  const SizedBox(height: 6),
-                  Text(context.l10n.audioTestMicHint,
-                      style: TextStyle(
-                          color: scheme.onSurfaceVariant, fontSize: 12)),
-                ],
-              ),
-            ),
-            const SizedBox(height: 12),
-            _card(
-              context,
-              title: context.l10n.audioOutputTitle,
-              subtitle: context.l10n.audioOutputHint,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _deviceDropdown(
-                    context,
-                    value: prefs.audioOutputDeviceId,
-                    devices: _outputs,
-                    onChanged: _setOutput,
-                  ),
-                  if (_outputs.isEmpty)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 6),
-                      child: Text(context.l10n.audioNoDevices,
-                          style: TextStyle(
-                              color: scheme.onSurfaceVariant, fontSize: 12)),
-                    ),
-                  const SizedBox(height: 10),
-                  FilledButton.icon(
-                    onPressed: _playing ? null : _testOutput,
-                    icon: Icon(_playing
-                        ? Icons.graphic_eq_rounded
-                        : Icons.volume_up_rounded),
-                    label: Text(context.l10n.audioTestOutput),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(context.l10n.audioTestOutputHint,
-                      style: TextStyle(
-                          color: scheme.onSurfaceVariant, fontSize: 12)),
-                  const SizedBox(height: 8),
-                  Text(context.l10n.audioScreenShareHint,
-                      style: TextStyle(
-                          color: scheme.onSurfaceVariant, fontSize: 11)),
-                ],
-              ),
-            ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                TextButton.icon(
-                  onPressed: _loading ? null : _load,
-                  icon: const Icon(Icons.refresh_rounded),
-                  label: Text(context.l10n.audioRefresh),
+                  onTap: _startMicTest,
                 ),
               ],
             ),
-            Text(
-              context.l10n.audioAppliedHint,
-              style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12),
+            SettingsGroup(
+              hint: hint(_outputs,
+                  [l10n.audioTestOutputHint, l10n.audioScreenShareHint]),
+              children: [
+                SettingsChoice<String>(
+                  icon: Icons.headphones_rounded,
+                  title: l10n.audioOutputTitle,
+                  value: prefs.audioOutputDeviceId,
+                  options: _options(_outputs, prefs.audioOutputDeviceId),
+                  onChanged: _setOutput,
+                ),
+                SettingsRow(
+                  icon: _playing
+                      ? Icons.graphic_eq_rounded
+                      : Icons.volume_up_outlined,
+                  title: l10n.audioTestOutput,
+                  onTap: _playing ? null : _testOutput,
+                ),
+              ],
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: Text(
+                l10n.audioAppliedHint,
+                style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 13),
+              ),
             ),
           ],
         ],
-      ),
-    );
-  }
-
-  Widget _card(
-    BuildContext context, {
-    required String title,
-    required String subtitle,
-    required Widget child,
-  }) {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surface,
-        borderRadius: BorderRadius.circular(UiTokens.radiusCard),
-        border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(title,
-              style:
-                  const TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
-          const SizedBox(height: 2),
-          Text(subtitle,
-              style: TextStyle(
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  fontSize: 12)),
-          const SizedBox(height: 10),
-          child,
-        ],
-      ),
-    );
-  }
-
-  Widget _deviceDropdown(
-    BuildContext context, {
-    required String value,
-    required List<AudioDeviceOption> devices,
-    required ValueChanged<String> onChanged,
-  }) {
-    // A saved device can disappear (unplugged headset). Keep it visible so the
-    // user understands why the default is used instead of silently resetting.
-    final ids = <String>{''};
-    for (final device in devices) {
-      ids.add(device.id);
-    }
-    final stale = value.isNotEmpty && !ids.contains(value);
-    final entries = <DropdownMenuItem<String>>[
-      DropdownMenuItem(
-        value: '',
-        child: Text(context.l10n.audioSystemDefault),
-      ),
-      ...devices.map((device) => DropdownMenuItem(
-            value: device.id,
-            child: Text(device.label, overflow: TextOverflow.ellipsis),
-          )),
-      if (stale)
-        DropdownMenuItem(
-          value: value,
-          child: Text(context.l10n.audioDeviceMissing,
-              overflow: TextOverflow.ellipsis),
-        ),
-    ];
-    return InputDecorator(
-      decoration: InputDecoration(
-        border: const OutlineInputBorder(),
-        isDense: true,
-        helperText: _selectedLabel(devices, value),
-      ),
-      child: DropdownButtonHideUnderline(
-        child: DropdownButton<String>(
-          value: value,
-          isExpanded: true,
-          isDense: true,
-          items: entries,
-          onChanged: (next) {
-            if (next != null) onChanged(next);
-          },
-        ),
       ),
     );
   }

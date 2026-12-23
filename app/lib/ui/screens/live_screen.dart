@@ -21,9 +21,13 @@ import '../../services/live_replay_service.dart';
 import '../../services/relay_capabilities.dart';
 import '../../services/screen_share_service.dart';
 import '../../state/app_state.dart';
+import '../widgets/call/call_person.dart';
+import '../widgets/chat/chat_avatar.dart';
+import '../widgets/double_tap_heart.dart';
 import '../widgets/live/live_ended_panel.dart';
 import '../widgets/live/live_overlay.dart';
 import '../widgets/live/media_stats.dart';
+import '../widgets/over_media.dart';
 import 'profile_screen.dart';
 
 /// Asks for the title and the audience, then opens the broadcast.
@@ -52,7 +56,6 @@ Future<void> showGoLiveSheet(BuildContext context, AppState appState) async {
               textCapitalization: TextCapitalization.sentences,
               decoration: InputDecoration(
                 hintText: context.l10n.liveTitleHint,
-                border: const OutlineInputBorder(),
               ),
             ),
             SegmentedButton<bool>(
@@ -835,16 +838,39 @@ class _LiveScreenState extends State<LiveScreen> with BusyScreen {
                     : null,
                 onMoveEnd: widget.broadcasting ? _saveLayout : null,
               ),
-            if (!_connected && _error == null && _ended == null)
-              Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const CircularProgressIndicator(color: Colors.white),
-                    const SizedBox(height: 12),
-                    Text(l10n.liveConnecting,
-                        style: const TextStyle(color: Colors.white)),
-                  ],
+            if (_waiting && widget.broadcasting && _renderer.srcObject != null)
+              const Center(
+                child: CircularProgressIndicator(color: Colors.white),
+              )
+            else if (_waiting)
+              DecoratedBox(
+                decoration: callBackdrop,
+                child: Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      CallAvatar(
+                        name: _personName,
+                        imageUrl: _personAvatar,
+                        size: 112,
+                        ringing: true,
+                      ),
+                      const SizedBox(height: 24),
+                      Text(l10n.liveConnecting,
+                          style: const TextStyle(
+                              color: Colors.white, fontSize: 16)),
+                    ],
+                  ),
+                ),
+              ),
+            // Two taps on the picture send a heart.
+            if (!widget.broadcasting && _connected && _ended == null)
+              DoubleTapHeart(
+                onLike: () => _react(liveReactionEmoji.first),
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
+                  child: const SizedBox.expand(),
                 ),
               ),
             // Two short scrims keep the white overlay readable without
@@ -895,18 +921,32 @@ class _LiveScreenState extends State<LiveScreen> with BusyScreen {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   _topBar(context, viewers),
-                  if (_statsVisible)
-                    Align(
-                      alignment: Alignment.topLeft,
-                      child: Padding(
-                        padding: const EdgeInsets.all(8),
-                        child: MediaStatsPanel(
-                          read: () =>
-                              _statsCollector.collect([if (_pc != null) _pc!]),
-                        ),
+                  if (!_endPanel)
+                    Expanded(
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (_statsVisible)
+                            Flexible(
+                              child: Padding(
+                                padding: const EdgeInsets.all(8),
+                                child: MediaStatsPanel(
+                                  read: () => _statsCollector
+                                      .collect([if (_pc != null) _pc!]),
+                                ),
+                              ),
+                            ),
+                          const Spacer(),
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(0, 8, 4, 0),
+                            child:
+                                SingleChildScrollView(child: _sideBar(context)),
+                          ),
+                        ],
                       ),
-                    ),
-                  const Spacer(),
+                    )
+                  else
+                    const Spacer(),
                   if (_endPanel)
                     _replayPanel(context)
                   else if (_error != null)
@@ -926,94 +966,126 @@ class _LiveScreenState extends State<LiveScreen> with BusyScreen {
     );
   }
 
+  /// Nothing goes on air yet.
+  bool get _waiting => !_connected && _error == null && _ended == null;
+
+  /// Who broadcasts.
+  String get _personName {
+    final host = widget.hostActor;
+    if (host != null) return _hostName.isEmpty ? _name(host) : _hostName;
+    final cfg = widget.appState.config;
+    final name = cfg?.displayName.trim() ?? '';
+    return name.isEmpty ? cfg?.username ?? '' : name;
+  }
+
+  String get _personAvatar =>
+      widget.broadcasting ? widget.appState.config?.iconUrl ?? '' : _hostAvatar;
+
   Widget _topBar(BuildContext context, List<LiveViewer> viewers) {
     final l10n = context.l10n;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 8, 4, 0),
-      child: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-            decoration: BoxDecoration(
-              color: liveRed,
-              borderRadius: BorderRadius.circular(6),
+    final title = widget.title.trim();
+    return OverMedia(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 8, 4, 0),
+        child: Row(
+          children: [
+            ChatAvatar(name: _personName, imageUrl: _personAvatar, size: 40),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    _personName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700),
+                  ),
+                  if (title.isNotEmpty)
+                    Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: Colors.white, fontSize: 13),
+                    ),
+                ],
+              ),
             ),
-            child: Text(l10n.liveBadge,
-                style: const TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 0.8)),
-          ),
-          const SizedBox(width: 8),
-          LiveViewersPill(
-            viewers: viewers,
-            count: widget.broadcasting ? null : _viewers,
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              widget.broadcasting
-                  ? widget.title
-                  : l10n.liveIsLive(_name(widget.hostActor!)),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                  color: Colors.white, fontWeight: FontWeight.w600),
+            const SizedBox(width: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+              decoration: BoxDecoration(
+                color: liveRed,
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: Text(l10n.liveBadge,
+                  style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 12,
+                      height: 1.1,
+                      fontWeight: FontWeight.w800,
+                      shadows: [],
+                      letterSpacing: 0.6)),
             ),
-          ),
-          IconButton(
-            tooltip: l10n.statsTitle,
-            color: Colors.white,
-            onPressed: () => setState(() => _statsVisible = !_statsVisible),
-            icon: Icon(_statsVisible
-                ? Icons.insights_rounded
-                : Icons.insights_outlined),
-          ),
-          if (widget.broadcasting && _layout.screen) ...[
-            IconButton(
-              tooltip: _layout.shape == LivePipShape.circle
-                  ? l10n.livePipSquare
-                  : l10n.livePipRound,
-              color: Colors.white,
-              onPressed: () => _updateLayout(_layout.copyWith(
-                  shape: _layout.shape == LivePipShape.circle
-                      ? LivePipShape.square
-                      : LivePipShape.circle)),
-              icon: Icon(_layout.shape == LivePipShape.circle
-                  ? Icons.crop_square_rounded
-                  : Icons.circle_outlined),
+            const SizedBox(width: 6),
+            LiveViewersPill(
+              viewers: viewers,
+              count: widget.broadcasting ? null : _viewers,
             ),
             IconButton(
-              tooltip: l10n.livePipShowHide,
+              tooltip: widget.broadcasting
+                  ? l10n.liveEnd
+                  : MaterialLocalizations.of(context).closeButtonTooltip,
               color: Colors.white,
-              onPressed: () =>
-                  _updateLayout(_layout.copyWith(visible: !_layout.visible)),
-              icon: Icon(_layout.visible
-                  ? Icons.videocam_rounded
-                  : Icons.videocam_off_rounded),
+              onPressed: _close,
+              icon: const Icon(Icons.close_rounded, size: 28),
             ),
           ],
+        ),
+      ),
+    );
+  }
+
+  /// Less used commands, one under the other on the side.
+  Widget _sideBar(BuildContext context) {
+    final l10n = context.l10n;
+    final round = _layout.shape == LivePipShape.circle;
+    Widget button(IconData icon, String tooltip, VoidCallback onPressed) =>
+        IconButton(
+          tooltip: tooltip,
+          color: Colors.white,
+          onPressed: onPressed,
+          icon: Icon(icon, size: 26),
+        );
+    return OverMedia(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
           if (widget.broadcasting)
-            IconButton(
-              tooltip: l10n.liveSwitchCamera,
-              color: Colors.white,
-              onPressed: _switchCamera,
-              icon: const Icon(Icons.cameraswitch_outlined),
-            ),
-          if (widget.broadcasting)
-            TextButton(
-              style: TextButton.styleFrom(foregroundColor: Colors.white),
-              onPressed: _close,
-              child: Text(l10n.liveEnd,
-                  style: const TextStyle(fontWeight: FontWeight.w700)),
-            )
-          else
-            IconButton(
-              tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
-              color: Colors.white,
-              onPressed: _close,
-              icon: const Icon(Icons.close_rounded),
-            ),
+            button(Icons.cameraswitch_outlined, l10n.liveSwitchCamera,
+                _switchCamera),
+          if (widget.broadcasting && _layout.screen) ...[
+            button(
+                _layout.visible
+                    ? Icons.videocam_outlined
+                    : Icons.videocam_off_outlined,
+                l10n.livePipShowHide,
+                () =>
+                    _updateLayout(_layout.copyWith(visible: !_layout.visible))),
+            button(
+                round ? Icons.crop_square_rounded : Icons.circle_outlined,
+                round ? l10n.livePipSquare : l10n.livePipRound,
+                () => _updateLayout(_layout.copyWith(
+                    shape: round ? LivePipShape.square : LivePipShape.circle))),
+          ],
+          button(
+              _statsVisible ? Icons.insights_rounded : Icons.insights_outlined,
+              l10n.statsTitle,
+              () => setState(() => _statsVisible = !_statsVisible)),
         ],
       ),
     );
@@ -1179,12 +1251,20 @@ class _LiveScreenState extends State<LiveScreen> with BusyScreen {
 
   Widget _composer(BuildContext context) {
     final l10n = context.l10n;
+    final border = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(24),
+      borderSide: const BorderSide(color: Colors.white38),
+    );
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 0, 8, 8),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: LiveReactionBar(onReact: _react),
+          ),
           Row(
             children: [
               Expanded(
@@ -1192,6 +1272,7 @@ class _LiveScreenState extends State<LiveScreen> with BusyScreen {
                   controller: _input,
                   maxLength: 280,
                   textInputAction: TextInputAction.send,
+                  textCapitalization: TextCapitalization.sentences,
                   onSubmitted: (_) => _sendChat(),
                   style: const TextStyle(color: Colors.white),
                   decoration: InputDecoration(
@@ -1200,31 +1281,29 @@ class _LiveScreenState extends State<LiveScreen> with BusyScreen {
                     hintText: l10n.liveChatHint,
                     hintStyle: const TextStyle(color: Colors.white70),
                     filled: true,
-                    fillColor: Colors.white.withAlpha(28),
+                    fillColor: Colors.black.withAlpha(90),
                     contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 16, vertical: 12),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(24),
-                      borderSide: const BorderSide(color: Colors.white38),
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(24),
-                      borderSide: const BorderSide(color: Colors.white38),
-                    ),
+                        horizontal: 18, vertical: 14),
+                    border: border,
+                    enabledBorder: border,
+                    focusedBorder: border.copyWith(
+                        borderSide: const BorderSide(color: Colors.white)),
                   ),
                 ),
               ),
-              IconButton(
-                tooltip: l10n.liveSend,
-                color: Colors.white,
-                onPressed: _sendChat,
-                icon: const Icon(Icons.send_rounded),
+              // The button appears when there is something to send.
+              ValueListenableBuilder(
+                valueListenable: _input,
+                builder: (context, value, _) => value.text.trim().isEmpty
+                    ? const SizedBox(width: 4)
+                    : IconButton(
+                        tooltip: l10n.liveSend,
+                        color: Colors.white,
+                        onPressed: _sendChat,
+                        icon: const Icon(Icons.send_rounded),
+                      ),
               ),
             ],
-          ),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: LiveReactionBar(onReact: _react),
           ),
         ],
       ),

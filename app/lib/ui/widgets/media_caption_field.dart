@@ -44,19 +44,20 @@ class MediaCaptionField extends StatelessWidget {
 
 /// Small preview of an attached file, so each caption goes to the right photo.
 class MediaThumb extends StatelessWidget {
-  const MediaThumb({super.key, required this.bytes, required this.name});
+  const MediaThumb(
+      {super.key, required this.bytes, required this.name, this.size = 44});
 
   final Uint8List bytes;
   final String name;
+  final double size;
 
   static final _image =
       RegExp(r'\.(jpe?g|png|gif|webp|bmp|avif|hei[cf])$', caseSensitive: false);
 
   @override
   Widget build(BuildContext context) {
-    const size = 44.0;
-    const fallback = SizedBox.square(
-        dimension: size, child: Icon(Icons.attach_file_rounded));
+    final fallback = SizedBox.square(
+        dimension: size, child: const Icon(Icons.attach_file_rounded));
     if (!_image.hasMatch(name)) return fallback;
     return ClipRRect(
       borderRadius: BorderRadius.circular(8),

@@ -13,8 +13,12 @@ import 'package:path_provider/path_provider.dart';
 import '../../l10n/l10n_ext.dart';
 import '../../services/relay_admin_api.dart';
 import '../../state/app_state.dart';
+import '../theme/ui_tokens.dart';
+import '../widgets/chat/chat_avatar.dart';
 import '../widgets/network_error_card.dart';
 import '../widgets/relay_moderation_tabs.dart';
+import '../widgets/settings_group.dart';
+import '../widgets/skeleton.dart';
 import 'profile_screen.dart';
 
 class RelayAdminScreen extends StatefulWidget {
@@ -33,6 +37,7 @@ class _RelayAdminScreenState extends State<RelayAdminScreen>
       // The actions of the title bar depend on the tab.
       if (!_tabs.indexIsChanging) setState(() {});
     });
+  bool _editToken = false;
   bool _loading = false;
   String? _error;
   List<Map<String, dynamic>> _users = const [];
@@ -85,7 +90,7 @@ class _RelayAdminScreenState extends State<RelayAdminScreen>
     );
     _reloadApi();
     if (!mounted) return;
-    setState(() {});
+    setState(() => _editToken = false);
     await Future.wait([_refreshUsers(reset: true), _refreshAudit(reset: true)]);
   }
 
@@ -101,16 +106,9 @@ class _RelayAdminScreenState extends State<RelayAdminScreen>
     });
     try {
       final items = await api.listUsers(limit: 200, offset: _usersOffset);
-      final filtered = _userQuery.trim().isEmpty
-          ? items
-          : items
-              .where((u) =>
-                  u['username']?.toString().contains(_userQuery.trim()) ??
-                  false)
-              .toList();
       if (!mounted) return;
       setState(() {
-        _users = reset ? filtered : [..._users, ...filtered];
+        _users = reset ? items : [..._users, ...items];
         if (items.isNotEmpty) {
           _usersOffset += items.length;
         }
@@ -286,124 +284,127 @@ class _RelayAdminScreenState extends State<RelayAdminScreen>
     setState(() {});
   }
 
+  Future<void> _reload() async {
+    if (_tabs.index == 0) await _refreshUsers(reset: true);
+    if (_tabs.index == 3) await _refreshAudit(reset: true);
+  }
+
   @override
   Widget build(BuildContext context) {
-    final relayWs = widget.appState.config?.relayWs ?? '';
-    final hasToken = _adminToken.text.trim().isNotEmpty;
+    final l10n = context.l10n;
+    final api = _api;
+    if (api == null || _editToken) return _tokenPage(context);
     return Scaffold(
       appBar: AppBar(
-        title: Text(context.l10n.relayAdminTitle),
+        title: Text(l10n.relayAdminTitle),
         bottom: TabBar(
           controller: _tabs,
           isScrollable: true,
           tabAlignment: TabAlignment.start,
           tabs: [
-            Tab(text: context.l10n.relayAdminUsers),
-            Tab(text: context.l10n.relayAdminReports),
-            Tab(text: context.l10n.relayAdminBlocks),
-            Tab(text: context.l10n.relayAdminAudit),
-            Tab(text: context.l10n.relayAdminRegister),
+            Tab(text: l10n.relayAdminUsers),
+            Tab(text: l10n.relayAdminReports),
+            Tab(text: l10n.relayAdminBlocks),
+            Tab(text: l10n.relayAdminAudit),
+            Tab(text: l10n.relayAdminRegister),
           ],
         ),
         actions: [
-          IconButton(
-            tooltip: context.l10n.telemetryRefresh,
-            onPressed: _loading
-                ? null
-                : () async {
-                    if (_tabs.index == 0) await _refreshUsers(reset: true);
-                    if (_tabs.index == 3) await _refreshAudit(reset: true);
-                  },
-            icon: const Icon(Icons.refresh),
-          ),
           if (_tabs.index == 3)
             IconButton(
-              tooltip: context.l10n.relayAdminAuditExport,
+              tooltip: l10n.relayAdminAuditExport,
               onPressed: _loading ? null : _exportAudit,
               icon: const Icon(Icons.upload_file_outlined),
             ),
+          if (_tabs.index == 0 || _tabs.index == 3)
+            IconButton(
+              tooltip: l10n.telemetryRefresh,
+              onPressed: _loading ? null : _reload,
+              icon: const Icon(Icons.refresh_rounded),
+            ),
+          IconButton(
+            tooltip: l10n.relayAdminTokenLabel,
+            onPressed: () => setState(() => _editToken = true),
+            icon: const Icon(Icons.key_outlined),
+          ),
         ],
       ),
       body: Column(
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+          SizedBox(
+            height: 2,
+            child: _loading ? const LinearProgressIndicator() : null,
+          ),
+          if (_error != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+              child: NetworkErrorCard(
+                  message: _error, compact: true, onRetry: _reload),
+            ),
+          Expanded(
+            child: TabBarView(
+              controller: _tabs,
               children: [
-                Text(context.l10n.relayAdminRelayWsLabel),
-                const SizedBox(height: 4),
-                Text(relayWs,
-                    style: TextStyle(
-                        color: Theme.of(context)
-                            .colorScheme
-                            .onSurface
-                            .withAlpha(150))),
-                const SizedBox(height: 12),
-                Text(context.l10n.relayAdminTokenLabel),
-                const SizedBox(height: 6),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
+                _buildUsersTab(context),
+                _reportsTab(api),
+                _blocksTab(api),
+                _buildAuditTab(context),
+                _buildRegisterTab(context),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// The key to the relay: asked first, and changed from the title bar.
+  Widget _tokenPage(BuildContext context) {
+    final l10n = context.l10n;
+    return PopScope(
+      canPop: !_editToken,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) setState(() => _editToken = false);
+      },
+      child: Scaffold(
+        appBar: AppBar(title: Text(l10n.relayAdminTitle)),
+        body: SettingsPage(
+          children: [
+            SettingsGroup(
+              hint: _api == null ? l10n.relayAdminTokenMissing : null,
+              children: [
+                SettingsRow(
+                  icon: Icons.dns_outlined,
+                  title: l10n.relayAdminRelayWsLabel,
+                  subtitle: widget.appState.config?.relayWs ?? '',
+                ),
+                SettingsBody(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      TextField(
                         controller: _adminToken,
                         obscureText: true,
                         enableSuggestions: false,
                         autocorrect: false,
                         decoration: InputDecoration(
-                          hintText: context.l10n.relayAdminTokenHint,
-                          border: const OutlineInputBorder(),
+                          labelText: l10n.relayAdminTokenLabel,
+                          hintText: l10n.relayAdminTokenHint,
                         ),
-                        onChanged: (_) => setState(() {}),
+                        onSubmitted: (_) => _saveToken(),
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    FilledButton(
-                      onPressed: _saveToken,
-                      child: Text(context.l10n.save),
-                    ),
-                  ],
+                      const SizedBox(height: 12),
+                      FilledButton(
+                        onPressed: _saveToken,
+                        child: Text(l10n.save),
+                      ),
+                    ],
+                  ),
                 ),
-                if (!hasToken)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 8),
-                    child: Text(
-                      context.l10n.relayAdminTokenMissing,
-                      style:
-                          TextStyle(color: Theme.of(context).colorScheme.error),
-                    ),
-                  ),
-                if (_error != null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 8),
-                    child: NetworkErrorCard(
-                      message: _error,
-                      compact: true,
-                      onRetry: () async {
-                        if (_tabs.index == 0) await _refreshUsers(reset: true);
-                        if (_tabs.index == 3) await _refreshAudit(reset: true);
-                      },
-                    ),
-                  ),
               ],
             ),
-          ),
-          if (hasToken) _buildStats(context),
-          Expanded(
-            child: TabBarView(
-              controller: _tabs,
-              children: [
-                _buildUsersTab(context, hasToken),
-                for (final build in [_reportsTab, _blocksTab])
-                  _api == null
-                      ? Center(child: Text(context.l10n.relayAdminTokenMissing))
-                      : build(_api!),
-                _buildAuditTab(context, hasToken),
-                _buildRegisterTab(context, hasToken),
-              ],
-            ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -444,136 +445,152 @@ class _RelayAdminScreenState extends State<RelayAdminScreen>
       .split('.')
       .first;
 
-  Widget _buildUsersTab(BuildContext context, bool hasToken) {
-    if (!hasToken) {
-      return Center(child: Text(context.l10n.relayAdminTokenMissing));
-    }
-    if (_loading && _users.isEmpty) {
-      return const Center(child: CircularProgressIndicator());
-    }
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-          child: TextField(
-            decoration: InputDecoration(
-              prefixIcon: const Icon(Icons.search),
-              hintText: context.l10n.relayAdminUserSearchHint,
-            ),
-            onChanged: (v) {
-              _userQuery = v;
-              _refreshUsers(reset: true);
-            },
+  /// Scrolling rows in one readable column, with a button for older ones.
+  Widget _rows({
+    required Widget header,
+    required int count,
+    required IndexedWidgetBuilder row,
+    required VoidCallback onMore,
+  }) =>
+      LayoutBuilder(
+        builder: (context, box) => ListView.builder(
+          padding: EdgeInsets.symmetric(
+            vertical: 12,
+            horizontal: max(0, (box.maxWidth - UiTokens.contentMaxWidth) / 2),
           ),
-        ),
-        Expanded(
-          child: ListView.separated(
-            padding: const EdgeInsets.all(16),
-            itemCount: _users.length + 1,
-            separatorBuilder: (_, __) => const SizedBox(height: 8),
-            itemBuilder: (context, index) {
-              if (index >= _users.length) {
-                return Center(
-                  child: OutlinedButton(
-                    onPressed:
-                        _loading ? null : () => _refreshUsers(reset: false),
-                    child: Text(context.l10n.listLoadMore),
-                  ),
-                );
-              }
-              final user = _users[index];
-              final username = user['username']?.toString() ?? '';
-              final disabled = user['disabled'] == true;
-              return Card(
-                child: ListTile(
-                  title: Text(username),
-                  subtitle: Text(disabled
-                      ? context.l10n.relayAdminUserDisabled
-                      : context.l10n.relayAdminUserEnabled),
-                  trailing: Wrap(
-                    spacing: 6,
-                    children: [
-                      IconButton(
-                        tooltip: context.l10n.relayAdminRotate,
-                        onPressed: _loading ? null : () => _rotateToken(user),
-                        icon: const Icon(Icons.vpn_key_outlined),
-                      ),
-                      IconButton(
-                        tooltip: disabled
-                            ? context.l10n.relayAdminEnable
-                            : context.l10n.relayAdminDisable,
-                        onPressed: _loading
-                            ? null
-                            : () => _toggleDisable(user, !disabled),
-                        icon: Icon(disabled ? Icons.play_arrow : Icons.pause),
-                      ),
-                      IconButton(
-                        tooltip: context.l10n.relayAdminDelete,
-                        onPressed: _loading ? null : () => _deleteUser(user),
-                        icon: const Icon(Icons.delete_outline),
-                      ),
-                    ],
-                  ),
-                  onTap: _loading
-                      ? null
-                      : () async {
-                          final api = _api;
-                          if (api == null) return;
-                          final detail = await api.getUser(username);
-                          if (!context.mounted) return;
-                          await showDialog<void>(
-                            context: context,
-                            builder: (_) => AlertDialog(
-                              title: Text(username),
-                              content: _details(detail),
-                              actions: [
-                                TextButton(
-                                    onPressed: () => Navigator.pop(context),
-                                    child: Text(context.l10n.ok)),
-                              ],
-                            ),
-                          );
-                        },
-                ),
+          itemCount: count + 2,
+          itemBuilder: (context, index) {
+            if (index == 0) {
+              return Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                child: header,
               );
-            },
-          ),
+            }
+            if (index <= count) return row(context, index - 1);
+            return Padding(
+              padding: const EdgeInsets.all(16),
+              child: Center(
+                child: OutlinedButton(
+                  onPressed: _loading ? null : onMore,
+                  child: Text(context.l10n.listLoadMore),
+                ),
+              ),
+            );
+          },
         ),
-      ],
+      );
+
+  Widget _buildUsersTab(BuildContext context) {
+    final l10n = context.l10n;
+    final muted = Theme.of(context).colorScheme.onSurfaceVariant;
+    if (_loading && _users.isEmpty) return Skeleton.rows();
+    final q = _userQuery.trim();
+    final users = [
+      for (final user in _users)
+        if (user['username']?.toString().contains(q) ?? false) user,
+    ];
+    final disabled = _users.where((u) => u['disabled'] == true).length;
+    final lastAudit = _audit.isEmpty ? null : _audit.first['created_at_ms'];
+    return _rows(
+      header: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TextField(
+            decoration: InputDecoration(
+              prefixIcon: const Icon(Icons.search_rounded),
+              hintText: l10n.relayAdminUserSearchHint,
+            ),
+            onChanged: (v) => setState(() => _userQuery = v),
+          ),
+          const SizedBox(height: 10),
+          Text(
+            [
+              l10n.relayAdminUsersCount(_users.length),
+              l10n.relayAdminUsersDisabledCount(disabled),
+              if (lastAudit is num)
+                '${l10n.relayAdminAuditLast}: ${_time(lastAudit)}',
+            ].join(' · '),
+            style: TextStyle(fontSize: 13, color: muted),
+          ),
+        ],
+      ),
+      count: users.length,
+      onMore: () => _refreshUsers(reset: false),
+      row: (context, index) {
+        final user = users[index];
+        final username = user['username']?.toString() ?? '';
+        final disabled = user['disabled'] == true;
+        return Opacity(
+          opacity: disabled ? 0.6 : 1,
+          child: ListTile(
+            leading: ChatAvatar(name: username, size: 40),
+            title: Text(username,
+                style: const TextStyle(fontWeight: FontWeight.w600)),
+            subtitle: Text(disabled
+                ? l10n.relayAdminUserDisabled
+                : l10n.relayAdminUserEnabled),
+            trailing: PopupMenuButton<VoidCallback>(
+              enabled: !_loading,
+              onSelected: (action) => action(),
+              itemBuilder: (context) => [
+                PopupMenuItem(
+                  value: () => _rotateToken(user),
+                  child: Text(l10n.relayAdminRotate),
+                ),
+                PopupMenuItem(
+                  value: () => _toggleDisable(user, !disabled),
+                  child: Text(disabled
+                      ? l10n.relayAdminEnable
+                      : l10n.relayAdminDisable),
+                ),
+                PopupMenuItem(
+                  value: () => _deleteUser(user),
+                  child: Text(l10n.relayAdminDelete,
+                      style: TextStyle(
+                          color: Theme.of(context).colorScheme.error)),
+                ),
+              ],
+            ),
+            onTap: _loading ? null : () => _showUser(username),
+          ),
+        );
+      },
     );
   }
 
-  Widget _buildStats(BuildContext context) {
-    final totalUsers = _users.length;
-    final disabled = _users.where((u) => u['disabled'] == true).length;
-    final lastAuditMs =
-        _audit.isNotEmpty ? _audit.first['created_at_ms'] : null;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
-      child: Wrap(
-        spacing: 8,
-        runSpacing: 8,
-        children: [
-          _chip(context.l10n.relayAdminUsersCount(totalUsers)),
-          _chip(context.l10n.relayAdminUsersDisabledCount(disabled)),
-          if (lastAuditMs is num)
-            _chip('${context.l10n.relayAdminAuditLast}: ${_time(lastAuditMs)}'),
+  Future<void> _showUser(String username) async {
+    final api = _api;
+    if (api == null) return;
+    final Map<String, dynamic> detail;
+    try {
+      detail = await api.getUser(username);
+    } catch (e) {
+      if (mounted) setState(() => _error = e.toString());
+      return;
+    }
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(username),
+        content: SingleChildScrollView(child: _details(detail)),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: Text(context.l10n.ok)),
         ],
       ),
     );
   }
 
-  Widget _buildAuditTab(BuildContext context, bool hasToken) {
-    if (!hasToken) {
-      return Center(child: Text(context.l10n.relayAdminTokenMissing));
-    }
-    if (_loading && _audit.isEmpty) {
-      return const Center(child: CircularProgressIndicator());
-    }
-    var filtered = _audit;
+  Widget _buildAuditTab(BuildContext context) {
+    final l10n = context.l10n;
+    final scheme = Theme.of(context).colorScheme;
+    if (_loading && _audit.isEmpty) return Skeleton.rows();
+    var events = _audit;
     final q = _auditQuery.trim().toLowerCase();
     if (q.isNotEmpty) {
-      filtered = filtered.where((ev) {
+      events = events.where((ev) {
         final hay = [
           ev['action'],
           ev['username'],
@@ -585,114 +602,103 @@ class _RelayAdminScreenState extends State<RelayAdminScreen>
       }).toList();
     }
     if (_auditOnlyFailed) {
-      filtered = filtered.where((ev) => ev['ok'] != true).toList();
+      events = events.where((ev) => ev['ok'] != true).toList();
     }
     if (_auditReverse) {
-      filtered = filtered.reversed.toList();
+      events = events.reversed.toList();
     }
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-          child: Row(
+    return _rows(
+      header: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TextField(
+            decoration: InputDecoration(
+              prefixIcon: const Icon(Icons.search_rounded),
+              hintText: l10n.relayAdminAuditSearchHint,
+            ),
+            onChanged: (v) => setState(() => _auditQuery = v),
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
             children: [
-              Expanded(
-                child: TextField(
-                  decoration: InputDecoration(
-                    prefixIcon: const Icon(Icons.search),
-                    hintText: context.l10n.relayAdminAuditSearchHint,
-                  ),
-                  onChanged: (v) => setState(() => _auditQuery = v),
-                ),
+              FilterChip(
+                label: Text(l10n.relayAdminAuditFailedOnly),
+                selected: _auditOnlyFailed,
+                onSelected: (v) => setState(() => _auditOnlyFailed = v),
               ),
-              const SizedBox(width: 8),
-              IconButton(
-                tooltip: context.l10n.relayAdminAuditFailedOnly,
-                onPressed: () =>
-                    setState(() => _auditOnlyFailed = !_auditOnlyFailed),
-                icon: Icon(_auditOnlyFailed
-                    ? Icons.filter_alt
-                    : Icons.filter_alt_outlined),
-              ),
-              IconButton(
-                tooltip: context.l10n.relayAdminAuditReverse,
-                onPressed: () => setState(() => _auditReverse = !_auditReverse),
-                icon: Icon(
-                    _auditReverse ? Icons.swap_vert : Icons.swap_vert_outlined),
+              FilterChip(
+                label: Text(l10n.relayAdminAuditReverse),
+                selected: _auditReverse,
+                onSelected: (v) => setState(() => _auditReverse = v),
               ),
             ],
           ),
-        ),
-        Expanded(
-          child: ListView.separated(
-            padding: const EdgeInsets.all(16),
-            itemCount: filtered.length + 1,
-            separatorBuilder: (_, __) => const SizedBox(height: 8),
-            itemBuilder: (context, index) {
-              if (index >= filtered.length) {
-                return Center(
-                  child: OutlinedButton(
-                    onPressed:
-                        _loading ? null : () => _refreshAudit(reset: false),
-                    child: Text(context.l10n.listLoadMore),
-                  ),
-                );
-              }
-              final ev = filtered[index];
-              final ok = ev['ok'] == true;
-              return Card(
-                child: ListTile(
-                  title: Text(
-                      '${ev['action']} · ${ok ? context.l10n.ok : context.l10n.relayAdminAuditFailed}'),
-                  subtitle: _details({...ev}
-                    ..remove('action')
-                    ..remove('ok')
-                    ..remove('id')),
-                ),
-              );
-            },
+        ],
+      ),
+      count: events.length,
+      onMore: () => _refreshAudit(reset: false),
+      row: (context, index) {
+        final ev = events[index];
+        final ok = ev['ok'] == true;
+        return ListTile(
+          leading: Icon(
+            ok
+                ? Icons.check_circle_outline_rounded
+                : Icons.error_outline_rounded,
+            color: ok ? const Color(0xFF3DDC97) : scheme.error,
+            semanticLabel: ok ? l10n.ok : l10n.relayAdminAuditFailed,
           ),
-        ),
-      ],
+          title: Text('${ev['action']}',
+              style: const TextStyle(fontWeight: FontWeight.w600)),
+          subtitle: _details({...ev}
+            ..remove('action')
+            ..remove('ok')
+            ..remove('id')),
+        );
+      },
     );
   }
 
-  Widget _chip(String label) {
-    return Chip(label: Text(label));
-  }
-
-  Widget _buildRegisterTab(BuildContext context, bool hasToken) {
-    if (!hasToken) {
-      return Center(child: Text(context.l10n.relayAdminTokenMissing));
-    }
-    return ListView(
-      padding: const EdgeInsets.all(16),
+  Widget _buildRegisterTab(BuildContext context) {
+    final l10n = context.l10n;
+    return SettingsPage(
       children: [
-        TextField(
-          controller: _newUser,
-          decoration: InputDecoration(
-            labelText: context.l10n.relayAdminUsername,
-            hintText: context.l10n.relayAdminRegisterHint,
-          ),
-        ),
-        const SizedBox(height: 12),
-        TextField(
-          controller: _newToken,
-          decoration: InputDecoration(
-            labelText: context.l10n.relayAdminTokenLabel,
-          ),
-        ),
-        const SizedBox(height: 8),
-        Row(
+        SettingsGroup(
           children: [
-            OutlinedButton(
-              onPressed: _generateToken,
-              child: Text(context.l10n.relayAdminGenerateToken),
-            ),
-            const Spacer(),
-            FilledButton(
-              onPressed: _loading ? null : _registerUser,
-              child: Text(context.l10n.relayAdminRegister),
+            SettingsBody(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  TextField(
+                    controller: _newUser,
+                    autocorrect: false,
+                    decoration: InputDecoration(
+                      labelText: l10n.relayAdminUsername,
+                      hintText: l10n.relayAdminRegisterHint,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _newToken,
+                    autocorrect: false,
+                    decoration: InputDecoration(
+                      labelText: l10n.onboardingRelayToken,
+                      suffixIcon: IconButton(
+                        tooltip: l10n.relayAdminGenerateToken,
+                        onPressed: _generateToken,
+                        icon: const Icon(Icons.autorenew_rounded),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  FilledButton(
+                    onPressed: _loading ? null : _registerUser,
+                    child: Text(l10n.relayAdminRegister),
+                  ),
+                ],
+              ),
             ),
           ],
         ),

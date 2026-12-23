@@ -3,34 +3,42 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/l10n_ext.dart';
 import '../theme/ui_tokens.dart';
-import 'fedi3_ui.dart';
 
-/// Markdown/MFM-oriented editor with a WordPress-style toolbar, live preview
-/// and document statistics. The toolbar inserts plain Markdown/MFM markers so
-/// the posted content stays compatible with the Fediverse.
+/// Page to write a post: the text grows with what is written, and one bar at
+/// the bottom, above the keyboard, holds the tools. Formatting opens over that
+/// bar and inserts plain Markdown/MFM markers, so the posted content stays
+/// compatible with the Fediverse.
 class RichComposer extends StatefulWidget {
   const RichComposer({
     super.key,
     required this.controller,
     this.hintText,
-    this.onChanged,
     this.onEmoji,
     this.onMedia,
     this.enabled = true,
-    this.minHeight = 240,
+    this.header = const [],
+    this.footer = const [],
+    this.tools = const [],
   });
 
   final TextEditingController controller;
   final String? hintText;
-  final ValueChanged<String>? onChanged;
   final Future<String?> Function()? onEmoji;
   final VoidCallback? onMedia;
   final bool enabled;
-  final double minHeight;
+
+  /// Above and below the text, scrolling with it.
+  final List<Widget> header;
+  final List<Widget> footer;
+
+  /// More buttons for the bar.
+  final List<Widget> tools;
 
   @override
   State<RichComposer> createState() => _RichComposerState();
@@ -43,6 +51,7 @@ class _RichComposerState extends State<RichComposer> {
   String _lastText = '';
   bool _applyingHistory = false;
   bool _preview = false;
+  bool _formatting = false;
 
   @override
   void initState() {
@@ -66,7 +75,6 @@ class _RichComposerState extends State<RichComposer> {
       _lastText = text;
     }
     if (mounted) setState(() {});
-    widget.onChanged?.call(text);
   }
 
   void _undoAction() {
@@ -235,250 +243,242 @@ class _RichComposerState extends State<RichComposer> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final scheme = Theme.of(context).colorScheme;
     final chars = widget.controller.text.characters.length;
-    final reading = (_words / 200).ceil();
-
-    Widget iconButton(IconData icon, String tooltip, VoidCallback onTap,
-        {bool active = false}) {
-      return Tooltip(
-        message: tooltip,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(8),
-          onTap: widget.enabled ? onTap : null,
-          child: Container(
-            width: 34,
-            height: 34,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(8),
-              color: active ? scheme.primary.withAlpha(40) : null,
-            ),
-            child: Icon(icon, size: 18, color: scheme.onSurface),
-          ),
-        ),
-      );
-    }
-
-    Widget divider() => Container(
-          width: 1,
-          height: 22,
-          margin: const EdgeInsets.symmetric(horizontal: 4),
-          color: scheme.outlineVariant,
-        );
-
-    return GlassPanel(
-      padding: EdgeInsets.zero,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+    return LayoutBuilder(builder: (context, box) {
+      // Comfortable line length on desktop, full width on phones.
+      final side =
+          math.max(16.0, (box.maxWidth - UiTokens.contentMaxWidth) / 2);
+      return Column(
         children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-            decoration: BoxDecoration(
-              color: scheme.surfaceContainerHighest.withAlpha(120),
-              borderRadius: const BorderRadius.vertical(
-                  top: Radius.circular(UiTokens.radiusCard)),
-            ),
-            child: Wrap(
-              crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: 2,
-              runSpacing: 2,
-              children: [
-                PopupMenuButton<String>(
-                  tooltip: context.l10n.composerBlockStyle,
-                  onSelected: _applyBlockStyle,
-                  itemBuilder: (context) => [
-                    PopupMenuItem(
-                        value: 'p',
-                        child: Text(context.l10n.composerParagraph)),
-                    PopupMenuItem(
-                        value: 'h1', child: Text(context.l10n.composerH1)),
-                    PopupMenuItem(
-                        value: 'h2', child: Text(context.l10n.composerH2)),
-                    PopupMenuItem(
-                        value: 'h3', child: Text(context.l10n.composerH3)),
-                    PopupMenuItem(
-                        value: 'quote',
-                        child: Text(context.l10n.composerQuote)),
-                  ],
-                  child: _menuChip(context, context.l10n.composerBlockStyle,
-                      Icons.format_size_rounded),
-                ),
-                PopupMenuButton<String>(
-                  tooltip: context.l10n.composerFont,
-                  onSelected: _applyFont,
-                  itemBuilder: (context) => [
-                    PopupMenuItem(
-                        value: 'sans', child: Text(context.l10n.composerSans)),
-                    PopupMenuItem(
-                        value: 'serif',
-                        child: Text(context.l10n.composerSerif)),
-                    PopupMenuItem(
-                        value: 'mono', child: Text(context.l10n.composerMono)),
-                  ],
-                  child: _menuChip(context, context.l10n.composerFont,
-                      Icons.font_download_outlined),
-                ),
-                PopupMenuButton<String>(
-                  tooltip: context.l10n.composerSize,
-                  onSelected: _applySize,
-                  itemBuilder: (context) => [
-                    PopupMenuItem(
-                        value: 's', child: Text(context.l10n.composerSizeS)),
-                    PopupMenuItem(
-                        value: 'l', child: Text(context.l10n.composerSizeL)),
-                    PopupMenuItem(
-                        value: 'xl', child: Text(context.l10n.composerSizeXL)),
-                  ],
-                  child: _menuChip(context, context.l10n.composerSize,
-                      Icons.text_fields_rounded),
-                ),
-                divider(),
-                iconButton(Icons.format_align_left_rounded,
-                    context.l10n.composerAlignLeft, () => _applyAlign('left')),
-                iconButton(
-                    Icons.format_align_center_rounded,
-                    context.l10n.composerAlignCenter,
-                    () => _applyAlign('center')),
-                iconButton(
-                    Icons.format_align_right_rounded,
-                    context.l10n.composerAlignRight,
-                    () => _applyAlign('right')),
-                divider(),
-                iconButton(Icons.undo_rounded, context.l10n.composerUndo,
-                    () => _undoAction()),
-                iconButton(Icons.redo_rounded, context.l10n.composerRedo,
-                    () => _redoAction()),
-                const SizedBox(width: 8),
-                iconButton(
-                  _preview ? Icons.edit_rounded : Icons.visibility_rounded,
-                  _preview
-                      ? context.l10n.composerEdit
-                      : context.l10n.composerPreview,
-                  () => setState(() => _preview = !_preview),
-                  active: _preview,
-                ),
-              ],
-            ),
-          ),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-            decoration: BoxDecoration(
-              border: Border(
-                bottom: BorderSide(color: scheme.outlineVariant, width: 0.6),
-              ),
-            ),
-            child: Wrap(
-              crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: 2,
-              runSpacing: 2,
-              children: [
-                iconButton(Icons.format_bold_rounded, context.l10n.composerBold,
-                    () => _wrap('**', '**')),
-                iconButton(Icons.format_italic_rounded,
-                    context.l10n.composerItalic, () => _wrap('*', '*')),
-                iconButton(Icons.format_strikethrough_rounded,
-                    context.l10n.composerStrike, () => _wrap('~~', '~~')),
-                iconButton(Icons.code_rounded, context.l10n.composerCode,
-                    () => _wrap('`', '`')),
-                iconButton(
-                    Icons.link_rounded, context.l10n.composerLink, _insertLink),
-                divider(),
-                iconButton(Icons.format_list_bulleted_rounded,
-                    context.l10n.composerBulletList, () => _prefixLines('- ')),
-                iconButton(
-                    Icons.format_list_numbered_rounded,
-                    context.l10n.composerNumberedList,
-                    () => _prefixLines('1. ')),
-                iconButton(Icons.format_quote_rounded,
-                    context.l10n.composerQuote, () => _block('>')),
-                iconButton(Icons.horizontal_rule_rounded,
-                    context.l10n.composerDivider, () => _block('---')),
-                divider(),
-                if (widget.onEmoji != null)
-                  iconButton(
-                      Icons.emoji_emotions_outlined, context.l10n.composerEmoji,
-                      () async {
-                    final emoji = await widget.onEmoji!();
-                    if (emoji != null && emoji.isNotEmpty) {
-                      _replaceSelection(emoji);
-                    }
-                  }),
-                if (widget.onMedia != null)
-                  iconButton(Icons.perm_media_outlined,
-                      context.l10n.composeAddMedia, widget.onMedia!),
-              ],
-            ),
-          ),
-          SizedBox(
-            height: widget.minHeight,
-            child: _preview
-                ? _PreviewPane(text: widget.controller.text)
-                : TextField(
-                    controller: widget.controller,
-                    focusNode: _focus,
-                    enabled: widget.enabled,
-                    minLines: null,
-                    maxLines: null,
-                    expands: true,
-                    textAlignVertical: TextAlignVertical.top,
-                    style: Theme.of(context).textTheme.bodyLarge,
-                    decoration: InputDecoration(
-                      hintText: widget.hintText,
-                      border: InputBorder.none,
-                      contentPadding: const EdgeInsets.all(16),
-                    ),
-                    inputFormatters: const [],
-                  ),
-          ),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-            decoration: BoxDecoration(
-              border: Border(
-                top: BorderSide(color: scheme.outlineVariant, width: 0.6),
-              ),
-            ),
-            child: Row(
-              children: [
-                Text(
-                  context.l10n.composerStats(_words, chars, reading),
-                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                        color: scheme.onSurfaceVariant,
+          Expanded(
+            child: GestureDetector(
+              // The empty space below the text is part of the page.
+              behavior: HitTestBehavior.translucent,
+              onTap: _preview ? null : _focus.requestFocus,
+              child: ListView(
+                padding: EdgeInsets.fromLTRB(side, 12, side, 24),
+                children: [
+                  ...widget.header,
+                  if (_preview)
+                    _PreviewPane(text: widget.controller.text)
+                  else
+                    TextField(
+                      controller: widget.controller,
+                      focusNode: _focus,
+                      enabled: widget.enabled,
+                      autofocus: true,
+                      minLines: 4,
+                      maxLines: null,
+                      keyboardType: TextInputType.multiline,
+                      textCapitalization: TextCapitalization.sentences,
+                      style: const TextStyle(fontSize: 18, height: 1.4),
+                      decoration: InputDecoration(
+                        hintText: widget.hintText,
+                        filled: false,
+                        border: InputBorder.none,
+                        enabledBorder: InputBorder.none,
+                        focusedBorder: InputBorder.none,
+                        disabledBorder: InputBorder.none,
+                        contentPadding: const EdgeInsets.symmetric(vertical: 8),
                       ),
-                ),
-                const Spacer(),
-                if (_preview)
-                  Text(context.l10n.composerPreviewMode,
-                      style: Theme.of(context)
-                          .textTheme
-                          .labelSmall
-                          ?.copyWith(color: scheme.primary)),
-              ],
+                    ),
+                  ...widget.footer,
+                ],
+              ),
             ),
           ),
+          Material(
+            color: scheme.surface,
+            shape: Border(
+                top: BorderSide(color: scheme.outlineVariant, width: 0.6)),
+            child: SafeArea(
+              top: false,
+              child: Padding(
+                padding: EdgeInsets.symmetric(horizontal: side - 12),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    AnimatedSize(
+                      duration: MediaQuery.disableAnimationsOf(context)
+                          ? Duration.zero
+                          : const Duration(milliseconds: 180),
+                      curve: Curves.easeOutCubic,
+                      alignment: Alignment.bottomCenter,
+                      child: _formatting && !_preview
+                          ? _formatBar(context)
+                          : const SizedBox(width: double.infinity),
+                    ),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            child: Row(
+                              children: [
+                                if (widget.onMedia != null)
+                                  _tool(Icons.image_outlined,
+                                      l10n.composeAddMedia, widget.onMedia!),
+                                if (widget.onEmoji != null)
+                                  _tool(Icons.emoji_emotions_outlined,
+                                      l10n.composerEmoji, () async {
+                                    final emoji = await widget.onEmoji!();
+                                    if (mounted &&
+                                        emoji != null &&
+                                        emoji.isNotEmpty) {
+                                      _replaceSelection(emoji);
+                                    }
+                                  }),
+                                _tool(
+                                    Icons.text_format_rounded,
+                                    l10n.composeFormat,
+                                    () => setState(() {
+                                          _formatting = !_formatting;
+                                          _preview = false;
+                                        }),
+                                    active: _formatting && !_preview),
+                                ...widget.tools,
+                                _tool(
+                                    _preview
+                                        ? Icons.edit_rounded
+                                        : Icons.visibility_outlined,
+                                    _preview
+                                        ? l10n.composerEdit
+                                        : l10n.composerPreview,
+                                    () => setState(() => _preview = !_preview),
+                                    active: _preview),
+                              ],
+                            ),
+                          ),
+                        ),
+                        if (chars > 0)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 12),
+                            child: Tooltip(
+                              message: l10n.composerStats(
+                                  _words, chars, (_words / 200).ceil()),
+                              child: Text('$chars',
+                                  style: TextStyle(
+                                      fontSize: 13,
+                                      color: scheme.onSurfaceVariant)),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
+    });
+  }
+
+  Widget _tool(IconData icon, String tooltip, VoidCallback onTap,
+          {bool active = false}) =>
+      ComposerTool(
+        icon: icon,
+        tooltip: tooltip,
+        active: active,
+        onPressed: widget.enabled ? onTap : null,
+      );
+
+  Widget _formatBar(BuildContext context) {
+    final l10n = context.l10n;
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: [
+          _tool(Icons.format_bold_rounded, l10n.composerBold,
+              () => _wrap('**', '**')),
+          _tool(Icons.format_italic_rounded, l10n.composerItalic,
+              () => _wrap('*', '*')),
+          _tool(Icons.format_strikethrough_rounded, l10n.composerStrike,
+              () => _wrap('~~', '~~')),
+          _tool(Icons.link_rounded, l10n.composerLink, _insertLink),
+          _menu(
+              Icons.title_rounded, l10n.composerBlockStyle, _applyBlockStyle, {
+            'p': l10n.composerParagraph,
+            'h1': l10n.composerH1,
+            'h2': l10n.composerH2,
+            'h3': l10n.composerH3,
+          }),
+          _tool(Icons.format_list_bulleted_rounded, l10n.composerBulletList,
+              () => _prefixLines('- ')),
+          _tool(Icons.format_list_numbered_rounded, l10n.composerNumberedList,
+              () => _prefixLines('1. ')),
+          _tool(Icons.format_quote_rounded, l10n.composerQuote,
+              () => _block('>')),
+          _tool(Icons.code_rounded, l10n.composerCode, () => _wrap('`', '`')),
+          _menu(Icons.font_download_outlined, l10n.composerFont, _applyFont, {
+            'sans': l10n.composerSans,
+            'serif': l10n.composerSerif,
+            'mono': l10n.composerMono,
+          }),
+          _menu(Icons.format_size_rounded, l10n.composerSize, _applySize, {
+            's': l10n.composerSizeS,
+            'l': l10n.composerSizeL,
+            'xl': l10n.composerSizeXL,
+          }),
+          _menu(Icons.format_align_center_rounded, l10n.composerAlignCenter,
+              _applyAlign, {
+            'left': l10n.composerAlignLeft,
+            'center': l10n.composerAlignCenter,
+            'right': l10n.composerAlignRight,
+          }),
+          _tool(Icons.horizontal_rule_rounded, l10n.composerDivider,
+              () => _block('---')),
+          _tool(Icons.undo_rounded, l10n.composerUndo, _undoAction),
+          _tool(Icons.redo_rounded, l10n.composerRedo, _redoAction),
         ],
       ),
     );
   }
 
-  Widget _menuChip(BuildContext context, String label, IconData icon) {
-    final scheme = Theme.of(context).colorScheme;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: scheme.outlineVariant),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 16, color: scheme.onSurfaceVariant),
-          const SizedBox(width: 4),
-          Text(label, style: Theme.of(context).textTheme.labelSmall),
-          const SizedBox(width: 2),
-          Icon(Icons.arrow_drop_down_rounded,
-              size: 16, color: scheme.onSurfaceVariant),
+  Widget _menu(IconData icon, String tooltip, ValueChanged<String> onSelected,
+          Map<String, String> options) =>
+      PopupMenuButton<String>(
+        tooltip: tooltip,
+        enabled: widget.enabled,
+        icon: Icon(icon, size: 22),
+        onSelected: onSelected,
+        itemBuilder: (_) => [
+          for (final option in options.entries)
+            PopupMenuItem(value: option.key, child: Text(option.value)),
         ],
+      );
+}
+
+/// Button of the bar under the text.
+class ComposerTool extends StatelessWidget {
+  const ComposerTool({
+    super.key,
+    required this.icon,
+    required this.tooltip,
+    required this.onPressed,
+    this.active = false,
+  });
+
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback? onPressed;
+  final bool active;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return IconButton(
+      tooltip: tooltip,
+      isSelected: active,
+      style: IconButton.styleFrom(
+        foregroundColor: active ? scheme.primary : scheme.onSurfaceVariant,
+        backgroundColor: active ? scheme.primary.withAlpha(30) : null,
       ),
+      onPressed: onPressed,
+      icon: Icon(icon, size: 24),
     );
   }
 }
@@ -492,7 +492,8 @@ class _PreviewPane extends StatelessWidget {
   Widget build(BuildContext context) {
     final blocks = _parse(context, text);
     if (blocks.isEmpty) {
-      return Center(
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 16),
         child: Text(
           context.l10n.composerPreviewEmpty,
           style:
@@ -500,9 +501,12 @@ class _PreviewPane extends StatelessWidget {
         ),
       );
     }
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: blocks,
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: blocks,
+      ),
     );
   }
 

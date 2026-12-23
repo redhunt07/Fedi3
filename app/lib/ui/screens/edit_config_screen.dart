@@ -12,6 +12,7 @@ import '../../services/call_ice_config.dart';
 import '../../services/relay_directory_service.dart';
 import '../../state/app_state.dart';
 import '../widgets/relay_latency_badge.dart';
+import '../widgets/settings_group.dart';
 
 class EditConfigScreen extends StatefulWidget {
   const EditConfigScreen({super.key, required this.appState});
@@ -98,176 +99,197 @@ class _EditConfigScreenState extends State<EditConfigScreen> {
           ),
         ],
       ),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
+      body: SettingsPage(
         children: [
           if (running)
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: Text(
-                  context.l10n.editAccountCoreRunningWarning,
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
-                ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(4, 0, 4, 16),
+              child: Text(
+                context.l10n.editAccountCoreRunningWarning,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
               ),
             ),
-          _field(context.l10n.onboardingUsername, _username),
-          _relayPicker(context),
-          SwitchListTile(
-            title: Text(context.l10n.onboardingRelayCustom),
-            value: _customRelay,
-            onChanged: (v) => setState(() => _customRelay = v),
-          ),
-          if (_customRelay) ...[
-            _field(context.l10n.onboardingDomain, _domain),
-            _field(context.l10n.editAccountRelayPublicUrl, _publicBaseUrl),
-            _field(context.l10n.editAccountRelayWs, _relayWs),
-          ],
-          _field(context.l10n.onboardingRelayToken, _relayToken),
-          _field(context.l10n.onboardingBind, _bind),
-          _field(context.l10n.onboardingInternalToken, _internalToken),
-          _field(context.l10n.p2pRelayReserveLabel, _p2pRelayReserve,
-              maxLines: 3),
-          SwitchListTile(
-            title: Text(context.l10n.onboardingEnableP2p),
-            value: _p2pEnable,
-            onChanged: (v) => setState(() => _p2pEnable = v),
-          ),
-          DropdownButtonFormField<String>(
-            initialValue: _postDeliveryMode,
-            key: ValueKey(_postDeliveryMode),
-            decoration: InputDecoration(
-              labelText: context.l10n.postDeliveryModeLabel,
-            ),
-            items: [
-              DropdownMenuItem(
-                value: CoreConfig.postDeliveryP2pRelay,
-                child: Text(context.l10n.postDeliveryP2pRelay),
-              ),
-              DropdownMenuItem(
-                value: CoreConfig.postDeliveryP2pOnly,
-                child: Text(context.l10n.postDeliveryP2pOnly),
+          SettingsGroup(
+            title: context.l10n.settingsAccount,
+            children: [
+              SettingsBody(
+                child: _fields([
+                  _field(context.l10n.onboardingUsername, _username),
+                  _field(context.l10n.onboardingRelayToken, _relayToken,
+                      secret: true),
+                ]),
               ),
             ],
-            onChanged: (value) {
-              if (value == null) return;
-              setState(() => _postDeliveryMode = value);
-            },
           ),
-          const SizedBox(height: 6),
-          SwitchListTile(
-            title: Text(context.l10n.webrtcSectionTitle),
-            subtitle: Text(context.l10n.webrtcSectionHint),
-            value: _webrtcEnable,
-            onChanged: (v) => setState(() => _webrtcEnable = v),
+          SettingsGroup(
+            title: context.l10n.onboardingRelaySelect,
+            hint: context.l10n.relayDirectoryHint,
+            children: [
+              SettingsBody(child: _relayPicker(context)),
+              SettingsSwitch(
+                title: context.l10n.onboardingRelayCustom,
+                value: _customRelay,
+                onChanged: (v) => setState(() => _customRelay = v),
+              ),
+              if (_customRelay)
+                SettingsBody(
+                  child: _fields([
+                    _field(context.l10n.onboardingDomain, _domain),
+                    _field(
+                        context.l10n.editAccountRelayPublicUrl, _publicBaseUrl),
+                    _field(context.l10n.editAccountRelayWs, _relayWs),
+                  ]),
+                ),
+            ],
           ),
-          SwitchListTile(
-            title: Text(context.l10n.conferenceSectionTitle),
-            subtitle: Text(context.l10n.conferenceSectionHint),
-            value: _conferenceEnable,
-            onChanged: (v) => setState(() => _conferenceEnable = v),
+          SettingsGroup(
+            title: context.l10n.networkingTitle,
+            children: [
+              SettingsSwitch(
+                title: context.l10n.onboardingEnableP2p,
+                value: _p2pEnable,
+                onChanged: (v) => setState(() => _p2pEnable = v),
+              ),
+              SettingsChoice<String>(
+                title: context.l10n.postDeliveryModeLabel,
+                value: _postDeliveryMode,
+                options: {
+                  CoreConfig.postDeliveryP2pRelay:
+                      context.l10n.postDeliveryP2pRelay,
+                  CoreConfig.postDeliveryP2pOnly:
+                      context.l10n.postDeliveryP2pOnly,
+                },
+                onChanged: (v) => setState(() => _postDeliveryMode = v),
+              ),
+              SettingsBody(
+                child: _field(
+                    context.l10n.p2pRelayReserveLabel, _p2pRelayReserve,
+                    maxLines: 3),
+              ),
+            ],
           ),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton.icon(
-              onPressed: () =>
-                  setState(() => _autofillNetworkingDefaults(force: true)),
-              icon: const Icon(Icons.bolt),
-              label: Text(context.l10n.webrtcAutofill),
-            ),
+          SettingsGroup(
+            title: context.l10n.webrtcSectionTitle,
+            children: [
+              SettingsSwitch(
+                title: context.l10n.webrtcSectionTitle,
+                subtitle: context.l10n.webrtcSectionHint,
+                value: _webrtcEnable,
+                onChanged: (v) => setState(() => _webrtcEnable = v),
+              ),
+              SettingsSwitch(
+                title: context.l10n.conferenceSectionTitle,
+                subtitle: context.l10n.conferenceSectionHint,
+                value: _conferenceEnable,
+                onChanged: (v) => setState(() => _conferenceEnable = v),
+              ),
+              SettingsBody(
+                child: _fields([
+                  _field(context.l10n.webrtcIceUrlsLabel, _webrtcIceUrls,
+                      maxLines: 3),
+                  _field(
+                      context.l10n.webrtcIceUsernameLabel, _webrtcIceUsername),
+                  _field(context.l10n.webrtcIceCredentialLabel,
+                      _webrtcIceCredential,
+                      secret: true),
+                ]),
+              ),
+              SettingsRow(
+                icon: Icons.bolt_rounded,
+                title: context.l10n.webrtcAutofill,
+                onTap: () =>
+                    setState(() => _autofillNetworkingDefaults(force: true)),
+              ),
+            ],
           ),
-          _field(context.l10n.webrtcIceUrlsLabel, _webrtcIceUrls, maxLines: 3),
-          _field(context.l10n.webrtcIceUsernameLabel, _webrtcIceUsername),
-          _field(context.l10n.webrtcIceCredentialLabel, _webrtcIceCredential),
-          const SizedBox(height: 12),
-          OutlinedButton(
-            onPressed: () =>
-                setState(() => _internalToken.text = CoreConfig.randomToken()),
-            child: Text(context.l10n.editAccountRegenerateInternal),
+          SettingsGroup(
+            title: context.l10n.settingsAdvanced,
+            children: [
+              SettingsBody(
+                child: _fields([
+                  _field(context.l10n.onboardingBind, _bind),
+                  _field(context.l10n.onboardingInternalToken, _internalToken,
+                      secret: true),
+                ]),
+              ),
+              SettingsRow(
+                icon: Icons.autorenew_rounded,
+                title: context.l10n.editAccountRegenerateInternal,
+                onTap: () => setState(
+                    () => _internalToken.text = CoreConfig.randomToken()),
+              ),
+            ],
           ),
         ],
       ),
     );
   }
+
+  Widget _fields(List<Widget> fields) => Column(
+        children: [
+          for (final (i, field) in fields.indexed) ...[
+            if (i > 0) const SizedBox(height: 12),
+            field,
+          ],
+        ],
+      );
 
   Widget _field(String label, TextEditingController controller,
-      {int maxLines = 1}) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: TextField(
+          {int maxLines = 1, bool secret = false}) =>
+      _ConfigField(
+        label: label,
         controller: controller,
         maxLines: maxLines,
-        decoration: InputDecoration(labelText: label),
-      ),
-    );
-  }
+        secret: secret,
+      );
 
   Widget _relayPicker(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(context.l10n.onboardingRelaySelect,
-              style: Theme.of(context).textTheme.labelLarge),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              Expanded(
-                child: DropdownButtonFormField<_RelayOption>(
-                  initialValue: _selectedRelay,
-                  items: _relayOptions
-                      .map((r) => DropdownMenuItem(
-                            value: r,
-                            child:
-                                Text(r.label, overflow: TextOverflow.ellipsis),
-                          ))
-                      .toList(),
-                  onChanged: _discovering
-                      ? null
-                      : (value) {
-                          setState(() => _selectedRelay = value);
-                          if (value != null) {
-                            _applyRelayOption(value);
-                          }
-                        },
-                  decoration: InputDecoration(
-                    hintText: context.l10n.onboardingRelayPick,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 10),
-              FilledButton.icon(
-                onPressed: _discovering ? null : _discoverRelays,
-                icon: _discovering
-                    ? const SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2))
-                    : const Icon(Icons.public),
-                label: Text(_discovering
-                    ? context.l10n.onboardingRelayDiscovering
-                    : context.l10n.onboardingRelayDiscover),
-              ),
-            ],
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        DropdownButtonFormField<_RelayOption>(
+          isExpanded: true,
+          initialValue: _selectedRelay,
+          items: _relayOptions
+              .map((r) => DropdownMenuItem(
+                    value: r,
+                    child: Text(r.label, overflow: TextOverflow.ellipsis),
+                  ))
+              .toList(),
+          onChanged: _discovering
+              ? null
+              : (value) {
+                  setState(() => _selectedRelay = value);
+                  if (value != null) {
+                    _applyRelayOption(value);
+                  }
+                },
+          decoration: InputDecoration(
+            hintText: context.l10n.onboardingRelayPick,
           ),
+        ),
+        const SizedBox(height: 12),
+        OutlinedButton.icon(
+          onPressed: _discovering ? null : _discoverRelays,
+          icon: _discovering
+              ? const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2))
+              : const Icon(Icons.public),
+          label: Text(_discovering
+              ? context.l10n.onboardingRelayDiscovering
+              : context.l10n.onboardingRelayDiscover),
+        ),
+        if (_relayDiscoveryError != null) ...[
           const SizedBox(height: 6),
           Text(
-            context.l10n.relayDirectoryHint,
+            _relayDiscoveryError!,
             style: TextStyle(
-                color: Theme.of(context).colorScheme.onSurface.withAlpha(160),
-                fontSize: 12),
+                color: Theme.of(context).colorScheme.error, fontSize: 12),
           ),
-          if (_relayDiscoveryError != null) ...[
-            const SizedBox(height: 6),
-            Text(
-              _relayDiscoveryError!,
-              style: TextStyle(
-                  color: Theme.of(context).colorScheme.error, fontSize: 12),
-            ),
-          ],
         ],
-      ),
+      ],
     );
   }
 
@@ -451,6 +473,51 @@ class _EditConfigScreenState extends State<EditConfigScreen> {
     if (!context.mounted) return;
     Navigator.of(context).pop();
   }
+}
+
+/// A value of the configuration; a secret is covered until it is asked for.
+class _ConfigField extends StatefulWidget {
+  const _ConfigField({
+    required this.label,
+    required this.controller,
+    required this.maxLines,
+    required this.secret,
+  });
+
+  final String label;
+  final TextEditingController controller;
+  final int maxLines;
+  final bool secret;
+
+  @override
+  State<_ConfigField> createState() => _ConfigFieldState();
+}
+
+class _ConfigFieldState extends State<_ConfigField> {
+  late bool _hidden = widget.secret;
+
+  @override
+  Widget build(BuildContext context) => TextField(
+        controller: widget.controller,
+        maxLines: widget.maxLines,
+        obscureText: _hidden,
+        autocorrect: false,
+        enableSuggestions: false,
+        decoration: InputDecoration(
+          labelText: widget.label,
+          suffixIcon: !widget.secret
+              ? null
+              : IconButton(
+                  tooltip: _hidden
+                      ? context.l10n.noteShowContent
+                      : context.l10n.noteHideContent,
+                  onPressed: () => setState(() => _hidden = !_hidden),
+                  icon: Icon(_hidden
+                      ? Icons.visibility_outlined
+                      : Icons.visibility_off_outlined),
+                ),
+        ),
+      );
 }
 
 class _RelayOption {

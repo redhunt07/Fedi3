@@ -2041,6 +2041,17 @@ class AppLocalizationsEn extends AppLocalizations {
   String get relaysPeersEmpty => 'No peers found';
 
   @override
+  String relaysDevices(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count devices',
+      one: '1 device',
+    );
+    return '$_temp0';
+  }
+
+  @override
   String get relaysRecommended => 'Recommended';
 
   @override
@@ -2436,6 +2447,32 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get composeVisibilityDirect => 'Direct';
+
+  @override
+  String get composeVisibilityPublicHint =>
+      'Anyone, also in the public timelines';
+
+  @override
+  String get composeVisibilityHomeHint =>
+      'Anyone, but not in the public timelines';
+
+  @override
+  String get composeVisibilityFollowersHint => 'Only the people who follow you';
+
+  @override
+  String get composeVisibilityDirectOnly => 'Only the person you name';
+
+  @override
+  String get composeFormat => 'Text formatting';
+
+  @override
+  String get composeMoveUp => 'Move up';
+
+  @override
+  String get composeMoveDown => 'Move down';
+
+  @override
+  String get composeRemoveMedia => 'Remove attachment';
 
   @override
   String get composeVisibilityDirectLabel => 'Direct recipient';

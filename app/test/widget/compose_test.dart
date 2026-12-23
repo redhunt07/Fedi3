@@ -64,7 +64,10 @@ void main() {
     await tester.enterText(find.byType(TextField).first, '1 < 2 & 3');
     await tester.pump();
     await tester.tap(find.widgetWithText(FilledButton, 'Post'));
-    await tester.pumpAndSettle();
+    // The progress bar runs until the draft is removed from the disk.
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 20));
+    }
 
     final outbox = client.requestsFor('POST', '/users/alice/outbox');
     expect(outbox, hasLength(1));
@@ -104,7 +107,7 @@ void main() {
     await pumpScreen(tester, ComposeScreen(appState: app));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).first, 'two photos');
-    await tester.tap(find.text('Choose files'));
+    await tester.tap(find.byTooltip('Attach media'));
     await tester.pumpAndSettle();
     final captions = find.byType(MediaCaptionField);
     expect(captions, findsNWidgets(2));
@@ -116,12 +119,48 @@ void main() {
             of: captions.last, matching: find.text('Sunrise on the lake')),
         findsOneWidget);
     await tester.tap(find.widgetWithText(FilledButton, 'Post'));
-    await tester.pumpAndSettle();
+    // The progress bar runs until the draft is removed from the disk.
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 20));
+    }
 
     final payload = jsonDecode(client.lastBody) as Map<String, dynamic>;
     expect((payload['object'] as Map)['attachment'], [
       'media-1',
       {'fedi3MediaId': 'media-2', 'name': 'Sunrise on the lake'},
     ]);
+  });
+
+  testWidgets('the audience and the formatting are chosen from the page',
+      (tester) async {
+    await setUpPumpEnv(tester);
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(400, 860);
+    addTearDown(tester.view.reset);
+    CoreHttp.useTestClient(
+        FakeHttpClient(defaultResponse: FakeHttpResponse(body: '{}')));
+    addTearDown(CoreHttp.reset);
+    final app = await _runningApp();
+    await pumpScreen(tester, ComposeScreen(appState: app));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Public'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Followers only'));
+    await tester.pumpAndSettle();
+    expect(find.text('Public'), findsNothing);
+    expect(find.text('Followers only'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField).first, 'hello');
+    await tester.pump();
+    final text = tester.widget<TextField>(find.byType(TextField).first);
+    text.controller!.selection =
+        const TextSelection(baseOffset: 0, extentOffset: 5);
+    expect(find.byTooltip('Bold'), findsNothing);
+    await tester.tap(find.byTooltip('Text formatting'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Bold'));
+    await tester.pump(const Duration(seconds: 1));
+    expect(text.controller!.text, '**hello**');
+    await tester.pumpWidget(const SizedBox());
   });
 }
