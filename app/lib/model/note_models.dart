@@ -89,6 +89,27 @@ class NoteAttachment {
     return w / h;
   }
 
+  /// Address and type of an ActivityPub `url`: a string, a `Link` or a list of
+  /// them. Video servers put the web page next to the files, so a link that
+  /// says it is a media wins over one that does not.
+  static (String, String) _mediaLink(dynamic url) {
+    var best = ('', '');
+    for (final link in url is List ? url : [url]) {
+      final (href, type) = switch (link) {
+        String() => (link.trim(), ''),
+        {'href': String href} => (
+            href.trim(),
+            (link['mediaType'] as Object?)?.toString().trim() ?? ''
+          ),
+        _ => ('', ''),
+      };
+      if (href.isEmpty) continue;
+      if (RegExp(r'^(image|video|audio)/').hasMatch(type)) return (href, type);
+      if (best.$1.isEmpty) best = (href, type);
+    }
+    return best;
+  }
+
   static List<NoteAttachment> parseList(dynamic raw) {
     final items = raw is List
         ? raw
@@ -104,18 +125,9 @@ class NoteAttachment {
       }
       if (it is! Map) continue;
       final m = it.cast<String, dynamic>();
-      var url = '';
-      final u = m['url'];
-      if (u is String) url = u.trim();
-      if (u is Map) url = (u['href'] as String?)?.trim() ?? '';
-      if (u is List) {
-        for (final link in u) {
-          if (link is String) url = link.trim();
-          if (link is Map) url = (link['href'] as String?)?.trim() ?? '';
-          if (url.isNotEmpty) break;
-        }
-      }
-      final mt = (m['mediaType'] as String?)?.trim() ?? '';
+      final (url, linkType) = _mediaLink(m['url']);
+      final ownType = (m['mediaType'] as String?)?.trim() ?? '';
+      final mt = ownType.isEmpty ? linkType : ownType;
       int? dim(Object? v) => v is num
           ? v.toInt()
           : v is String

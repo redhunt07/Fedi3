@@ -12,7 +12,8 @@
 //! update.
 //!
 //! Version 2 packs the file with [`pq::pack`] before encryption, so that documents are
-//! smaller. Files are still sent as version 1: 0.12.11 and earlier cannot open version 2.
+//! smaller. It is used only when it saves space: 0.12.11 and earlier cannot open it, and
+//! photos and videos are already compressed.
 
 use aes_gcm::aead::{Aead, Payload};
 use aes_gcm::{Aes256Gcm, KeyInit as _, Nonce};
@@ -127,7 +128,12 @@ pub struct Sealed {
 
 impl Sealed {
     pub fn new(plain: &[u8]) -> Result<Self> {
-        Self::seal(Version::Plain, plain)
+        let packed = pq::pack(plain)?;
+        if packed.len() <= plain.len() / 10 * 9 {
+            Self::seal(Version::Packed, &packed)
+        } else {
+            Self::seal(Version::Plain, plain)
+        }
     }
 
     fn seal(version: Version, content: &[u8]) -> Result<Self> {
@@ -236,8 +242,7 @@ mod tests {
     #[test]
     fn packed_files_are_smaller_and_open() {
         let plain = b"name;city;amount\nAda;Turin;12\n".repeat(400);
-        let packed = pq::pack(&plain).unwrap();
-        let sealed = Sealed::seal(Version::Packed, &packed).unwrap();
+        let sealed = Sealed::new(&plain).unwrap();
         assert!(sealed.bytes.len() * 5 < plain.len());
         let reference = sealed.reference(URL).unwrap();
         assert!(reference.starts_with(&format!("{URL}#fedi3-e2e=2.")));
@@ -259,9 +264,16 @@ mod tests {
 
     /// 0.12.11 and earlier open only version 1.
     #[test]
-    fn files_are_still_sent_as_version_1() {
-        let reference = Sealed::new(b"x").unwrap().reference(URL).unwrap();
-        assert!(reference.starts_with(&format!("{URL}#fedi3-e2e=1.")));
+    fn files_that_do_not_shrink_are_sent_as_version_1() {
+        let mut photo = vec![0; 50_000];
+        OsRng.fill_bytes(&mut photo);
+        for plain in [&b""[..], b"short", &photo] {
+            let sealed = Sealed::new(plain).unwrap();
+            let reference = sealed.reference(URL).unwrap();
+            assert!(reference.starts_with(&format!("{URL}#fedi3-e2e=1.")));
+            let source = Source::parse(&reference).unwrap();
+            assert_eq!(source.open(&sealed.bytes).unwrap(), plain);
+        }
     }
 
     #[test]

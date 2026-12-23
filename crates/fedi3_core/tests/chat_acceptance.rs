@@ -28,7 +28,12 @@ fn accepted_chat_is_atomic_and_retry_is_idempotent() {
             .len(),
         1
     );
-    assert_eq!(db.due_chat_deliveries(100, 10).unwrap().len(), 1);
+    assert_eq!(
+        db.pending_chat_deliveries(&recipients[0], 10)
+            .unwrap()
+            .len(),
+        1
+    );
     let mut changed = msg.clone();
     changed.body_json = "different payload".into();
     assert!(db.accept_outgoing_chat(&changed, &recipients).is_err());
@@ -41,4 +46,32 @@ fn accepted_chat_is_atomic_and_retry_is_idempotent() {
         .get_chat_message_body("request-rollback")
         .unwrap()
         .is_none());
+}
+
+#[test]
+fn an_edit_keeps_the_files_and_the_answered_message() {
+    let dir = TempDir::new("chat-edit");
+    let db = SocialDb::open(dir.path().join("test.db")).unwrap();
+    db.insert_chat_message(&ChatMessage {
+        message_id: "photo".into(),
+        thread_id: "thread".into(),
+        sender_actor: "https://relay.example/users/alice".into(),
+        sender_device: "device".into(),
+        created_at_ms: 1,
+        edited_at_ms: None,
+        deleted: false,
+        body_json: r#"{"op":"message","text":"old","reply_to":"first","attachments":[{"id":"a"}]}"#
+            .into(),
+    })
+    .unwrap();
+    db.update_chat_message_edit(
+        "photo",
+        r#"{"op":"edit","text":"new","reply_to":null,"attachments":null}"#,
+    )
+    .unwrap();
+    let body = db.get_chat_message_body("photo").unwrap().unwrap();
+    let body: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(body["text"], "new");
+    assert_eq!(body["reply_to"], "first");
+    assert_eq!(body["attachments"][0]["id"], "a");
 }

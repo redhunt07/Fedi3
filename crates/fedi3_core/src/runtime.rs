@@ -1207,7 +1207,7 @@ fn run_core(
             });
         }
 
-        shutdown_handles.push(crate::ap::start_chat_retry_worker(
+        shutdown_handles.push(crate::chat_delivery::start_worker(
             state.clone(),
             shutdown_rx.clone(),
         ));

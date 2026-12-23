@@ -1086,7 +1086,7 @@ class _StoryViewerScreenState extends State<StoryViewerScreen>
                   muted: widget.appState.prefs.mediaMuted,
                   showControls: false,
                   fullscreen: true,
-                  posterUrl: thumbUrl(url),
+                  posterUrl: videoPosterUrl(url),
                   paused: _paused,
                   onProgress: (p, d) => _onVideoProgress(note, p, d),
                   onCompleted: () => _onVideoCompleted(note),

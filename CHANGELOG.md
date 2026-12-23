@@ -5,9 +5,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+- Documents sent in chat are compressed before encryption when that makes them smaller. Contacts need version 0.12.12 or later to open them.
 - Captions: every photo, video or file attached to a post or a reply can have its own caption. It appears with the media in the feed and in full in the viewer, and reaches the other platforms as the media description (alt text on Mastodon). Descriptions written on other platforms are shown in the same way.
+- Fix photos and videos of your own posts being deleted from your device: the automatic cleanup kept only the 50 most recent ones, or 200 MB. Your files are now never deleted, and the space limit applies only to what is kept of other people.
 - Relay: search, synchronization between relays and the profile copy shown while you are offline contain only public and unlisted posts. Anything else stored by earlier versions is removed when the updated relay starts.
+- Timelines, stories and reels open faster, above all after weeks of use: the app reads only the posts it shows instead of everything it stored.
+- Notifications: scrolling back no longer skips some of them.
 - Relay: deleted posts also disappear from relay search and from the other relays, instead of staying up to 30 days.
+- Fix empty previews in the timeline, seen above all on computers: a picture that fails to load is asked for again instead of staying empty until you scroll away, pictures with a signed address load at the first attempt, and videos from other servers show their color and are recognized as videos.
 - Relay: fix hashtag suggestions, hashtag search on SQLite and the paging of profiles read through another relay. The profile of an offline user shows the newest posts.
 - Less data and battery: when nothing changed, the app no longer compares all of your posts every few seconds to keep your devices aligned, and it does not send the relay the same posts again at every check. Both the app and the relay need the update for the second one.
 - Relay: `FEDI3_RELAY_SPOOL_DELIVERED_KEEP_DAYS` deletes inbox messages that were already delivered after the given number of days. It is off by default, and messages still waiting are never deleted.
@@ -22,6 +27,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - Relay: a request that is too large receives 413 instead of disconnecting the recipient's device, again and again at every reconnection.
 - Relay: an activity is not lost when the sender closes the connection before the answer, and the sender receives 202 once it is stored for an offline user, so it does not send it again.
 - Relay: relays exchange data in parallel, so a slow or unreachable one no longer delays the others, an interrupted exchange resumes without skipping posts, and relays that no longer exist leave the list.
+- Chat: group notices, reactions and edits reach members who were offline when they were made, and accounts without a direct connection. Messages keep being tried for a whole day, no longer about 40 minutes, and somebody offline no longer slows down the messages for the others.
+- Chat: editing a message with a photo or a file no longer removes it.
 
 ## [0.12.12] - 2026-12-22
 
