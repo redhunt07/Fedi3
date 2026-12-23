@@ -388,6 +388,8 @@ struct RateLimiter {
     inner: Mutex<HashMap<String, RateState>>,
 }
 
+const RATE_STATES_BEFORE_CLEANUP: usize = 1024;
+
 impl RateLimiter {
     fn new(max_puts_per_min: u32, max_put_bytes_per_min: u64) -> Self {
         Self {
@@ -400,6 +402,10 @@ impl RateLimiter {
     async fn allow_put(&self, peer_id: &str, bytes: u64) -> bool {
         let now = now_ms();
         let mut guard = self.inner.lock().await;
+        // Bounded by the peers seen in the last minute.
+        if guard.len() >= RATE_STATES_BEFORE_CLEANUP {
+            guard.retain(|_, st| now.saturating_sub(st.window_start_ms) < 60_000);
+        }
         let st = guard.entry(peer_id.to_string()).or_default();
         if now.saturating_sub(st.window_start_ms) >= 60_000 {
             st.window_start_ms = now;
@@ -464,6 +470,10 @@ async fn handle_mailbox_request(
             let approx_size = serde_json::to_vec(&put.req)
                 .map(|v| v.len() as u64)
                 .unwrap_or(0);
+            // The recipient could never read it back.
+            if approx_size > mailbox::MAX_POLL_BYTES as u64 {
+                return bad(req.id, 413, "message too large".to_string());
+            }
             if !limiter.allow_put(&from_peer_id, approx_size).await {
                 return bad(req.id, 429, "rate limited".to_string());
             }

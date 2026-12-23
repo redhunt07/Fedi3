@@ -5,13 +5,12 @@
 
 use axum::body::Body;
 use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
-use bytes::Bytes;
 use fedi3_protocol::{RelayHttpRequest, RelayHttpResponse};
 use http::{HeaderMap, HeaderName, HeaderValue, Method, Request, Uri};
 use tower::util::ServiceExt;
 
-/// Hard cap on relay request bodies (defence in depth; the relay caps uploads at 64 MiB).
-pub const MAX_RELAY_BODY_BYTES: usize = 16 * 1024 * 1024;
+/// Hard cap on the bodies that travel in one frame, in both directions.
+pub const MAX_RELAY_BODY_BYTES: usize = fedi3_protocol::MAX_TUNNEL_BODY_BYTES;
 
 fn error_response(id: String, status: u16, message: &str) -> RelayHttpResponse {
     RelayHttpResponse {
@@ -118,9 +117,10 @@ where
     let status = resp.status();
     let headers_vec = headers_to_vec(resp.headers());
 
-    let body = axum::body::to_bytes(resp.into_body(), MAX_RELAY_BODY_BYTES)
-        .await
-        .unwrap_or_else(|_| Bytes::new());
+    // An empty body with the original status would look like a valid answer.
+    let Ok(body) = axum::body::to_bytes(resp.into_body(), MAX_RELAY_BODY_BYTES).await else {
+        return error_response(id, 502, "response too large or interrupted");
+    };
 
     RelayHttpResponse {
         id: req.id,
@@ -218,6 +218,35 @@ mod tests {
             .headers
             .iter()
             .any(|(k, _)| k.eq_ignore_ascii_case("transfer-encoding")));
+    }
+
+    #[tokio::test]
+    async fn oversized_response_is_an_error_and_not_an_empty_success() {
+        let mut h = service_fn(|_: Request<Body>| async {
+            Ok::<_, std::convert::Infallible>(http::Response::new(Body::from(vec![
+                0u8;
+                MAX_RELAY_BODY_BYTES
+                    + 1
+            ])))
+        });
+        let resp = handle_relay_http_request(&mut h, req("/x", "")).await;
+        assert_eq!(resp.status, 502);
+        assert!(serde_json::to_string(&resp).unwrap().len() < 1024);
+    }
+
+    #[tokio::test]
+    async fn the_largest_body_fits_in_one_tunnel_frame() {
+        let mut h = service_fn(|_: Request<Body>| async {
+            Ok::<_, std::convert::Infallible>(http::Response::new(Body::from(vec![
+                0u8;
+                MAX_RELAY_BODY_BYTES
+            ])))
+        });
+        let resp = handle_relay_http_request(&mut h, req("/x", "")).await;
+        assert_eq!(resp.status, 200);
+        assert!(
+            serde_json::to_string(&resp).unwrap().len() < fedi3_protocol::MAX_TUNNEL_FRAME_BYTES
+        );
     }
 
     #[tokio::test]

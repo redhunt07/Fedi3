@@ -314,6 +314,9 @@ enum TunnelOut {
 
 /// Longest time a single frame may take to leave the device.
 const WRITE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
+/// Longest time a request may occupy one of the parallel slots. The relay stopped waiting
+/// long before; without a limit a few stuck requests would block the tunnel until restart.
+const HANDLER_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
 /// How fast the relay must answer the ping sent when the app is reopened. The
 /// network often changed meanwhile and the old socket is silently dead.
 const RESUME_PONG_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(8);
@@ -496,7 +499,16 @@ where
                 let metrics_task = metrics.clone();
                 handlers.spawn(async move {
                     let _permit = permit;
-                    let response = handle_relay_http_request(&mut h, req).await;
+                    let id = req.id.clone();
+                    let Ok(response) = tokio::time::timeout(
+                        HANDLER_TIMEOUT,
+                        handle_relay_http_request(&mut h, req),
+                    )
+                    .await
+                    else {
+                        warn!(%id, "tunnel request abandoned after {HANDLER_TIMEOUT:?}");
+                        return;
+                    };
                     match serde_json::to_string(&response) {
                         Ok(json) => {
                             metrics_task.relay_tx_add(json.as_bytes().len() as u64);
@@ -532,9 +544,10 @@ fn backoff_delay(attempt: u32, options: &TunnelOptions) -> std::time::Duration {
     if millis > max {
         millis = max;
     }
-    // Jitter 0..100ms to avoid a reconnect thundering herd.
+    // A relay that restarts loses every client at once: spread their return over a
+    // quarter of the delay.
     use rand::Rng as _;
-    let jitter_ms = rand::thread_rng().gen_range(0u64..100);
+    let jitter_ms = rand::thread_rng().gen_range(0..=(millis / 4).max(100));
     std::time::Duration::from_millis(millis.saturating_add(jitter_ms))
 }
 

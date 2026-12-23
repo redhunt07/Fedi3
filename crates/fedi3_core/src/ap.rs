@@ -1165,7 +1165,7 @@ fn object_response(state: &ApState, headers: &HeaderMap, object_url: &str) -> Re
 /// Header added by the core when rebuilding a spooled request: it extends the accepted
 /// Date skew by the time the request spent in the relay spool. It is not part of the
 /// signature, so a sender may also use it deliberately (capped at seven days).
-const SPOOL_SKEW_HEADER: &str = "x-fedi3-spooled-skew-secs";
+pub(crate) const SPOOL_SKEW_HEADER: &str = "x-fedi3-spooled-skew-secs";
 const MAX_SPOOL_SKEW_SECS: u64 = 7 * 24 * 3600;
 
 fn effective_max_date_skew(state: &ApState, headers: &HeaderMap) -> Duration {
