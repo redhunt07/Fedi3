@@ -5,6 +5,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.12.13] - 2026-12-23
+
 - Feed: posts, photos and videos use the whole width of the phone, with larger text and like, reply, boost, react and save always in sight. Older posts load by themselves before you get to the end, a refresh leaves the posts on screen, and new ones wait behind a button at the top while you read.
 - Feed: tap a photo twice to like it, tap Home again to go back to the top, and drag an open photo down to close it. Media behind a content warning stay hidden until you open the post.
 - Stories: they open from the picture of their author and close back into it, also by dragging them down. The time of a photo starts when it can be seen, and the next story is ready before you tap.
@@ -28,7 +30,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - Relay: `FEDI3_RELAY_TELEMETRY_TOKEN` is sent only to the relays in `FEDI3_RELAY_SEED_RELAYS`. Relays that share the token must list each other there.
 - TURN: calls can no longer be used to reach the private network of the server. Update the compose file and restart the TURN service.
 - Chat: a message edited while the chat is open shows its new text at once, and the reactions no longer disappear from the other messages when a new one arrives.
-- Documents sent in chat are compressed before encryption when that makes them smaller. Contacts need version 0.12.12 or later to open them.
 - Captions: every photo, video or file attached to a post or a reply can have its own caption. It appears with the media in the feed and in full in the viewer, and reaches the other platforms as the media description (alt text on Mastodon). Descriptions written on other platforms are shown in the same way.
 - Fix photos and videos of your own posts being deleted from your device: the automatic cleanup kept only the 50 most recent ones, or 200 MB. Your files are now never deleted, and the space limit applies only to what is kept of other people.
 - Fix search in the app: words with accents and emoji found nothing, and searching for an account often showed no one because its posts took all the places. A search in posts now looks only at what they say, no longer at addresses and technical data. For the same reason, the list of who reacted with an emoji was empty.

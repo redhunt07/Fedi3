@@ -250,7 +250,7 @@ class MeshTransport extends CallTransport {
       return;
     }
     if (peer.openOffer != null) {
-      // Both sides offered, which clients before 0.12.12 do after a failure.
+      // Both sides offered, which clients before 0.12.13 do after a failure.
       // The offer of this side counts.
       return;
     }

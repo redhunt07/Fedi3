@@ -259,6 +259,13 @@ write('sitemap.xml', sitemap);
 
 const feedEntries = [
   {
+    title: 'Fedi3 0.12.13: nuovo aspetto, chiamate che non cadono e videomessaggi',
+    link: `${REPO}/releases/tag/v0.12.13`,
+    date: '2026-12-23',
+    updated: '2026-12-23T12:00:00Z',
+    summary: 'App ridisegnata, chiamate che riprendono da sole quando cambia la rete, conferenze che continuano quando esce qualcuno, videomessaggi e didascalie. Corretta la pulizia automatica che eliminava foto e video propri più vecchi.',
+  },
+  {
     title: 'Fedi3 0.12.12: foto e video più leggeri e senza posizione GPS',
     link: `${REPO}/releases/tag/v0.12.12`,
     date: '2026-12-22',
