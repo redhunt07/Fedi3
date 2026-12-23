@@ -75,9 +75,11 @@ class ReleaseContract(unittest.TestCase):
         self.assertEqual(workflow['permissions'], {'contents': 'read'})
         self.assertEqual(workflow['jobs']['publish']['permissions'], {'contents': 'write'})
         self.assertIn('checksums.txt', str(workflow['jobs']['publish']))
-        script = workflow['jobs']['publish']['steps'][-1]['run']
-        self.assertLess(script.index('sign_release.py sign'), script.index('gh release'))
-        self.assertEqual(script.count('checksums.txt checksums.txt.sig'), 2)
+        # CI has no key to sign with, so it never publishes. The tag created by
+        # the publication must not start the build again.
+        self.assertNotIn('--draft=false', str(workflow['jobs']['publish']))
+        self.assertNotIn('tags', workflow.get('on', workflow.get(True))['push'])
+        self.assertIn('Fedi3-checksums', str(workflow['jobs']['publish']['steps'][-1]))
         audit = next(s for s in workflow['jobs']['rust']['steps']
                      if s.get('name') == 'cargo audit (required for releases)')
         self.assertIn("!startsWith(github.ref, 'refs/tags/')", audit['continue-on-error'])
@@ -87,7 +89,6 @@ class ReleaseContract(unittest.TestCase):
         self.assertEqual(workflow['jobs']['linux-smoke']['strategy']['matrix']['os'],
                          ['ubuntu-22.04', 'ubuntu-24.04'])
         self.assertIn('Release request is not current main', str(publish))
-        self.assertIn('--draft=false --latest', str(publish))
         self.assertIn('Fedi3-linux-x86_64.AppImage', str(workflow['jobs']['appimage']))
         self.assertIn('Fedi3-windows-x64.zip', str(workflow['jobs']['windows-release']))
 

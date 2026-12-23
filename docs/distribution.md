@@ -13,8 +13,10 @@ Never commit `key.properties`, keystores or operational access notes.
 The release workflow tests Rust, Flutter, PostgreSQL and deployment contracts.
 It builds AppImage on Ubuntu 22.04, checks startup on Ubuntu 22.04/24.04, builds
 Windows and the Android ABIs, and creates an amd64 Debian binary package.
-Publishing `codex/release/v<version>` requires that branch to match current `main`.
-The workflow publishes assets and SHA256 checksums only after required checks.
+The `codex/release/v<version>` branch has to match current `main`. After the
+required checks the workflow prepares a draft with the assets and their SHA256
+checksums, which is signed and published from the maintainer's computer: see
+[updates](updates.md).
 Manual Flatpak bundles and packaging kits may be attached after verification.
 
 ## Android and F-Droid

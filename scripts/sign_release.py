@@ -1,12 +1,17 @@
 #!/usr/bin/env python3
-"""Sign the checksums of a client release, or check their signature.
+"""Sign and publish a client release from the maintainer's computer.
+
+CI prepares a draft release. `publish` compares the files of the draft with the
+checksums kept by the CI run that built them, signs those checksums with a key
+that never leaves this computer, and makes the release public.
 
 The signed text starts with the release tag, so that the files of an old
 release cannot be offered again as a newer one. The app holds the public keys.
 """
 import argparse
 import base64
-import os
+import hashlib
+import json
 from pathlib import Path
 import re
 import subprocess
@@ -15,6 +20,10 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 KEYS_FILE = ROOT / 'app/lib/services/release_keys.dart'
+DEFAULT_KEY = Path.home() / '.local/share/fedi3-release/update-signing-main.pem'
+REPO = 'redhunt07/Fedi3'
+ARTIFACT = 'Fedi3-checksums'
+SIGNATURE = 'checksums.txt.sig'
 # SubjectPublicKeyInfo of a raw Ed25519 key.
 SPKI_PREFIX = bytes.fromhex('302a300506032b6570032100')
 
@@ -37,17 +46,20 @@ def openssl(*args: str) -> subprocess.CompletedProcess:
     return subprocess.run(['openssl', 'pkeyutl', *args], capture_output=True)
 
 
-def sign(tag: str, checksums: Path, private_key: str) -> bytes:
+def sign(tag: str, checksums: Path, key: Path) -> bytes:
+    if key.stat().st_mode & 0o077:
+        raise ValueError('Only its owner may read the release key: chmod 600')
     with tempfile.TemporaryDirectory() as work:
-        key, text, out = (Path(work) / n for n in ('key', 'text', 'sig'))
-        key.touch(mode=0o600)
-        key.write_text(private_key.strip() + '\n')
+        text, out = (Path(work) / n for n in ('text', 'sig'))
         text.write_bytes(message(tag, checksums.read_bytes()))
         done = openssl('-sign', '-rawin', '-inkey', str(key),
                        '-in', str(text), '-out', str(out))
         if done.returncode != 0:
             raise ValueError('The release key cannot sign')
-        return out.read_bytes()
+        signature = out.read_bytes()
+    if not verify(tag, checksums, signature, app_keys()):
+        raise ValueError('The app does not know this release key')
+    return signature
 
 
 def verify(tag: str, checksums: Path, signature: bytes, keys: list[bytes]) -> bool:
@@ -64,26 +76,84 @@ def verify(tag: str, checksums: Path, signature: bytes, keys: list[bytes]) -> bo
     return False
 
 
+def gh(*args: str) -> str:
+    done = subprocess.run(['gh', *args], capture_output=True, text=True)
+    if done.returncode != 0:
+        raise ValueError(f'gh {args[0]} failed: {done.stderr.strip()}')
+    return done.stdout
+
+
+def find_draft(tag: str) -> dict:
+    releases = json.loads(gh('api', f'repos/{REPO}/releases?per_page=30'))
+    found = [r for r in releases if r['tag_name'] == tag]
+    if len(found) != 1 or not found[0]['draft']:
+        raise ValueError(f'There is no single draft of {tag}')
+    if not re.fullmatch(r'[0-9a-f]{40}', found[0]['target_commitish']):
+        raise ValueError('The draft does not name its commit')
+    return found[0]
+
+
+def check_assets(draft: dict, expected: dict[str, str]) -> None:
+    assets = {a['name']: a.get('digest') for a in draft['assets']}
+    if assets != {name: f'sha256:{digest}' for name, digest in expected.items()}:
+        raise ValueError('The files of the draft are not the ones CI built')
+
+
+def publish(tag: str, key: Path) -> None:
+    message(tag, b'')
+    draft = find_draft(tag)
+    commit = draft['target_commitish']
+    runs = json.loads(gh(
+        'api', f'repos/{REPO}/actions/workflows/ci.yml/runs'
+        f'?branch=codex/release/{tag}&head_sha={commit}&event=push&status=success'))
+    if not runs['workflow_runs']:
+        raise ValueError('No successful CI run built this draft')
+    run = str(runs['workflow_runs'][0]['id'])
+    with tempfile.TemporaryDirectory() as work:
+        gh('run', 'download', run, '--repo', REPO, '--name', ARTIFACT, '--dir', work)
+        checksums = Path(work) / 'checksums.txt'
+        content = checksums.read_bytes()
+        expected = {}
+        for line in content.decode().splitlines():
+            digest, name = re.fullmatch(r'([0-9a-f]{64})  (\S+)', line).groups()
+            expected[name] = digest
+        expected['checksums.txt'] = hashlib.sha256(content).hexdigest()
+        # A signature left by an interrupted attempt is replaced below.
+        draft['assets'] = [a for a in draft['assets'] if a['name'] != SIGNATURE]
+        check_assets(draft, expected)
+
+        signature = Path(work) / SIGNATURE
+        signature.write_bytes(base64.b64encode(sign(tag, checksums, key)) + b'\n')
+        gh('release', 'upload', tag, str(signature), '--repo', REPO, '--clobber')
+        expected[SIGNATURE] = hashlib.sha256(signature.read_bytes()).hexdigest()
+        check_assets(find_draft(tag), expected)
+    gh('release', 'edit', tag, '--repo', REPO, '--draft=false', '--latest')
+    print(f'{tag} is signed and public ({commit[:7]}, CI run {run})')
+
+
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=['sign', 'verify'])
-    parser.add_argument('tag')
-    parser.add_argument('checksums', type=Path)
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    actions = parser.add_subparsers(dest='action', required=True)
+    publishing = actions.add_parser('publish', help='sign the draft made by CI and publish it')
+    publishing.add_argument('tag')
+    publishing.add_argument('--key', type=Path, default=DEFAULT_KEY)
+    checking = actions.add_parser('verify', help='check downloaded checksums')
+    checking.add_argument('tag')
+    checking.add_argument('checksums', type=Path)
     args = parser.parse_args()
-    target = args.checksums.with_name(args.checksums.name + '.sig')
-    if args.action == 'sign':
-        private_key = os.environ.get('UPDATE_SIGNING_KEY', '')
-        if not private_key.strip():
-            print('UPDATE_SIGNING_KEY is required', file=sys.stderr)
-            return 1
-        target.write_bytes(
-            base64.b64encode(sign(args.tag, args.checksums, private_key)) + b'\n')
-    signature = base64.b64decode(target.read_bytes())
-    if not verify(args.tag, args.checksums, signature, app_keys()):
-        print('No key of the app accepts this signature', file=sys.stderr)
+    try:
+        if args.action == 'publish':
+            publish(args.tag, args.key)
+            return 0
+        signature = base64.b64decode(
+            args.checksums.with_name(SIGNATURE).read_bytes())
+        if not verify(args.tag, args.checksums, signature, app_keys()):
+            raise ValueError('No key of the app accepts this signature')
+        print(f'Signature of {args.tag} accepted')
+        return 0
+    except (OSError, ValueError, AttributeError) as error:
+        print(f'Stopped: {error}', file=sys.stderr)
         return 1
-    print(f'Signature of {args.tag} accepted')
-    return 0
 
 
 if __name__ == '__main__':

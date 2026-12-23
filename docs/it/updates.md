@@ -69,19 +69,31 @@ Segui la [procedura ripetibile di rilascio](release_checklist.md) per tutti i co
 
 1. Imposta `app/pubspec.yaml` a `X.Y.Z+N`, incrementando versione e build.
 2. Esegui test Rust/Flutter e controlli di deploy. Fai commit del codice revisionato.
-3. Pubblica il tag `vX.Y.Z` corrispondente al pubspec. Una discordanza blocca il pacchetto.
+3. Fai push del branch `codex/release/vX.Y.Z`. Deve puntare al commit corrente di
+   `main` e coincidere con la versione del pubspec. Gli stessi controlli Rust,
+   Flutter, operativi, compatibilità, audit e piattaforme precedono i pacchetti.
 4. La CI compila core e client per Linux, Windows e Android, calcola i checksum
-   di quei pacchetti e crea una release GitHub **in bozza**.
-5. Scarica e prova entrambi i pacchetti sui rispettivi sistemi, poi pubblica la
-   bozza. Il client vede l’aggiornamento solo dopo la pubblicazione come stabile.
+   di quei pacchetti e crea una release GitHub **in bozza**. La CI non può
+   pubblicarla: non ha una chiave con cui firmare.
+5. Prova i pacchetti sui rispettivi sistemi, poi firma e pubblica dal computer che
+   ha la chiave, con `gh` autenticato e OpenSSL 3:
 
-Il job di pubblicazione firma i checksum con il segreto Actions
-`UPDATE_SIGNING_KEY` (chiave privata Ed25519 in formato PEM) e si ferma se manca
-o non corrisponde all’app. La seconda chiave resta offline: va messa nel segreto
-se la prima viene persa o rubata, poi si sostituisce nell’app la chiave
-compromessa. Se si perdono entrambe, le app installate non accettano altri
-aggiornamenti e la nuova versione va installata a mano. Per controllare una
-release a mano, esegui
+   ```sh
+   python3 scripts/sign_release.py publish vX.Y.Z
+   ```
+
+   Lo script confronta la bozza con i checksum conservati dall’esecuzione della CI
+   che l’ha costruita, li firma, carica `checksums.txt.sig` e rende pubblica la
+   release. Se qualcosa non coincide si ferma senza pubblicare. Il client vede
+   l’aggiornamento solo dopo la pubblicazione come stabile.
+
+La chiave di firma principale viene letta da
+`~/.local/share/fedi3-release/update-signing-main.pem` (un altro file con
+`--key`). Non copiare mai una chiave privata su GitHub o nel repository. La
+seconda chiave serve se la prima viene persa o rubata: si firma con quella e si
+sostituisce nell’app la chiave compromessa. Se si perdono entrambe, le app
+installate non accettano altri aggiornamenti e la nuova versione va installata a
+mano. Per controllare una release a mano, esegui
 `python3 scripts/sign_release.py verify vX.Y.Z checksums.txt` con il file `.sig`
 accanto.
 
@@ -102,21 +114,17 @@ NO_BUMP=1 bash scripts/release_full_linux.sh
 Le dipendenze di compilazione servono sulla macchina di build, non su quella
 degli utenti. Entrambi i percorsi includono il core nativo e i checksum SHA256.
 
-I tag di release richiedono anche un audit RustSec superato. I blocchi RSA/WebRTC
+Le release richiedono anche un audit RustSec superato. I blocchi RSA/WebRTC
 sono stati rimossi l’8 novembre 2026 con test di compatibilità contro le
 implementazioni precedenti. Vedi [SECURITY.md](../../SECURITY.md) e la
 [verifica della migrazione](audit/crypto_compatibility_2026-11-08.md).
 Il controllo resta obbligatorio: nessun advisory è ignorato.
 
-### Pubblicazione richiesta dal maintainer
+### Controlli sulla bozza
 
-Il push di `codex/release/vX.Y.Z` richiede la pubblicazione tramite CI. Il branch
-deve puntare al commit corrente di `main` e la versione deve coincidere con il
-pubspec. Gli stessi controlli Rust, Flutter, operativi, compatibilità, audit e
-piattaforme precedono la creazione dei pacchetti Linux/Windows/Android. Il job verifica
-i checksum, carica i pacchetti e pubblica la release come ultima stabile. Le
-release già pubblicate non vengono sovrascritte; una bozza esistente deve puntare
-allo stesso commit. I normali tag mantengono il percorso bozza/pubblicazione manuale.
+Le release già pubblicate non vengono sovrascritte; una bozza esistente deve
+puntare allo stesso commit. Il push di un tag `vX.Y.Z` non costruisce nulla: è
+GitHub a creare il tag quando la bozza viene pubblicata.
 
 Prima della pubblicazione i pacchetti Linux richiedono anche l’avvio reale della
 GUI con display virtuale su Ubuntu 22.04 e 24.04. La finestra deve diventare

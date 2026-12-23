@@ -3,7 +3,6 @@ name: CI
 on:
   push:
     branches: ["main", "master", "codex/release/*", "codex/verify-release/*"]
-    tags: ["v*"]
   pull_request:
   workflow_dispatch:
 
@@ -426,10 +425,9 @@ jobs:
         with:
           name: Fedi3-Debian
           path: release-assets
-      - name: Verify packages and publish the requested client release
+      - name: Verify packages and prepare the draft of the client release
         env:
           GH_TOKEN: ${{ github.token }}
-          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
         run: |
           release_tag="${GITHUB_REF_NAME##*/}"
           notes_file="$GITHUB_WORKSPACE/docs/releases/$release_tag.md"
@@ -445,18 +443,20 @@ jobs:
           for package in "${packages[@]}"; do test -s "$package"; done
           sha256sum "${packages[@]}" > checksums.txt
           sha256sum --check checksums.txt
-          # The app refuses an update without this signature.
-          python3 ../scripts/sign_release.py sign "$release_tag" checksums.txt
           if gh release view "$release_tag" --json isDraft >/dev/null 2>&1; then
             test "$(gh release view "$release_tag" --json isDraft --jq .isDraft)" = true || { echo "Release is already published"; exit 1; }
             test "$(gh release view "$release_tag" --json targetCommitish --jq .targetCommitish)" = "$GITHUB_SHA" || { echo "Draft release belongs to another commit"; exit 1; }
             gh release edit "$release_tag" --notes-file "$notes_file" --title "Fedi3 $release_tag"
-            gh release upload "$release_tag" "${packages[@]}" checksums.txt checksums.txt.sig --clobber
+            gh release upload "$release_tag" "${packages[@]}" checksums.txt --clobber
           else
             gh release create "$release_tag" --target "$GITHUB_SHA" --draft --notes-file "$notes_file" \
               --title "Fedi3 $release_tag" \
-              "${packages[@]}" checksums.txt checksums.txt.sig
+              "${packages[@]}" checksums.txt
           fi
-          if [[ "$GITHUB_REF" == refs/heads/codex/release/* ]]; then
-            gh release edit "$release_tag" --draft=false --latest
-          fi
+          # The draft stays private: scripts/sign_release.py signs and publishes
+          # it from the maintainer's computer, the only place with the key.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Fedi3-checksums
+          path: release-assets/checksums.txt
+          if-no-files-found: error
