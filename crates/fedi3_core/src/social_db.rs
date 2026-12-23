@@ -8,6 +8,10 @@ use rand::{rngs::OsRng, RngCore};
 use rusqlite::{params, Connection, OptionalExtension};
 use std::path::{Path, PathBuf};
 
+/// Condition on `media_items m`: the file belongs to this account.
+const OWN_MEDIA: &str =
+    "EXISTS (SELECT 1 FROM local_meta own WHERE own.key='owned_actor:' || TRIM(m.actor_id, '/'))";
+
 #[derive(Clone)]
 pub struct SocialDb {
     path: PathBuf,
@@ -3648,6 +3652,17 @@ impl SocialDb {
         Ok(json)
     }
 
+    /// Files on this device that belong to the account: they are not cache and can be
+    /// the only copy.
+    pub fn own_media_files(&self) -> Result<std::collections::HashSet<String>> {
+        let conn = self.connect()?;
+        let mut stmt = conn.prepare(&format!(
+            "SELECT m.local_name FROM media_items m WHERE m.local_name IS NOT NULL AND {OWN_MEDIA}"
+        ))?;
+        let names = stmt.query_map([], |r| r.get(0))?;
+        Ok(names.collect::<rusqlite::Result<_>>()?)
+    }
+
     pub fn delete_media(&self, id: &str) -> Result<u64> {
         let conn = self.connect()?;
         Ok(conn.execute("DELETE FROM media_items WHERE id=?1", params![id])? as u64)
@@ -3663,7 +3678,7 @@ impl SocialDb {
         let mut conn = self.connect()?;
 
         let ids = {
-            let mut stmt = conn.prepare(
+            let mut stmt = conn.prepare(&format!(
                 r#"
                 SELECT id FROM (
                   SELECT m.id,
@@ -3673,11 +3688,12 @@ impl SocialDb {
                   LEFT JOIN following f ON m.actor_id = f.actor_id
                   WHERE m.actor_id IS NOT NULL
                     AND NOT (COALESCE(am.is_fedi3,0)=1 AND COALESCE(f.status,0)=1)
+                    AND NOT {OWN_MEDIA}
                 )
                 WHERE rn > ?1
                 LIMIT ?2
-                "#,
-            )?;
+                "#
+            ))?;
             let rows = stmt.query_map(params![max_per_actor, limit], |r| r.get::<_, String>(0))?;
             rows.collect::<rusqlite::Result<Vec<_>>>()?
         };
@@ -4168,7 +4184,7 @@ impl SocialDb {
         let mut conn = self.connect()?;
 
         let actor_ids: Vec<String> = {
-            let mut stmt = conn.prepare(
+            let mut stmt = conn.prepare(&format!(
                 r#"
                 SELECT m.actor_id
                 FROM media_items m
@@ -4176,11 +4192,12 @@ impl SocialDb {
                 LEFT JOIN following f ON m.actor_id = f.actor_id
                 WHERE m.actor_id IS NOT NULL AND m.local_name IS NOT NULL
                   AND NOT (COALESCE(am.is_fedi3,0)=1 AND COALESCE(f.status,0)=1)
+                  AND NOT {OWN_MEDIA}
                 GROUP BY m.actor_id
                 HAVING SUM(m.size) > ?1
                 LIMIT ?2
-                "#,
-            )?;
+                "#
+            ))?;
             let rows = stmt.query_map(params![max_bytes as i64, max_actors], |r| {
                 r.get::<_, String>(0)
             })?;
