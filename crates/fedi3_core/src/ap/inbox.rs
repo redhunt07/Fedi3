@@ -1,0 +1,1035 @@
+/*
+ * SPDX-FileCopyrightText: 2026 RedHunt07 - FEDI3 Project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+//! The inbox: checks and effects of received activities.
+use super::*;
+
+pub(super) async fn inbox(state: &ApState, req: Request<Body>) -> Response<Body> {
+    let (parts, body) = req.into_parts();
+    let body_bytes = match axum::body::to_bytes(body, 2 * 1024 * 1024).await {
+        Ok(b) => b,
+        Err(_) => return simple(StatusCode::BAD_REQUEST, "invalid body"),
+    };
+    if let Some(ip) = client_ip_from_request(&parts) {
+        if let Err(resp) =
+            inbox_rate_limit(state, &format!("ip:{ip}"), body_bytes.len() as u64).await
+        {
+            state.net.rate_limit_hit();
+            let _ = state.social.insert_audit_event(
+                "rate_limit",
+                None,
+                None,
+                None,
+                false,
+                Some("429"),
+                Some("inbox ip"),
+            );
+            return resp;
+        }
+    }
+
+    let receipt_activity_id =
+        crate::delivery_queue::activity_id_from_bytes(&body_bytes).unwrap_or_default();
+
+    // POSTs must carry a valid Digest and sign it: otherwise a MITM can rewrite the body/path.
+    if let Err(e) = verify_digest(&parts.headers, &body_bytes, true) {
+        let _ = state.social.insert_audit_event(
+            "inbox",
+            None,
+            None,
+            None,
+            false,
+            Some("401"),
+            Some("digest invalid"),
+        );
+        return simple(StatusCode::UNAUTHORIZED, &format!("digest invalid: {e}"));
+    }
+    if let Err(e) = verify_date(
+        &parts.headers,
+        effective_max_date_skew(state, &parts.headers),
+    ) {
+        let _ = state.social.insert_audit_event(
+            "inbox",
+            None,
+            None,
+            None,
+            false,
+            Some("401"),
+            Some("date invalid"),
+        );
+        return simple(StatusCode::UNAUTHORIZED, &format!("date invalid: {e}"));
+    }
+
+    let sig_header = parts
+        .headers
+        .get("Signature")
+        .or_else(|| parts.headers.get("signature"))
+        .and_then(|v| v.to_str().ok());
+
+    let Some(sig_header) = sig_header else {
+        let _ = state.social.insert_audit_event(
+            "inbox",
+            None,
+            None,
+            None,
+            false,
+            Some("401"),
+            Some("missing Signature"),
+        );
+        return simple(StatusCode::UNAUTHORIZED, "missing Signature header");
+    };
+
+    let sig = match parse_signature_header(sig_header) {
+        Ok(v) => v,
+        Err(e) => {
+            let _ = state.social.insert_audit_event(
+                "inbox",
+                None,
+                None,
+                None,
+                false,
+                Some("401"),
+                Some("bad Signature"),
+            );
+            return simple(StatusCode::UNAUTHORIZED, &format!("bad Signature: {e}"));
+        }
+    };
+    if let Err(e) = require_min_signed_headers(&sig.headers) {
+        let _ = state.social.insert_audit_event(
+            "inbox",
+            None,
+            None,
+            None,
+            false,
+            Some("401"),
+            Some("signed headers incomplete"),
+        );
+        return simple(
+            StatusCode::UNAUTHORIZED,
+            &format!("bad signed headers: {e}"),
+        );
+    }
+
+    // Temp blocks (best-effort anti-abuse) on keyId, before expensive key resolution.
+    if let Ok(Some(_until)) = state
+        .social
+        .abuse_check_blocked(&abuse_key_for_key_id(&sig.key_id))
+    {
+        let _ = state.social.insert_audit_event(
+            "inbox",
+            None,
+            Some(&sig.key_id),
+            None,
+            false,
+            Some("429"),
+            Some("temp blocked keyId"),
+        );
+        return simple(StatusCode::TOO_MANY_REQUESTS, "rate limited");
+    }
+
+    // Basic per-sender rate limiting keyed by Signature.keyId (best-effort).
+    if let Err(resp) = inbox_rate_limit(state, &sig.key_id, body_bytes.len() as u64).await {
+        return resp;
+    }
+
+    let signing_string =
+        match build_signing_string(&parts.method, &parts.uri, &parts.headers, &sig.headers) {
+            Ok(s) => s,
+            Err(e) => {
+                return simple(
+                    StatusCode::UNAUTHORIZED,
+                    &format!("bad signed headers: {e}"),
+                )
+            }
+        };
+
+    let summary = match state
+        .key_resolver
+        .resolve_actor_summary_for_key_id(&sig.key_id)
+        .await
+    {
+        Ok(s) => s,
+        Err(e) => {
+            let _ = state
+                .social
+                .abuse_record_strike(&abuse_key_for_key_id(&sig.key_id), 1);
+            let _ = state.social.insert_audit_event(
+                "inbox",
+                None,
+                Some(&sig.key_id),
+                None,
+                false,
+                Some("401"),
+                Some("key resolve failed"),
+            );
+            return simple(
+                StatusCode::UNAUTHORIZED,
+                &format!("key resolve failed: {e}"),
+            );
+        }
+    };
+    let pem = summary.public_key_pem.clone();
+
+    if let Err(e) = verify_signature_rsa_sha256(&pem, &signing_string, &sig.signature) {
+        let _ = state
+            .social
+            .abuse_record_strike(&abuse_key_for_key_id(&sig.key_id), 1);
+        let _ = state
+            .social
+            .abuse_record_strike(&abuse_key_for_actor(&summary.actor_url), 1);
+        let _ = state.social.insert_audit_event(
+            "inbox",
+            Some(&summary.actor_url),
+            Some(&sig.key_id),
+            None,
+            false,
+            Some("401"),
+            Some("signature invalid"),
+        );
+        return simple(StatusCode::UNAUTHORIZED, &format!("signature invalid: {e}"));
+    }
+
+    // Post-auth temp block on actor id.
+    if let Ok(Some(_until)) = state
+        .social
+        .abuse_check_blocked(&abuse_key_for_actor(&summary.actor_url))
+    {
+        let _ = state.social.insert_audit_event(
+            "inbox",
+            Some(&summary.actor_url),
+            Some(&sig.key_id),
+            None,
+            false,
+            Some("429"),
+            Some("temp blocked actor"),
+        );
+        return simple(StatusCode::TOO_MANY_REQUESTS, "rate limited");
+    }
+
+    if is_blocked_actor(state, &summary.actor_url) {
+        let _ = state.social.insert_audit_event(
+            "inbox",
+            Some(&summary.actor_url),
+            Some(&sig.key_id),
+            None,
+            false,
+            Some("403"),
+            Some("blocked"),
+        );
+        return simple(StatusCode::FORBIDDEN, "blocked");
+    }
+
+    // Secondary rate limiting on resolved actor url (post-auth).
+    if let Err(resp) = inbox_rate_limit(
+        state,
+        &format!("actor:{}", summary.actor_url),
+        body_bytes.len() as u64,
+    )
+    .await
+    {
+        return resp;
+    }
+
+    // Persistent quotas (best-effort) after authentication.
+    let bytes = body_bytes.len() as u64;
+    let key_quota = format!("day:key:{}", short_hash(&sig.key_id));
+    if let Err(resp) = inbox_quota_limit(state, &key_quota, bytes) {
+        let _ = state.social.insert_audit_event(
+            "inbox",
+            Some(&summary.actor_url),
+            Some(&sig.key_id),
+            None,
+            false,
+            Some("429"),
+            Some("quota keyId/day"),
+        );
+        return resp;
+    }
+    let actor_quota = format!("day:actor:{}", short_hash(&summary.actor_url));
+    if let Err(resp) = inbox_quota_limit(state, &actor_quota, bytes) {
+        let _ = state.social.insert_audit_event(
+            "inbox",
+            Some(&summary.actor_url),
+            Some(&sig.key_id),
+            None,
+            false,
+            Some("429"),
+            Some("quota actor/day"),
+        );
+        return resp;
+    }
+    if let Some(host) = host_from_url(&summary.actor_url) {
+        let host_quota = format!("day:host:{}", short_hash(&host));
+        if let Err(resp) = inbox_quota_limit(state, &host_quota, bytes) {
+            let _ = state.social.insert_audit_event(
+                "inbox",
+                Some(&summary.actor_url),
+                Some(&sig.key_id),
+                None,
+                false,
+                Some("429"),
+                Some("quota host/day"),
+            );
+            return resp;
+        }
+    }
+
+    let _ = state
+        .social
+        .upsert_actor_meta(&summary.actor_url, summary.is_fedi3);
+
+    // Minimal Follow / Accept / Undo processing for compatibility.
+    let activity: serde_json::Value = match serde_json::from_slice(&body_bytes) {
+        Ok(v) => v,
+        Err(_) => {
+            let _ = state.social.insert_audit_event(
+                "inbox",
+                Some(&summary.actor_url),
+                Some(&sig.key_id),
+                None,
+                false,
+                Some("400"),
+                Some("invalid json"),
+            );
+            return simple(StatusCode::BAD_REQUEST, "invalid activity json");
+        }
+    };
+    // SEC-02/P0-07: the activity actor must be the actor whose key signed the request.
+    if !actor_binding_matches(&activity, &summary.actor_url) {
+        let _ = state.social.insert_audit_event(
+            "inbox",
+            Some(&summary.actor_url),
+            Some(&sig.key_id),
+            None,
+            false,
+            Some("401"),
+            Some("actor binding mismatch"),
+        );
+        return simple(StatusCode::UNAUTHORIZED, "actor binding mismatch");
+    }
+
+    let dedup_id = activity_dedup_id(&activity);
+    match state.social.has_inbox_seen(&dedup_id) {
+        Ok(true) => {
+            let _ = state.social.insert_audit_event(
+                "inbox",
+                Some(&summary.actor_url),
+                Some(&sig.key_id),
+                Some(&dedup_id),
+                true,
+                Some("202"),
+                Some("duplicate"),
+            );
+            return simple(StatusCode::ACCEPTED, "duplicate");
+        }
+        Ok(false) => {}
+        Err(e) => {
+            let _ = state.social.insert_audit_event(
+                "inbox",
+                Some(&summary.actor_url),
+                Some(&sig.key_id),
+                Some(&dedup_id),
+                false,
+                Some("502"),
+                Some("db error"),
+            );
+            return simple(StatusCode::BAD_GATEWAY, &format!("db error: {e}"));
+        }
+    }
+
+    if let Err(e) = process_inbox_activity(state, &activity).await {
+        let _ = state.social.insert_audit_event(
+            "inbox",
+            Some(&summary.actor_url),
+            Some(&sig.key_id),
+            Some(&dedup_id),
+            false,
+            Some("502"),
+            Some("processing error"),
+        );
+        return simple(StatusCode::BAD_GATEWAY, &format!("processing error: {e}"));
+    }
+
+    // H-37: register the dedup marker only after successful processing so retries work.
+    match state.social.mark_inbox_seen(&dedup_id) {
+        Ok(true) | Ok(false) => {}
+        Err(e) => {
+            let _ = state.social.insert_audit_event(
+                "inbox",
+                Some(&summary.actor_url),
+                Some(&sig.key_id),
+                Some(&dedup_id),
+                false,
+                Some("502"),
+                Some("dedup error"),
+            );
+            return simple(StatusCode::BAD_GATEWAY, &format!("db error: {e}"));
+        }
+    }
+
+    // Best-effort delivery receipt for Fedi3 peers: helps the sender's queue handle long offline periods.
+    if summary.is_fedi3 && !receipt_activity_id.is_empty() {
+        let _ = send_delivery_receipt_best_effort(
+            state,
+            &summary.actor_url,
+            &summary.public_key_pem,
+            &receipt_activity_id,
+        )
+        .await;
+    }
+
+    let _ = state.social.insert_audit_event(
+        "inbox",
+        Some(&summary.actor_url),
+        Some(&sig.key_id),
+        Some(&dedup_id),
+        true,
+        Some("202"),
+        None,
+    );
+    simple(StatusCode::ACCEPTED, "accepted")
+}
+
+/// Extract the declared actor from an activity, accepting both a string and an object with `id`.
+pub(super) fn activity_actor(activity: &serde_json::Value) -> Option<&str> {
+    match activity.get("actor") {
+        Some(serde_json::Value::String(v)) => Some(v.as_str()),
+        Some(serde_json::Value::Object(o)) => o.get("id").and_then(|v| v.as_str()),
+        _ => None,
+    }
+}
+
+pub(crate) fn same_origin(a: &str, b: &str) -> bool {
+    match (Uri::try_from(a), Uri::try_from(b)) {
+        (Ok(ua), Ok(ub)) => {
+            ua.scheme_str() == ub.scheme_str()
+                && ua.host().map(|h| h.to_ascii_lowercase())
+                    == ub.host().map(|h| h.to_ascii_lowercase())
+                && ua.port() == ub.port()
+        }
+        _ => false,
+    }
+}
+
+/// SEC-02/P0-07: `activity.actor` must equal the actor whose key signed the request.
+/// If `attributedTo` is present it must also match.
+pub(super) fn actor_binding_matches(activity: &serde_json::Value, signed_actor: &str) -> bool {
+    let Some(actor) = activity_actor(activity) else {
+        return false;
+    };
+    if !same_origin(actor, signed_actor)
+        || actor.trim_end_matches('/') != signed_actor.trim_end_matches('/')
+    {
+        // Exact actor URL match is required (same server, different user is not enough).
+        return false;
+    }
+    if let Some(attributed) = activity.get("attributedTo").and_then(|v| v.as_str()) {
+        if attributed.trim_end_matches('/') != actor.trim_end_matches('/') {
+            return false;
+        }
+    }
+    true
+}
+
+pub(crate) fn p2p_activity_allowed(
+    state: &ApState,
+    activity: &serde_json::Value,
+    actor: &str,
+) -> bool {
+    !is_blocked_actor(state, actor) && p2p_activity_identity_allowed(activity, actor)
+}
+
+pub(super) fn p2p_activity_identity_allowed(activity: &serde_json::Value, actor: &str) -> bool {
+    if !actor_binding_matches(activity, actor) {
+        return false;
+    }
+    if let Some(id) = activity.get("id").and_then(|v| v.as_str()) {
+        if !object_origin_matches(actor, id) {
+            return false;
+        }
+    }
+    if matches!(
+        activity.get("type").and_then(|v| v.as_str()),
+        Some("Create" | "Update" | "Delete")
+    ) {
+        if let Some(id) = activity_object_id(activity) {
+            if !object_owned_by(
+                actor,
+                &id,
+                activity_object_attributed_to(activity).as_deref(),
+            ) {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+/// Origin check used for P2P/gossip/legacy ingest: the object id must belong to the actor's origin.
+pub(super) fn object_origin_matches(actor: &str, object_id: &str) -> bool {
+    if object_id.starts_with(actor.trim_end_matches('/')) {
+        return true;
+    }
+    same_origin(actor, object_id)
+}
+
+pub(super) fn activity_object_attributed_to(activity: &serde_json::Value) -> Option<String> {
+    let obj = activity.get("object")?;
+    let map = obj.as_object()?;
+    map.get("attributedTo")
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string())
+}
+
+pub(super) fn activity_object_id(activity: &serde_json::Value) -> Option<String> {
+    extract_object_id(activity)
+}
+
+pub(super) fn object_owned_by(actor: &str, object_id: &str, attributed_to: Option<&str>) -> bool {
+    if let Some(att) = attributed_to {
+        return att.trim_end_matches('/') == actor.trim_end_matches('/');
+    }
+    object_origin_matches(actor, object_id)
+}
+
+pub(crate) fn activity_dedup_id(activity: &serde_json::Value) -> String {
+    if let Some(id) = activity.get("id").and_then(|v| v.as_str()) {
+        let id = id.trim();
+        if !id.is_empty() {
+            return id.to_string();
+        }
+    }
+    let bytes = canonical_json_bytes(activity);
+    let mut hasher = sha2::Sha256::new();
+    use sha2::Digest as _;
+    hasher.update(&bytes);
+    format!("urn:fedi3:inbox:{}", hex::encode(hasher.finalize()))
+}
+
+pub(crate) fn activity_dedup_id_public(activity: &serde_json::Value) -> String {
+    activity_dedup_id(activity)
+}
+
+pub(super) fn canonical_json_bytes(v: &serde_json::Value) -> Vec<u8> {
+    serde_json::to_vec(&canonicalize_json(v)).unwrap_or_else(|_| b"null".to_vec())
+}
+
+pub(super) fn canonicalize_json(v: &serde_json::Value) -> serde_json::Value {
+    match v {
+        serde_json::Value::Object(map) => {
+            let mut keys = map.keys().cloned().collect::<Vec<_>>();
+            keys.sort();
+            let mut out = serde_json::Map::new();
+            for k in keys {
+                if let Some(val) = map.get(&k) {
+                    out.insert(k, canonicalize_json(val));
+                }
+            }
+            serde_json::Value::Object(out)
+        }
+        serde_json::Value::Array(arr) => {
+            serde_json::Value::Array(arr.iter().map(canonicalize_json).collect())
+        }
+        _ => v.clone(),
+    }
+}
+
+pub(crate) async fn process_inbox_activity(
+    state: &ApState,
+    activity: &serde_json::Value,
+) -> anyhow::Result<()> {
+    process_inbox_activity_inner(state, activity).await?;
+    let me = canonical_actor_url(&state.cfg);
+    let handle = format!("@{}@{}", state.cfg.username, state.cfg.domain);
+    let stored: Option<Vec<u8>> = state
+        .social
+        .connect()?
+        .query_row(
+            "SELECT activity_json FROM inbox_items WHERE activity_id=?1",
+            [activity_dedup_id(activity)],
+            |r| r.get(0),
+        )
+        .optional()?;
+    let accepted_bytes = canonical_json_bytes(activity);
+    if stored.as_deref() == Some(accepted_bytes.as_slice())
+        && is_notification(state, activity, &me, &handle)
+        && crate::notifications::record(state, activity, false)?
+    {
+        let _ = state.ui_events.send(UiEvent::new(
+            "notification",
+            activity
+                .get("type")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+            activity
+                .get("id")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+        ));
+    }
+    Ok(())
+}
+
+pub(super) async fn process_inbox_activity_inner(
+    state: &ApState,
+    activity: &serde_json::Value,
+) -> anyhow::Result<()> {
+    let ty = activity.get("type").and_then(|v| v.as_str()).unwrap_or("");
+    let me = canonical_actor_url(&state.cfg);
+
+    match ty {
+        "Create" | "Update" | "Delete" | "Announce" | "Like" | "EmojiReact" => {
+            // SEC-02/H-02/H-07: validate that the actor really owns what it claims to write.
+            let declared_actor = activity_actor(activity).unwrap_or("");
+            if declared_actor.is_empty() {
+                return Ok(());
+            }
+            match ty {
+                "Create" | "Update" => {
+                    let Some(obj_id) = activity_object_id(activity) else {
+                        return Ok(());
+                    };
+                    let attributed = activity_object_attributed_to(activity);
+                    if !object_owned_by(declared_actor, &obj_id, attributed.as_deref()) {
+                        return Ok(());
+                    }
+                }
+                "Delete" => {
+                    let obj_id = extract_object_id(activity)
+                        .or_else(|| extract_object_or_tombstone(activity).map(|(id, _, _)| id));
+                    let Some(obj_id) = obj_id else {
+                        return Ok(());
+                    };
+                    let stored_owner = state.social.get_object_actor(&obj_id).ok().flatten();
+                    let owned = match stored_owner {
+                        Some(owner) => {
+                            owner.trim_end_matches('/') == declared_actor.trim_end_matches('/')
+                        }
+                        None => object_origin_matches(declared_actor, &obj_id),
+                    };
+                    if !owned {
+                        return Ok(());
+                    }
+                }
+                _ => {}
+            }
+
+            store_generic_activity(state, activity)?;
+
+            // Index replies (Create Note with inReplyTo) so UI can show replies under posts.
+            if ty == "Create" {
+                if let Some((_, obj_json)) = extract_object_deep(activity) {
+                    if let Ok(obj_v) = serde_json::from_slice::<serde_json::Value>(&obj_json) {
+                        if obj_v.get("type").and_then(|v| v.as_str()) == Some("Note") {
+                            if let Some(in_reply_to) =
+                                obj_v.get("inReplyTo").and_then(|v| v.as_str())
+                            {
+                                let in_reply_to = in_reply_to.trim();
+                                if !in_reply_to.is_empty() {
+                                    let act_store_id = activity_dedup_id(activity);
+                                    let _ = state.social.upsert_note_reply(
+                                        in_reply_to,
+                                        &act_store_id,
+                                        now_ms(),
+                                    );
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Apply Create/Update/Delete semantics to the object store, the feeds and
+            // the outbox. This is what keeps edits and deletions visible after a refresh.
+            apply_activity_object_semantics(state, activity).await?;
+
+            // Basic reaction storage to support interactions.
+            let actor = activity.get("actor").and_then(|v| v.as_str()).unwrap_or("");
+            if ty == "Announce" || ty == "Like" || ty == "EmojiReact" {
+                if !actor.is_empty() {
+                    if let Some(obj_id) = extract_object_id(activity) {
+                        let act_id = activity.get("id").and_then(|v| v.as_str()).unwrap_or("");
+                        if !act_id.is_empty() {
+                            let content = activity
+                                .get("content")
+                                .and_then(|v| v.as_str())
+                                .map(str::trim)
+                                .filter(|s| !s.is_empty());
+                            let _ = state
+                                .social
+                                .upsert_reaction_with_content(act_id, ty, actor, &obj_id, content);
+                        }
+                        // Ensure we have the object locally.
+                        let _ = fetch_and_store_object(state, &obj_id).await;
+                    }
+                }
+            }
+
+            let act_id = activity
+                .get("id")
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string())
+                .filter(|s| !s.trim().is_empty());
+            let handle = format!("@{}@{}", state.cfg.username, state.cfg.domain);
+            let event_kind = if is_notification(state, activity, &me, &handle) {
+                "notification"
+            } else {
+                "inbox"
+            };
+            let _ = state
+                .ui_events
+                .send(UiEvent::new(event_kind, Some(ty.to_string()), act_id));
+            Ok(())
+        }
+        "Follow" => {
+            let actor = activity.get("actor").and_then(|v| v.as_str()).unwrap_or("");
+            let object = activity
+                .get("object")
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            if actor.is_empty() || object != me {
+                return Ok(());
+            }
+            // Persist the Follow as an inbox record so /_fedi3/notifications
+            // lists it (the UI event alone is transient).
+            let _ = store_generic_activity(state, activity);
+            let act_id = activity
+                .get("id")
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string())
+                .filter(|s| !s.trim().is_empty());
+            let _ = state.ui_events.send(UiEvent::new(
+                "notification",
+                Some("Follow".to_string()),
+                act_id,
+            ));
+            if let Some(fid) = activity.get("id").and_then(|v| v.as_str()) {
+                let _ = state.social.remember_inbox_follow(fid, actor);
+            }
+
+            // H-44: a locked account keeps the Follow pending until the owner approves it. No
+            // Accept is sent yet and the actor is not added to followers.
+            if state.cfg.manually_approves_followers {
+                if !state.social.is_follower(actor)? {
+                    let activity_bytes = serde_json::to_vec(activity).ok();
+                    state
+                        .social
+                        .upsert_follow_request(actor, activity_bytes.as_deref())?;
+                    let _ = state.ui_events.send(UiEvent::new(
+                        "notification",
+                        Some("FollowRequest".to_string()),
+                        Some(actor.to_string()),
+                    ));
+                }
+                return Ok(());
+            }
+
+            state.social.add_follower(actor)?;
+
+            // Invia Accept al follower.
+            let accept_id = state.social.new_activity_id(&me);
+            let accept = serde_json::json!({
+              "@context": "https://www.w3.org/ns/activitystreams",
+              "id": accept_id,
+              "type": "Accept",
+              "actor": me,
+              "object": activity,
+              "to": [actor]
+            });
+            let bytes = serde_json::to_vec(&accept)?;
+            let id = accept.get("id").and_then(|v| v.as_str()).unwrap_or("");
+            if !id.is_empty() {
+                let _ = state.social.store_outbox(id, bytes.clone());
+            }
+            state
+                .queue
+                .enqueue_activity(bytes, vec![actor.to_string()])
+                .await?;
+            let _ = state.ui_events.send(UiEvent::new(
+                "timeline",
+                Some("Accept".to_string()),
+                Some(accept_id.clone()),
+            ));
+            Ok(())
+        }
+        "Accept" => {
+            // Mark the outgoing follow as accepted when its recipient accepts it.
+            let accept_actor = activity.get("actor").and_then(|v| v.as_str()).unwrap_or("");
+            let obj = activity.get("object");
+            let Some(obj) = obj else { return Ok(()) };
+
+            // Some servers send object as the Follow activity id (string). Best-effort fetch.
+            let follow_obj: serde_json::Value = match obj {
+                serde_json::Value::String(id_or_url) => resolve_activity_ref(state, id_or_url)
+                    .await
+                    .unwrap_or(serde_json::Value::Null),
+                _ => obj.clone(),
+            };
+
+            let obj_type = follow_obj
+                .get("type")
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            if obj_type != "Follow" {
+                if !accept_actor.is_empty() {
+                    if let Ok(Some(FollowingStatus::Pending)) =
+                        state.social.get_following_status(accept_actor)
+                    {
+                        state
+                            .social
+                            .set_following(accept_actor, FollowingStatus::Accepted)?;
+                        persist_personal_follow_response(state, activity)?;
+                        let act_id = activity
+                            .get("id")
+                            .and_then(|v| v.as_str())
+                            .map(|s| s.to_string())
+                            .filter(|s| !s.trim().is_empty());
+                        let _ = state.ui_events.send(UiEvent::new(
+                            "notification",
+                            Some("Accept".to_string()),
+                            act_id,
+                        ));
+                    }
+                }
+                return Ok(());
+            }
+            let obj_actor = follow_obj
+                .get("actor")
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            let obj_object = follow_obj
+                .get("object")
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            // H-45: the embedded Follow must be ours and the Accept must come from its target.
+            if obj_actor != me || obj_object.is_empty() {
+                return Ok(());
+            }
+            // Mastodon exposes two actor URLs for the same account
+            // (/users/<name> from WebFinger, /ap/users/<id> as canonical id).
+            // Treat the canonical alias as the same target, but never accept a
+            // different origin.
+            if accept_actor.trim_end_matches('/') != obj_object.trim_end_matches('/')
+                && !same_origin(accept_actor, obj_object)
+            {
+                return Ok(());
+            }
+            state
+                .social
+                .set_following(obj_object, FollowingStatus::Accepted)?;
+            persist_personal_follow_response(state, activity)?;
+            let act_id = activity
+                .get("id")
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string())
+                .filter(|s| !s.trim().is_empty());
+            let _ = state.ui_events.send(UiEvent::new(
+                "notification",
+                Some("Accept".to_string()),
+                act_id,
+            ));
+            Ok(())
+        }
+        "Reject" => {
+            // Reject of our Follow: remove following entry (best-effort).
+            let reject_actor = activity.get("actor").and_then(|v| v.as_str()).unwrap_or("");
+            let obj = activity.get("object");
+            let Some(obj) = obj else { return Ok(()) };
+            let follow_obj: serde_json::Value = match obj {
+                serde_json::Value::String(id_or_url) => resolve_activity_ref(state, id_or_url)
+                    .await
+                    .unwrap_or(serde_json::Value::Null),
+                _ => obj.clone(),
+            };
+            if follow_obj
+                .get("type")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                != "Follow"
+            {
+                if !reject_actor.is_empty() {
+                    if let Ok(Some(FollowingStatus::Pending)) =
+                        state.social.get_following_status(reject_actor)
+                    {
+                        let _ = state.social.remove_following(reject_actor);
+                        persist_personal_follow_response(state, activity)?;
+                        let act_id = activity
+                            .get("id")
+                            .and_then(|v| v.as_str())
+                            .map(|s| s.to_string())
+                            .filter(|s| !s.trim().is_empty());
+                        let _ = state.ui_events.send(UiEvent::new(
+                            "notification",
+                            Some("Reject".to_string()),
+                            act_id,
+                        ));
+                    }
+                }
+                return Ok(());
+            }
+            let obj_actor = follow_obj
+                .get("actor")
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            let obj_object = follow_obj
+                .get("object")
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            if obj_actor != me || obj_object.is_empty() {
+                return Ok(());
+            }
+            let _ = state.social.remove_following(obj_object);
+            let _ = store_generic_activity(state, activity);
+            persist_personal_follow_response(state, activity)?;
+            let act_id = activity
+                .get("id")
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string())
+                .filter(|s| !s.trim().is_empty());
+            let _ = state.ui_events.send(UiEvent::new(
+                "notification",
+                Some("Reject".to_string()),
+                act_id,
+            ));
+            Ok(())
+        }
+        "Undo" => {
+            // Undo Follow/Like/Announce: rimuovi follower o reaction.
+            let actor = activity.get("actor").and_then(|v| v.as_str()).unwrap_or("");
+            let obj = activity.get("object");
+            let Some(obj) = obj else { return Ok(()) };
+
+            // Some servers send object as the original activity id (string). Best-effort fetch.
+            let obj_val: serde_json::Value = match obj {
+                serde_json::Value::String(id_or_url) => resolve_activity_ref(state, id_or_url)
+                    .await
+                    .unwrap_or_else(|| serde_json::Value::String(id_or_url.clone())),
+                _ => obj.clone(),
+            };
+
+            // If we still only have an id string, try to treat it as reaction/follow activity id.
+            if let serde_json::Value::String(id) = &obj_val {
+                let _ = state.social.remove_reaction(id);
+                // If this was an Undo(Follow) with object=id only, use our inbox follow index.
+                if !actor.is_empty() {
+                    if let Ok(Some(follow_actor)) = state.social.get_inbox_follow_actor(id) {
+                        if follow_actor == actor {
+                            let _ = state.social.remove_follower(&follow_actor);
+                            let _ = state.social.forget_inbox_follow(id);
+                        }
+                    }
+                }
+                return Ok(());
+            }
+
+            let obj_type = obj_val.get("type").and_then(|v| v.as_str()).unwrap_or("");
+            match obj_type {
+                "Follow" => {
+                    let obj_actor = obj_val.get("actor").and_then(|v| v.as_str()).unwrap_or("");
+                    let obj_object = obj_val.get("object").and_then(|v| v.as_str()).unwrap_or("");
+                    if actor.is_empty() || obj_actor != actor || obj_object != me {
+                        return Ok(());
+                    }
+                    if let Some(fid) = obj_val.get("id").and_then(|v| v.as_str()) {
+                        let _ = state.social.forget_inbox_follow(fid);
+                    }
+                    state.social.remove_follower(actor)?;
+                    Ok(())
+                }
+                "Like" | "Announce" => {
+                    // Many servers use object.id for the reaction activity id; fallback to embedded id.
+                    let reaction_id = obj_val.get("id").and_then(|v| v.as_str()).unwrap_or("");
+                    if !reaction_id.is_empty() {
+                        let _ = state.social.remove_reaction(reaction_id);
+                    }
+                    Ok(())
+                }
+                _ => Ok(()),
+            }
+        }
+        _ => Ok(()),
+    }
+}
+
+// Called only after the embedded response has been validated against our follow.
+// Some peers omit the recipient or send only a Follow reference; retain its
+// personal-notification meaning without re-fetching it on another device.
+pub(super) fn persist_personal_follow_response(
+    state: &ApState,
+    activity: &Value,
+) -> anyhow::Result<()> {
+    let mut notification = activity.clone();
+    let me = canonical_actor_url(&state.cfg);
+    if !value_has_actor(notification.get("to"), &me) {
+        let mut to = notification
+            .get("to")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        to.push(Value::String(me));
+        notification["to"] = Value::Array(to);
+    }
+    store_generic_activity(state, &notification)?;
+    crate::notifications::record(state, &notification, false)?;
+    Ok(())
+}
+
+pub(super) fn store_generic_activity(
+    state: &ApState,
+    activity: &serde_json::Value,
+) -> anyhow::Result<()> {
+    let actor = extract_actor(activity);
+    let ty = activity.get("type").and_then(|v| v.as_str());
+    let bytes = canonical_json_bytes(activity);
+    let id = activity_dedup_id(activity);
+
+    state
+        .social
+        .store_inbox_activity(&id, actor.as_deref(), ty, bytes.clone())?;
+    // Only Create/Announce are timeline entries. Update/Delete are stored as
+    // inbox records and applied to the feeds by `apply_activity_object_semantics`.
+    let timeline_item = matches!(ty, Some("Create") | Some("Announce"));
+    if timeline_item && is_public_activity(activity) {
+        let already_present = if ty == Some("Create") {
+            activity_object_ref_id(activity)
+                .map(|obj_id| {
+                    state
+                        .social
+                        .feed_has_create_for_object(&obj_id)
+                        .unwrap_or(false)
+                })
+                .unwrap_or(false)
+        } else {
+            false
+        };
+        if !already_present {
+            let _ = state
+                .social
+                .insert_federated_feed_item(&id, actor.as_deref(), bytes);
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod p2p_sync_identity_tests {
+    use super::*;
+    #[test]
+    fn sync_rejects_forged_authors_and_objects_but_allows_federated_reactions() {
+        let actor = "https://remote.test/users/alice";
+        let mut activity = serde_json::json!({"id": "https://remote.test/activities/one", "actor": actor, "type": "Announce", "object": "https://elsewhere.test/notes/one"});
+        assert!(p2p_activity_identity_allowed(&activity, actor));
+        activity["type"] = serde_json::json!("Like");
+        assert!(p2p_activity_identity_allowed(&activity, actor));
+        activity["type"] = serde_json::json!("Create");
+        assert!(!p2p_activity_identity_allowed(&activity, actor));
+        activity["object"] = serde_json::json!({"id": "https://remote.test/notes/one", "attributedTo": "https://remote.test/users/bob"});
+        assert!(!p2p_activity_identity_allowed(&activity, actor));
+        activity["object"]["attributedTo"] = serde_json::json!(actor);
+        assert!(p2p_activity_identity_allowed(&activity, actor));
+        activity["actor"] = serde_json::json!("https://remote.test/users/bob");
+        assert!(!p2p_activity_identity_allowed(&activity, actor));
+    }
+}

@@ -297,7 +297,7 @@ Two fixes that emerged from this check are included in the code:
 
 - search always responded `503 search coverage incomplete` on a standalone relay
   without relay peers or with an empty user index: coverage is now considered
-  vacuous in those cases (unit tests in `crates/fedi3_core/src/ap.rs`);
+  vacuous in those cases (unit tests in `crates/fedi3_core/src/ap/search.rs`);
 - client-side user search did not find actors because the core index
   contains only activity objects: the client now integrates already seen actors and,
   as a fallback, the local follow/follower network.

@@ -1,0 +1,499 @@
+/*
+ * SPDX-FileCopyrightText: 2026 RedHunt07 - FEDI3 Project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+//! Timelines and the posts of a profile.
+use super::*;
+
+pub(super) async fn global_ingest(state: &ApState, req: Request<Body>) -> Response<Body> {
+    let (parts, body) = req.into_parts();
+    if !state.internal_token.is_empty() {
+        let token = parts
+            .headers
+            .get("X-Fedi3-Internal")
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("");
+        if token != state.internal_token {
+            return simple(StatusCode::FORBIDDEN, "forbidden");
+        }
+    }
+    let bytes = match axum::body::to_bytes(body, 256 * 1024).await {
+        Ok(b) => b.to_vec(),
+        Err(_) => return simple(StatusCode::BAD_REQUEST, "invalid body"),
+    };
+    if bytes.is_empty() {
+        return simple(StatusCode::BAD_REQUEST, "empty body");
+    }
+    if let Some(ip) = client_ip_from_request(&parts) {
+        if let Err(resp) =
+            inbox_rate_limit(state, &format!("ingest:{ip}"), bytes.len() as u64).await
+        {
+            state.net.rate_limit_hit();
+            let _ = state.social.insert_audit_event(
+                "rate_limit",
+                None,
+                None,
+                None,
+                false,
+                Some("429"),
+                Some("global_ingest ip"),
+            );
+            return resp;
+        }
+    }
+
+    let activity: serde_json::Value = match serde_json::from_slice(&bytes) {
+        Ok(v) => v,
+        Err(_) => return simple(StatusCode::BAD_REQUEST, "invalid json"),
+    };
+    if !is_public_activity(&activity) {
+        return simple(StatusCode::ACCEPTED, "ignored (not public)");
+    }
+
+    let ty = activity.get("type").and_then(|v| v.as_str()).unwrap_or("");
+    match ty {
+        "Create" => {
+            // Keep it simple for now: only accept Create of Note/Article.
+            let obj = activity.get("object");
+            let obj_ty = obj
+                .and_then(|v| v.get("type"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            if obj_ty != "Note" && obj_ty != "Article" {
+                return simple(StatusCode::ACCEPTED, "ignored (object type)");
+            }
+        }
+        "Announce" => {}
+        _ => return simple(StatusCode::ACCEPTED, "ignored (type)"),
+    }
+
+    let activity_id = activity.get("id").and_then(|v| v.as_str()).unwrap_or("");
+    let actor_id = activity.get("actor").and_then(|v| v.as_str());
+    let Some(actor_id) = actor_id else {
+        return simple(StatusCode::ACCEPTED, "ignored (missing actor)");
+    };
+    // H-07/H-16: validate the origin of actor and ids before storing, so a peer cannot
+    // "occupy" an id belonging to another server.
+    if !(actor_id.starts_with("http://") || actor_id.starts_with("https://")) {
+        return simple(StatusCode::ACCEPTED, "ignored (invalid actor)");
+    }
+    if !activity_id.is_empty() && !object_origin_matches(actor_id, activity_id) {
+        return simple(StatusCode::ACCEPTED, "ignored (activity id origin)");
+    }
+    if let Some(obj_id) = activity_object_id(&activity) {
+        if !object_origin_matches(actor_id, &obj_id) {
+            return simple(StatusCode::ACCEPTED, "ignored (object id origin)");
+        }
+    }
+
+    // Basic per-actor rate limiting (best-effort) to prevent a single peer from dominating.
+    let now = now_ms();
+    let since = now.saturating_sub(60_000);
+    if let Ok((count, bytes_sum)) = state.social.global_feed_actor_stats_since(actor_id, since) {
+        if count >= state.global_ingest.max_items_per_actor_per_min as u64
+            || bytes_sum >= state.global_ingest.max_bytes_per_actor_per_min
+        {
+            return simple(StatusCode::TOO_MANY_REQUESTS, "rate limited");
+        }
+    }
+    let id = if activity_id.is_empty() {
+        // best-effort stable id: sha256 of payload
+        let mut hasher = sha2::Sha256::new();
+        use sha2::Digest as _;
+        hasher.update(&bytes);
+        format!("urn:fedi3:global:{}", hex::encode(hasher.finalize()))
+    } else {
+        activity_id.to_string()
+    };
+
+    if let Err(e) = state
+        .social
+        .insert_global_feed_item(&id, Some(actor_id), bytes)
+    {
+        return simple(StatusCode::BAD_GATEWAY, &format!("db error: {e}"));
+    }
+    simple(StatusCode::ACCEPTED, "ok")
+}
+
+/// Filters and hydrates raw feed rows for a timeline response:
+/// - drops activities whose object has been tombstoned (deleted posts must not
+///   come back after a refresh, even if a peer replays an old Create);
+/// - keeps only one Create row per object (edits/replays must not duplicate);
+/// - replaces embedded objects with the latest stored version so edits are shown.
+pub(super) fn timeline_values(state: &ApState, raw_items: Vec<Vec<u8>>) -> Vec<serde_json::Value> {
+    let mut parsed = Vec::new();
+    let mut object_ids = Vec::new();
+    for bytes in raw_items {
+        let Ok(v) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
+            continue;
+        };
+        if let Some(id) = activity_object_ref_id(&v) {
+            object_ids.push(id);
+        }
+        parsed.push(v);
+    }
+    let deleted = state
+        .social
+        .list_deleted_object_ids(&object_ids)
+        .unwrap_or_default();
+    let mut seen_create_objects = std::collections::HashSet::new();
+    let mut cache: std::collections::HashMap<String, serde_json::Value> =
+        std::collections::HashMap::new();
+    let hidden = crate::moderation::Hidden::load(state);
+    let mut out = Vec::new();
+    for mut v in parsed {
+        let ty = v.get("type").and_then(|t| t.as_str()).unwrap_or("");
+        // Timeline entries are only Create/Announce; Update/Delete are applied
+        // to the existing rows and must not occupy a slot in the response.
+        if ty != "Create" && ty != "Announce" {
+            continue;
+        }
+        let obj_id = activity_object_ref_id(&v);
+        if let Some(id) = obj_id.as_deref() {
+            if deleted.contains(id) {
+                continue;
+            }
+            if ty == "Create" && !seen_create_objects.insert(id.to_string()) {
+                continue;
+            }
+        }
+        hydrate_activity(state, &mut v, &mut cache);
+        if v.get("object").is_some_and(visual_story_expired) || hidden.activity(&v) {
+            continue;
+        }
+        out.push(v);
+    }
+    out
+}
+
+/// Entries of the text timelines. Stories, reels and lives have their own
+/// feeds and stay out, also when somebody boosts them.
+pub(super) fn post_values(state: &ApState, raw_items: Vec<Vec<u8>>) -> Vec<serde_json::Value> {
+    let mut items = timeline_values(state, raw_items);
+    items.retain(|activity| !is_visual_post(activity));
+    items
+}
+
+pub(super) fn is_visual_post(activity: &serde_json::Value) -> bool {
+    activity
+        .pointer("/object/fedi3MediaKind")
+        .or_else(|| activity.pointer("/object/object/fedi3MediaKind"))
+        .is_some()
+}
+
+pub(super) async fn global_timeline(state: &ApState, req: Request<Body>) -> Response<Body> {
+    let (parts, _body) = req.into_parts();
+    if let Err(resp) = require_internal(state, &parts.headers) {
+        return resp;
+    }
+    let query = parts.uri.query().unwrap_or("");
+    let limit = query
+        .split('&')
+        .find(|p| p.starts_with("limit="))
+        .and_then(|p| p.split_once('='))
+        .and_then(|(_, v)| v.parse::<u32>().ok())
+        .unwrap_or(50)
+        .min(200);
+    let cursor = query
+        .split('&')
+        .find(|p| p.starts_with("cursor="))
+        .and_then(|p| p.split_once('='))
+        .and_then(|(_, v)| v.parse::<i64>().ok());
+
+    let page = match state.social.list_global_feed(limit, cursor) {
+        Ok(p) => p,
+        Err(e) => return simple(StatusCode::BAD_GATEWAY, &format!("db error: {e}")),
+    };
+    let total = page.total;
+    let next = page.next;
+    let raw: Vec<Vec<u8>> = page.items.into_iter().map(|it| it.activity_json).collect();
+    let items = post_values(state, raw);
+    axum::Json(serde_json::json!({
+      "total": total,
+      "items": items,
+      "next": next,
+    }))
+    .into_response()
+}
+
+pub(super) async fn discover_timeline(state: &ApState, req: Request<Body>) -> Response<Body> {
+    let (parts, _body) = req.into_parts();
+    if let Err(resp) = require_internal(state, &parts.headers) {
+        return resp;
+    }
+    let query = parts.uri.query().unwrap_or("");
+    let limit = query
+        .split('&')
+        .find_map(|part| part.strip_prefix("limit="))
+        .and_then(|v| v.parse::<u32>().ok())
+        .unwrap_or(50)
+        .clamp(1, 200);
+    let cursor_value = query
+        .split('&')
+        .find_map(|part| part.strip_prefix("cursor="))
+        .map(url_decode);
+    let cursor = if let Some(value) = cursor_value.as_deref() {
+        let Some((ms, id)) = value.split_once(':') else {
+            return simple(StatusCode::BAD_REQUEST, "invalid discovery cursor");
+        };
+        let Ok(ms) = ms.parse::<i64>() else {
+            return simple(StatusCode::BAD_REQUEST, "invalid discovery cursor");
+        };
+        if id.is_empty() {
+            return simple(StatusCode::BAD_REQUEST, "invalid discovery cursor");
+        }
+        Some((ms, id))
+    } else {
+        None
+    };
+    let page = match state.social.list_discover_feed(limit, cursor) {
+        Ok(page) => page,
+        Err(error) => return simple(StatusCode::BAD_GATEWAY, &format!("db error: {error}")),
+    };
+    let raw = page
+        .items
+        .into_iter()
+        .map(|item| item.activity_json)
+        .collect();
+    axum::Json(serde_json::json!({
+        "total": page.total,
+        "items": post_values(state, raw),
+        "next": page.next,
+    }))
+    .into_response()
+}
+
+pub(super) async fn timeline_federated(state: &ApState, req: Request<Body>) -> Response<Body> {
+    let (parts, _body) = req.into_parts();
+    if let Err(resp) = require_internal(state, &parts.headers) {
+        return resp;
+    }
+    let query = parts.uri.query().unwrap_or("");
+    let limit = query
+        .split('&')
+        .find(|p| p.starts_with("limit="))
+        .and_then(|p| p.split_once('='))
+        .and_then(|(_, v)| v.parse::<u32>().ok())
+        .unwrap_or(50)
+        .min(200);
+    let cursor = query
+        .split('&')
+        .find(|p| p.starts_with("cursor="))
+        .and_then(|p| p.split_once('='))
+        .and_then(|(_, v)| v.parse::<i64>().ok());
+
+    let page = match state.social.list_federated_feed(limit, cursor) {
+        Ok(p) => p,
+        Err(e) => return simple(StatusCode::BAD_GATEWAY, &format!("db error: {e}")),
+    };
+    let total = page.total;
+    let next = page.next;
+    let raw: Vec<Vec<u8>> = page.items.into_iter().map(|it| it.activity_json).collect();
+    let items = post_values(state, raw);
+    axum::Json(serde_json::json!({
+      "total": total,
+      "items": items,
+      "next": next,
+    }))
+    .into_response()
+}
+
+pub(super) async fn timeline_home(state: &ApState, req: Request<Body>) -> Response<Body> {
+    let (parts, _body) = req.into_parts();
+    if let Err(resp) = require_internal(state, &parts.headers) {
+        return resp;
+    }
+    let query = parts.uri.query().unwrap_or("");
+    let limit = query
+        .split('&')
+        .find(|p| p.starts_with("limit="))
+        .and_then(|p| p.split_once('='))
+        .and_then(|(_, v)| v.parse::<u32>().ok())
+        .unwrap_or(50)
+        .min(200);
+    let cursor = query
+        .split('&')
+        .find(|p| p.starts_with("cursor="))
+        .and_then(|p| p.split_once('='))
+        .and_then(|(_, v)| v.parse::<i64>().ok());
+
+    let page = match state.social.list_home_feed(limit, cursor) {
+        Ok(p) => p,
+        Err(e) => return simple(StatusCode::BAD_GATEWAY, &format!("db error: {e}")),
+    };
+    let total = page.total;
+    let next = page.next;
+    let raw: Vec<Vec<u8>> = page.items.into_iter().map(|it| it.activity_json).collect();
+    let items = post_values(state, raw);
+    axum::Json(serde_json::json!({
+      "total": total,
+      "items": items,
+      "next": next,
+    }))
+    .into_response()
+}
+
+pub(super) async fn timeline_unified(state: &ApState, req: Request<Body>) -> Response<Body> {
+    let (parts, _body) = req.into_parts();
+    if let Err(resp) = require_internal(state, &parts.headers) {
+        return resp;
+    }
+    let query = parts.uri.query().unwrap_or("");
+    let limit = query
+        .split('&')
+        .find(|p| p.starts_with("limit="))
+        .and_then(|p| p.split_once('='))
+        .and_then(|(_, v)| v.parse::<u32>().ok())
+        .unwrap_or(50)
+        .min(200);
+    let cursor = query
+        .split('&')
+        .find(|p| p.starts_with("cursor="))
+        .and_then(|p| p.split_once('='))
+        .and_then(|(_, v)| v.parse::<i64>().ok());
+
+    let page = match state.social.list_unified_feed(limit, cursor) {
+        Ok(p) => p,
+        Err(e) => return simple(StatusCode::BAD_GATEWAY, &format!("db error: {e}")),
+    };
+    let total = page.total;
+    let next = page.next;
+    let raw: Vec<Vec<u8>> = page.items.into_iter().map(|it| it.activity_json).collect();
+    let items = post_values(state, raw);
+    axum::Json(serde_json::json!({
+      "total": total,
+      "items": items,
+      "next": next,
+    }))
+    .into_response()
+}
+
+pub(super) async fn note_replies_get(state: &ApState, req: Request<Body>) -> Response<Body> {
+    let (parts, _body) = req.into_parts();
+    if let Err(resp) = require_internal(state, &parts.headers) {
+        return resp;
+    }
+    let query = parts.uri.query().unwrap_or("");
+    let note_id = query
+        .split('&')
+        .find(|p| p.starts_with("note="))
+        .and_then(|p| p.split_once('='))
+        .map(|(_, v)| url_decode(v))
+        .unwrap_or_default();
+    if note_id.trim().is_empty() {
+        return simple(StatusCode::BAD_REQUEST, "missing note");
+    }
+    let limit = query
+        .split('&')
+        .find(|p| p.starts_with("limit="))
+        .and_then(|p| p.split_once('='))
+        .and_then(|(_, v)| v.parse::<u32>().ok())
+        .unwrap_or(20)
+        .min(100);
+    let cursor = query
+        .split('&')
+        .find(|p| p.starts_with("cursor="))
+        .and_then(|p| p.split_once('='))
+        .and_then(|(_, v)| v.parse::<i64>().ok());
+
+    let page = match state.social.list_note_replies(&note_id, limit, cursor) {
+        Ok(p) => p,
+        Err(e) => return simple(StatusCode::BAD_GATEWAY, &format!("db error: {e}")),
+    };
+    let mut items = Vec::<serde_json::Value>::new();
+    let mut cache: std::collections::HashMap<String, serde_json::Value> =
+        std::collections::HashMap::new();
+    let hidden = crate::moderation::Hidden::load(state);
+    for it in page.items {
+        if let Ok(mut v) = serde_json::from_slice::<serde_json::Value>(&it.activity_json) {
+            hydrate_activity(state, &mut v, &mut cache);
+            if !hidden.activity(&v) {
+                items.push(v);
+            }
+        }
+    }
+    axum::Json(serde_json::json!({
+      "total": page.total,
+      "items": items,
+      "next": page.next,
+    }))
+    .into_response()
+}
+
+pub(super) async fn profile_activities(state: &ApState, req: Request<Body>) -> Response<Body> {
+    let (parts, _) = req.into_parts();
+    if let Err(resp) = require_internal(state, &parts.headers) {
+        return resp;
+    }
+    let query: std::collections::HashMap<_, _> = parts
+        .uri
+        .query()
+        .unwrap_or("")
+        .split('&')
+        .filter_map(|p| p.split_once('='))
+        .map(|(k, v)| (k, url_decode(v)))
+        .collect();
+    let actor = query.get("actor").map(String::as_str).unwrap_or("").trim();
+    if actor.is_empty() {
+        return simple(StatusCode::BAD_REQUEST, "actor required");
+    }
+    let offset = query
+        .get("cursor")
+        .and_then(|v| v.parse::<u32>().ok())
+        .unwrap_or(0);
+    let own = actor.trim_end_matches('/') == canonical_actor_url(&state.cfg).trim_end_matches('/')
+        || actor.trim_end_matches('/')
+            == format!(
+                "{}/users/{}",
+                state.cfg.public_base_url.trim_end_matches('/'),
+                state.cfg.username
+            );
+    let raw = match state.social.list_actor_activities(actor, own, offset, 200) {
+        Ok(items) => items,
+        Err(e) => return simple(StatusCode::BAD_GATEWAY, &format!("db error: {e}")),
+    };
+    let next = if raw.len() == 200 {
+        Some(offset.saturating_add(200).to_string())
+    } else {
+        None
+    };
+    let mut items = timeline_values(state, raw);
+    if own {
+        for item in &mut items {
+            normalize_activity_actor(item, actor);
+        }
+    }
+    axum::Json(serde_json::json!({"items": items, "next": next})).into_response()
+}
+
+pub(super) async fn suggested_actors(state: &ApState, req: Request<Body>) -> Response<Body> {
+    let (parts, _body) = req.into_parts();
+    if let Err(resp) = require_internal(state, &parts.headers) {
+        return resp;
+    }
+    let query = parts.uri.query().unwrap_or("");
+    let limit = query
+        .split('&')
+        .find(|p| p.starts_with("limit="))
+        .and_then(|p| p.split_once('='))
+        .and_then(|(_, v)| v.parse::<u32>().ok())
+        .unwrap_or(6)
+        .min(20);
+    let mut exclude = state
+        .social
+        .list_following_accepted_ids(500)
+        .unwrap_or_default();
+    exclude.push(canonical_actor_url(&state.cfg));
+    exclude.extend(
+        state
+            .social
+            .list_blocked_actors(1000, 0)
+            .unwrap_or_default(),
+    );
+    exclude.extend(state.social.list_muted_actors().unwrap_or_default());
+    match state.social.list_suggested_actor_ids(&exclude, limit) {
+        Ok(ids) => axum::Json(serde_json::json!({"items": ids})).into_response(),
+        Err(e) => simple(StatusCode::BAD_GATEWAY, &format!("db error: {e}")),
+    }
+}
