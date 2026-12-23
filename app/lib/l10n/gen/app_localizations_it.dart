@@ -3202,6 +3202,15 @@ class AppLocalizationsIt extends AppLocalizations {
   String get reelsComments => 'Commenti';
 
   @override
+  String get commentsEmpty => 'Ancora nessun commento';
+
+  @override
+  String get commentsHint => 'Aggiungi un commento…';
+
+  @override
+  String get reelsPosition => 'Posizione nel video';
+
+  @override
   String get reelsShare => 'Condividi';
 
   @override

@@ -190,6 +190,8 @@ class _FeedVideoState extends State<FeedVideo> {
               fit: BoxFit.cover,
               fill: Colors.black,
               controls: NoVideoControls,
+              // It loops: the screen has to turn off by itself.
+              wakelock: false,
             ),
           if (!_hasFrame) widget.poster,
           if (_hasFrame)

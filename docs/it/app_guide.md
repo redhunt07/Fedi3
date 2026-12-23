@@ -15,8 +15,9 @@ premuto si mette in pausa e scorrendo si passa all'autore successivo. Le storie
 degli altri hanno un like e una risposta privata, inviata come messaggio
 diretto. La sezione **Reel** (seconda nella barra laterale desktop, Ctrl+8) è
 un feed verticale a schermo intero: tocca per l'audio, tieni premuto per la
-pausa, doppio tocco per il like e usa la colonna laterale per commentare,
-condividere o seguire; su desktop funzionano anche le frecce e M. Sul telefono
+pausa, doppio tocco per il like, trascina la linea in basso per spostarti nel video
+e usa la colonna laterale per commentare, condividere o seguire. I commenti si aprono
+mentre il video continua; su desktop funzionano anche le frecce e M. Sul telefono
 il pulsante **Crea** nella barra della Home pubblica un post, una storia, un
 reel o una diretta, e il cuore apre le notifiche. Android e iOS pubblicano una
 storia (foto/video) o un reel (video), da un file oppure con il registratore

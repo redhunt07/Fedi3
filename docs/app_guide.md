@@ -14,7 +14,8 @@ tap an author to open the full-screen player. Video stories last as long as the 
 turns to the next author. Other people's stories have a like and a private
 reply, sent as a direct message. The **Reels** tab (second in the desktop
 sidebar, Ctrl+8) is a full-screen vertical feed: tap to mute, hold to pause,
-double tap to like, and use the side rail to comment, share or follow; on
+double tap to like, drag the line at the bottom to move in the video, and use the
+side rail to comment, share or follow. Comments open while the video keeps playing; on
 desktop the arrow keys and M work too. On phones the **Create** button on the
 home bar publishes a post, a story, a reel or a live, and the heart opens the
 notifications. Android and iOS can publish a photo/video story or a video reel,

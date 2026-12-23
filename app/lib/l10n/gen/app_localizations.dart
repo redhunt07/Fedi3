@@ -5846,6 +5846,24 @@ abstract class AppLocalizations {
   /// **'Comments'**
   String get reelsComments;
 
+  /// No description provided for @commentsEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No comments yet'**
+  String get commentsEmpty;
+
+  /// No description provided for @commentsHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Add a comment…'**
+  String get commentsHint;
+
+  /// No description provided for @reelsPosition.
+  ///
+  /// In en, this message translates to:
+  /// **'Position in the video'**
+  String get reelsPosition;
+
   /// No description provided for @reelsShare.
   ///
   /// In en, this message translates to:
