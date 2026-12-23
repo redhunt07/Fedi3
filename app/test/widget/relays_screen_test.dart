@@ -4,6 +4,7 @@
  */
 
 import 'package:fedi3/core/core_http.dart';
+import 'package:fedi3/ui/screens/relay_admin_screen.dart';
 import 'package:fedi3/ui/screens/relays_screen.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -90,6 +91,9 @@ void main() {
   testWidgets('relay tiles show relative last-seen and latency',
       (tester) async {
     await setUpPumpEnv(tester);
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(800, 1600);
+    addTearDown(tester.view.reset);
     final client = _client();
     final now = DateTime.now().millisecondsSinceEpoch;
     client.json('GET', '/_fedi3/relay/relays', {
@@ -110,5 +114,20 @@ void main() {
 
     expect(find.textContaining('Last seen'), findsWidgets);
     expect(find.textContaining('last_seen='), findsNothing);
+  });
+
+  testWidgets('relay admin asks for the token before showing anything else',
+      (tester) async {
+    await setUpPumpEnv(tester);
+    CoreHttp.useTestClient(
+        FakeHttpClient(defaultResponse: FakeHttpResponse(body: '{}')));
+    addTearDown(CoreHttp.reset);
+    final app = buildTestAppState(config: buildTestConfig());
+    await pumpScreen(tester, RelayAdminScreen(appState: app));
+    await tester.pumpAndSettle();
+    expect(find.byType(TabBar), findsNothing);
+    expect(find.byType(TextField), findsOneWidget);
+    expect(
+        tester.widget<TextField>(find.byType(TextField)).obscureText, isTrue);
   });
 }

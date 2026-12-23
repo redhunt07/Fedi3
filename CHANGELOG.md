@@ -5,6 +5,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+- Write a post: the text takes the whole page, with who can read it under your name and a single bar of tools above the keyboard. Formatting opens only when you ask for it, and photos are larger, with their caption beside them.
+- Live: the name and picture of who broadcasts are always in sight, commands are on the side, and two taps on the video send a heart.
+- Relays, relay administration, backup, account and server, and audio have the look of the other settings. Tokens and passwords are covered until you ask to see them, and the relay administration asks for its token only once.
 - Feed: posts, photos and videos use the whole width of the phone, with larger text and like, reply, boost, react and save always in sight. Older posts load by themselves before you get to the end, a refresh leaves the posts on screen, and new ones wait behind a button at the top while you read.
 - Feed: tap a photo twice to like it, tap Home again to go back to the top, and drag an open photo down to close it. Media behind a content warning stay hidden until you open the post.
 - Stories: they open from the picture of their author and close back into it, also by dragging them down. The time of a photo starts when it can be seen, and the next story is ready before you tap.

@@ -2052,6 +2052,17 @@ class AppLocalizationsIt extends AppLocalizations {
   String get relaysPeersEmpty => 'Nessun peer trovato';
 
   @override
+  String relaysDevices(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count dispositivi',
+      one: '1 dispositivo',
+    );
+    return '$_temp0';
+  }
+
+  @override
   String get relaysRecommended => 'Consigliato';
 
   @override
@@ -2451,6 +2462,32 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get composeVisibilityDirect => 'Diretto';
+
+  @override
+  String get composeVisibilityPublicHint =>
+      'Chiunque, anche nelle timeline pubbliche';
+
+  @override
+  String get composeVisibilityHomeHint =>
+      'Chiunque, ma non nelle timeline pubbliche';
+
+  @override
+  String get composeVisibilityFollowersHint => 'Solo le persone che ti seguono';
+
+  @override
+  String get composeVisibilityDirectOnly => 'Solo la persona che indichi';
+
+  @override
+  String get composeFormat => 'Formato del testo';
+
+  @override
+  String get composeMoveUp => 'Sposta su';
+
+  @override
+  String get composeMoveDown => 'Sposta giù';
+
+  @override
+  String get composeRemoveMedia => 'Togli allegato';
 
   @override
   String get composeVisibilityDirectLabel => 'Destinatario diretto';

@@ -968,6 +968,14 @@
   "relaysPeersTitle": "Known peers",
   "relaysPeersSearchHint": "Search peers",
   "relaysPeersEmpty": "No peers found",
+  "relaysDevices": "{count, plural, =1{1 device} other{{count} devices}}",
+  "@relaysDevices": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "relaysRecommended": "Recommended",
   "relaysLatency": "Latency: {ms} ms",
   "@relaysLatency": {
@@ -1145,6 +1153,14 @@
   "composeVisibilityHome": "Home",
   "composeVisibilityFollowers": "Followers only",
   "composeVisibilityDirect": "Direct",
+  "composeVisibilityPublicHint": "Anyone, also in the public timelines",
+  "composeVisibilityHomeHint": "Anyone, but not in the public timelines",
+  "composeVisibilityFollowersHint": "Only the people who follow you",
+  "composeVisibilityDirectOnly": "Only the person you name",
+  "composeFormat": "Text formatting",
+  "composeMoveUp": "Move up",
+  "composeMoveDown": "Move down",
+  "composeRemoveMedia": "Remove attachment",
   "composeVisibilityDirectLabel": "Direct recipient",
   "composeVisibilityDirectHint": "@user@host or actor URL",
   "composeVisibilityDirectMissing": "Direct recipient is required",

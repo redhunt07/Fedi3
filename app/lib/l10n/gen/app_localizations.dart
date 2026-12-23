@@ -3758,6 +3758,12 @@ abstract class AppLocalizations {
   /// **'No peers found'**
   String get relaysPeersEmpty;
 
+  /// No description provided for @relaysDevices.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 device} other{{count} devices}}'**
+  String relaysDevices(int count);
+
   /// No description provided for @relaysRecommended.
   ///
   /// In en, this message translates to:
@@ -4513,6 +4519,54 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Direct'**
   String get composeVisibilityDirect;
+
+  /// No description provided for @composeVisibilityPublicHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Anyone, also in the public timelines'**
+  String get composeVisibilityPublicHint;
+
+  /// No description provided for @composeVisibilityHomeHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Anyone, but not in the public timelines'**
+  String get composeVisibilityHomeHint;
+
+  /// No description provided for @composeVisibilityFollowersHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Only the people who follow you'**
+  String get composeVisibilityFollowersHint;
+
+  /// No description provided for @composeVisibilityDirectOnly.
+  ///
+  /// In en, this message translates to:
+  /// **'Only the person you name'**
+  String get composeVisibilityDirectOnly;
+
+  /// No description provided for @composeFormat.
+  ///
+  /// In en, this message translates to:
+  /// **'Text formatting'**
+  String get composeFormat;
+
+  /// No description provided for @composeMoveUp.
+  ///
+  /// In en, this message translates to:
+  /// **'Move up'**
+  String get composeMoveUp;
+
+  /// No description provided for @composeMoveDown.
+  ///
+  /// In en, this message translates to:
+  /// **'Move down'**
+  String get composeMoveDown;
+
+  /// No description provided for @composeRemoveMedia.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove attachment'**
+  String get composeRemoveMedia;
 
   /// No description provided for @composeVisibilityDirectLabel.
   ///

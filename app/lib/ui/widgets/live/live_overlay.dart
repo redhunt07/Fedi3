@@ -244,21 +244,27 @@ class _ChatBubble extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       margin: const EdgeInsets.only(top: 6),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      constraints: const BoxConstraints(maxWidth: 300),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+      constraints: const BoxConstraints(maxWidth: 320),
       decoration: BoxDecoration(
         color: Colors.black.withAlpha(110),
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(16),
       ),
-      child: Text.rich(
-        TextSpan(children: [
-          TextSpan(
-            text: '${line.author}  ',
-            style: const TextStyle(fontWeight: FontWeight.w700),
-          ),
-          TextSpan(text: line.text),
-        ]),
-        style: const TextStyle(color: Colors.white, fontSize: 13.5),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(line.author,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                  color: Colors.white70,
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600)),
+          Text(line.text,
+              style: const TextStyle(
+                  color: Colors.white, fontSize: 15, height: 1.25)),
+        ],
       ),
     );
   }

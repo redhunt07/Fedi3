@@ -959,6 +959,14 @@
   "relaysPeersTitle": "Peer conosciuti",
   "relaysPeersSearchHint": "Cerca peer",
   "relaysPeersEmpty": "Nessun peer trovato",
+  "relaysDevices": "{count, plural, =1{1 dispositivo} other{{count} dispositivi}}",
+  "@relaysDevices": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "relaysRecommended": "Consigliato",
   "relaysLatency": "Latenza: {ms} ms",
   "@relaysLatency": {
@@ -1136,6 +1144,14 @@
   "composeVisibilityHome": "Home",
   "composeVisibilityFollowers": "Solo follower",
   "composeVisibilityDirect": "Diretto",
+  "composeVisibilityPublicHint": "Chiunque, anche nelle timeline pubbliche",
+  "composeVisibilityHomeHint": "Chiunque, ma non nelle timeline pubbliche",
+  "composeVisibilityFollowersHint": "Solo le persone che ti seguono",
+  "composeVisibilityDirectOnly": "Solo la persona che indichi",
+  "composeFormat": "Formato del testo",
+  "composeMoveUp": "Sposta su",
+  "composeMoveDown": "Sposta giù",
+  "composeRemoveMedia": "Togli allegato",
   "composeVisibilityDirectLabel": "Destinatario diretto",
   "composeVisibilityDirectHint": "@utente@host o URL attore",
   "composeVisibilityDirectMissing": "Serve un destinatario diretto",

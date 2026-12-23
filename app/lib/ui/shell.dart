@@ -246,9 +246,14 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
   /// Entering a call, live, story or reel hides any banner already on screen
   /// and publishes the busy presence; leaving restores the chosen status.
   void _onBusyChanged() {
-    final busy = BusyActivity.busy;
-    if (busy && mounted) ScaffoldMessenger.maybeOf(context)?.clearSnackBars();
-    unawaited(PeerPresenceStore.instance.setAutoBusy(busy));
+    // A screen says so while it is built or removed, when nothing else can be
+    // redrawn.
+    scheduleMicrotask(() {
+      if (!mounted) return;
+      final busy = BusyActivity.busy;
+      if (busy) ScaffoldMessenger.maybeOf(context)?.clearSnackBars();
+      unawaited(PeerPresenceStore.instance.setAutoBusy(busy));
+    });
   }
 
   @override

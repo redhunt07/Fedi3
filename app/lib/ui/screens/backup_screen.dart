@@ -15,6 +15,7 @@ import 'package:share_plus/share_plus.dart';
 import '../../l10n/l10n_ext.dart';
 import '../../services/backup_codec.dart';
 import '../../state/app_state.dart';
+import '../widgets/settings_group.dart';
 
 class BackupScreen extends StatefulWidget {
   const BackupScreen({super.key, required this.appState});
@@ -58,75 +59,80 @@ class _BackupScreenState extends State<BackupScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: Text(context.l10n.backupTitle)),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
+      body: SettingsPage(
         children: [
-          Text(context.l10n.backupScopeWarning),
-          const SizedBox(height: 12),
-          TextField(
-              controller: _passphrase,
-              obscureText: true,
-              enableSuggestions: false,
-              autocorrect: false,
-              decoration:
-                  InputDecoration(labelText: context.l10n.backupPassphrase)),
-          const SizedBox(height: 16),
           if (_status != null)
             Padding(
-              padding: const EdgeInsets.only(bottom: 12),
+              padding: const EdgeInsets.fromLTRB(4, 0, 4, 16),
               child: Text(
                 _status!,
                 style: TextStyle(
+                    fontWeight: FontWeight.w600,
                     color: _status!.startsWith('OK')
                         ? null
                         : Theme.of(context).colorScheme.error),
               ),
             ),
-          Text(context.l10n.backupExportTitle,
-              style: const TextStyle(fontWeight: FontWeight.w800)),
-          const SizedBox(height: 8),
-          Text(context.l10n.backupExportHint),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 10,
-            runSpacing: 10,
+          SettingsGroup(
+            hint: context.l10n.backupScopeWarning,
             children: [
-              FilledButton.icon(
-                onPressed: _busy ? null : _exportToFile,
-                icon: const Icon(Icons.save),
-                label: Text(context.l10n.backupExportSave),
-              ),
-              OutlinedButton.icon(
-                onPressed: _busy ? null : _exportToClipboard,
-                icon: const Icon(Icons.copy),
-                label: Text(context.l10n.backupExportCopy),
+              SettingsBody(
+                child: TextField(
+                  controller: _passphrase,
+                  obscureText: true,
+                  enableSuggestions: false,
+                  autocorrect: false,
+                  decoration:
+                      InputDecoration(labelText: context.l10n.backupPassphrase),
+                ),
               ),
             ],
           ),
-          const SizedBox(height: 24),
-          Text(context.l10n.backupImportTitle,
-              style: const TextStyle(fontWeight: FontWeight.w800)),
-          const SizedBox(height: 8),
-          TextField(
-            controller: _import,
-            maxLines: 10,
-            decoration:
-                InputDecoration(hintText: context.l10n.backupImportHint),
-          ),
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 10,
-            runSpacing: 10,
+          SettingsGroup(
+            title: context.l10n.backupExportTitle,
+            hint: context.l10n.backupExportHint,
             children: [
-              FilledButton.icon(
-                onPressed: _busy ? null : _importFromText,
-                icon: const Icon(Icons.upload),
-                label: Text(context.l10n.backupImportApply),
+              SettingsRow(
+                icon: Icons.save_alt_rounded,
+                title: context.l10n.backupExportSave,
+                onTap: _busy ? null : _exportToFile,
               ),
-              OutlinedButton.icon(
-                onPressed: _busy ? null : _importFromFile,
-                icon: const Icon(Icons.upload_file),
-                label: Text(context.l10n.backupImportFile),
+              SettingsRow(
+                icon: Icons.copy_rounded,
+                title: context.l10n.backupExportCopy,
+                onTap: _busy ? null : _exportToClipboard,
+              ),
+            ],
+          ),
+          SettingsGroup(
+            title: context.l10n.backupImportTitle,
+            children: [
+              SettingsRow(
+                icon: Icons.upload_file_rounded,
+                title: context.l10n.backupImportFile,
+                onTap: _busy ? null : _importFromFile,
+              ),
+              SettingsBody(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    TextField(
+                      controller: _import,
+                      minLines: 3,
+                      maxLines: 8,
+                      onChanged: (_) => setState(() {}),
+                      decoration: InputDecoration(
+                          hintText: context.l10n.backupImportHint),
+                    ),
+                    const SizedBox(height: 12),
+                    FilledButton(
+                      onPressed: _busy || _import.text.trim().isEmpty
+                          ? null
+                          : _importFromText,
+                      child: Text(context.l10n.backupImportApply),
+                    ),
+                  ],
+                ),
               ),
             ],
           ),
