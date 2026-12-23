@@ -711,20 +711,16 @@ fn object_response(state: &ApState, headers: &HeaderMap, object_url: &str) -> Re
         .into_response()
 }
 
-/// Header added by the core when rebuilding a spooled request: it extends the accepted
-/// Date skew by the time the request spent in the relay spool. It is not part of the
-/// signature, so a sender may also use it deliberately (capped at seven days).
-pub(crate) const SPOOL_SKEW_HEADER: &str = "x-fedi3-spooled-skew-secs";
+/// Seconds a request spent in a spool or mailbox: they extend the accepted Date skew.
+/// The core adds it to the requests it takes out of one, and nothing in a request that
+/// comes from outside can set it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct WaitedSecs(pub(crate) u64);
 const MAX_SPOOL_SKEW_SECS: u64 = 7 * 24 * 3600;
 
-fn effective_max_date_skew(state: &ApState, headers: &HeaderMap) -> Duration {
-    let extra = headers
-        .get(SPOOL_SKEW_HEADER)
-        .and_then(|v| v.to_str().ok())
-        .and_then(|s| s.parse::<u64>().ok())
-        .unwrap_or(0)
-        .min(MAX_SPOOL_SKEW_SECS);
-    state.max_date_skew + Duration::from_secs(extra)
+fn effective_max_date_skew(state: &ApState, parts: &http::request::Parts) -> Duration {
+    let waited = parts.extensions.get::<WaitedSecs>().map_or(0, |w| w.0);
+    state.max_date_skew + Duration::from_secs(waited.min(MAX_SPOOL_SKEW_SECS))
 }
 
 async fn verify_signature_if_present(
@@ -741,10 +737,7 @@ async fn verify_signature_if_present(
         return Ok(());
     };
 
-    if let Err(e) = verify_date(
-        &parts.headers,
-        effective_max_date_skew(state, &parts.headers),
-    ) {
+    if let Err(e) = verify_date(&parts.headers, effective_max_date_skew(state, parts)) {
         return Err(simple(
             StatusCode::UNAUTHORIZED,
             &format!("date invalid: {e}"),

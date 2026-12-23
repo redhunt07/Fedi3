@@ -46,10 +46,7 @@ pub(super) async fn inbox(state: &ApState, req: Request<Body>) -> Response<Body>
         );
         return simple(StatusCode::UNAUTHORIZED, &format!("digest invalid: {e}"));
     }
-    if let Err(e) = verify_date(
-        &parts.headers,
-        effective_max_date_skew(state, &parts.headers),
-    ) {
+    if let Err(e) = verify_date(&parts.headers, effective_max_date_skew(state, &parts)) {
         let _ = state.social.insert_audit_event(
             "inbox",
             None,
