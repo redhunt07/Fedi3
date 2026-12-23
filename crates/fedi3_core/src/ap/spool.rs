@@ -101,9 +101,6 @@ pub(super) fn spool_envelope_at_depth<'a>(
         };
         let mut builder = Request::builder().method(method).uri(uri);
         for (k, v) in &env.headers {
-            if k.eq_ignore_ascii_case(SPOOL_SKEW_HEADER) {
-                continue;
-            }
             if let (Ok(name), Ok(value)) = (
                 http::header::HeaderName::from_bytes(k.as_bytes()),
                 HeaderValue::from_str(v),
@@ -116,7 +113,7 @@ pub(super) fn spool_envelope_at_depth<'a>(
             .map(|ts| (now_ms() - ts).max(0) as u64 / 1000)
             .unwrap_or(0)
             .min(MAX_SPOOL_SKEW_SECS);
-        builder = builder.header(SPOOL_SKEW_HEADER, age_secs.to_string());
+        builder = builder.extension(WaitedSecs(age_secs));
         let request = match builder.body(Body::from(plaintext)) {
             Ok(r) => r,
             Err(e) => {

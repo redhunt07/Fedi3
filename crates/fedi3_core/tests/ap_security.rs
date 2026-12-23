@@ -308,6 +308,8 @@ async fn i07_date_skew_beyond_300s_is_401() {
     };
     let resp = signer
         .signed_post(&core.url("/inbox"), &body, opts)
+        // Only the core knows how long a request waited in a mailbox.
+        .header("x-fedi3-spooled-skew-secs", "604800")
         .send()
         .await
         .unwrap();

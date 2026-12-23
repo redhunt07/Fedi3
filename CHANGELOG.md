@@ -23,6 +23,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - Chat: deleting a direct chat removes it from your devices only, and a direct chat always has the same two people. In a group everybody can invite, rename and leave; only the creator deletes the group, and only the creator or an administrator removes people.
 - Relay: a notice that an account moved, received from another relay, no longer changes an account with the same name hosted here.
 - Direct connections: their setup messages reach only the account they are meant for, count only when they come from the other side, and one account cannot fill the queue of somebody else. Both the app and the relay need the update.
+- Messages from other servers: a message is accepted late only when it really waited in a mailbox, and a sender can no longer declare it.
 - Relay: search shows a post as its author wrote it, whoever passes it on. What users serve through the relay cannot run scripts or set cookies on its address, a blocked sender gets the same answer as the others, and another relay cannot change what is known about accounts hosted here.
 - Relay: `FEDI3_RELAY_TELEMETRY_TOKEN` is sent only to the relays in `FEDI3_RELAY_SEED_RELAYS`. Relays that share the token must list each other there.
 - TURN: calls can no longer be used to reach the private network of the server. Update the compose file and restart the TURN service.
