@@ -11,10 +11,24 @@ import '../../l10n/l10n_ext.dart';
 import '../../model/note_models.dart';
 import '../../state/app_state.dart';
 import '../utils/chat_media_url.dart';
+import '../theme/ui_tokens.dart';
 import '../utils/open_url.dart';
 import '../utils/media_url.dart';
 import '../utils/save_media.dart';
 import '../widgets/fedi_media_player.dart';
+
+/// Opens the viewer over the page, which shows again while it is dragged away.
+Route<void> mediaViewerRoute(MediaViewerScreen viewer) =>
+    PageRouteBuilder<void>(
+      opaque: false,
+      transitionDuration: UiTokens.motionBase,
+      reverseTransitionDuration: UiTokens.motionBase,
+      pageBuilder: (_, __, ___) => viewer,
+      transitionsBuilder: (_, animation, __, child) => FadeTransition(
+        opacity: animation.drive(CurveTween(curve: Curves.easeOut)),
+        child: child,
+      ),
+    );
 
 class MediaViewerScreen extends StatefulWidget {
   const MediaViewerScreen({
@@ -24,7 +38,15 @@ class MediaViewerScreen extends StatefulWidget {
     required this.mediaType,
     this.attachments = const [],
     this.initialIndex = 0,
+    this.heroScope,
+    this.previewCacheWidth,
   });
+
+  /// Set by the post the media belongs to: the photo grows out of it.
+  final Object? heroScope;
+
+  /// Width the previews were decoded at, to show them before the full picture.
+  final int? previewCacheWidth;
 
   final AppState appState;
   final String url;
@@ -44,6 +66,10 @@ class _MediaViewerScreenState extends State<MediaViewerScreen> {
   late bool _autoplay;
   late bool _muted;
   int _index = 0;
+
+  /// How far the photo has been dragged down.
+  final ValueNotifier<double> _drag = ValueNotifier(0);
+  bool _zoomed = false;
 
   @override
   void initState() {
@@ -72,6 +98,7 @@ class _MediaViewerScreenState extends State<MediaViewerScreen> {
   @override
   void dispose() {
     _pager.dispose();
+    _drag.dispose();
     super.dispose();
   }
 
@@ -83,7 +110,7 @@ class _MediaViewerScreenState extends State<MediaViewerScreen> {
     final private = isPrivateMediaUrl(current.url);
     final caption = current.caption;
 
-    return Scaffold(
+    final viewer = Scaffold(
       appBar: AppBar(
         backgroundColor: Colors.black,
         foregroundColor: Colors.white,
@@ -143,11 +170,12 @@ class _MediaViewerScreenState extends State<MediaViewerScreen> {
             ),
         ],
       ),
-      backgroundColor: Colors.black,
+      backgroundColor: Colors.transparent,
       bottomNavigationBar: caption == null ? null : _Caption(caption),
       body: Center(
         child: PageView.builder(
           controller: _pager,
+          physics: _zoomed ? const NeverScrollableScrollPhysics() : null,
           itemCount: _items.length,
           onPageChanged: (idx) {
             setState(() => _index = idx);
@@ -160,22 +188,21 @@ class _MediaViewerScreenState extends State<MediaViewerScreen> {
             final isAudio = mt.startsWith('audio/');
             final isImage = mt.startsWith('image/') || (!isVideo && !isAudio);
             if (isImage) {
-              return InteractiveViewer(
-                minScale: 0.5,
-                maxScale: 5,
-                child: Image.network(
-                  item.url,
-                  semanticLabel:
-                      item.description ?? context.l10n.semanticsMedia,
-                  fit: BoxFit.contain,
-                  loadingBuilder: (context, child, progress) {
-                    if (progress == null) return child;
-                    return const Center(child: CircularProgressIndicator());
-                  },
-                  errorBuilder: (_, __, ___) => const Center(
-                      child: Icon(Icons.broken_image_outlined,
-                          color: Colors.white)),
-                ),
+              final scope = widget.heroScope;
+              final photo = _Photo(
+                url: item.url,
+                label: item.description ?? context.l10n.semanticsMedia,
+                previewCacheWidth: widget.previewCacheWidth,
+                onZoom: (zoomed) {
+                  if (zoomed != _zoomed) setState(() => _zoomed = zoomed);
+                },
+              );
+              // Only the photo on screen travels back to the post.
+              return HeroMode(
+                enabled: index == _index,
+                child: scope == null
+                    ? photo
+                    : Hero(tag: (scope, index), child: photo),
               );
             }
             return Stack(
@@ -195,6 +222,35 @@ class _MediaViewerScreenState extends State<MediaViewerScreen> {
             );
           },
         ),
+      ),
+    );
+    return GestureDetector(
+      onVerticalDragUpdate:
+          _zoomed ? null : (d) => _drag.value += d.primaryDelta ?? 0,
+      onVerticalDragCancel: () => _drag.value = 0,
+      onVerticalDragEnd: _zoomed
+          ? null
+          : (d) {
+              if (_drag.value.abs() > 110 ||
+                  (d.primaryVelocity ?? 0).abs() > 800) {
+                Navigator.of(context).maybePop();
+              } else {
+                _drag.value = 0;
+              }
+            },
+      child: ValueListenableBuilder<double>(
+        valueListenable: _drag,
+        builder: (context, drag, child) {
+          final away = (drag.abs() / 400).clamp(0.0, 1.0);
+          return ColoredBox(
+            color: Colors.black.withAlpha((255 * (1 - away * 0.7)).round()),
+            child: Transform.translate(
+              offset: Offset(0, drag),
+              child: Transform.scale(scale: 1 - away * 0.15, child: child),
+            ),
+          );
+        },
+        child: viewer,
       ),
     );
   }
@@ -217,6 +273,97 @@ class _MediaViewerScreenState extends State<MediaViewerScreen> {
         precacheImage(NetworkImage(item.url), context, onError: (_, __) {});
       }
     }
+  }
+}
+
+/// A photo that can be zoomed with two fingers or two taps. The preview already
+/// in memory stays until the full picture is ready.
+class _Photo extends StatefulWidget {
+  const _Photo({
+    required this.url,
+    required this.label,
+    required this.previewCacheWidth,
+    required this.onZoom,
+  });
+
+  final String url;
+  final String label;
+  final int? previewCacheWidth;
+  final ValueChanged<bool> onZoom;
+
+  @override
+  State<_Photo> createState() => _PhotoState();
+}
+
+class _PhotoState extends State<_Photo> {
+  final _view = TransformationController();
+  Offset _tap = Offset.zero;
+
+  @override
+  void initState() {
+    super.initState();
+    _view.addListener(
+        () => widget.onZoom(_view.value.getMaxScaleOnAxis() > 1.01));
+  }
+
+  @override
+  void dispose() {
+    _view.dispose();
+    super.dispose();
+  }
+
+  void _toggleZoom() {
+    if (_view.value.getMaxScaleOnAxis() > 1.01) {
+      _view.value = Matrix4.identity();
+      return;
+    }
+    const zoom = 2.5;
+    _view.value = Matrix4.identity()
+      ..translateByDouble(-_tap.dx * (zoom - 1), -_tap.dy * (zoom - 1), 0, 1)
+      ..scaleByDouble(zoom, zoom, 1, 1);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cacheWidth = widget.previewCacheWidth;
+    return GestureDetector(
+      onDoubleTapDown: (d) => _tap = d.localPosition,
+      onDoubleTap: _toggleZoom,
+      child: InteractiveViewer(
+        transformationController: _view,
+        minScale: 1,
+        maxScale: 5,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            if (cacheWidth != null)
+              Image.network(
+                thumbUrl(widget.url),
+                excludeFromSemantics: true,
+                fit: BoxFit.contain,
+                cacheWidth: cacheWidth,
+                errorBuilder: (_, __, ___) => const Center(
+                    child:
+                        Icon(Icons.broken_image_outlined, color: Colors.white)),
+              ),
+            Image.network(
+              widget.url,
+              semanticLabel: widget.label,
+              fit: BoxFit.contain,
+              loadingBuilder: (context, child, progress) =>
+                  progress == null || cacheWidth != null
+                      ? child
+                      : const Center(child: CircularProgressIndicator()),
+              errorBuilder: (_, __, ___) => cacheWidth != null
+                  ? const SizedBox.shrink()
+                  : const Center(
+                      child: Icon(Icons.broken_image_outlined,
+                          color: Colors.white)),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }
 

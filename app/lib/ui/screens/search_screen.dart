@@ -14,6 +14,7 @@ import '../../model/note_models.dart';
 import '../../services/actor_repository.dart';
 import '../../state/app_state.dart';
 import '../../state/search_history_store.dart';
+import '../utils/post_layout.dart';
 import '../widgets/fedi3_ui.dart';
 import '../widgets/network_error_card.dart';
 import '../widgets/note_card.dart';
@@ -408,6 +409,7 @@ class _SearchScreenState extends State<SearchScreen>
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: postBackground(context),
       appBar: AppBar(
         title: Text(context.l10n.searchTitle),
       ),
@@ -542,8 +544,9 @@ class _SearchScreenState extends State<SearchScreen>
         title: context.l10n.searchNoResults,
       );
     }
+    final edge = postsEdgeToEdge(context);
     return ListView.builder(
-      padding: const EdgeInsets.all(12),
+      padding: EdgeInsets.symmetric(horizontal: edge ? 0 : 12, vertical: 12),
       itemCount: _noteItems.length + (_notesNext != null ? 1 : 0) + 1,
       itemBuilder: (context, index) {
         if (index == 0) {
@@ -567,20 +570,20 @@ class _SearchScreenState extends State<SearchScreen>
         final item = _noteItems[adjusted];
         final source = item.raw['fedi3SearchSource'] as String?;
         return Padding(
-          padding: const EdgeInsets.only(bottom: 10),
-          child: Stack(
+          padding: EdgeInsets.only(bottom: edge ? 0 : 10),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              if (source != null)
+                Padding(
+                  padding: EdgeInsets.fromLTRB(edge ? 14 : 4, 8, 14, 2),
+                  child: _sourceBadge(context, source),
+                ),
               NoteCard(
                 appState: widget.appState,
                 item: item.item,
                 rawActivity: item.raw,
               ),
-              if (source != null)
-                Positioned(
-                  right: 8,
-                  top: 8,
-                  child: _sourceBadge(context, source),
-                ),
             ],
           ),
         );

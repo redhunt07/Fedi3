@@ -737,14 +737,14 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String timelineNewPosts(int count) {
-    return '$count nuovi post';
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count nuovi post',
+      one: '1 nuovo post',
+    );
+    return '$_temp0';
   }
-
-  @override
-  String get timelineShowNewPosts => 'Mostra';
-
-  @override
-  String get timelineShowNewPostsHint => 'Clicca per mostrare senza ricaricare';
 
   @override
   String get timelineRefreshTitle => 'Aggiorna';
@@ -931,6 +931,21 @@ class AppLocalizationsIt extends AppLocalizations {
       one: '1 anno fa',
     );
     return '$_temp0';
+  }
+
+  @override
+  String timeShortMinutes(int count) {
+    return '$count min';
+  }
+
+  @override
+  String timeShortHours(int count) {
+    return '$count h';
+  }
+
+  @override
+  String timeShortDays(int count) {
+    return '$count g';
   }
 
   @override
@@ -2587,6 +2602,12 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get mediaShare => 'Condividi';
+
+  @override
+  String get uiAutoplayTitle => 'Riproduci i video da soli';
+
+  @override
+  String get uiAutoplayHint => 'Nel feed, senza audio e solo con il Wi-Fi';
 
   @override
   String get mediaAutoplayOn => 'Riproduzione automatica attiva';

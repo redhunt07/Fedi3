@@ -734,14 +734,14 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String timelineNewPosts(int count) {
-    return '$count new posts';
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count new posts',
+      one: '1 new post',
+    );
+    return '$_temp0';
   }
-
-  @override
-  String get timelineShowNewPosts => 'Show';
-
-  @override
-  String get timelineShowNewPostsHint => 'Click to show without reloading';
 
   @override
   String get timelineRefreshTitle => 'Refresh';
@@ -928,6 +928,21 @@ class AppLocalizationsEn extends AppLocalizations {
       one: '1 year ago',
     );
     return '$_temp0';
+  }
+
+  @override
+  String timeShortMinutes(int count) {
+    return '$count min';
+  }
+
+  @override
+  String timeShortHours(int count) {
+    return '$count h';
+  }
+
+  @override
+  String timeShortDays(int count) {
+    return '$count d';
   }
 
   @override
@@ -2570,6 +2585,12 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get mediaShare => 'Share';
+
+  @override
+  String get uiAutoplayTitle => 'Play videos by themselves';
+
+  @override
+  String get uiAutoplayHint => 'In the feed, without sound and only on Wi-Fi';
 
   @override
   String get mediaAutoplayOn => 'Autoplay on';

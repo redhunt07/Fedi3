@@ -22,9 +22,12 @@ import '../widgets/create_sheet.dart';
 import '../widgets/fedi3_ui.dart';
 import '../widgets/feed_filters.dart';
 import '../widgets/network_error_card.dart';
+import '../widgets/skeleton.dart';
 import '../widgets/status_avatar.dart';
 import '../widgets/timeline_activity_card.dart';
 import '../theme/ui_tokens.dart';
+import '../utils/post_layout.dart';
+import '../utils/reselect.dart';
 import '../utils/visible_polling.dart';
 
 class TimelinesScreen extends StatefulWidget {
@@ -40,7 +43,7 @@ class TimelinesScreen extends StatefulWidget {
   State<TimelinesScreen> createState() => _TimelinesScreenState();
 }
 
-class _TimelinesScreenState extends State<TimelinesScreen> {
+class _TimelinesScreenState extends State<TimelinesScreen> with ReselectAware {
   final ValueNotifier<FeedFilters> _filters =
       ValueNotifier<FeedFilters>(const FeedFilters());
 
@@ -59,6 +62,9 @@ class _TimelinesScreenState extends State<TimelinesScreen> {
 
   _TimelineListState? get _list =>
       _listKeys[_filters.value.source]?.currentState;
+
+  @override
+  void onReselect() => _list?.scrollToTop();
 
   Future<void> _create() async {
     final kind = await showCreateSheet(context, widget.appState);
@@ -202,43 +208,62 @@ class _TimelinesScreenState extends State<TimelinesScreen> {
         final isWide =
             MediaQuery.sizeOf(context).width >= UiTokens.desktopBreakpoint;
         final filters = _filters.value;
+        final top = MediaQuery.paddingOf(context).top;
         return Scaffold(
-          appBar: AppBar(
-            automaticallyImplyLeading: false,
-            titleSpacing: 0,
-            title: SizedBox(
-              height: kToolbarHeight,
-              child: _header(context, api, isWide: isWide),
-            ),
-            bottom: _syncing && !isWide
-                ? const PreferredSize(
-                    preferredSize: Size.fromHeight(2),
-                    child: LinearProgressIndicator(minHeight: 2),
-                  )
-                : null,
-          ),
-          body: _TimelineList(
-            key: _listKeys[filters.source],
-            appState: widget.appState,
-            api: api,
-            source: filters.source,
-            content: filters.content,
-            onRefresh: () => setState(() => _storiesGeneration++),
-            header: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                StoriesBar(
-                  key: ValueKey('stories-$_storiesGeneration'),
-                  appState: widget.appState,
-                ),
-                ActiveFeedFilters(filters: _filters),
-                if (isWide && filters.source == FeedSource.discover)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    child: _ExploreHeader(appState: widget.appState),
+          backgroundColor: postBackground(context),
+          body: Stack(
+            children: [
+              _TimelineList(
+                key: _listKeys[filters.source],
+                appState: widget.appState,
+                api: api,
+                source: filters.source,
+                content: filters.content,
+                onRefresh: () => setState(() => _storiesGeneration++),
+                // Out of the way while reading, back at the first move up.
+                appBar: SliverAppBar(
+                  automaticallyImplyLeading: false,
+                  backgroundColor: postBackground(context),
+                  titleSpacing: 0,
+                  floating: true,
+                  snap: true,
+                  title: SizedBox(
+                    height: kToolbarHeight,
+                    child: _header(context, api, isWide: isWide),
                   ),
-              ],
-            ),
+                  bottom: _syncing && !isWide
+                      ? const PreferredSize(
+                          preferredSize: Size.fromHeight(2),
+                          child: LinearProgressIndicator(minHeight: 2),
+                        )
+                      : null,
+                ),
+                header: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    StoriesBar(
+                      key: ValueKey('stories-$_storiesGeneration'),
+                      appState: widget.appState,
+                    ),
+                    ActiveFeedFilters(filters: _filters),
+                    if (isWide && filters.source == FeedSource.discover)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        child: _ExploreHeader(appState: widget.appState),
+                      ),
+                  ],
+                ),
+              ),
+              // Posts never run under the clock and the battery.
+              if (top > 0)
+                Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  height: top,
+                  child: ColoredBox(color: postBackground(context)),
+                ),
+            ],
           ),
         );
       },
@@ -598,6 +623,7 @@ class _TimelineList extends StatefulWidget {
     required this.source,
     required this.content,
     required this.onRefresh,
+    required this.appBar,
     required this.header,
   });
 
@@ -608,6 +634,7 @@ class _TimelineList extends StatefulWidget {
 
   /// Called when the user pulls the feed down.
   final VoidCallback onRefresh;
+  final Widget appBar;
   final Widget header;
 
   @override
@@ -627,6 +654,14 @@ class _TimelineListState extends State<_TimelineList> with VisiblePolling {
   StreamSubscription<bool>? _activity;
   Timer? _retry;
   bool _showScrollTop = false;
+
+  /// Pages loaded in a row without filling the screen. A filter that leaves
+  /// few posts must not read the whole timeline by itself.
+  int _autoPages = 0;
+  static const _maxAutoPages = 4;
+
+  /// Older posts are asked for this many screens before the end.
+  static const _loadAhead = 2.5;
   late bool _lastRunning;
   late final VoidCallback _appStateListener;
 
@@ -635,12 +670,22 @@ class _TimelineListState extends State<_TimelineList> with VisiblePolling {
 
   void scrollToTop() {
     if (!_scroll.hasClients) return;
-    _scroll.animateTo(
+    if (_pending.isNotEmpty) {
+      _applyPending();
+      return;
+    }
+    unawaited(_glideToTop());
+  }
+
+  Future<void> _glideToTop() async {
+    final view = _scroll.position.viewportDimension;
+    // Crossing hundreds of posts would build them all: jump close, then glide.
+    if (_scroll.offset > view * 3) _scroll.jumpTo(view * 3);
+    await _scroll.animateTo(
       0,
-      duration: const Duration(milliseconds: 450),
+      duration: UiTokens.motionSlow,
       curve: Curves.easeOutCubic,
     );
-    if (_pending.isNotEmpty) _applyPending();
   }
 
   void pollNewFromStream() {
@@ -688,20 +733,31 @@ class _TimelineListState extends State<_TimelineList> with VisiblePolling {
     if (show != _showScrollTop) {
       setState(() => _showScrollTop = show);
     }
+    _autoPages = 0;
+    _loadAheadIfNeeded();
   }
 
+  /// Loads the next page before the user gets to the end of this one.
+  void _loadAheadIfNeeded() {
+    if (!mounted || !_scroll.hasClients || _loading || _error != null) return;
+    if (_cursor == null || !widget.appState.isRunning) return;
+    final position = _scroll.position;
+    if (!position.hasContentDimensions) return;
+    if (position.extentAfter > position.viewportDimension * _loadAhead) return;
+    if (_autoPages >= _maxAutoPages) return;
+    _autoPages++;
+    unawaited(_loadMore());
+  }
+
+  /// The posts on screen stay until the new page is here.
   Future<void> _refresh() async {
-    if (_loading) return;
-    setState(() {
-      _cursor = null;
-      _items.clear();
-      _pending.clear();
-      _knownIds.clear();
-    });
-    await _loadMore();
+    _autoPages = 0;
+    await _load(reset: true);
   }
 
-  Future<void> _loadMore() async {
+  Future<void> _loadMore() => _load();
+
+  Future<void> _load({bool reset = false}) async {
     if (_loading) return;
     if (!widget.appState.isRunning) return;
     setState(() {
@@ -709,8 +765,8 @@ class _TimelineListState extends State<_TimelineList> with VisiblePolling {
       _error = null;
     });
     try {
-      final resp = await widget.api
-          .fetchTimeline(widget.source.timeline, cursor: _cursor);
+      final resp = await widget.api.fetchTimeline(widget.source.timeline,
+          cursor: reset ? null : _cursor);
       final items = (resp['items'] as List<dynamic>? ?? [])
           .whereType<Map>()
           .map((m) => m.cast<String, dynamic>())
@@ -718,6 +774,11 @@ class _TimelineListState extends State<_TimelineList> with VisiblePolling {
           .toList();
       if (!mounted) return;
       setState(() {
+        if (reset) {
+          _items.clear();
+          _pending.clear();
+          _knownIds.clear();
+        }
         for (final it in items) {
           final id = _activityId(it);
           if (id.isNotEmpty && _knownIds.contains(id)) continue;
@@ -733,7 +794,11 @@ class _TimelineListState extends State<_TimelineList> with VisiblePolling {
       setState(() => _error = msg);
       _scheduleRetryIfOffline(msg);
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted) {
+        setState(() => _loading = false);
+        WidgetsBinding.instance
+            .addPostFrameCallback((_) => _loadAheadIfNeeded());
+      }
     }
   }
 
@@ -762,7 +827,7 @@ class _TimelineListState extends State<_TimelineList> with VisiblePolling {
       }
       if (fresh.isEmpty) return;
 
-      final atTop = _scroll.hasClients ? _scroll.offset <= 80 : true;
+      final atTop = _scroll.hasClients ? _scroll.offset <= 8 : true;
       setState(() {
         _sortActivities(fresh);
         if (atTop) {
@@ -787,13 +852,7 @@ class _TimelineListState extends State<_TimelineList> with VisiblePolling {
       _pending.clear();
       _sortActivities(_items);
     });
-    if (_scroll.hasClients) {
-      _scroll.animateTo(
-        0,
-        duration: const Duration(milliseconds: 250),
-        curve: Curves.easeOut,
-      );
-    }
+    if (_scroll.hasClients) unawaited(_glideToTop());
   }
 
   void _scheduleRetryIfOffline(String msg) {
@@ -886,31 +945,38 @@ class _TimelineListState extends State<_TimelineList> with VisiblePolling {
   Widget build(BuildContext context) {
     final filtered = _items.where(_matchesFilters).toList(growable: false);
     final pendingCount = _pending.where(_matchesFilters).length;
+    final edge = postsEdgeToEdge(context);
+    final top = MediaQuery.paddingOf(context).top;
     final list = RefreshIndicator(
+      edgeOffset: top + kToolbarHeight,
       onRefresh: () {
         widget.onRefresh();
         return _refresh();
       },
-      child: ListView.builder(
+      child: CustomScrollView(
         controller: _scroll,
-        // Room for the last post to scroll clear of the bottom edge.
-        padding: const EdgeInsets.only(bottom: 96),
         scrollCacheExtent: const ScrollCacheExtent.pixels(1200),
-        addAutomaticKeepAlives: false,
-        itemCount: filtered.length + 3,
-        itemBuilder: (context, index) => index == 0
-            // The tray runs edge to edge; the posts keep a margin.
-            ? widget.header
-            : Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: _item(context, index, filtered, pendingCount),
-              ),
+        physics: const AlwaysScrollableScrollPhysics(),
+        slivers: [
+          widget.appBar,
+          SliverToBoxAdapter(child: widget.header),
+          SliverPadding(
+            // Room for the last post to scroll clear of the bottom edge.
+            padding: EdgeInsets.fromLTRB(edge ? 0 : 16, 0, edge ? 0 : 16, 96),
+            sliver: SliverList.builder(
+              addAutomaticKeepAlives: false,
+              itemCount: filtered.length + 2,
+              itemBuilder: (context, index) =>
+                  _item(context, index, filtered, edge: edge),
+            ),
+          ),
+        ],
       ),
     );
 
     final fab = AnimatedScale(
-      scale: _showScrollTop ? 1 : 0,
-      duration: const Duration(milliseconds: 150),
+      scale: _showScrollTop && !edge ? 1 : 0,
+      duration: UiTokens.motionFast,
       child: FloatingActionButton.small(
         heroTag: 'toTop-${widget.source.name}',
         onPressed: _showScrollTop ? scrollToTop : null,
@@ -925,21 +991,14 @@ class _TimelineListState extends State<_TimelineList> with VisiblePolling {
         child: Stack(
           children: [
             list,
-            if (pendingCount > 0 && _scroll.hasClients && _scroll.offset > 120)
-              Positioned(
-                left: 12,
-                right: 12,
-                top: 12,
-                child: Card(
-                  child: ListTile(
-                    title: Text(context.l10n.timelineNewPosts(pendingCount)),
-                    trailing: FilledButton(
-                      onPressed: _applyPending,
-                      child: Text(context.l10n.timelineShowNewPosts),
-                    ),
-                  ),
-                ),
+            Positioned(
+              top: top + kToolbarHeight + 8,
+              left: 0,
+              right: 0,
+              child: Center(
+                child: _NewPostsPill(count: pendingCount, onTap: _applyPending),
               ),
+            ),
             Positioned(
               right: 12,
               bottom: 12,
@@ -951,24 +1010,10 @@ class _TimelineListState extends State<_TimelineList> with VisiblePolling {
     );
   }
 
-  Widget _item(BuildContext context, int index,
-      List<Map<String, dynamic>> filtered, int pendingCount) {
-    if (index == 1) {
-      if (pendingCount > 0) {
-        return Padding(
-          padding: const EdgeInsets.only(bottom: 12),
-          child: Card(
-            child: ListTile(
-              title: Text(context.l10n.timelineNewPosts(pendingCount)),
-              subtitle: Text(context.l10n.timelineShowNewPostsHint),
-              trailing: FilledButton(
-                onPressed: _applyPending,
-                child: Text(context.l10n.timelineShowNewPosts),
-              ),
-            ),
-          ),
-        );
-      }
+  Widget _item(
+      BuildContext context, int index, List<Map<String, dynamic>> filtered,
+      {required bool edge}) {
+    if (index == 0) {
       if (_error != null) {
         return NetworkErrorCard(
           message: _error,
@@ -996,28 +1041,24 @@ class _TimelineListState extends State<_TimelineList> with VisiblePolling {
         );
       }
       if (filtered.isEmpty && _loading) {
-        return const Column(
-          children: [
-            _TimelineSkeletonCard(),
-            SizedBox(height: 12),
-            _TimelineSkeletonCard(),
-            SizedBox(height: 12),
-            _TimelineSkeletonCard(),
-          ],
-        );
+        return Skeleton.posts();
       }
       return const SizedBox.shrink();
     }
-    if (index == filtered.length + 2) {
-      if (filtered.isEmpty && !_loading && _cursor == null) {
+    if (index == filtered.length + 1) {
+      // The first load has its own shape of the page.
+      if (filtered.isEmpty && (_loading || _cursor == null)) {
         return const SizedBox.shrink();
       }
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 12),
         child: Center(
           child: _loading
-              ? const CircularProgressIndicator()
-              : OutlinedButton(
+              ? const SizedBox.square(
+                  dimension: 26,
+                  child: CircularProgressIndicator(strokeWidth: 2.5),
+                )
+              : TextButton(
                   onPressed: _cursor == null ? null : _loadMore,
                   child: Text(_cursor == null
                       ? context.l10n.listEnd
@@ -1026,10 +1067,10 @@ class _TimelineListState extends State<_TimelineList> with VisiblePolling {
         ),
       );
     }
-    final item = filtered[index - 2];
+    final item = filtered[index - 1];
     return Padding(
       key: ValueKey(_activityId(item).isNotEmpty ? _activityId(item) : index),
-      padding: const EdgeInsets.only(bottom: 12),
+      padding: EdgeInsets.only(bottom: edge ? 0 : 12),
       child: TimelineActivityCard(
         appState: widget.appState,
         activity: item,
@@ -1075,86 +1116,56 @@ class _TimelineListState extends State<_TimelineList> with VisiblePolling {
   }
 }
 
-class _TimelineSkeletonCard extends StatefulWidget {
-  const _TimelineSkeletonCard();
+/// "3 new posts", which drops in from the bar and takes to the top.
+class _NewPostsPill extends StatelessWidget {
+  const _NewPostsPill({required this.count, required this.onTap});
 
-  @override
-  State<_TimelineSkeletonCard> createState() => _TimelineSkeletonCardState();
-}
-
-class _TimelineSkeletonCardState extends State<_TimelineSkeletonCard>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _shimmer = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 1500),
-  )..repeat();
-
-  @override
-  void dispose() {
-    _shimmer.dispose();
-    super.dispose();
-  }
+  final int count;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final base = scheme.surfaceContainerHighest.withAlpha(120);
-    final highlight = scheme.surfaceContainerHighest.withAlpha(50);
-    return Card(
-      child: AnimatedBuilder(
-        animation: _shimmer,
-        builder: (context, child) {
-          final dx = -1.6 + 3.2 * _shimmer.value;
-          return ShaderMask(
-            blendMode: BlendMode.srcATop,
-            shaderCallback: (bounds) => LinearGradient(
-              begin: Alignment(dx - 0.7, 0),
-              end: Alignment(dx + 0.7, 0),
-              colors: [base, highlight, base],
-              stops: const [0.0, 0.5, 1.0],
-            ).createShader(bounds),
-            child: child,
-          );
-        },
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Container(
-                      width: 42,
-                      height: 42,
-                      decoration:
-                          BoxDecoration(color: base, shape: BoxShape.circle)),
-                  const SizedBox(width: 16),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Container(height: 12, width: 160, color: base),
-                        const SizedBox(height: 8),
-                        Container(height: 10, width: 110, color: base),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Container(height: 12, width: double.infinity, color: base),
-              const SizedBox(height: 8),
-              Container(height: 12, width: 240, color: base),
-              const SizedBox(height: 8),
-              Container(
-                  height: 180,
-                  width: double.infinity,
-                  decoration: BoxDecoration(
-                      color: base, borderRadius: BorderRadius.circular(10))),
-            ],
-          ),
-        ),
+    return AnimatedSwitcher(
+      duration: UiTokens.motionBase,
+      switchInCurve: Curves.easeOutBack,
+      switchOutCurve: Curves.easeIn,
+      transitionBuilder: (child, animation) => SlideTransition(
+        position: animation
+            .drive(Tween(begin: const Offset(0, -0.8), end: Offset.zero)),
+        child: ScaleTransition(scale: animation, child: child),
       ),
+      child: count == 0
+          ? const SizedBox.shrink()
+          : Material(
+              key: const ValueKey('new-posts'),
+              color: scheme.primary,
+              elevation: 3,
+              shape: const StadiumBorder(),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: onTap,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 9, 16, 9),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.arrow_upward_rounded,
+                          size: 18, color: scheme.onPrimary),
+                      const SizedBox(width: 6),
+                      Text(
+                        context.l10n.timelineNewPosts(count),
+                        style: TextStyle(
+                          color: scheme.onPrimary,
+                          fontSize: UiTokens.textMeta,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
     );
   }
 }

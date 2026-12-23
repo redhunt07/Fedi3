@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../l10n/l10n_ext.dart';
 import '../../model/ui_prefs.dart';
 import '../../state/app_state.dart';
+import '../widgets/feed_video.dart';
 import 'emoji_palette_screen.dart';
 import 'gif_settings_screen.dart';
 
@@ -62,6 +63,19 @@ class UiSettingsScreen extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 10),
+              // Computers never play videos by themselves in the feed.
+              if (FeedVideoStage.supported) ...[
+                Card(
+                  child: SwitchListTile(
+                    title: Text(context.l10n.uiAutoplayTitle),
+                    subtitle: Text(context.l10n.uiAutoplayHint),
+                    value: prefs.mediaAutoplay,
+                    onChanged: (v) => appState.updatePrefs(
+                        (current) => current.copyWith(mediaAutoplay: v)),
+                  ),
+                ),
+                const SizedBox(height: 10),
+              ],
               Card(
                 child: ListTile(
                   title: Text(context.l10n.uiTheme),

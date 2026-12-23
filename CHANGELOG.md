@@ -5,6 +5,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+- Feed: posts, photos and videos use the whole width of the phone, with larger text and like, reply, boost, react and save always in sight. Older posts load by themselves before you get to the end, a refresh leaves the posts on screen, and new ones wait behind a button at the top while you read.
+- Feed: tap a photo twice to like it, tap Home again to go back to the top, and drag an open photo down to close it. Media behind a content warning stay hidden until you open the post.
+- Feed: on phones the video in view plays by itself without sound, one at a time and only on networks without a data limit. **Settings → Appearance & language → Play videos by themselves** turns it off.
 - Chat: a message edited while the chat is open shows its new text at once, and the reactions no longer disappear from the other messages when a new one arrives.
 - Documents sent in chat are compressed before encryption when that makes them smaller. Contacts need version 0.12.12 or later to open them.
 - Captions: every photo, video or file attached to a post or a reply can have its own caption. It appears with the media in the feed and in full in the viewer, and reaches the other platforms as the media description (alt text on Mastodon). Descriptions written on other platforms are shown in the same way.

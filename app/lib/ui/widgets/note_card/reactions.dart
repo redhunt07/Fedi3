@@ -250,35 +250,6 @@ class _ReactionChip extends StatelessWidget {
   }
 }
 
-/// Action icon with its count beside it, as in the big social apps.
-class _CountedIcon extends StatelessWidget {
-  const _CountedIcon({required this.count, required this.child, this.color});
-
-  final int count;
-  final Widget child;
-  final Color? color;
-
-  @override
-  Widget build(BuildContext context) {
-    if (count <= 0) return child;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        child,
-        const SizedBox(width: 4),
-        Text(
-          compactCount(count),
-          style: TextStyle(
-            fontSize: 13,
-            fontWeight: FontWeight.w600,
-            color: color ?? Theme.of(context).colorScheme.onSurfaceVariant,
-          ),
-        ),
-      ],
-    );
-  }
-}
-
 /// 999 -> "999", 1234 -> "1.2K", 2500000 -> "2.5M".
 String compactCount(int n) {
   String trim(double v) {

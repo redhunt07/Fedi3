@@ -279,7 +279,7 @@
   "listNoItems": "Nessun elemento",
   "listEnd": "Fine",
   "listLoadMore": "Carica altro",
-  "timelineNewPosts": "{count} nuovi post",
+  "timelineNewPosts": "{count,plural,=1{1 nuovo post}other{{count} nuovi post}}",
   "@timelineNewPosts": {
     "placeholders": {
       "count": {
@@ -287,8 +287,6 @@
       }
     }
   },
-  "timelineShowNewPosts": "Mostra",
-  "timelineShowNewPostsHint": "Clicca per mostrare senza ricaricare",
   "timelineRefreshTitle": "Aggiorna",
   "timelineRefreshHint": "Recupera ciò che è stato pubblicato mentre eri offline",
   "activityBoost": "Boost",
@@ -373,6 +371,30 @@
   },
   "timeAgoYears": "{count,plural,=1{1 anno fa}other{{count} anni fa}}",
   "@timeAgoYears": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "timeShortMinutes": "{count} min",
+  "@timeShortMinutes": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "timeShortHours": "{count} h",
+  "@timeShortHours": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "timeShortDays": "{count} g",
+  "@timeShortDays": {
     "placeholders": {
       "count": {
         "type": "int"
@@ -1163,6 +1185,8 @@
   "timelineFilterMention": "Menzioni",
   "mediaDownload": "Scarica",
   "mediaShare": "Condividi",
+  "uiAutoplayTitle": "Riproduci i video da soli",
+  "uiAutoplayHint": "Nel feed, senza audio e solo con il Wi-Fi",
   "mediaAutoplayOn": "Riproduzione automatica attiva",
   "mediaAutoplayOff": "Riproduzione automatica disattivata",
   "mediaMuted": "Muto",

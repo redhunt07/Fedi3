@@ -1481,20 +1481,8 @@ abstract class AppLocalizations {
   /// No description provided for @timelineNewPosts.
   ///
   /// In en, this message translates to:
-  /// **'{count} new posts'**
+  /// **'{count,plural,=1{1 new post}other{{count} new posts}}'**
   String timelineNewPosts(int count);
-
-  /// No description provided for @timelineShowNewPosts.
-  ///
-  /// In en, this message translates to:
-  /// **'Show'**
-  String get timelineShowNewPosts;
-
-  /// No description provided for @timelineShowNewPostsHint.
-  ///
-  /// In en, this message translates to:
-  /// **'Click to show without reloading'**
-  String get timelineShowNewPostsHint;
 
   /// No description provided for @timelineRefreshTitle.
   ///
@@ -1783,6 +1771,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{count,plural,=1{1 year ago}other{{count} years ago}}'**
   String timeAgoYears(int count);
+
+  /// No description provided for @timeShortMinutes.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} min'**
+  String timeShortMinutes(int count);
+
+  /// No description provided for @timeShortHours.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} h'**
+  String timeShortHours(int count);
+
+  /// No description provided for @timeShortDays.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} d'**
+  String timeShortDays(int count);
 
   /// No description provided for @firstRunTitle.
   ///
@@ -4801,6 +4807,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Share'**
   String get mediaShare;
+
+  /// No description provided for @uiAutoplayTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Play videos by themselves'**
+  String get uiAutoplayTitle;
+
+  /// No description provided for @uiAutoplayHint.
+  ///
+  /// In en, this message translates to:
+  /// **'In the feed, without sound and only on Wi-Fi'**
+  String get uiAutoplayHint;
 
   /// No description provided for @mediaAutoplayOn.
   ///

@@ -12,6 +12,8 @@ import '../../l10n/l10n_ext.dart';
 import '../../model/note_models.dart';
 import '../../services/object_repository.dart';
 import '../../state/app_state.dart';
+import '../utils/post_layout.dart';
+import '../widgets/skeleton.dart';
 import '../widgets/network_error_card.dart';
 import '../widgets/note_card.dart';
 
@@ -159,11 +161,14 @@ class _NoteDetailScreenState extends State<NoteDetailScreen> {
     final item = TimelineItem.tryFromActivity(widget.activity);
     final rootId = _rootId ?? item?.note.id ?? '';
     final entries = _flattenThread(rootId);
+    final edge = postsEdgeToEdge(context);
     return Scaffold(
+      backgroundColor: postBackground(context),
       appBar: AppBar(title: Text(context.l10n.noteThreadTitle)),
       body: ListView(
         controller: _scroll,
-        padding: const EdgeInsets.all(12),
+        padding:
+            edge ? const EdgeInsets.only(bottom: 12) : const EdgeInsets.all(12),
         children: [
           if (_error != null)
             NetworkErrorCard(
@@ -171,11 +176,7 @@ class _NoteDetailScreenState extends State<NoteDetailScreen> {
               onRetry: _loadContext,
               compact: true,
             ),
-          if (_loading)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 12),
-              child: Center(child: CircularProgressIndicator()),
-            ),
+          if (_loading) Skeleton.posts(count: 2),
           if (entries.isNotEmpty)
             for (final entry in entries)
               _ThreadNodeRow(
@@ -312,7 +313,7 @@ class _ThreadNodeRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final narrow = MediaQuery.sizeOf(context).width < 600;
+    final narrow = postsEdgeToEdge(context);
     // Indentation stops growing past a few levels so deep replies keep a
     // readable width on phones; the "In reply to" link keeps the relation.
     final maxRails = narrow ? 3 : 6;
@@ -375,7 +376,7 @@ class _ThreadNodeRow extends StatelessWidget {
       body = DecoratedBox(
         decoration: BoxDecoration(
           color: scheme.primary.withAlpha(isCurrent ? 18 : 10),
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: narrow ? null : BorderRadius.circular(16),
         ),
         child: body,
       );

@@ -133,8 +133,11 @@ La configurazione viene salvata in modo atomico nella directory dati dell'app, c
 - La Home è un unico feed con tutti i post che ti arrivano.
 - Il pulsante filtri sceglie la fonte: tutto, gli account che segui, Scopri (post pubblici da Fedi3 e dal fediverso), solo la rete Fedi3 o solo i server federati. Lo stesso menu tiene solo media, risposte, boost o menzioni.
 - I filtri attivi compaiono sopra i post; tocca la **x** per toglierli. Al riavvio dell'app il feed riparte da tutto.
+- I post più vecchi si caricano mentre scorri. I nuovi non spostano quello che stai leggendo: un pulsante in alto dice quanti sono e ti ci porta. Anche toccare di nuovo **Home** riporta in cima.
+- Tocca due volte una foto o un video per mettere Mi piace; tieni premuto il cuore per scegliere un'altra reazione. Trascina in alto o in basso una foto aperta per chiuderla, o toccala due volte per ingrandirla.
+- Sul telefono il video in vista parte da solo senza audio, uno alla volta e solo con reti senza limite di dati. Si disattiva in **Impostazioni → Aspetto e lingua → Riproduci i video da soli**.
 - Il badge in alto a destra in un post mostra la piattaforma del server dell'autore, ognuna con il suo colore, e il nome dell'istanza. Tienilo premuto, o passaci sopra con il mouse, per la versione e l'indirizzo. L'app chiede una volta a ogni server il suo NodeInfo pubblico e conserva la risposta sul dispositivo per 7 giorni; un server che non risponde non ha badge.
-- Le azioni (like, boost, risposta, elimina) sono disponibili dal menu della nota.
+- Mi piace, risposta, boost, reazione e salva sono sotto il post; modifica, elimina, copia link e le azioni sull'autore sono nel suo menu **…**.
 - La fonte Federata raccoglie i post pubblici degli account seguiti, comprese le richieste di follow in attesa; la fonte Seguiti li mostra solo dopo l'accettazione.
 - Le pagine profilo tengono i post dell'account e uniscono i post pubblici già nella cache del core locale, ignorando le attività di un'altra identità.
 - I media si aprono nel viewer integrato: swipe per navigare, tap per il toggle audio. La didascalia compare per intero sotto il media.
