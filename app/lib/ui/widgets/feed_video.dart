@@ -56,10 +56,16 @@ class FeedVideoStage {
 /// A muted video that plays by itself while it is the one in view, over its
 /// [poster]. There is no player at all in the other posts.
 class FeedVideo extends StatefulWidget {
-  const FeedVideo({super.key, required this.url, required this.poster});
+  const FeedVideo({
+    super.key,
+    required this.url,
+    required this.poster,
+    this.onTap,
+  });
 
   final String url;
   final Widget poster;
+  final VoidCallback? onTap;
 
   @override
   State<FeedVideo> createState() => _FeedVideoState();
@@ -194,6 +200,11 @@ class _FeedVideoState extends State<FeedVideo> {
               wakelock: false,
             ),
           if (!_hasFrame) widget.poster,
+          if (widget.onTap != null)
+            Material(
+              type: MaterialType.transparency,
+              child: InkWell(onTap: widget.onTap),
+            ),
           if (_hasFrame)
             Positioned(
               right: 4,

@@ -22,6 +22,7 @@ import '../screens/profile_screen.dart';
 import '../screens/search_screen.dart';
 import '../screens/note_detail_screen.dart';
 import '../screens/media_viewer_screen.dart';
+import '../utils/html_links.dart';
 import '../utils/open_url.dart';
 import '../utils/time_ago.dart';
 import '../utils/media_url.dart';

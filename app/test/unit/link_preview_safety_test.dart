@@ -100,4 +100,21 @@ void main() {
     expect(preview?.title, 'Long');
     expect(sent, lessThan(10));
   });
+
+  test('apostrophes and escaped characters stay in the text', () async {
+    CoreHttp.useTestClient(MockClient((_) async => http.Response(
+          '<head><meta property="og:title" content="L\'inflazione &amp; noi">'
+          '<meta name="description" content="E&amp;#x27; pi&amp;ugrave; '
+          '&amp;#034;alta&amp;#034; &lt;ora&gt;">'
+          "<meta content='https://example.org/a.jpg?w=1&amp;h=2' "
+          "property='og:image'></head>",
+          200,
+          headers: {'content-type': 'text/html; charset=utf-8'},
+        )));
+    final preview =
+        await LinkPreviewRepository.instance.get('https://example.org/quote');
+    expect(preview?.title, "L'inflazione & noi");
+    expect(preview?.description, 'E\' più "alta" <ora>');
+    expect(preview?.imageUrl, 'https://example.org/a.jpg?w=1&h=2');
+  });
 }

@@ -170,6 +170,7 @@ class _NoteContent extends StatelessWidget {
       // Only very long posts are laid out later: a short one must not show a
       // spinner first and then push the page down.
       enableCaching: true,
+      customStylesBuilder: htmlLinkStyles(context),
       onTapUrl: onTapUrl,
       customWidgetBuilder: (element) {
         if (element.localName != 'a') return null;
@@ -217,7 +218,10 @@ class _ContentWarning extends StatelessWidget {
         children: [
           Row(
             children: [
-              Expanded(child: HtmlWidget(titleHtml, enableCaching: true)),
+              Expanded(
+                  child: HtmlWidget(titleHtml,
+                      enableCaching: true,
+                      customStylesBuilder: htmlLinkStyles(context))),
               TextButton(
                 onPressed: onToggle,
                 child: Text(open

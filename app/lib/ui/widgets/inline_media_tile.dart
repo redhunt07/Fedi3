@@ -294,29 +294,7 @@ class _InlineMediaTileState extends State<InlineMediaTile> {
                 posterUrl: videoPosterUrl(url),
               )
             else
-              Stack(
-                fit: StackFit.expand,
-                children: [
-                  if (widget.poster && !isAudio)
-                    if (widget.autoplay && FeedVideoStage.supported)
-                      FeedVideo(url: url, poster: _poster(url))
-                    else
-                      _poster(url),
-                  InkWell(
-                    onTap: () => setState(() => _showPlayer = true),
-                    child: Container(
-                      color: widget.poster && !isAudio
-                          ? Colors.black.withAlpha(60)
-                          : Colors.black.withAlpha(210),
-                      alignment: Alignment.center,
-                      child: Icon(
-                          isAudio ? Icons.audiotrack : Icons.play_circle_fill,
-                          color: Colors.white,
-                          size: 46),
-                    ),
-                  ),
-                ],
-              ),
+              _closedPlayer(url, isAudio),
             Align(
               alignment: Alignment.topRight,
               child: Padding(
@@ -344,5 +322,28 @@ class _InlineMediaTileState extends State<InlineMediaTile> {
         ),
       ),
     );
+  }
+
+  /// What a video or a sound shows until it is asked to play.
+  Widget _closedPlayer(String url, bool isAudio) {
+    void play() => setState(() => _showPlayer = true);
+    final picture = widget.poster && !isAudio;
+    final cover = ColoredBox(
+      color: Colors.black.withAlpha(picture ? 60 : 210),
+      child: Center(
+        child: Icon(isAudio ? Icons.audiotrack : Icons.play_circle_fill,
+            color: Colors.white, size: 46),
+      ),
+    );
+    final still = Stack(
+      fit: StackFit.expand,
+      children: [if (picture) _poster(url), cover],
+    );
+    // The button to play goes away with the poster when the video starts by
+    // itself.
+    if (picture && widget.autoplay && FeedVideoStage.supported) {
+      return FeedVideo(url: url, poster: still, onTap: play);
+    }
+    return InkWell(onTap: play, child: still);
   }
 }

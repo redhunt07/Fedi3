@@ -319,6 +319,7 @@ fn h40_add_member_system_message_creates_group_thread_on_the_new_member() {
         .expect("the introduced thread must be listed");
     assert_eq!(created.kind, "group");
     assert_eq!(created.title.as_deref(), Some("Team"));
+    assert_eq!(created.last_message_action.as_deref(), Some("add_member"));
 }
 
 // ---------------------------------------------------------------------------

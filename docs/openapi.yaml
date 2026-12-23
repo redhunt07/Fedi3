@@ -4628,6 +4628,10 @@ components:
             type: string
         lastMessage:
           type: string
+        last_message_action:
+          type: string
+          nullable: true
+          description: Modifica al gruppo di cui parla l'ultimo messaggio, per esempio `create_group`
         unread:
           type: integer
         updatedAt:

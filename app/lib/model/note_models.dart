@@ -311,9 +311,11 @@ class Note {
 String _normalizeHtmlEntities(String input) {
   var out = input;
   if (!out.contains('&')) return out;
-  out = out.replaceAll('&amp;#', '&#');
-  out = out.replaceAll('&amp;quot;', '&quot;');
-  out = out.replaceAll('&amp;apos;', '&apos;');
+  // Escaped twice by the server of the author. `&amp;lt;` and the like stay:
+  // they are how a post shows a piece of HTML.
+  out = out.replaceAllMapped(
+      RegExp(r'&amp;(#\d+|#[xX][0-9a-fA-F]+|(?!(?:amp|lt|gt);)[a-zA-Z]\w*);'),
+      (m) => '&${m[1]};');
   out = out.replaceAll('&#39;', '\'');
   out = out.replaceAll('&#039;', '\'');
   out = out.replaceAll('&apos;', '\'');

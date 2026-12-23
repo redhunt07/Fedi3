@@ -14,6 +14,7 @@ import '../../l10n/l10n_ext.dart';
 import '../../model/profile_content.dart';
 import '../../services/actor_repository.dart';
 import '../theme/ui_tokens.dart';
+import '../utils/html_links.dart';
 import '../utils/open_url.dart';
 import '../utils/post_layout.dart';
 import 'status_avatar.dart';
@@ -258,6 +259,7 @@ class ProfileInfo extends StatelessWidget {
             const SizedBox(height: 10),
             HtmlWidget(
               ProfileContent.toHtml(profile.summary),
+              customStylesBuilder: htmlLinkStyles(context),
               textStyle:
                   const TextStyle(fontSize: UiTokens.textBody, height: 1.4),
               onTapUrl: UrlPolicy.handleTap,

@@ -12,6 +12,7 @@ import '../../core/core_api.dart';
 import '../../l10n/l10n_ext.dart';
 import '../../services/actor_repository.dart';
 import '../../state/app_state.dart';
+import '../utils/html_links.dart';
 import '../utils/open_url.dart';
 import 'status_avatar.dart';
 import 'reply_composer.dart';
@@ -138,6 +139,7 @@ class _ActivityCardState extends State<ActivityCard> {
             if (content.isNotEmpty)
               HtmlWidget(
                 content,
+                customStylesBuilder: htmlLinkStyles(context),
                 onTapUrl: (url) {
                   if (_looksLikeActorUrl(url)) {
                     widget.openActor(url);
@@ -612,7 +614,7 @@ class _QuotedPreview extends StatelessWidget {
                         Theme.of(context).colorScheme.onSurface.withAlpha(179),
                     fontSize: 12)),
             const SizedBox(height: 6),
-            HtmlWidget(inner),
+            HtmlWidget(inner, customStylesBuilder: htmlLinkStyles(context)),
             if (inReplyTo.isNotEmpty) ...[
               const SizedBox(height: 6),
               Text(

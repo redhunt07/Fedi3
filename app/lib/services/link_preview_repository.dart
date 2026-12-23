@@ -6,9 +6,11 @@
 import 'dart:collection';
 import 'dart:convert';
 
+import 'package:html/parser.dart' show parse;
 import 'package:http/http.dart' as http;
 
 import '../core/core_http.dart';
+import '../utils/html_entities.dart';
 import 'public_web_address.dart';
 
 class LinkPreview {
@@ -102,14 +104,11 @@ class LinkPreviewRepository {
     if (page == null) return null;
     final (html, pageUri) = page;
 
-    final title =
-        _firstMeta(html, property: 'og:title') ?? _titleTag(html) ?? '';
-    final description = _firstMeta(html, property: 'og:description') ??
-        _firstMeta(html, name: 'description') ??
-        '';
-    final imageUrl =
-        _publicUrl(_firstMeta(html, property: 'og:image'), pageUri) ?? '';
-    final siteName = _firstMeta(html, property: 'og:site_name') ?? '';
+    final meta = _metaTags(html);
+    final title = _text(meta['og:title'] ?? _titleTag(html));
+    final description = _text(meta['og:description'] ?? meta['description']);
+    final imageUrl = _publicUrl(meta['og:image'], pageUri) ?? '';
+    final siteName = _text(meta['og:site_name']);
     final videoUrl = _videoUrlFromHtml(html, pageUri) ?? '';
 
     if (title.isEmpty &&
@@ -120,10 +119,10 @@ class LinkPreviewRepository {
     }
     return LinkPreview(
       url: url,
-      title: _decodeHtmlEntities(title).trim(),
-      description: _decodeHtmlEntities(description).trim(),
+      title: title,
+      description: description,
       imageUrl: imageUrl,
-      siteName: _decodeHtmlEntities(siteName).trim(),
+      siteName: siteName,
       videoUrl: videoUrl.isEmpty ? null : videoUrl,
     );
   }
@@ -351,33 +350,25 @@ class LinkPreviewRepository {
     return m?.group(1);
   }
 
-  static String? _firstMeta(String html, {String? property, String? name}) {
-    final key = (property ?? name ?? '').trim();
-    if (key.isEmpty) return null;
-    final re = RegExp(
-      property != null
-          ? '(<meta[^>]+property=["\']${RegExp.escape(key)}["\'][^>]+>)'
-          : '(<meta[^>]+name=["\']${RegExp.escape(key)}["\'][^>]+>)',
-      caseSensitive: false,
-    );
-    final tag = re.firstMatch(html)?.group(1);
-    if (tag == null) return null;
-    final cm = RegExp("content=[\"']([^\"']{1,600})[\"']", caseSensitive: false)
-        .firstMatch(tag);
-    return cm?.group(1);
+  /// The `<meta>` tags of the page by property or name. The first one wins.
+  static Map<String, String> _metaTags(String html) {
+    final end = html.toLowerCase().indexOf('</head>');
+    final head = parse(end < 0 ? html : html.substring(0, end));
+    final out = <String, String>{};
+    for (final tag in head.querySelectorAll('meta')) {
+      final value = tag.attributes['content']?.trim() ?? '';
+      if (value.isEmpty) continue;
+      for (final attribute in const ['property', 'name']) {
+        final key = tag.attributes[attribute]?.trim().toLowerCase() ?? '';
+        if (key.isNotEmpty) out.putIfAbsent(key, () => value);
+      }
+    }
+    return out;
   }
 
-  static String _decodeHtmlEntities(String s) {
-    // Minimal decoding for common entities found in meta tags.
-    return s
-        .replaceAll('&amp;', '&')
-        .replaceAll('&quot;', '"')
-        .replaceAll('&apos;', "'")
-        .replaceAll('&#39;', "'")
-        .replaceAll('&#039;', "'")
-        .replaceAll('&amp;#039;', "'")
-        .replaceAll('&lt;', '<')
-        .replaceAll('&gt;', '>');
+  static String _text(String? raw) {
+    final text = decodeHtmlEntities(raw ?? '').trim();
+    return text.length > 600 ? '${text.substring(0, 600)}…' : text;
   }
 
   void _remember(String url, LinkPreview preview) {

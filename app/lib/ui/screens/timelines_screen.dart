@@ -944,7 +944,12 @@ class _TimelineListState extends State<_TimelineList> with VisiblePolling {
   @override
   Widget build(BuildContext context) {
     final filtered = _items.where(_matchesFilters).toList(growable: false);
-    final pendingCount = _pending.where(_matchesFilters).length;
+    // Older posts that arrive late, after a synchronization, take their place in
+    // the list: they are not news.
+    final newest = _items.isEmpty ? 0 : _activityTimestampMs(_items.first);
+    final pendingCount = _pending
+        .where((it) => _matchesFilters(it) && _activityTimestampMs(it) > newest)
+        .length;
     final edge = postsEdgeToEdge(context);
     final top = MediaQuery.paddingOf(context).top;
     final list = RefreshIndicator(

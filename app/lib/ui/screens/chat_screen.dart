@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import '../utils/chat_notice.dart';
 import '../utils/app_sheet.dart';
 import 'dart:async';
 import 'dart:math' as math;
@@ -524,9 +525,10 @@ class _ChatScreenState extends State<ChatScreen>
             : (thread.title?.trim().isNotEmpty == true
                 ? thread.title!.trim()
                 : context.l10n.chatGroup);
-        final preview = thread.lastMessagePreview?.trim().isNotEmpty == true
-            ? thread.lastMessagePreview!.trim()
-            : context.l10n.chatNoMessages;
+        final preview = chatSystemNotice(context, thread.lastMessageAction) ??
+            (thread.lastMessagePreview?.trim().isNotEmpty == true
+                ? thread.lastMessagePreview!.trim()
+                : context.l10n.chatNoMessages);
         final ts = thread.lastMessageMs ?? thread.updatedAtMs;
         final when =
             ts > 0 ? DateTime.fromMillisecondsSinceEpoch(ts) : DateTime.now();

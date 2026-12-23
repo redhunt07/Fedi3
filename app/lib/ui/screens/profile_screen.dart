@@ -1019,16 +1019,26 @@ class _MediaTile extends StatelessWidget {
             placeholder
           else
             LayoutBuilder(
-              builder: (context, constraints) => Image.network(
-                picture,
-                fit: BoxFit.cover,
-                cacheWidth: (constraints.maxWidth *
-                        MediaQuery.devicePixelRatioOf(context))
-                    .round(),
-                frameBuilder: (context, child, frame, sync) =>
-                    frame == null && !sync ? placeholder : child,
-                errorBuilder: (_, __, ___) => placeholder,
-              ),
+              builder: (context, constraints) {
+                Widget image(String address, Widget Function() onError) =>
+                    Image.network(
+                      address,
+                      fit: BoxFit.cover,
+                      cacheWidth: (constraints.maxWidth *
+                              MediaQuery.devicePixelRatioOf(context))
+                          .round(),
+                      frameBuilder: (context, child, frame, sync) =>
+                          frame == null && !sync ? placeholder : child,
+                      errorBuilder: (_, __, ___) => onError(),
+                    );
+                return image(
+                  picture,
+                  // Not every picture has a preview.
+                  () => video || picture == url
+                      ? placeholder
+                      : image(url, () => placeholder),
+                );
+              },
             ),
           if (video)
             const Positioned(
