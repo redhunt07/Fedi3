@@ -1269,6 +1269,20 @@ class AppLocalizationsEn extends AppLocalizations {
   String get backgroundServiceIdle => 'Service paused (app in foreground)';
 
   @override
+  String get backgroundBatteryTitle => 'Allow calls with the screen off';
+
+  @override
+  String get backgroundBatteryHint =>
+      'Android limits Fedi3 to save battery, so calls and messages can arrive late. Tap to lift the limit.';
+
+  @override
+  String get backgroundFullScreenTitle => 'Show calls on the locked screen';
+
+  @override
+  String get backgroundFullScreenHint =>
+      'Android does not let an incoming call turn the screen on. Tap to allow it.';
+
+  @override
   String get backgroundServiceNotificationBody => 'Checking for new activity';
 
   @override

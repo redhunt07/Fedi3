@@ -8,20 +8,26 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.net.Network
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
+import android.os.PowerManager
 
 import io.flutter.FlutterInjector
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.engine.dart.DartExecutor
+import io.flutter.plugin.common.MethodChannel
 
 /**
  * Keeps the app process alive while the UI is in the background so new activity
  * still reaches the user without a push provider.
  *
  * The service hosts its own headless Flutter engine that runs the
- * `backgroundMain` entrypoint. That entrypoint is push-only: it polls the relay
- * spool over HTTPS and starts the local core only when there is something to
+ * `backgroundMain` entrypoint. That entrypoint is push-only: it keeps a request
+ * open at the relay and starts the local core only when there is something to
  * deliver, stopping it again after a quiet period. No core and no P2P swarm
  * stay alive while the phone is idle. Measured idle cost is about 16 MB of
  * additional PSS and well under 1% of one core.
@@ -30,6 +36,8 @@ class KeepAliveService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     private var engine: FlutterEngine? = null
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private var wakeLock: PowerManager.WakeLock? = null
 
     private fun ensureEngine() {
         if (engine != null) return
@@ -44,12 +52,51 @@ class KeepAliveService : Service() {
             loader.findAppBundlePath(),
             "backgroundMain"
         )
+        val channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL_NAME)
+        channel.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "hold" -> {
+                    wakeLock?.acquire(call.argument<Number>("ms")?.toLong() ?: 0L)
+                    result.success(null)
+                }
+                "release" -> {
+                    releaseWakeLock()
+                    result.success(null)
+                }
+                else -> result.notImplemented()
+            }
+        }
         flutterEngine.dartExecutor.executeDartEntrypoint(entrypoint)
         engine = flutterEngine
+        watchNetwork(channel)
+    }
+
+    /** The request that waits for news is lost when the phone changes network. */
+    private fun watchNetwork(channel: MethodChannel) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return
+        val main = Handler(Looper.getMainLooper())
+        var current: Network? = null
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                val changed = current != null && current != network
+                current = network
+                if (!changed) return
+                main.post { if (engine != null) channel.invokeMethod("networkChanged", null) }
+            }
+        }
+        getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(callback)
+        networkCallback = callback
+    }
+
+    private fun releaseWakeLock() {
+        wakeLock?.let { if (it.isHeld) it.release() }
     }
 
     override fun onCreate() {
         super.onCreate()
+        wakeLock = getSystemService(PowerManager::class.java)
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "fedi3:delivery")
+            .apply { setReferenceCounted(false) }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
                 CHANNEL_ID,
@@ -119,13 +166,19 @@ class KeepAliveService : Service() {
     }
 
     override fun onDestroy() {
+        networkCallback?.let {
+            getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(it)
+        }
+        networkCallback = null
         engine?.destroy()
         engine = null
+        releaseWakeLock()
         super.onDestroy()
     }
 
     companion object {
         private const val CHANNEL_ID = "fedi3_keepalive"
+        private const val CHANNEL_NAME = "org.fedi3.client/background"
         private const val NOTIFICATION_ID = 1003
         private const val PREFS = "fedi3_keepalive"
         private const val KEY_ENABLED = "enabled"

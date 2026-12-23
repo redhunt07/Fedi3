@@ -23,20 +23,32 @@ class _BackgroundServiceSettingsState extends State<BackgroundServiceSettings> {
   bool _enabled = true;
   bool _running = false;
   bool _busy = false;
+  Set<String> _limits = const {};
+  late final AppLifecycleListener _lifecycle;
 
   @override
   void initState() {
     super.initState();
+    // The user may come back from the settings of the system.
+    _lifecycle = AppLifecycleListener(onResume: _load);
     _load();
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
   }
 
   Future<void> _load() async {
     final enabled = await BackgroundService.isEnabled();
     final running = await BackgroundService.isRunning();
+    final limits = await BackgroundService.limits();
     if (!mounted) return;
     setState(() {
       _enabled = enabled;
       _running = running;
+      _limits = limits;
     });
   }
 
@@ -67,6 +79,20 @@ class _BackgroundServiceSettingsState extends State<BackgroundServiceSettings> {
           value: _enabled,
           onChanged: _busy ? null : _change,
         ),
+        if (_enabled && _limits.contains('battery'))
+          SettingsRow(
+            icon: Icons.battery_alert_rounded,
+            title: context.l10n.backgroundBatteryTitle,
+            subtitle: context.l10n.backgroundBatteryHint,
+            onTap: () => BackgroundService.liftLimit('battery'),
+          ),
+        if (_enabled && _limits.contains('fullScreen'))
+          SettingsRow(
+            icon: Icons.phone_locked_rounded,
+            title: context.l10n.backgroundFullScreenTitle,
+            subtitle: context.l10n.backgroundFullScreenHint,
+            onTap: () => BackgroundService.liftLimit('fullScreen'),
+          ),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
           child: Row(

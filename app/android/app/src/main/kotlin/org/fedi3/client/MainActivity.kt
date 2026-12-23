@@ -1,7 +1,13 @@
 package org.fedi3.client
 
+import android.app.NotificationManager
+import android.content.ActivityNotFoundException
+import android.content.Intent
 import android.net.ConnectivityManager
+import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
+import android.provider.Settings
 import android.view.WindowManager
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -35,6 +41,11 @@ class MainActivity : FlutterFragmentActivity() {
                     }
                     "isEnabled" -> result.success(KeepAliveService.isEnabled(this))
                     "isRunning" -> result.success(isServiceRunning())
+                    "limits" -> result.success(limits())
+                    "liftLimit" -> {
+                        liftLimit(call.arguments as? String)
+                        result.success(null)
+                    }
                     "startScreenShare" -> {
                         // The projection can only be created while a
                         // mediaProjection foreground service is running.
@@ -142,6 +153,36 @@ class MainActivity : FlutterFragmentActivity() {
             KeepAliveService.start(this, null)
         }
         super.onStop()
+    }
+
+    /** What Android holds back while the screen is off. */
+    private fun limits(): List<String> = buildList {
+        val power = getSystemService(PowerManager::class.java)
+        if (!power.isIgnoringBatteryOptimizations(packageName)) add("battery")
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+            !getSystemService(NotificationManager::class.java).canUseFullScreenIntent()
+        ) {
+            add("fullScreen")
+        }
+    }
+
+    /** Opens the page of the system where the user lifts the limit [name]. */
+    private fun liftLimit(name: String?) {
+        val app = Uri.parse("package:$packageName")
+        val page = when {
+            name == "battery" ->
+                Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, app)
+            name == "fullScreen" &&
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE ->
+                Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, app)
+            else -> return
+        }
+        try {
+            startActivity(page)
+        } catch (_: ActivityNotFoundException) {
+            // Some phones lack the page: this one leads to all of them.
+            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, app))
+        }
     }
 
     private fun isServiceRunning(): Boolean {

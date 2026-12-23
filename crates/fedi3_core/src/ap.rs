@@ -927,8 +927,17 @@ async fn chat_call_signal_post(state: &ApState, req: Request<Body>) -> Response<
         reaction: None,
     };
     let envelope_id = format!("urn:fedi3:chat:msg:{}", chat::random_id());
-    let outcome =
-        chat_delivery::dispatch_to_thread(state, &input.thread_id, &payload, &envelope_id).await;
+    // On its own: the app stops waiting after some seconds, and the signal of a phone whose
+    // network is just coming back must still leave or be queued.
+    let delivery = {
+        let (state, thread_id) = (state.clone(), input.thread_id.clone());
+        tokio::spawn(async move {
+            chat_delivery::dispatch_to_thread(&state, &thread_id, &payload, &envelope_id).await
+        })
+    };
+    let Ok(outcome) = delivery.await else {
+        return simple(StatusCode::INTERNAL_SERVER_ERROR, "call signal not sent");
+    };
     if outcome.sent == 0 && outcome.queued == 0 {
         let reason = outcome.last_error.clone().unwrap_or_default();
         let body = if reason.is_empty() {
