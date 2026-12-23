@@ -3105,14 +3105,53 @@ class AppLocalizationsIt extends AppLocalizations {
   }
 
   @override
+  String get syncTitle => 'Copio il tuo account';
+
+  @override
+  String get syncIntro =>
+      'Profilo, chat e notifiche stanno arrivando su questo dispositivo. Fedi3 si apre da solo quando c\'è tutto.';
+
+  @override
+  String get syncStepAccount => 'Profilo, contatti e notifiche';
+
+  @override
+  String get syncStepChat => 'Chat e storie già viste';
+
+  @override
+  String get syncStepHistory => 'Chat più vecchie dagli altri dispositivi';
+
+  @override
+  String syncSecondsLeft(int count) {
+    return 'Mancano circa $count secondi';
+  }
+
+  @override
+  String syncMinutesLeft(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Mancano circa $count minuti',
+      one: 'Manca circa 1 minuto',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get syncRelayUnreachable => 'Il relay non risponde. Riprovo da solo.';
+
+  @override
+  String get syncOpenNow => 'Apri Fedi3 adesso';
+
+  @override
+  String get syncOpenNowHint =>
+      'Il resto arriva mentre lo usi, senza avvisi per le cose vecchie.';
+
+  @override
   String get linkDeviceTitle => 'Accedi con QR';
 
   @override
   String get linkDeviceIntro =>
       'Scansiona il codice QR mostrato dal dispositivo già connesso a questo account.';
-
-  @override
-  String get linkDeviceSuccess => 'Accesso eseguito. Sincronizzazione…';
 
   @override
   String get linkDeviceExpired =>

@@ -696,6 +696,23 @@ paths:
       responses:
         '200': {description: 'items containing activity_id, ts and type; retries do not reclaim the same alert'}
         '403': {description: Invalid internal token}
+  /_fedi3/sync/initial:
+    get:
+      security: [{internalToken: []}]
+      tags: [core]
+      summary: Avanzamento della copia dell'account su questo dispositivo
+      description: percent va da 0 a 99 finché done è false. account, chat e history (null senza altri dispositivi) riportano done, items e percent; error dice perché lo stato dell'account non arriva.
+      responses:
+        '200':
+          description: OK
+    post:
+      security: [{internalToken: []}]
+      tags: [core]
+      summary: Inizia la copia su un dispositivo appena collegato
+      description: Quello che è successo finora diventa storia, e non genera avvisi. Restituisce lo stesso stato del GET.
+      responses:
+        '200':
+          description: OK
   /_fedi3/account/refresh:
     post:
       tags: [core]

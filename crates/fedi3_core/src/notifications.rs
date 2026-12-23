@@ -14,6 +14,52 @@ pub(crate) fn schema(db: &SocialDb) -> Result<()> {
     Ok(())
 }
 
+fn meta(c: &rusqlite::Connection, key: &str) -> Option<String> {
+    c.query_row("SELECT value FROM local_meta WHERE key=?1", [key], |r| {
+        r.get(0)
+    })
+    .ok()
+}
+
+fn parse_epoch(value: Option<String>) -> i64 {
+    value.and_then(|v| v.parse().ok()).unwrap_or(0)
+}
+
+/// When this device was linked. What is older arrived as a copy of the account.
+pub(crate) fn epoch(db: &SocialDb) -> i64 {
+    parse_epoch(db.get_local_meta("notification_alert_epoch").ok().flatten())
+}
+
+/// The account is being copied to this device: nothing that happened so far may alert.
+pub(crate) fn silence_past(db: &SocialDb) -> Result<()> {
+    schema(db)?;
+    let mut c = db.connect()?;
+    let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    tx.execute(
+        "UPDATE local_meta SET value=?1 WHERE key='notification_alert_epoch'",
+        [now().to_string()],
+    )?;
+    tx.execute("UPDATE notification_alerts SET claimed=1", [])?;
+    tx.commit()?;
+    Ok(())
+}
+
+/// When the activity says it happened, if it says so.
+fn published_ms(activity: &Value) -> Option<i64> {
+    let date = activity.get("published").or_else(|| {
+        // The date of a boosted post is not the one of the boost.
+        (activity["type"] == "Create")
+            .then(|| activity["object"].get("published"))
+            .flatten()
+    })?;
+    let date = time::OffsetDateTime::parse(
+        date.as_str()?,
+        &time::format_description::well_known::Rfc3339,
+    )
+    .ok()?;
+    i64::try_from(date.unix_timestamp_nanos() / 1_000_000).ok()
+}
+
 fn alert(c: &rusqlite::Connection, id: &str, ts: i64, eligible: bool) -> Result<()> {
     let epoch: String = c.query_row(
         "SELECT value FROM local_meta WHERE key='notification_alert_epoch'",
@@ -33,7 +79,7 @@ pub(crate) fn record(state: &ApState, activity: &Value, historical: bool) -> Res
     let id = crate::ap::stored_activity_id(state, activity);
     let mut c = state.social.connect()?;
     let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-    let ts = tx
+    let received = tx
         .query_row(
             "SELECT created_at_ms FROM inbox_items WHERE activity_id=?1",
             [&id],
@@ -41,6 +87,17 @@ pub(crate) fn record(state: &ApState, activity: &Value, historical: bool) -> Res
         )
         .optional()?
         .unwrap_or_else(now);
+    // A device that was just linked reads the older posts of who the account follows. A
+    // mention in one of them is as old as the post, and was already seen elsewhere.
+    let past = published_ms(activity)
+        .filter(|at| *at < received && *at < parse_epoch(meta(&tx, "notification_alert_epoch")));
+    let ts = past.unwrap_or(received);
+    if past.is_some() {
+        tx.execute(
+            "UPDATE inbox_items SET created_at_ms=?2 WHERE activity_id=?1",
+            params![id, ts],
+        )?;
+    }
     let actor = activity.get("actor").and_then(Value::as_str);
     let kind = activity.get("type").and_then(Value::as_str).unwrap_or("");
     let raw = serde_json::to_vec(activity)?;

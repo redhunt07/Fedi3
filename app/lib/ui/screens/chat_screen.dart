@@ -274,13 +274,12 @@ class _ChatScreenState extends State<ChatScreen>
   }
 
   void _updateUnreadCounts(List<ChatThreadItem> items) {
-    final seen = widget.appState.prefs.chatThreadSeenMs;
+    final prefs = widget.appState.prefs;
     var unread = 0;
     for (final t in items) {
       final lastMs = t.lastMessageMs;
       if (lastMs == null) continue;
-      final seenMs = seen[t.threadId] ?? 0;
-      if (lastMs > seenMs) unread += 1;
+      if (lastMs > prefs.threadSeenMs(t.threadId)) unread += 1;
     }
     widget.appState.setUnreadChats(unread);
   }
@@ -532,8 +531,7 @@ class _ChatScreenState extends State<ChatScreen>
         final ts = thread.lastMessageMs ?? thread.updatedAtMs;
         final when =
             ts > 0 ? DateTime.fromMillisecondsSinceEpoch(ts) : DateTime.now();
-        final seenMs =
-            widget.appState.prefs.chatThreadSeenMs[thread.threadId] ?? 0;
+        final seenMs = widget.appState.prefs.threadSeenMs(thread.threadId);
         final isUnread = thread.lastMessageMs != null && ts > seenMs;
         final isPinned = pinnedIds.contains(thread.threadId);
         final scheme = Theme.of(context).colorScheme;
