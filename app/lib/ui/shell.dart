@@ -552,7 +552,16 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
   }
 
   Widget _wrapWithShortcuts(Widget child) {
-    if (!_isDesktopPlatform) return child;
+    if (!_isDesktopPlatform) {
+      // Back goes to the home first, and leaves the app from there.
+      return PopScope(
+        canPop: _index == 0,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) _selectSection(0);
+        },
+        child: child,
+      );
+    }
     return CallbackShortcuts(
       bindings: _shortcutBindings(),
       // The focus node exists only so keyboard events inside the shell have a

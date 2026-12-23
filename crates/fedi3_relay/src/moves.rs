@@ -74,13 +74,13 @@ pub(super) async fn relay_move_post(
     let self_actor = format!("{}/users/{}", relay_self_base(&state.cfg), user);
     if moved_to.trim_end_matches('/') == self_actor.trim_end_matches('/') {
         if let Err(e) = db.clear_user_move(&user).await {
-            return (StatusCode::BAD_GATEWAY, format!("db error: {e}")).into_response();
+            return db_unavailable(&e);
         }
         return (StatusCode::OK, "ok").into_response();
     }
 
     if let Err(e) = db.set_user_move(&user, &moved_to).await {
-        return (StatusCode::BAD_GATEWAY, format!("db error: {e}")).into_response();
+        return db_unavailable(&e);
     }
     (StatusCode::OK, "ok").into_response()
 }
@@ -213,7 +213,7 @@ pub(super) async fn relay_move_notice_post(
     if moved_to.trim_end_matches('/') == self_actor {
         // The account moved here: an older move away from here is over.
         if let Err(e) = db.clear_user_move(&user).await {
-            return (StatusCode::BAD_GATEWAY, format!("db error: {e}")).into_response();
+            return db_unavailable(&e);
         }
         return (StatusCode::OK, "ok").into_response();
     }
@@ -226,7 +226,7 @@ pub(super) async fn relay_move_notice_post(
     }
 
     if let Err(e) = db.set_user_move(&user, &moved_to).await {
-        return (StatusCode::BAD_GATEWAY, format!("db error: {e}")).into_response();
+        return db_unavailable(&e);
     }
     let _ = db
         .upsert_move_notice(

@@ -15,6 +15,8 @@ pub struct ChatThread {
     pub updated_at_ms: i64,
     pub last_message_ms: Option<i64>,
     pub last_message_preview: Option<String>,
+    /// Change to the group that the last message tells about, for the app to translate.
+    pub last_message_action: Option<String>,
 }
 
 impl SocialDb {
@@ -160,6 +162,38 @@ impl SocialDb {
             .map_err(Into::into)
     }
 
+    /// Whether this account wrote in its direct chat with `peer`.
+    pub fn wrote_directly_to(&self, local: &str, peer: &str) -> Result<bool> {
+        let (local, peer) = (local.trim_end_matches('/'), peer.trim_end_matches('/'));
+        let mut pair = vec![local.to_string(), peer.to_string()];
+        pair.sort();
+        Ok(self.connect()?.query_row(
+            "SELECT EXISTS(SELECT 1 FROM chat_messages
+             WHERE thread_id=?1 AND RTRIM(sender_actor, '/')=?2)",
+            params![crate::ap::chat_dm_thread_id(&pair), local],
+            |r| r.get(0),
+        )?)
+    }
+
+    /// Groups in which this account never wrote and that somebody else opened: how many
+    /// by `sender`, and how many in all. Who sent the oldest message here opened it.
+    pub fn count_unanswered_groups(&self, local: &str, sender: &str) -> Result<(u32, u32)> {
+        Ok(self.connect()?.query_row(
+            r#"
+            SELECT COUNT(CASE WHEN opener=?2 THEN 1 END), COUNT(opener) FROM (
+              SELECT (SELECT RTRIM(sender_actor, '/') FROM chat_messages
+                      WHERE thread_id=t.thread_id ORDER BY rowid LIMIT 1) AS opener
+              FROM chat_threads t
+              WHERE t.kind='group' AND NOT EXISTS(
+                SELECT 1 FROM chat_messages
+                WHERE thread_id=t.thread_id AND RTRIM(sender_actor, '/')=?1)
+            )
+            "#,
+            params![local.trim_end_matches('/'), sender.trim_end_matches('/')],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?)
+    }
+
     pub fn list_chat_members(&self, thread_id: &str) -> Result<Vec<(String, String)>> {
         let conn = self.connect()?;
         let mut stmt = conn.prepare(
@@ -235,13 +269,11 @@ impl SocialDb {
             let last_message_ms: Option<i64> = row.get(5)?;
             let last_body: Option<String> = row.get(6)?;
             last_updated = Some(updated_at_ms);
-            let preview = last_body
-                .and_then(|body| serde_json::from_str::<serde_json::Value>(&body).ok())
-                .and_then(|v| {
-                    v.get("text")
-                        .and_then(|t| t.as_str())
-                        .map(|s| s.to_string())
-                });
+            let last =
+                last_body.and_then(|body| serde_json::from_str::<serde_json::Value>(&body).ok());
+            let text = |key: &str| Some(last.as_ref()?.get(key)?.as_str()?.to_string());
+            let preview = text("text");
+            let action = text("action").filter(|_| text("op").as_deref() == Some("system"));
             items.push(ChatThread {
                 thread_id,
                 kind,
@@ -250,6 +282,7 @@ impl SocialDb {
                 updated_at_ms,
                 last_message_ms,
                 last_message_preview: preview,
+                last_message_action: action,
             });
         }
         Ok(CollectionPage {

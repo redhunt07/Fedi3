@@ -267,7 +267,7 @@ pub(super) async fn user_identity_get(
     match state.db.verify_token(&user, &token).await {
         Ok(true) => {}
         Ok(false) => return (StatusCode::UNAUTHORIZED, "invalid token").into_response(),
-        Err(e) => return (StatusCode::BAD_GATEWAY, format!("db error: {e}")).into_response(),
+        Err(e) => return db_unavailable(&e),
     }
     match state.db.get_user_identity(&user).await {
         Ok(Some(envelope)) => match serde_json::from_str::<serde_json::Value>(&envelope) {
@@ -287,7 +287,7 @@ pub(super) async fn user_identity_get(
                 .into_response(),
         },
         Ok(None) => (StatusCode::NOT_FOUND, "no identity").into_response(),
-        Err(e) => (StatusCode::BAD_GATEWAY, format!("db error: {e}")).into_response(),
+        Err(e) => db_unavailable(&e),
     }
 }
 
@@ -314,7 +314,7 @@ pub(super) async fn user_identity_put(
     match state.db.verify_token(&user, &token).await {
         Ok(true) => {}
         Ok(false) => return (StatusCode::UNAUTHORIZED, "invalid token").into_response(),
-        Err(e) => return (StatusCode::BAD_GATEWAY, format!("db error: {e}")).into_response(),
+        Err(e) => return db_unavailable(&e),
     }
     let Some(envelope) = sealed_envelope(&body, SEALED_ENVELOPE_MAX_BYTES) else {
         return (StatusCode::BAD_REQUEST, "invalid identity envelope").into_response();
@@ -332,7 +332,7 @@ pub(super) async fn user_identity_put(
     // read it must not put the weaker package back.
     let stored = match state.db.get_user_identity(&user).await {
         Ok(stored) => stored.as_deref().and_then(envelope_version),
-        Err(e) => return (StatusCode::BAD_GATEWAY, format!("db error: {e}")).into_response(),
+        Err(e) => return db_unavailable(&e),
     };
     if stored > version {
         return (
@@ -343,7 +343,7 @@ pub(super) async fn user_identity_put(
     }
     match state.db.upsert_user_identity(&user, &envelope).await {
         Ok(()) => (StatusCode::NO_CONTENT, "").into_response(),
-        Err(e) => (StatusCode::BAD_GATEWAY, format!("db error: {e}")).into_response(),
+        Err(e) => db_unavailable(&e),
     }
 }
 
@@ -377,7 +377,7 @@ pub(super) async fn pair_session_put(
     match state.db.verify_token(&user, &token).await {
         Ok(true) => {}
         Ok(false) => return (StatusCode::UNAUTHORIZED, "invalid token").into_response(),
-        Err(e) => return (StatusCode::BAD_GATEWAY, format!("db error: {e}")).into_response(),
+        Err(e) => return db_unavailable(&e),
     }
     let Some(envelope) = sealed_envelope(&body, PAIR_ENVELOPE_MAX_BYTES) else {
         return (StatusCode::BAD_REQUEST, "invalid pairing envelope").into_response();
@@ -404,7 +404,7 @@ pub(super) async fn pair_session_put(
             let _ = state.db.prune_pair_sessions(now_ms()).await;
             (StatusCode::NO_CONTENT, "").into_response()
         }
-        Err(e) => (StatusCode::BAD_GATEWAY, format!("db error: {e}")).into_response(),
+        Err(e) => db_unavailable(&e),
     }
 }
 
@@ -439,7 +439,7 @@ pub(super) async fn pair_session_get(
             pair_envelope_response(envelope)
         }
         Ok(None) => (StatusCode::NOT_FOUND, "no pairing session").into_response(),
-        Err(e) => (StatusCode::BAD_GATEWAY, format!("db error: {e}")).into_response(),
+        Err(e) => db_unavailable(&e),
     }
 }
 
@@ -473,7 +473,7 @@ pub(super) async fn pair_session_status(
         }))
         .into_response(),
         Ok(None) => (StatusCode::NOT_FOUND, "no pairing session").into_response(),
-        Err(e) => (StatusCode::BAD_GATEWAY, format!("db error: {e}")).into_response(),
+        Err(e) => db_unavailable(&e),
     }
 }
 
@@ -521,7 +521,7 @@ pub(super) async fn chat_spool_get(
     match state.db.verify_token(&user, &token).await {
         Ok(true) => {}
         Ok(false) => return (StatusCode::UNAUTHORIZED, "invalid token").into_response(),
-        Err(e) => return (StatusCode::BAD_GATEWAY, format!("db error: {e}")).into_response(),
+        Err(e) => return db_unavailable(&e),
     }
     spool_pull::legacy_request(&state, &user).await;
     let after = query_value(raw_query.as_deref(), "after")
@@ -537,7 +537,7 @@ pub(super) async fn chat_spool_get(
     let (rows, account_cursor) =
         match device_sync::wait_for_news(&state, &user, after, limit, &device).await {
             Ok(news) => news,
-            Err(e) => return (StatusCode::BAD_GATEWAY, format!("db error: {e}")).into_response(),
+            Err(e) => return db_unavailable(&e),
         };
     let hybrid_ready = state.account_events.hybrid_ready(&user);
     let mut items = Vec::with_capacity(rows.len());

@@ -379,7 +379,7 @@ pub(super) async fn media_delete(
     }
     let db = state.db.clone();
     if let Err(e) = db.delete_media_item(&user, &id).await {
-        return (StatusCode::BAD_GATEWAY, format!("db error: {e}")).into_response();
+        return db_unavailable(&e);
     }
     (StatusCode::OK, "deleted").into_response()
 }

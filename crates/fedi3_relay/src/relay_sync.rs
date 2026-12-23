@@ -49,7 +49,7 @@ pub(super) async fn relay_sync_notes(
     let db = state.db.clone();
     let page = match db.list_relay_notes_sync(limit, q.since, q.cursor).await {
         Ok(v) => v,
-        Err(e) => return (StatusCode::BAD_GATEWAY, format!("db error: {e}")).into_response(),
+        Err(e) => return db_unavailable(&e),
     };
     let items = page
         .items
@@ -68,7 +68,7 @@ pub(super) async fn relay_sync_notes(
     let deleted = if q.cursor.is_none() {
         match db.run(move |db| db.relay_note_tombstones(q.since)).await {
             Ok(v) => v,
-            Err(e) => return (StatusCode::BAD_GATEWAY, format!("db error: {e}")).into_response(),
+            Err(e) => return db_unavailable(&e),
         }
     } else {
         Vec::new()

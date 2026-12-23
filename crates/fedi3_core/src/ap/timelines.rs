@@ -14,7 +14,10 @@ pub(super) async fn global_ingest(state: &ApState, req: Request<Body>) -> Respon
             .get("X-Fedi3-Internal")
             .and_then(|v| v.to_str().ok())
             .unwrap_or("");
-        if token != state.internal_token {
+        if !bool::from(subtle::ConstantTimeEq::ct_eq(
+            token.as_bytes(),
+            state.internal_token.as_bytes(),
+        )) {
             return simple(StatusCode::FORBIDDEN, "forbidden");
         }
     }
@@ -54,13 +57,12 @@ pub(super) async fn global_ingest(state: &ApState, req: Request<Body>) -> Respon
     let ty = activity.get("type").and_then(|v| v.as_str()).unwrap_or("");
     match ty {
         "Create" => {
-            // Keep it simple for now: only accept Create of Note/Article.
             let obj = activity.get("object");
             let obj_ty = obj
                 .and_then(|v| v.get("type"))
                 .and_then(|v| v.as_str())
                 .unwrap_or("");
-            if obj_ty != "Note" && obj_ty != "Article" {
+            if !is_post_type(obj_ty) {
                 return simple(StatusCode::ACCEPTED, "ignored (object type)");
             }
         }

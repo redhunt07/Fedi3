@@ -5,6 +5,7 @@
 
 import 'dart:async';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'dart:ui' show AppExitResponse;
 import '../services/app_activity.dart';
@@ -182,7 +183,7 @@ class _AppRootState extends State<AppRoot> with WidgetsBindingObserver {
           ],
           builder: (context, child) {
             final mq = MediaQuery.of(context);
-            return MediaQuery(
+            final page = MediaQuery(
               data: mq.copyWith(textScaler: TextScaler.linear(prefs.textScale)),
               child: AppLockGate(
                 lock: AppLock.instance,
@@ -198,6 +199,24 @@ class _AppRootState extends State<AppRoot> with WidgetsBindingObserver {
                   child: child ?? const SizedBox.shrink(),
                 ),
               ),
+            );
+            final theme = Theme.of(context);
+            final icons = theme.brightness == Brightness.dark
+                ? Brightness.light
+                : Brightness.dark;
+            // The buttons of the system follow the theme of the app, which can
+            // differ from the one of the phone.
+            return AnnotatedRegion<SystemUiOverlayStyle>(
+              value: SystemUiOverlayStyle(
+                statusBarColor: Colors.transparent,
+                statusBarIconBrightness: icons,
+                statusBarBrightness: theme.brightness,
+                systemNavigationBarColor:
+                    theme.navigationBarTheme.backgroundColor,
+                systemNavigationBarIconBrightness: icons,
+                systemNavigationBarContrastEnforced: false,
+              ),
+              child: page,
             );
           },
           home: appState.config == null

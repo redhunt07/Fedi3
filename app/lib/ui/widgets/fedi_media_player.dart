@@ -4,6 +4,7 @@
  */
 
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -14,7 +15,10 @@ import 'package:visibility_detector/visibility_detector.dart';
 
 import '../../l10n/gen/app_localizations.dart';
 import 'live/media_stats.dart';
+import '../../services/hls_seek.dart';
 import '../../services/video_player.dart';
+import '../utils/chat_media_url.dart';
+import '../utils/open_url.dart';
 
 /// Inline video player used by feed, chat and the full-screen viewer.
 ///
@@ -27,6 +31,7 @@ class FediMediaPlayer extends StatefulWidget {
   const FediMediaPlayer({
     super.key,
     required this.url,
+    this.pageUrl,
     this.autoplay = false,
     this.loop = false,
     this.fit = BoxFit.contain,
@@ -42,6 +47,9 @@ class FediMediaPlayer extends StatefulWidget {
   });
 
   final String url;
+
+  /// Page to open in the browser when [url] does not play.
+  final String? pageUrl;
   final bool autoplay;
   final bool loop;
   final BoxFit fit;
@@ -85,9 +93,14 @@ class _FediMediaPlayerState extends State<FediMediaPlayer> {
   StreamSubscription<bool>? _bufferingSub;
   StreamSubscription<Tracks>? _tracksSub;
   StreamSubscription<bool>? _completedSub;
+  StreamSubscription<void>? _failureSub;
 
   bool _playing = false;
   bool _hasFrame = false;
+
+  /// Nothing of [FediMediaPlayer.url] could be played.
+  bool _failed = false;
+  Timer? _startLimit;
   bool _buffering = false;
   bool _controlsVisible = true;
   bool _volumePanelVisible = false;
@@ -96,11 +109,26 @@ class _FediMediaPlayerState extends State<FediMediaPlayer> {
   double _volume = 100;
   Duration _position = Duration.zero;
   Duration _duration = Duration.zero;
+
+  /// Where the open file starts in the video: see [HlsSeek].
+  Duration _offset = Duration.zero;
+
+  /// Moment being opened; the position of the file still open does not count.
+  Duration? _seekingTo;
+  Timer? _seekDelay;
+
+  /// Lines of the picture chosen in the menu, null for the best one.
+  int? _height;
+  Future<HlsSeek?>? _hls;
+  Directory? _hlsFolder;
   BoxFit _fit = BoxFit.contain;
   List<VideoTrack> _videoTracks = const [];
   int? _videoWidth;
   int? _videoHeight;
   Timer? _hideTimer;
+
+  /// A server that sends nothing for this long is not going to.
+  static const _startTimeout = Duration(seconds: 30);
   final Key _visibilityKey = UniqueKey();
 
   @override
@@ -119,20 +147,32 @@ class _FediMediaPlayerState extends State<FediMediaPlayer> {
       if (v != null && v > 0) {
         setState(() {
           _hasFrame = true;
+          _failed = false;
           _videoWidth = v;
         });
       }
     });
     _positionSub = _player.stream.position.listen((v) {
-      if (!mounted) return;
-      setState(() => _position = v);
-      widget.onProgress?.call(v, _duration);
+      if (!mounted || _seekingTo != null) return;
+      final position = _offset + v;
+      setState(() {
+        _position = position;
+        if (v > Duration.zero) _failed = false;
+      });
+      widget.onProgress?.call(position, _duration);
     });
     _completedSub = _player.stream.completed.listen((done) {
-      if (done && mounted && !widget.loop) widget.onCompleted?.call();
+      if (!done || !mounted) return;
+      if (!widget.loop) {
+        widget.onCompleted?.call();
+      } else if (_offset > Duration.zero) {
+        // Only the end of the video is open: start it over from its beginning.
+        _openFrom(Duration.zero);
+      }
     });
     _durationSub = _player.stream.duration.listen((v) {
-      if (!mounted) return;
+      // Of a video opened from a later moment, only the rest is counted here.
+      if (!mounted || _seekingTo != null || _hlsFolder != null) return;
       setState(() => _duration = v);
     });
     _volumeSub = _player.stream.volume.listen((v) {
@@ -147,13 +187,26 @@ class _FediMediaPlayerState extends State<FediMediaPlayer> {
       setState(() => _buffering = v);
     });
     _tracksSub = _player.stream.tracks.listen((tracks) {
-      if (!mounted) return;
+      // The playlist that [_openFrom] writes has one of the pictures only.
+      if (!mounted || _hlsFolder != null) return;
       final video = tracks.video
           .where((t) => t.id != 'auto' && t.id != 'no')
           .toList(growable: false);
       setState(() => _videoTracks = video);
     });
+    _failureSub = playbackFailures(_player).listen((_) => _fail());
     _open();
+  }
+
+  /// Says that the media does not play, unless some of it already did.
+  void _fail() {
+    if (!mounted || _hasFrame || _position > Duration.zero) return;
+    setState(() => _failed = true);
+  }
+
+  void _retry() {
+    setState(() => _failed = false);
+    _open(play: true);
   }
 
   @override
@@ -161,6 +214,14 @@ class _FediMediaPlayerState extends State<FediMediaPlayer> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.url.trim() != widget.url.trim()) {
       _hasFrame = false;
+      _failed = false;
+      _position = Duration.zero;
+      _seekDelay?.cancel();
+      _seekingTo = null;
+      _hls = null;
+      _drop(_hlsFolder);
+      _hlsFolder = null;
+      _height = null;
       _open();
     }
     if (oldWidget.muted != widget.muted) {
@@ -175,16 +236,30 @@ class _FediMediaPlayerState extends State<FediMediaPlayer> {
     }
   }
 
-  Future<void> _open() async {
+  Future<void> _open({bool? play}) async {
     final u = widget.url.trim();
     if (u.isEmpty) return;
+    final autoplay = play ?? widget.autoplay;
+    _offset = Duration.zero;
+    _startLimit?.cancel();
+    _startLimit = Timer(_startTimeout, () {
+      if (_player.state.duration == Duration.zero) _fail();
+    });
     try {
       await _player.setPlaylistMode(
           widget.loop ? PlaylistMode.single : PlaylistMode.none);
       await _player.setVolume(_volume);
+      final startAt = widget.startAt ?? Duration.zero;
+      if (_segmented && await _playable() != null) {
+        if (mounted && u == widget.url.trim()) {
+          await _openFrom(startAt, play: autoplay);
+        }
+        return;
+      }
+      if (!mounted || u != widget.url.trim()) return;
       final media = Media(u, start: widget.startAt);
-      await _player.open(media, play: widget.autoplay);
-      if (!widget.autoplay) {
+      await _player.open(media, play: autoplay);
+      if (!autoplay) {
         // Decode the first frame and stop again so the widget can act as a
         // poster instead of showing a black rectangle.
         await _player.play();
@@ -194,7 +269,97 @@ class _FediMediaPlayerState extends State<FediMediaPlayer> {
         return;
       }
     } catch (_) {
-      // Best-effort: errors will reflect as no playback.
+      _fail();
+    }
+  }
+
+  bool get _segmented =>
+      Uri.tryParse(widget.url.trim())?.path.endsWith('.m3u8') ?? false;
+
+  /// The playlists of a video that must be opened again to seek in it.
+  Future<HlsSeek?> _playable() => _hls ??= HlsSeek.load(
+        Uri.parse(widget.url.trim()),
+      ).then<HlsSeek?>((hls) => hls, onError: (_) => null);
+
+  void _seek(Duration moment) {
+    _seekDelay?.cancel();
+    final inFile = moment - _offset;
+    // What was just played, or is already loaded, is at hand.
+    final loaded = _seekingTo == null &&
+        !inFile.isNegative &&
+        moment > _position - const Duration(seconds: 15) &&
+        inFile <= _player.state.buffer;
+    if (!_segmented || loaded) {
+      _player.seek(inFile);
+      return;
+    }
+    setState(() {
+      _seekingTo = moment;
+      _position = moment;
+    });
+    // A finger on the bar asks for many moments in a row.
+    _seekDelay = Timer(const Duration(milliseconds: 300), () async {
+      final hls = await _playable();
+      if (!mounted || _seekingTo != moment) return;
+      if (hls != null) {
+        await _openFrom(moment, play: _playing);
+      } else {
+        await _player.seek(moment);
+        if (mounted && _seekingTo == moment) _seekingTo = null;
+      }
+    });
+  }
+
+  static void _drop(Directory? folder) {
+    try {
+      folder?.deleteSync(recursive: true);
+    } on FileSystemException {
+      // The system empties its temporary folder by itself.
+    }
+  }
+
+  /// Opens the video again from [moment], with its first segments left out.
+  Future<void> _openFrom(Duration moment, {bool play = true}) async {
+    _seekingTo = moment;
+    final url = widget.url.trim();
+    bool current() =>
+        mounted && _seekingTo == moment && url == widget.url.trim();
+    try {
+      final hls = await _playable();
+      if (hls == null || !current()) return;
+      final folder = await Directory.systemTemp.createTemp('fedi3_video');
+      final ({String path, Duration start}) source;
+      try {
+        source = await hls.write(folder, moment, height: _height);
+      } catch (_) {
+        _drop(folder);
+        rethrow;
+      }
+      // Alone, the end of the video would repeat.
+      await _player.setPlaylistMode(widget.loop && source.start == Duration.zero
+          ? PlaylistMode.single
+          : PlaylistMode.none);
+      if (!current()) {
+        _drop(folder);
+        return;
+      }
+      final before = _hlsFolder;
+      _hlsFolder = folder;
+      setState(() {
+        _offset = source.start;
+        _position = source.start;
+        _duration = hls.duration;
+        _videoTracks = [
+          for (final height in hls.heights)
+            VideoTrack('$height', null, null, h: height),
+        ];
+      });
+      await _player.open(Media(source.path), play: play);
+      _drop(before);
+    } catch (_) {
+      _fail();
+    } finally {
+      if (mounted && _seekingTo == moment) _seekingTo = null;
     }
   }
 
@@ -224,6 +389,8 @@ class _FediMediaPlayerState extends State<FediMediaPlayer> {
   void _togglePlay() {
     if (_playing) {
       _player.pause();
+    } else if (_player.state.completed && _offset > Duration.zero) {
+      _openFrom(Duration.zero);
     } else {
       _player.play();
     }
@@ -237,7 +404,7 @@ class _FediMediaPlayerState extends State<FediMediaPlayer> {
   }
 
   void _seekTo(double milliseconds) {
-    _player.seek(Duration(milliseconds: milliseconds.round()));
+    _seek(Duration(milliseconds: milliseconds.round()));
     _scheduleHide();
   }
 
@@ -257,6 +424,12 @@ class _FediMediaPlayerState extends State<FediMediaPlayer> {
   }
 
   Future<void> _setVideoTrack(VideoTrack track) async {
+    _height = track.h;
+    // FFmpeg loses its place in these when the picture changes, too.
+    if (_hlsFolder != null) {
+      await _openFrom(_position, play: _playing);
+      return;
+    }
     try {
       await _player.setVideoTrack(track);
     } catch (_) {
@@ -276,6 +449,7 @@ class _FediMediaPlayerState extends State<FediMediaPlayer> {
         fullscreenDialog: true,
         builder: (_) => _FullscreenPlayerPage(
           url: widget.url,
+          pageUrl: widget.pageUrl,
           posterUrl: widget.posterUrl,
           startAt: position,
           volume: volume,
@@ -283,7 +457,7 @@ class _FediMediaPlayerState extends State<FediMediaPlayer> {
       ),
     );
     if (!mounted) return;
-    _player.seek(position);
+    _seek(position);
     _showControls();
   }
 
@@ -299,6 +473,9 @@ class _FediMediaPlayerState extends State<FediMediaPlayer> {
   void dispose() {
     VisibilityDetectorController.instance.forget(_visibilityKey);
     _hideTimer?.cancel();
+    _startLimit?.cancel();
+    _seekDelay?.cancel();
+    _failureSub?.cancel();
     _playingSub?.cancel();
     _widthSub?.cancel();
     _positionSub?.cancel();
@@ -307,7 +484,8 @@ class _FediMediaPlayerState extends State<FediMediaPlayer> {
     _bufferingSub?.cancel();
     _tracksSub?.cancel();
     _completedSub?.cancel();
-    _player.dispose();
+    final folder = _hlsFolder;
+    _player.dispose().whenComplete(() => _drop(folder));
     super.dispose();
   }
 
@@ -560,6 +738,53 @@ class _FediMediaPlayerState extends State<FediMediaPlayer> {
     );
   }
 
+  Widget _failure() {
+    final l10n = AppLocalizations.of(context);
+    final target = widget.pageUrl ?? widget.url;
+    return ColoredBox(
+      color: Colors.black54,
+      child: Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.error_outline, color: Colors.white, size: 32),
+              const SizedBox(height: 6),
+              Text(
+                l10n?.mediaCannotPlay ?? 'This file cannot be played here.',
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: Colors.white),
+              ),
+              if (widget.showControls)
+                Wrap(
+                  alignment: WrapAlignment.center,
+                  spacing: 8,
+                  children: [
+                    TextButton(
+                      onPressed: _retry,
+                      style:
+                          TextButton.styleFrom(foregroundColor: Colors.white),
+                      child: Text(l10n?.retry ?? 'Retry'),
+                    ),
+                    if (isAllowedExternalUrl(target) &&
+                        !isPrivateMediaUrl(target))
+                      TextButton(
+                        onPressed: () => openUrlExternal(target),
+                        style:
+                            TextButton.styleFrom(foregroundColor: Colors.white),
+                        child:
+                            Text(l10n?.mediaOpenInBrowser ?? 'Open in browser'),
+                      ),
+                  ],
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _body() {
     return Stack(
       fit: StackFit.expand,
@@ -587,7 +812,9 @@ class _FediMediaPlayerState extends State<FediMediaPlayer> {
               child: MediaStatsPanel(read: () async => playerStats(_player)),
             ),
           ),
-        if (widget.showControls)
+        if (_failed)
+          _failure()
+        else if (widget.showControls)
           LayoutBuilder(
             builder: (context, constraints) {
               final compact =
@@ -629,7 +856,7 @@ class _FediMediaPlayerState extends State<FediMediaPlayer> {
     }
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onTap: _togglePlay,
+      onTap: _failed ? null : _togglePlay,
       child: VisibilityDetector(
         key: _visibilityKey,
         onVisibilityChanged: (info) {
@@ -646,12 +873,14 @@ class _FediMediaPlayerState extends State<FediMediaPlayer> {
 class _FullscreenPlayerPage extends StatefulWidget {
   const _FullscreenPlayerPage({
     required this.url,
+    required this.pageUrl,
     required this.posterUrl,
     required this.startAt,
     required this.volume,
   });
 
   final String url;
+  final String? pageUrl;
   final String? posterUrl;
   final Duration startAt;
   final double volume;
@@ -682,6 +911,7 @@ class _FullscreenPlayerPageState extends State<_FullscreenPlayerPage> {
       backgroundColor: Colors.black,
       body: FediMediaPlayer(
         url: widget.url,
+        pageUrl: widget.pageUrl,
         autoplay: true,
         fit: BoxFit.contain,
         showControls: true,

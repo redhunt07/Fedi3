@@ -14,6 +14,7 @@ import '../theme/ui_tokens.dart';
 import '../../core/core_api.dart';
 import '../../l10n/l10n_ext.dart';
 import '../../model/note_models.dart';
+import '../../state/note_edits.dart';
 import '../../services/actor_repository.dart';
 import '../../services/object_repository.dart';
 import '../../services/translation_service.dart';
@@ -22,6 +23,7 @@ import '../screens/profile_screen.dart';
 import '../screens/search_screen.dart';
 import '../screens/note_detail_screen.dart';
 import '../screens/media_viewer_screen.dart';
+import '../utils/html_links.dart';
 import '../utils/open_url.dart';
 import '../utils/time_ago.dart';
 import '../utils/media_url.dart';
@@ -127,7 +129,6 @@ class _NoteCardState extends State<_NoteCardBody> {
   final List<Map<String, dynamic>> _replies = [];
 
   bool _cwOpen = false;
-  Note? _overrideNote;
   bool _deletedOverride = false;
 
   /// Post that [_previewUrl] was read from: the card is rebuilt often.
@@ -181,6 +182,7 @@ class _NoteCardState extends State<_NoteCardBody> {
     super.initState();
     _showThread = widget.autoExpandThread;
     _showReplies = widget.autoExpandReplies;
+    NoteEdits.changes.addListener(_onEdit);
     _loadActors();
     _liveStats = _statsFromRaw(widget.rawActivity);
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -208,6 +210,14 @@ class _NoteCardState extends State<_NoteCardBody> {
         _loadMyReactions(api, note.id);
       }
     });
+  }
+
+  void _onEdit() => setState(() {});
+
+  @override
+  void dispose() {
+    NoteEdits.changes.removeListener(_onEdit);
+    super.dispose();
   }
 
   @override
@@ -249,7 +259,7 @@ class _NoteCardState extends State<_NoteCardBody> {
     final api = CoreApi(config: cfg);
     final canAct = widget.appState.isRunning;
 
-    final note = _overrideNote ?? widget.item.note;
+    final note = NoteEdits.latest(widget.item.note);
     if (note.isExpired) return const SizedBox.shrink();
     final isDeleted = _deletedOverride;
     final isOwner = _isOwner(note);
@@ -257,8 +267,12 @@ class _NoteCardState extends State<_NoteCardBody> {
     final content = _injectCustomEmoji(note.contentHtml, note.emojis);
     if (!identical(_previewNote, note)) {
       _previewNote = note;
-      _previewUrl = firstLinkedPage(note.contentHtml,
-          exclude: {for (final a in note.attachments) a.url.trim()});
+      _previewUrl = firstLinkedPage(note.contentHtml, exclude: {
+        for (final a in note.attachments) ...[
+          a.url.trim(),
+          if (a.pageUrl case final page?) page,
+        ],
+      });
     }
     final previewUrl = _previewUrl;
     final display =
@@ -945,14 +959,12 @@ class _NoteCardState extends State<_NoteCardBody> {
     if (obj is Map) {
       final map = obj.cast<String, dynamic>();
       final ty = (map['type'] as String?)?.trim() ?? '';
-      if (ty == 'Note' || ty == 'Article' || ty == 'Question') return map;
+      if (isPostType(ty)) return map;
       final inner = map['object'];
       if (inner is Map) {
         final innerMap = inner.cast<String, dynamic>();
         final innerType = (innerMap['type'] as String?)?.trim() ?? '';
-        if (innerType == 'Note' ||
-            innerType == 'Article' ||
-            innerType == 'Question') {
+        if (isPostType(innerType)) {
           return innerMap;
         }
       }
@@ -1122,8 +1134,9 @@ class _NoteCardState extends State<_NoteCardBody> {
         attachments: _attachmentsForUpdate(note, audience.objectMap),
       );
       if (!mounted) return;
-      setState(() {
-        _overrideNote = Note(
+      NoteEdits.add(
+        note,
+        Note(
           id: note.id,
           attributedTo: note.attributedTo,
           contentHtml: _htmlFromPlain(content),
@@ -1134,8 +1147,8 @@ class _NoteCardState extends State<_NoteCardBody> {
           attachments: note.attachments,
           emojis: note.emojis,
           hashtags: note.hashtags,
-        );
-      });
+        ),
+      );
       if (!context.mounted) return;
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(context.l10n.settingsOk)));

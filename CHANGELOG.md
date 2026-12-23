@@ -7,6 +7,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 - Linked devices: a phone or computer that you just linked first shows how much of the account is still to be copied and how long it takes, and opens the app when everything is there. What happened before does not ring, does not fill the notifications and is not unread again: chats read on the other device stay read, and stories already watched stay watched.
 - Linked devices: a message that you write on one device no longer alerts you on the others.
+- Link previews and posts: titles are no longer cut at the first apostrophe, and codes such as `&nbsp;` or `&#x27;` show as the character they stand for.
+- Dark theme on phones: the bar with the system buttons follows the theme of the app, and links have its color instead of a dark purple.
+- Android: the Back button returns to the home from the other sections, instead of closing the app.
+- Feed: the play button goes away when a video starts by itself, and older posts that arrive late are no longer counted as new.
+- Notifications: follows, replies and mentions no longer stay hidden behind the posts of a busy feed. Older ones are looked for by themselves when a page has none for you, and **Load more** no longer stays under an empty list.
+- Link previews: an article is no longer shown as a video that never starts because of its subtitles, its web player or the logo of the site: a tap opens it in the browser.
+- Feed and profiles: videos of PeerTube, tracks of Funkwhale, threads of Lemmy, events of Mobilizon, articles and polls are shown, with their title and picture. Videos and tracks play in the app.
+- Videos: one that cannot be played says so and offers to try again or to open it in the browser, instead of staying on its picture.
+- Links to videos: PeerTube videos play in the app, like the YouTube and Vimeo ones that allow it. The others say that they can only be watched on their site and offer to open it.
+- Videos: a jump far ahead in some PeerTube videos no longer stops them at the end, on every system.
+- Posts: after you edit one, every page shows its new text, and its card no longer keeps the video of the old link.
+- Search: the address of a post, or of its web page, finds that post, also on servers you never met before.
+- Profiles: posts no longer show through the name and the followers after you turn the phone.
+- Settings: the search ignores accents.
+- Profiles: a picture without a small preview is shown in the gallery instead of a gray square.
+- Chat: the list of conversations shows changes to a group in your language.
 - Write a post: the text takes the whole page, with who can read it under your name and a single bar of tools above the keyboard. Formatting opens only when you ask for it, and photos are larger, with their caption beside them.
 - Live: the name and picture of who broadcasts are always in sight, commands are on the side, and two taps on the video send a heart.
 - Relays, relay administration, backup, account and server, and audio have the look of the other settings. Tokens and passwords are covered until you ask to see them, and the relay administration asks for its token only once.
@@ -15,6 +31,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - TURN: it works on a server behind a home router (`TURN_PRIVATE_IP`), also when the public address changes (`TURN_EXTERNAL_HOST`), and relays only the UDP traffic that calls use.
 - Link previews: the app reads only the start of a page and never asks an address of the home network for one.
 - P2P mailbox: when a mailbox is full, the oldest message of the sender who fills it is dropped, not the messages of the others.
+- Chat: people you neither follow nor ever wrote to can open only a few groups with you until you answer. What is left out shows no notification and is not confirmed as delivered.
+- Relay: when the database fails, the details stay in the log and clients get a generic answer. The HTTPS header no longer asks browsers to preload the domain.
+- Self-hosted push: the gateway receives only its own settings instead of the whole `.env`, and the version of ntfy is fixed.
 - Relay access: when the relay refuses the account token of a device, the app says so on every page and explains how to fix it, instead of showing "Online" and a technical error.
 
 ## [0.12.13] - 2026-12-23

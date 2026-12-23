@@ -26,6 +26,7 @@ impl SocialDb {
                 updated_at_ms: r.get(4)?,
                 last_message_ms: None,
                 last_message_preview: None,
+                last_message_action: None,
             })
         })?;
         rows.collect::<rusqlite::Result<Vec<_>>>()

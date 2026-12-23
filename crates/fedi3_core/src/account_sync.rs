@@ -1220,7 +1220,13 @@ mod tests {
             .iter()
             .any(|r| r.kind == "inbox_items"));
         assert!(apply(&b, &notification).unwrap());
-        assert_eq!(b.list_inbox_notifications(20, None).unwrap().items.len(), 1);
+        assert_eq!(
+            b.list_inbox_notifications("alice", 20, None)
+                .unwrap()
+                .items
+                .len(),
+            1
+        );
         // Two independent consumers (UI and background engine) race for the same alert.
         let one = b.clone();
         let two = b.clone();
@@ -1230,7 +1236,13 @@ mod tests {
         let mut replay = notification.clone();
         replay.clock += 100;
         assert!(apply(&b, &replay).unwrap());
-        assert_eq!(b.list_inbox_notifications(20, None).unwrap().items.len(), 1);
+        assert_eq!(
+            b.list_inbox_notifications("alice", 20, None)
+                .unwrap()
+                .items
+                .len(),
+            1
+        );
         assert!(crate::notifications::claim(&b).unwrap().is_empty());
         drop(b);
         let reopened = SocialDb::open(b_dir.path().join("fedi3.db")).unwrap();
@@ -1246,7 +1258,13 @@ mod tests {
         for r in records(&a, false, 0).unwrap() {
             apply(&b, &r).unwrap();
         }
-        assert_eq!(b.list_inbox_notifications(20, None).unwrap().items.len(), 1);
+        assert_eq!(
+            b.list_inbox_notifications("alice", 20, None)
+                .unwrap()
+                .items
+                .len(),
+            1
+        );
         assert!(crate::notifications::claim(&b).unwrap().is_empty());
     }
 

@@ -132,8 +132,7 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets(
-      'an empty filtered page still permits loading older personal notifications',
+  testWidgets('an empty page is followed by the older personal notifications',
       (tester) async {
     await setUpPumpEnv(tester);
     final client = FakeHttpClient();
@@ -151,9 +150,6 @@ void main() {
     addTearDown(CoreHttp.reset);
     final app = await _runningApp();
     await pumpScreen(tester, NotificationsScreen(appState: app, active: false));
-    await tester.pumpAndSettle();
-    expect(find.text('Load more'), findsOneWidget);
-    await tester.tap(find.text('Load more'));
     await tester.pumpAndSettle();
     expect(find.text('follower'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
@@ -506,6 +502,35 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.widget<ProfileScreen>(find.byType(ProfileScreen)).actorUrl,
         actor);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('empty pages are read until something to show or the end',
+      (tester) async {
+    await setUpPumpEnv(tester);
+    final cursors = <String?>[];
+    final client = FakeHttpClient();
+    client.handler = (request) {
+      if (request.url.path != '/_fedi3/notifications') {
+        return FakeHttpResponse(
+            body: request.url.path == '/_fedi3/stream' ? '' : '{}');
+      }
+      final cursor = request.url.queryParameters['cursor'];
+      cursors.add(cursor);
+      return FakeHttpResponse(
+          body: jsonEncode(switch (cursor) {
+        null => {'items': <dynamic>[], 'next': '20'},
+        '20' => {'items': <dynamic>[], 'next': '10'},
+        _ => {'items': <dynamic>[], 'next': null},
+      }));
+    };
+    CoreHttp.useTestClient(client);
+    addTearDown(CoreHttp.reset);
+    final app = await _runningApp();
+    await pumpScreen(tester, NotificationsScreen(appState: app));
+    await tester.pumpAndSettle();
+    expect(cursors, [null, '20', '10']);
+    expect(find.text('Load more'), findsNothing);
     await tester.pumpWidget(const SizedBox());
   });
 }

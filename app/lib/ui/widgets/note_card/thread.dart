@@ -72,7 +72,9 @@ class _QuotedPreview extends StatelessWidget {
                           .withAlpha(179),
                       fontSize: 12)),
               const SizedBox(height: 6),
-              HtmlWidget(inner, onTapUrl: UrlPolicy.handleTap),
+              HtmlWidget(inner,
+                  customStylesBuilder: htmlLinkStyles(context),
+                  onTapUrl: UrlPolicy.handleTap),
               if (inReplyTo.isNotEmpty) ...[
                 const SizedBox(height: 6),
                 Text(

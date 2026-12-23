@@ -7,6 +7,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../utils/html_entities.dart';
 import '../../core/core_api.dart';
 import '../../l10n/l10n_ext.dart';
 import '../../model/core_config.dart';
@@ -54,6 +55,9 @@ class _NotificationsScreenState extends State<NotificationsScreen>
   bool _pendingIncremental = false;
   String? _error;
   String? _cursor;
+
+  /// The oldest notification was read: only a refresh starts again.
+  bool _reachedEnd = false;
   final _items = <Map<String, dynamic>>[];
   bool _coreUnreachable = false;
   String _filter = 'all';
@@ -194,6 +198,7 @@ class _NotificationsScreenState extends State<NotificationsScreen>
     setState(() {
       _items.clear();
       _cursor = null;
+      _reachedEnd = false;
       _coreUnreachable = false;
     });
     await _loadMore();
@@ -240,7 +245,10 @@ class _NotificationsScreenState extends State<NotificationsScreen>
         }).length;
         _items.insertAll(0, fresh);
         final next = (resp['next'] as String?)?.trim();
-        if (_cursor == null && next != null && next.isNotEmpty) {
+        if (_cursor == null &&
+            !_reachedEnd &&
+            next != null &&
+            next.isNotEmpty) {
           _cursor = next;
         }
       });
@@ -263,7 +271,28 @@ class _NotificationsScreenState extends State<NotificationsScreen>
         (current) => current.copyWith(lastNotificationsSeenMs: now));
   }
 
+  /// Pages read in a row when none has something to show.
+  static const _maxEmptyPages = 5;
+
+  /// The core reads the activities of everybody and returns the ones that
+  /// concern the account: a page can be empty with more behind it.
   Future<void> _loadMore() async {
+    if (_loading) return;
+    int shown() => _items.where(_matchesFilter).length;
+    final before = shown();
+    for (var page = 0; page < _maxEmptyPages; page++) {
+      await _loadPage();
+      if (!mounted || _error != null || _cursor == null) return;
+      if (_loading || shown() > before) return;
+    }
+  }
+
+  void _selectFilter(String filter) {
+    setState(() => _filter = filter);
+    if (_cursor != null && !_items.any(_matchesFilter)) unawaited(_loadMore());
+  }
+
+  Future<void> _loadPage() async {
     if (_loading) return;
     if (!widget.appState.isRunning) return;
     final cfg = widget.appState.config!;
@@ -285,6 +314,7 @@ class _NotificationsScreenState extends State<NotificationsScreen>
         final known = _items.map(_notificationKey).toSet();
         _items.addAll(items.where((m) => !known.contains(_notificationKey(m))));
         _cursor = (next != null && next.isNotEmpty) ? next : null;
+        _reachedEnd = _cursor == null;
       });
       if (firstPage && (!widget.active || !AppActivity.foreground)) {
         final seen = widget.appState.prefs.lastNotificationsSeenMs;
@@ -539,7 +569,7 @@ class _NotificationsScreenState extends State<NotificationsScreen>
                             showCheckmark: false,
                             label: Text(_filterLabel(context, f.$2)),
                             selected: _filter == f.$1,
-                            onSelected: (_) => setState(() => _filter = f.$1),
+                            onSelected: (_) => _selectFilter(f.$1),
                           ),
                         ),
                     ],
@@ -883,13 +913,8 @@ String _plainText(Object? content) {
   var text = content
       .replaceAll(RegExp(r'<br\s*/?>', caseSensitive: false), '\n')
       .replaceAll(RegExp(r'<[^>]+>'), ' ')
-      .replaceAll('&amp;', '&')
-      .replaceAll('&lt;', '<')
-      .replaceAll('&gt;', '>')
-      .replaceAll('&quot;', '"')
-      .replaceAll('&#39;', "'")
-      .replaceAll(RegExp(r'\s+'), ' ')
-      .trim();
+      .replaceAll(RegExp(r'\s+'), ' ');
+  text = decodeHtmlEntities(text).trim();
   if (text.length > 180) {
     text = '${text.substring(0, 180)}…';
   }
@@ -1298,7 +1323,7 @@ String _normalizeNotificationType(Map<String, dynamic> activity) {
   final inner = _extractNestedType(activity['object']);
   if (inner.isEmpty) return type;
   if (type == 'Create') {
-    if (inner == 'Note') return 'Create';
+    if (isPostType(inner)) return 'Create';
     return inner;
   }
   if (type == 'Announce') {

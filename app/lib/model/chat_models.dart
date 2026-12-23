@@ -14,6 +14,7 @@ class ChatThreadItem {
     required this.updatedAtMs,
     required this.lastMessageMs,
     required this.lastMessagePreview,
+    this.lastMessageAction,
     this.peerUsernames = const [],
     this.peerActors = const [],
   });
@@ -25,6 +26,9 @@ class ChatThreadItem {
   final int updatedAtMs;
   final int? lastMessageMs;
   final String? lastMessagePreview;
+
+  /// Change to the group that the last message tells about.
+  final String? lastMessageAction;
   final List<String> peerUsernames;
   final List<String> peerActors;
 
@@ -37,6 +41,7 @@ class ChatThreadItem {
       updatedAtMs: (json['updated_at_ms'] as num?)?.toInt() ?? 0,
       lastMessageMs: (json['last_message_ms'] as num?)?.toInt(),
       lastMessagePreview: json['last_message_preview']?.toString(),
+      lastMessageAction: json['last_message_action']?.toString(),
       peerUsernames: (json['peer_usernames'] as List?)
               ?.map((e) => e.toString())
               .where((e) => e.isNotEmpty)

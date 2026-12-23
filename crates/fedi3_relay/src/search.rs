@@ -147,7 +147,7 @@ pub(super) async fn relay_search_notes(
             .await
         {
             Ok(p) => p,
-            Err(e) => return (StatusCode::BAD_GATEWAY, format!("db error: {e}")).into_response(),
+            Err(e) => return db_unavailable(&e),
         }
     };
     let mut items: Vec<serde_json::Value> = page
@@ -241,7 +241,7 @@ pub(super) async fn relay_search_users(
             .await
         {
             Ok(p) => p,
-            Err(e) => return (StatusCode::BAD_GATEWAY, format!("db error: {e}")).into_response(),
+            Err(e) => return db_unavailable(&e),
         }
     };
     let items: Vec<serde_json::Value> = page
@@ -290,7 +290,7 @@ pub(super) async fn relay_search_hashtags(
     let query = q.q.unwrap_or_default();
     let rows = match db.search_relay_tags(&query, limit).await {
         Ok(v) => v,
-        Err(e) => return (StatusCode::BAD_GATEWAY, format!("db error: {e}")).into_response(),
+        Err(e) => return db_unavailable(&e),
     };
     let items: Vec<serde_json::Value> = rows
         .into_iter()

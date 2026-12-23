@@ -119,4 +119,35 @@ void main() {
     expect(find.byIcon(Icons.high_quality_outlined), findsOneWidget);
     expect(find.byIcon(Icons.aspect_ratio), findsOneWidget);
   });
+
+  testWidgets('media that never start say so and open elsewhere',
+      (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Material(
+          child: Center(
+            child: SizedBox(
+              width: 320,
+              height: 180,
+              child: FediMediaPlayer(
+                url: 'https://example.org/clip.mp4',
+                pageUrl: 'https://example.org/article',
+                autoplay: true,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    final message = find.text('This file cannot be played here.');
+    await tester.pump();
+    expect(message, findsNothing);
+    await tester.pump(const Duration(seconds: 31));
+    expect(message, findsOneWidget);
+    expect(find.text('Open in browser'), findsOneWidget);
+    await tester.tap(find.text('Retry'));
+    await tester.pump();
+    expect(message, findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
 }

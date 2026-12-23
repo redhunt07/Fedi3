@@ -6,10 +6,14 @@
 import 'dart:collection';
 import 'dart:convert';
 
+import 'package:html/parser.dart' show parse;
 import 'package:http/http.dart' as http;
 
 import '../core/core_http.dart';
+import '../utils/html_entities.dart';
+import '../utils/page_video.dart';
 import 'public_web_address.dart';
+import 'web_video_service.dart';
 
 class LinkPreview {
   LinkPreview({
@@ -18,8 +22,7 @@ class LinkPreview {
     required this.description,
     required this.imageUrl,
     required this.siteName,
-    this.playerUrl,
-    this.youtubeVideoId,
+    this.webVideo,
     this.videoUrl,
   });
 
@@ -28,11 +31,12 @@ class LinkPreview {
   final String description;
   final String imageUrl;
   final String siteName;
-  final String? playerUrl;
-  final String? youtubeVideoId;
 
-  /// Direct stream URL scraped from the page (or the URL itself when it points
-  /// at a video file). YouTube links resolve it lazily in the player card.
+  /// Video of a known site: its stream is looked for when somebody plays it.
+  final WebVideo? webVideo;
+
+  /// Direct address of the video of the page, or of [url] itself when it is a
+  /// video file.
   final String? videoUrl;
 }
 
@@ -77,14 +81,14 @@ class LinkPreviewRepository {
     final uri = Uri.tryParse(url);
     if (uri == null || !isPublicWebAddress(uri)) return null;
 
-    final ytId = _extractYoutubeId(uri);
-    if (ytId != null && ytId.isNotEmpty) {
-      final summary = await _fetchYouTubeOEmbed(url, ytId);
-      return summary ?? _youtubeFallback(url, ytId);
+    final known = WebVideo.of(uri);
+    if (known?.host == WebVideoHost.youtube) {
+      return await _fetchYouTubeOEmbed(url, known!) ??
+          _youtubeFallback(url, known);
     }
 
     // A direct video URL needs no page download; media_kit can open it.
-    if (_looksLikeVideoFile(uri.path)) {
+    if (looksLikeVideoFile(uri.path)) {
       final name = uri.pathSegments.isNotEmpty
           ? Uri.decodeComponent(uri.pathSegments.last)
           : url;
@@ -102,15 +106,16 @@ class LinkPreviewRepository {
     if (page == null) return null;
     final (html, pageUri) = page;
 
-    final title =
-        _firstMeta(html, property: 'og:title') ?? _titleTag(html) ?? '';
-    final description = _firstMeta(html, property: 'og:description') ??
-        _firstMeta(html, name: 'description') ??
-        '';
-    final imageUrl =
-        _publicUrl(_firstMeta(html, property: 'og:image'), pageUri) ?? '';
-    final siteName = _firstMeta(html, property: 'og:site_name') ?? '';
-    final videoUrl = _videoUrlFromHtml(html, pageUri) ?? '';
+    final meta = _metaTags(html);
+    final title = _text(meta['og:title'] ?? _titleTag(html));
+    final description = _text(meta['og:description'] ?? meta['description']);
+    final imageUrl = _publicUrl(meta['og:image'], pageUri) ?? '';
+    final siteName = _text(meta['og:site_name']);
+    final webVideo = known ??
+        WebVideo.of(pageUri,
+            peertube: meta['og:platform']?.toLowerCase() == 'peertube');
+    final videoUrl =
+        videoInPage(html, resolve: (raw) => _publicUrl(raw, pageUri)) ?? '';
 
     if (title.isEmpty &&
         description.isEmpty &&
@@ -120,10 +125,11 @@ class LinkPreviewRepository {
     }
     return LinkPreview(
       url: url,
-      title: _decodeHtmlEntities(title).trim(),
-      description: _decodeHtmlEntities(description).trim(),
+      title: title,
+      description: description,
       imageUrl: imageUrl,
-      siteName: _decodeHtmlEntities(siteName).trim(),
+      siteName: siteName,
+      webVideo: webVideo,
       videoUrl: videoUrl.isEmpty ? null : videoUrl,
     );
   }
@@ -180,7 +186,7 @@ class LinkPreviewRepository {
     return null;
   }
 
-  Future<LinkPreview?> _fetchYouTubeOEmbed(String url, String videoId) async {
+  Future<LinkPreview?> _fetchYouTubeOEmbed(String url, WebVideo video) async {
     final apiUrl = Uri.parse(
       'https://www.youtube.com/oembed?url=${Uri.encodeComponent(url)}&format=json',
     );
@@ -205,77 +211,23 @@ class LinkPreviewRepository {
         description: author,
         imageUrl: thumb,
         siteName: 'YouTube',
-        playerUrl: 'https://www.youtube.com/embed/$videoId',
-        youtubeVideoId: videoId,
+        webVideo: video,
       );
     } catch (_) {
       return null;
     }
   }
 
-  LinkPreview _youtubeFallback(String url, String videoId) {
-    final img = 'https://i.ytimg.com/vi/$videoId/hqdefault.jpg';
+  LinkPreview _youtubeFallback(String url, WebVideo video) {
+    final img = 'https://i.ytimg.com/vi/${video.id}/hqdefault.jpg';
     return LinkPreview(
       url: url,
       title: '',
       description: '',
       imageUrl: img,
       siteName: 'YouTube',
-      playerUrl: 'https://www.youtube.com/embed/$videoId',
-      youtubeVideoId: videoId,
+      webVideo: video,
     );
-  }
-
-  String? _extractYoutubeId(Uri uri) {
-    final host = uri.host.toLowerCase();
-    if (host == 'youtu.be' || host.endsWith('.youtu.be')) {
-      final seg = uri.pathSegments;
-      if (seg.isEmpty) return null;
-      final id = seg.first.trim();
-      return id.isEmpty ? null : id;
-    }
-    if (host.contains('youtube.com')) {
-      final v = uri.queryParameters['v']?.trim();
-      if (v != null && v.isNotEmpty) return v;
-      // /shorts/<id>
-      final seg = uri.pathSegments;
-      final i = seg.indexOf('shorts');
-      if (i >= 0 && i + 1 < seg.length) {
-        final id = seg[i + 1].trim();
-        if (id.isNotEmpty) return id;
-      }
-      // /v/<id>
-      final vi = seg.indexOf('v');
-      if (vi >= 0 && vi + 1 < seg.length) {
-        final id = seg[vi + 1].trim();
-        if (id.isNotEmpty) return id;
-      }
-      // /e/<id>
-      final ei = seg.indexOf('e');
-      if (ei >= 0 && ei + 1 < seg.length) {
-        final id = seg[ei + 1].trim();
-        if (id.isNotEmpty) return id;
-      }
-      // /embed/<id>
-      final e = seg.indexOf('embed');
-      if (e >= 0 && e + 1 < seg.length) {
-        final id = seg[e + 1].trim();
-        if (id.isNotEmpty) return id;
-      }
-    }
-    return null;
-  }
-
-  static bool _looksLikeVideoFile(String path) {
-    final p = path.toLowerCase();
-    return p.endsWith('.mp4') ||
-        p.endsWith('.webm') ||
-        p.endsWith('.mov') ||
-        p.endsWith('.m4v') ||
-        p.endsWith('.ogv') ||
-        p.endsWith('.mkv') ||
-        p.endsWith('.m3u8') ||
-        p.endsWith('.mpd');
   }
 
   static String? _publicUrl(String? raw, Uri base) {
@@ -285,56 +237,6 @@ class LinkPreviewRepository {
     if (parsed == null) return null;
     final resolved = base.resolveUri(parsed);
     return isPublicWebAddress(resolved) ? resolved.toString() : null;
-  }
-
-  static String? _videoUrlFromHtml(String html, Uri base) {
-    String? resolve(String? raw) => _publicUrl(raw, base);
-
-    for (final key in const [
-      'og:video:secure_url',
-      'og:video:url',
-      'og:video',
-      'twitter:player:stream',
-    ]) {
-      final patterns = [
-        RegExp(
-          '<meta[^>]+(?:property|name)=["\']${RegExp.escape(key)}["\'][^>]*content=["\']([^"\']+)["\']',
-          caseSensitive: false,
-        ),
-        RegExp(
-          '<meta[^>]+content=["\']([^"\']+)["\'][^>]*(?:property|name)=["\']${RegExp.escape(key)}["\']',
-          caseSensitive: false,
-        ),
-      ];
-      for (final re in patterns) {
-        final m = re.firstMatch(html);
-        if (m != null) {
-          final resolved = resolve(m.group(1));
-          if (resolved != null) return resolved;
-        }
-      }
-    }
-
-    final videoSrc = RegExp(
-      '<video[^>]+src=["\']([^"\']+)["\']',
-      caseSensitive: false,
-    ).firstMatch(html);
-    if (videoSrc != null) {
-      final resolved = resolve(videoSrc.group(1));
-      if (resolved != null) return resolved;
-    }
-    final sourceSrc = RegExp(
-      '<source[^>]+src=["\']([^"\']+)["\']',
-      caseSensitive: false,
-    ).firstMatch(html);
-    if (sourceSrc != null) {
-      final resolved = resolve(sourceSrc.group(1));
-      if (resolved != null) return resolved;
-    }
-
-    final jsonLd = RegExp(r'"contentUrl"\s*:\s*"([^"]+)"').firstMatch(html);
-    if (jsonLd != null) return resolve(jsonLd.group(1));
-    return null;
   }
 
   static String _decodeBestEffort(List<int> bytes) {
@@ -351,33 +253,25 @@ class LinkPreviewRepository {
     return m?.group(1);
   }
 
-  static String? _firstMeta(String html, {String? property, String? name}) {
-    final key = (property ?? name ?? '').trim();
-    if (key.isEmpty) return null;
-    final re = RegExp(
-      property != null
-          ? '(<meta[^>]+property=["\']${RegExp.escape(key)}["\'][^>]+>)'
-          : '(<meta[^>]+name=["\']${RegExp.escape(key)}["\'][^>]+>)',
-      caseSensitive: false,
-    );
-    final tag = re.firstMatch(html)?.group(1);
-    if (tag == null) return null;
-    final cm = RegExp("content=[\"']([^\"']{1,600})[\"']", caseSensitive: false)
-        .firstMatch(tag);
-    return cm?.group(1);
+  /// The `<meta>` tags of the page by property or name. The first one wins.
+  static Map<String, String> _metaTags(String html) {
+    final end = html.toLowerCase().indexOf('</head>');
+    final head = parse(end < 0 ? html : html.substring(0, end));
+    final out = <String, String>{};
+    for (final tag in head.querySelectorAll('meta')) {
+      final value = tag.attributes['content']?.trim() ?? '';
+      if (value.isEmpty) continue;
+      for (final attribute in const ['property', 'name']) {
+        final key = tag.attributes[attribute]?.trim().toLowerCase() ?? '';
+        if (key.isNotEmpty) out.putIfAbsent(key, () => value);
+      }
+    }
+    return out;
   }
 
-  static String _decodeHtmlEntities(String s) {
-    // Minimal decoding for common entities found in meta tags.
-    return s
-        .replaceAll('&amp;', '&')
-        .replaceAll('&quot;', '"')
-        .replaceAll('&apos;', "'")
-        .replaceAll('&#39;', "'")
-        .replaceAll('&#039;', "'")
-        .replaceAll('&amp;#039;', "'")
-        .replaceAll('&lt;', '<')
-        .replaceAll('&gt;', '>');
+  static String _text(String? raw) {
+    final text = decodeHtmlEntities(raw ?? '').trim();
+    return text.length > 600 ? '${text.substring(0, 600)}…' : text;
   }
 
   void _remember(String url, LinkPreview preview) {

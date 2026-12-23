@@ -91,7 +91,7 @@ class _TimelineActivityCardState extends State<TimelineActivityCard> {
     final a = _activity ?? widget.activity;
     final store = ModerationStore.instance;
     final object = a['object'];
-    return [a['actor'], if (object is Map) object['attributedTo']]
+    return [a['actor'], if (object is Map) postAuthor(object['attributedTo'])]
         .whereType<String>()
         .any(store.hides);
   }

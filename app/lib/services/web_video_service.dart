@@ -3,413 +3,246 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import 'dart:async';
 import 'dart:convert';
 
-import 'package:html/parser.dart' as html_parser;
-import 'package:youtube_explode_dart/youtube_explode_dart.dart';
+import 'package:http/http.dart' as http;
+
 import '../core/core_http.dart';
+import 'public_web_address.dart';
 
-/// A playable web video resolved from a page URL.
-class WebVideoSource {
-  const WebVideoSource({
-    required this.streamUrl,
-    required this.posterUrl,
-    required this.title,
-    required this.provider,
-  });
+enum WebVideoHost { youtube, vimeo, peertube }
 
-  final String streamUrl;
-  final String posterUrl;
-  final String title;
-  final String provider;
+/// A video on a site that shows it in a web player of its own.
+class WebVideo {
+  const WebVideo(this.host, this.id, this.page);
+
+  final WebVideoHost host;
+  final String id;
+  final Uri page;
+
+  /// The video shown by [page], if its site is one of [WebVideoHost]. A
+  /// PeerTube server can have any name: the page itself says it is one.
+  static WebVideo? of(Uri page, {bool peertube = false}) {
+    final host = page.host.toLowerCase();
+    final path = page.pathSegments.where((s) => s.isNotEmpty).toList();
+    bool on(String site) => host == site || host.endsWith('.$site');
+    String? after(Set<String> names) {
+      final i = path.indexWhere(names.contains);
+      return i >= 0 && i + 1 < path.length ? path[i + 1] : null;
+    }
+
+    WebVideo? video(WebVideoHost host, String? id, String form) =>
+        id != null && RegExp('^$form\$').hasMatch(id)
+            ? WebVideo(host, id, page)
+            : null;
+
+    if (on('youtu.be')) {
+      return video(WebVideoHost.youtube, path.firstOrNull, r'[\w-]{6,20}');
+    }
+    if (on('youtube.com') || on('youtube-nocookie.com')) {
+      final id = page.queryParameters['v'] ??
+          after(const {'shorts', 'live', 'embed', 'v', 'e'});
+      return video(WebVideoHost.youtube, id, r'[\w-]{6,20}');
+    }
+    if (on('vimeo.com')) {
+      final id = path.where(RegExp(r'^\d+$').hasMatch).lastOrNull;
+      return video(WebVideoHost.vimeo, id, r'\d+');
+    }
+    if (peertube) {
+      final id = after(const {'w', 'watch', 'embed'});
+      return video(WebVideoHost.peertube, id, r'[a-zA-Z0-9-]{8,}');
+    }
+    return null;
+  }
 }
 
-/// Reverse-scrapes web video pages so Fedi3 can play them with its own
-/// media_kit player instead of opening a browser or a third-party embed.
+/// Finds the stream behind a [WebVideo], for the player of the app.
 ///
-/// Supported inputs: YouTube (InnerTube player API), Vimeo (player config),
-/// pages exposing `<video>`/`og:video`, and direct video file URLs.
+/// Many videos have none that a player can use: they are encrypted, or their
+/// site wants a sign-in or its own player. Those are for the browser, and no
+/// check of a site is worked around.
 class WebVideoService {
   WebVideoService._();
 
   static final WebVideoService instance = WebVideoService._();
 
-  static const String _userAgent =
-      'Mozilla/5.0 (Linux; Android 13; Fedi3) AppleWebKit/537.36 '
-      '(KHTML, like Gecko) Chrome/124.0 Safari/537.36';
+  static const _maxAnswerBytes = 4 * 1024 * 1024;
 
-  final Map<String, WebVideoSource?> _cache = {};
-  final Map<String, Future<WebVideoSource?>> _inflight = {};
-  YoutubeExplode? _youtubeExplodeClient;
+  /// Taller pictures are heavy for phones and for computers without a GPU.
+  static const _maxHeight = 1080;
 
-  Future<WebVideoSource?> resolve(String url) async {
-    final u = url.trim();
-    if (u.isEmpty) return null;
-    if (_cache.containsKey(u)) return _cache[u];
-    final pending = _inflight[u];
-    if (pending != null) return pending;
-    final future = _resolve(u);
-    _inflight[u] = future;
+  /// The address to play, or null when the video has to be seen in the browser.
+  ///
+  /// Not kept: these addresses expire.
+  Future<String?> resolve(WebVideo video) async {
     try {
-      final source = await future;
-      _cache[u] = source;
-      return source;
-    } finally {
-      _inflight.remove(u);
-    }
-  }
-
-  Future<WebVideoSource?> _resolve(String url) async {
-    final uri = Uri.tryParse(url);
-    if (uri == null || uri.host.isEmpty) return null;
-
-    final youtubeId = _youtubeId(uri);
-    if (youtubeId != null) return _youtube(youtubeId);
-
-    final vimeoId = _vimeoId(uri);
-    if (vimeoId != null) return _vimeo(vimeoId);
-
-    if (_looksLikeVideoFile(uri.path)) {
-      return WebVideoSource(
-        streamUrl: url,
-        posterUrl: '',
-        title: uri.pathSegments.isNotEmpty ? uri.pathSegments.last : url,
-        provider: uri.host,
-      );
-    }
-
-    // Some servers expose a direct video body without a file extension.
-    try {
-      final head = await CoreHttp.client.head(uri, headers: const {
-        'User-Agent': _userAgent
-      }).timeout(const Duration(seconds: 8));
-      final ct = (head.headers['content-type'] ?? '').toLowerCase();
-      if (ct.startsWith('video/')) {
-        return WebVideoSource(
-          streamUrl: url,
-          posterUrl: '',
-          title: uri.pathSegments.isNotEmpty ? uri.pathSegments.last : url,
-          provider: uri.host,
-        );
-      }
-    } catch (_) {
-      // HEAD may be unsupported; continue with HTML scraping.
-    }
-
-    return _page(url, uri);
-  }
-
-  Future<WebVideoSource?> _youtube(String id) async {
-    final extracted = await _youtubeWithLibrary(id);
-    if (extracted != null) return extracted;
-    return _youtubeWithInnerTube(id);
-  }
-
-  /// Primary extractor: handles signature ciphers and JS challenges.
-  Future<WebVideoSource?> _youtubeWithLibrary(String id) async {
-    try {
-      final client = _youtubeExplodeClient ??= YoutubeExplode();
-      final manifest = await client.videos.streamsClient.getManifest(id);
-      String? stream;
-      if (manifest.muxed.isNotEmpty) {
-        var best = manifest.muxed.first;
-        for (final candidate in manifest.muxed) {
-          if (candidate.videoQuality.index > best.videoQuality.index) {
-            best = candidate;
-          }
-        }
-        stream = best.url.toString();
-      } else if (manifest.hls.isNotEmpty) {
-        stream = manifest.hls.first.url.toString();
-      } else if (manifest.videoOnly.isNotEmpty) {
-        var best = manifest.videoOnly.first;
-        for (final candidate in manifest.videoOnly) {
-          if (candidate.videoQuality.index > best.videoQuality.index) {
-            best = candidate;
-          }
-        }
-        stream = best.url.toString();
-      }
-      if (stream == null || stream.isEmpty) return null;
-      return WebVideoSource(
-        streamUrl: stream,
-        posterUrl: 'https://i.ytimg.com/vi/$id/hqdefault.jpg',
-        title: '',
-        provider: 'YouTube',
-      );
+      return switch (video.host) {
+        WebVideoHost.youtube => await _youtube(video.id),
+        WebVideoHost.vimeo => await _vimeo(video),
+        WebVideoHost.peertube => await _peertube(video),
+      };
     } catch (_) {
       return null;
     }
   }
 
-  Future<WebVideoSource?> _youtubeWithInnerTube(String id) async {
-    const endpoint = 'https://www.youtube.com/youtubei/v1/player';
-    final payload = {
-      'context': {
-        'client': {
-          'clientName': 'ANDROID_VR',
-          'clientVersion': '1.60.19',
-          'androidSdkVersion': 30,
-          'hl': 'en',
-          'gl': 'US',
+  Future<String?> _youtube(String id) async {
+    final answer = await _ask(
+      Uri.https('www.youtube.com', '/youtubei/v1/player'),
+      body: {
+        'context': {
+          'client': {
+            'clientName': 'ANDROID',
+            'clientVersion': '20.10.38',
+            'androidSdkVersion': 30,
+            'hl': 'en',
+            'gl': 'US',
+          },
         },
+        'videoId': id,
       },
-      'videoId': id,
-      'contentCheckOk': true,
-      'racyCheckOk': true,
-    };
-    try {
-      final resp = await CoreHttp.client
-          .post(
-            Uri.parse(endpoint),
-            headers: const {
-              'Content-Type': 'application/json',
-              'User-Agent': _userAgent,
-            },
-            body: jsonEncode(payload),
-          )
-          .timeout(CoreHttp.totalTimeout);
-      if (resp.statusCode < 200 || resp.statusCode >= 300) return null;
-      final map = jsonDecode(resp.body);
-      if (map is! Map) return null;
-      final details = map['videoDetails'];
-      final streaming = map['streamingData'];
-      if (streaming is! Map) return null;
-      final title =
-          details is Map ? (details['title'] as String?)?.trim() ?? '' : '';
+    );
+    if (_at(answer, ['playabilityStatus', 'status']) != 'OK') return null;
+    final data = _at(answer, ['streamingData']);
 
-      Map? best;
-      int bestScore = -1;
-      void consider(dynamic raw, {required bool requireAudio}) {
-        if (raw is! Map) return;
-        final mime = (raw['mimeType'] as String?)?.toLowerCase() ?? '';
-        if (!mime.contains('video')) return;
-        final hasAudio = mime.contains('audio');
-        if (requireAudio && !hasAudio) return;
-        final bitrate = (raw['bitrate'] as num?)?.toInt() ?? 0;
-        final height = _qualityHeight(raw);
-        final score = (hasAudio ? 100000000 : 0) + height * 1000 + bitrate;
-        if (score > bestScore) {
-          bestScore = score;
-          best = raw;
-        }
-      }
-
-      final formats = streaming['formats'];
-      if (formats is List) {
-        for (final f in formats) {
-          consider(f, requireAudio: true);
-        }
-      }
-      if (best == null) {
-        final adaptive = streaming['adaptiveFormats'];
-        if (adaptive is List) {
-          for (final f in adaptive) {
-            consider(f, requireAudio: false);
-          }
-        }
-      }
-      final streamUrl = best?['url'] as String?;
-      if (streamUrl == null || streamUrl.isEmpty) return null;
-      return WebVideoSource(
-        streamUrl: streamUrl,
-        posterUrl: 'https://i.ytimg.com/vi/$id/hqdefault.jpg',
-        title: title,
-        provider: 'YouTube',
-      );
-    } catch (_) {
-      return null;
+    final whole = _best(_maps(_at(data, ['formats']))
+        .where((f) => _text(f['mimeType']).contains('mp4a')));
+    if (whole != null) {
+      final url = _text(whole['url']);
+      return await _opens(url) ? url : null;
     }
+    final live = _public(_at(data, ['hlsManifestUrl']));
+    if (live != null) return live;
+
+    final tracks = _maps(_at(data, ['adaptiveFormats'])).toList();
+    final picture =
+        _best(tracks.where((f) => _text(f['mimeType']).contains('avc1')));
+    final sound = _best(tracks.where((f) =>
+        _text(f['mimeType']).startsWith('audio/mp4') &&
+        _at(f, ['audioTrack', 'audioIsDefault']) != false));
+    if (picture == null || sound == null) return null;
+    final urls = [_text(picture['url']), _text(sound['url'])];
+    final open = await Future.wait(urls.map(_opens));
+    return open.every((ok) => ok) ? joinTracks(urls[0], urls[1]) : null;
   }
 
-  int _qualityHeight(Map format) {
-    final label = (format['qualityLabel'] as String?) ?? '';
-    final m = RegExp(r'(\d+)p').firstMatch(label);
-    if (m != null) return int.tryParse(m.group(1)!) ?? 0;
-    final height = (format['height'] as num?)?.toInt() ?? 0;
-    return height;
+  Future<String?> _vimeo(WebVideo video) async {
+    // The key of a video that is not listed comes after its number.
+    final path = video.page.pathSegments;
+    final next = path.indexOf(video.id) + 1;
+    final key = video.page.queryParameters['h'] ??
+        (next < path.length && RegExp(r'^[0-9a-f]+$').hasMatch(path[next])
+            ? path[next]
+            : null);
+    final answer = await _ask(Uri.https('player.vimeo.com',
+        '/video/${video.id}/config', key == null ? null : {'h': key}));
+    final request = _at(answer, ['request']);
+    if (_at(request, ['drm']) != null) return null;
+    final file = _best(_maps(_at(request, ['files', 'progressive'])));
+    if (file != null) return _public(file['url']);
+    final hls = _at(request, ['files', 'hls']);
+    final cdn = _at(hls, [
+      'cdns',
+      _text(_at(hls, ['default_cdn']))
+    ]);
+    return _public(_at(cdn, ['avc_url']) ?? _at(cdn, ['url']));
   }
 
-  Future<WebVideoSource?> _vimeo(String id) async {
-    try {
-      final resp = await CoreHttp.client.get(
-        Uri.parse('https://player.vimeo.com/video/$id/config'),
-        headers: const {'User-Agent': _userAgent},
-      ).timeout(CoreHttp.totalTimeout);
-      if (resp.statusCode < 200 || resp.statusCode >= 300) return null;
-      final map = jsonDecode(resp.body);
-      if (map is! Map) return null;
-      final request = map['request'];
-      final files = request is Map ? request['files'] : null;
-      final progressive = files is Map ? files['progressive'] : null;
-      if (progressive is! List) return null;
-      Map? best;
-      int bestHeight = -1;
-      for (final raw in progressive) {
-        if (raw is! Map) continue;
-        final height = (raw['height'] as num?)?.toInt() ?? 0;
-        if (height > bestHeight) {
-          bestHeight = height;
-          best = raw;
-        }
+  Future<String?> _peertube(WebVideo video) async {
+    final answer = await _ask(video.page.resolve('/api/v1/videos/${video.id}'));
+    // Some servers offer the sound alone as one more file.
+    final files = _maps(_at(answer, ['files']))
+        .where((f) => f['hasVideo'] != false && _tall(f) > 0);
+    // The files inside the playlist are cut in pieces: a player asks for the
+    // start of each before it plays, which takes minutes for a long video.
+    final list = _maps(_at(answer, ['streamingPlaylists'])).firstOrNull;
+    return _public(
+            _best(files.where((f) => f['hasAudio'] != false))?['fileUrl']) ??
+        _public(list?['playlistUrl']) ??
+        _public(_best(files)?['fileUrl']);
+  }
+
+  /// One address for a picture and a sound that come in two files, in the edit
+  /// list format of mpv. The numbers are the lengths of the addresses.
+  static String joinTracks(String picture, String sound) {
+    String track(String url) =>
+        '!no_clip;!no_chapters;%${utf8.encode(url).length}%$url';
+    return 'edl://${track(picture)};!new_stream;${track(sound)}';
+  }
+
+  /// The tallest within [_maxHeight], or the smallest of the taller ones.
+  static Map? _best(Iterable<Map> formats) {
+    int rank(Map f) => _tall(f) > _maxHeight ? -_tall(f) : _tall(f);
+    Map? best;
+    for (final f in formats) {
+      if (_public(f['url'] ?? f['fileUrl']) == null) continue;
+      final more = best == null ? 1 : rank(f) - rank(best);
+      if (more > 0 ||
+          (more == 0 && _number(f['bitrate']) > _number(best!['bitrate']))) {
+        best = f;
       }
-      final stream = best?['url'] as String?;
-      if (stream == null || stream.isEmpty) return null;
-      final video = map['video'];
-      final title =
-          video is Map ? (video['title'] as String?)?.trim() ?? '' : '';
-      final thumbs = video is Map ? video['thumbs'] : null;
-      String poster = '';
-      if (thumbs is Map && thumbs.isNotEmpty) {
-        final last = thumbs.values.last;
-        if (last is String) {
-          poster = last;
-        }
-      }
-      return WebVideoSource(
-        streamUrl: stream,
-        posterUrl: poster,
-        title: title,
-        provider: 'Vimeo',
-      );
-    } catch (_) {
-      return null;
     }
+    return best;
   }
 
-  Future<WebVideoSource?> _page(String url, Uri uri) async {
-    try {
-      final resp = await CoreHttp.client.get(
-        uri,
-        headers: const {
-          'Accept': 'text/html,application/xhtml+xml',
-          'User-Agent': _userAgent,
-        },
-      ).timeout(CoreHttp.totalTimeout);
-      if (resp.statusCode < 200 || resp.statusCode >= 300) return null;
-      final ct = (resp.headers['content-type'] ?? '').toLowerCase();
-      if (!ct.contains('text/html') && !ct.contains('application/xhtml+xml')) {
+  static int _tall(Map format) =>
+      _number(format['height'] ?? _at(format, ['resolution', 'id']));
+
+  static int _number(Object? value) => value is num ? value.toInt() : 0;
+
+  static String _text(Object? value) => value is String ? value : '';
+
+  static Iterable<Map> _maps(Object? value) =>
+      value is List ? value.whereType<Map>() : const [];
+
+  static Object? _at(Object? value, List<String> path) {
+    for (final key in path) {
+      if (value is! Map) return null;
+      value = value[key];
+    }
+    return value;
+  }
+
+  static String? _public(Object? url) {
+    final uri = Uri.tryParse(_text(url));
+    return uri != null && isPublicWebAddress(uri) ? uri.toString() : null;
+  }
+
+  Future<Object?> _ask(Uri uri, {Object? body}) async {
+    if (!isPublicWebAddress(uri)) return null;
+    final request = http.Request(body == null ? 'GET' : 'POST', uri)
+      ..followRedirects = false
+      ..headers['Accept'] = 'application/json'
+      ..headers['User-Agent'] = 'Fedi3/0.1 (+https://fedi3)';
+    if (body != null) {
+      request
+        ..headers['Content-Type'] = 'application/json'
+        ..body = jsonEncode(body);
+    }
+    Future<Object?> read() async {
+      final answer = await CoreHttp.client.send(request);
+      if (answer.statusCode != 200) {
+        await answer.stream.listen(null).cancel();
         return null;
       }
-      final bytes = resp.bodyBytes;
-      const max = 512 * 1024;
-      final clipped = bytes.length > max ? bytes.sublist(0, max) : bytes;
-      final html = utf8.decode(clipped, allowMalformed: true);
-      final doc = html_parser.parse(html);
-      final title = _meta(doc, 'og:title') ??
-          _meta(doc, 'twitter:title') ??
-          doc.querySelector('title')?.text.trim() ??
-          '';
-      final poster = _resolveUrl(
-            _meta(doc, 'og:image') ?? _meta(doc, 'twitter:image') ?? '',
-            uri,
-          ) ??
-          '';
-
-      String? video;
-      for (final property in [
-        'og:video:secure_url',
-        'og:video:url',
-        'og:video',
-        'twitter:player:stream',
-      ]) {
-        final candidate = _meta(doc, property);
-        if (candidate != null && candidate.trim().isNotEmpty) {
-          video = _resolveUrl(candidate, uri);
-          if (video != null && _looksLikeVideoFile(Uri.parse(video).path)) {
-            break;
-          }
-        }
+      final bytes = <int>[];
+      await for (final chunk in answer.stream) {
+        bytes.addAll(chunk);
+        if (bytes.length > _maxAnswerBytes) return null;
       }
-      video ??= _videoElement(doc, uri);
-      video ??= _jsonLdContentUrl(html, uri);
-      if (video == null) return null;
-      return WebVideoSource(
-        streamUrl: video,
-        posterUrl: poster,
-        title: title,
-        provider: uri.host,
-      );
-    } catch (_) {
-      return null;
+      return jsonDecode(utf8.decode(bytes, allowMalformed: true));
     }
+
+    return read().timeout(CoreHttp.totalTimeout);
   }
 
-  String? _meta(dynamic doc, String key) {
-    final element = doc.querySelector(
-      'meta[property="$key"], meta[name="$key"]',
-    );
-    final content = element?.attributes['content']?.trim();
-    return (content == null || content.isEmpty) ? null : content;
-  }
-
-  String? _videoElement(dynamic doc, Uri base) {
-    final video = doc.querySelector('video');
-    if (video != null) {
-      final src = video.attributes['src']?.trim();
-      if (src != null && src.isNotEmpty) return _resolveUrl(src, base);
-      for (final source in video.querySelectorAll('source')) {
-        final candidate = source.attributes['src']?.trim();
-        if (candidate == null || candidate.isEmpty) continue;
-        final resolved = _resolveUrl(candidate, base);
-        if (resolved != null) return resolved;
-      }
-    }
-    return null;
-  }
-
-  String? _jsonLdContentUrl(String html, Uri base) {
-    final m = RegExp(r'"contentUrl"\s*:\s*"([^"]+)"').firstMatch(html);
-    if (m == null) return null;
-    return _resolveUrl(m.group(1)!, base);
-  }
-
-  String? _resolveUrl(String raw, Uri base) {
-    final value = raw.trim();
-    if (value.isEmpty) return null;
-    if (value.startsWith('//')) return '${base.scheme}:$value';
-    final parsed = Uri.tryParse(value);
-    if (parsed == null) return null;
-    final resolved = parsed.hasScheme ? parsed : base.resolveUri(parsed);
-    if (resolved.scheme != 'http' && resolved.scheme != 'https') return null;
-    return resolved.toString();
-  }
-
-  bool _looksLikeVideoFile(String path) {
-    final p = path.toLowerCase();
-    return p.endsWith('.mp4') ||
-        p.endsWith('.webm') ||
-        p.endsWith('.mov') ||
-        p.endsWith('.m4v') ||
-        p.endsWith('.ogv') ||
-        p.endsWith('.mkv') ||
-        p.endsWith('.m3u8') ||
-        p.endsWith('.mpd');
-  }
-
-  String? _youtubeId(Uri uri) {
-    final host = uri.host.toLowerCase();
-    if (host == 'youtu.be') {
-      return uri.pathSegments.isNotEmpty ? uri.pathSegments.first : null;
-    }
-    if (!host.contains('youtube.com')) return null;
-    final v = uri.queryParameters['v']?.trim();
-    if (v != null && v.isNotEmpty) return v;
-    final seg = uri.pathSegments;
-    for (final key in ['shorts', 'embed', 'v', 'e']) {
-      final i = seg.indexOf(key);
-      if (i >= 0 && i + 1 < seg.length) return seg[i + 1];
-    }
-    return null;
-  }
-
-  String? _vimeoId(Uri uri) {
-    final host = uri.host.toLowerCase();
-    if (!host.contains('vimeo.com')) return null;
-    for (final segment in uri.pathSegments.reversed) {
-      if (RegExp(r'^\d+$').hasMatch(segment)) return segment;
-    }
-    return null;
+  /// Whether the server gives the file to a player, which asks for all of it.
+  Future<bool> _opens(String url) async {
+    final request = http.Request('GET', Uri.parse(url))
+      ..headers['Range'] = 'bytes=0-';
+    final answer =
+        await CoreHttp.client.send(request).timeout(CoreHttp.totalTimeout);
+    await answer.stream.listen(null).cancel();
+    return answer.statusCode == 200 || answer.statusCode == 206;
   }
 }

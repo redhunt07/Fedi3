@@ -511,6 +511,88 @@ pub(crate) async fn fetch_and_store_object(
     fetch_remote_object(state, object_url).await
 }
 
+/// Asks for an ActivityPub object, signed as this account. The outer error is an address
+/// that must not be contacted, the inner one a server that does not answer.
+async fn request_object(
+    state: &ApState,
+    object_url: &str,
+) -> anyhow::Result<anyhow::Result<reqwest::Response>> {
+    crate::net_policy::check_url_allowed(object_url).await?;
+    let uri: Uri = object_url.parse()?;
+    let key_id = format!(
+        "{}/users/{}#main-key",
+        state.cfg.public_base_url.trim_end_matches('/'),
+        state.cfg.username
+    );
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        "Accept",
+        "application/activity+json, application/ld+json; profile=\"https://www.w3.org/ns/activitystreams\""
+            .parse()
+            .expect("static header"),
+    );
+    // Authorized fetch (best-effort): sign the GET.
+    let _ = sign_request_rsa_sha256(
+        &state.private_key_pem,
+        &key_id,
+        &Method::GET,
+        &uri,
+        &mut headers,
+        &[],
+        &["(request-target)", "host", "date"],
+    );
+    Ok(crate::net_policy::get_checked(object_url, headers).await)
+}
+
+/// The post at an address somebody typed: its id, or its web page when the server answers
+/// there too. Nothing is tried again later, because most addresses are not posts.
+pub(super) async fn find_post(state: &ApState, url: &str) -> Option<Value> {
+    let stored = |id: &str| {
+        let bytes = state.social.get_object_json(id).ok().flatten()?;
+        serde_json::from_slice::<Value>(&bytes).ok()
+    };
+    let mut post = stored(url);
+    if post.is_none() && state.post_delivery_mode != PostDeliveryMode::P2pOnly {
+        let mut address = url.to_string();
+        // A server can show the post of another one, which alone can say what is in it.
+        for _ in 0..2 {
+            let response = request_object(state, &address).await.ok()?.ok()?;
+            if !response.status().is_success() {
+                return None;
+            }
+            let bytes =
+                crate::net_policy::read_capped(response, crate::net_policy::MAX_OBJECT_DOC_BYTES)
+                    .await
+                    .ok()?;
+            let object: Value = serde_json::from_slice(&bytes).ok()?;
+            let id = object.get("id").and_then(Value::as_str)?.to_string();
+            if !is_post_type(object.get("type").and_then(Value::as_str)?) {
+                return None;
+            }
+            if same_origin(&address, &id) {
+                if stored(&id).is_none() {
+                    let author = object.get("attributedTo").and_then(Value::as_str);
+                    let _ = state
+                        .social
+                        .upsert_object_with_actor(&id, author, bytes.to_vec());
+                }
+                post = Some(object);
+                break;
+            }
+            address = id;
+        }
+    }
+    post.filter(|post| {
+        post.get("type")
+            .and_then(Value::as_str)
+            .is_some_and(is_post_type)
+            && post
+                .get("id")
+                .and_then(Value::as_str)
+                .is_some_and(|id| !state.social.is_object_deleted(id).unwrap_or(false))
+    })
+}
+
 /// Like [`fetch_and_store_object`], also for the posts of the other accounts on our relay.
 pub(super) async fn fetch_remote_object(state: &ApState, object_url: &str) -> anyhow::Result<()> {
     let own = format!(
@@ -531,33 +613,7 @@ pub(super) async fn fetch_remote_object(state: &ApState, object_url: &str) -> an
         if p2p_attempted && state.p2p_relay_fallback.as_secs() > 0 {
             sleep(state.p2p_relay_fallback).await;
         }
-        crate::net_policy::check_url_allowed(object_url).await?;
-        let uri: Uri = object_url.parse()?;
-        let key_id = format!(
-            "{}/users/{}#main-key",
-            state.cfg.public_base_url.trim_end_matches('/'),
-            state.cfg.username
-        );
-
-        let mut headers = HeaderMap::new();
-        headers.insert(
-                    "Accept",
-                    "application/activity+json, application/ld+json; profile=\"https://www.w3.org/ns/activitystreams\""
-                        .parse()
-                        .expect("static header"),
-                );
-        // Authorized fetch (best-effort): sign the GET.
-        let _ = sign_request_rsa_sha256(
-            &state.private_key_pem,
-            &key_id,
-            &Method::GET,
-            &uri,
-            &mut headers,
-            &[],
-            &["(request-target)", "host", "date"],
-        );
-
-        let resp = match crate::net_policy::get_checked(object_url, headers).await {
+        let resp = match request_object(state, object_url).await? {
             Ok(response) => response,
             Err(error) => {
                 enqueue_object_fetch(state, object_url, &error.to_string())?;
@@ -633,6 +689,15 @@ pub(super) fn enqueue_object_fetch(
     Ok(())
 }
 
+/// Objects shown as posts. Videos of PeerTube, tracks of Funkwhale, threads of Lemmy and
+/// events of Mobilizon arrive as they are, not as notes.
+pub(super) fn is_post_type(ty: &str) -> bool {
+    matches!(
+        ty,
+        "Note" | "Article" | "Question" | "Page" | "Video" | "Audio" | "Image" | "Event"
+    )
+}
+
 pub(super) fn is_actor_value(v: &serde_json::Value) -> bool {
     v["type"]
         .as_str()
@@ -644,10 +709,16 @@ pub(super) fn activity_from_note(note: &serde_json::Value) -> Option<serde_json:
     if id.trim().is_empty() {
         return None;
     }
-    let actor = note
-        .get("attributedTo")
-        .or_else(|| note.get("actor"))
-        .and_then(|v| v.as_str())
+    // A video of PeerTube names its account and its channel.
+    let author = match note.get("attributedTo").or_else(|| note.get("actor")) {
+        Some(Value::Array(authors)) => authors
+            .iter()
+            .find(|a| a.get("type").and_then(Value::as_str) == Some("Person"))
+            .or_else(|| authors.first()),
+        author => author,
+    };
+    let actor = author
+        .and_then(|v| v.as_str().or_else(|| v.get("id").and_then(Value::as_str)))
         .unwrap_or_default();
     Some(serde_json::json!({
         "id": format!("{id}#search"),

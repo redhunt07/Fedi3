@@ -621,6 +621,55 @@ fn apply_group_change(
     Ok(Some(notice))
 }
 
+/// Groups that somebody the user does not know can open before the user writes in one.
+const STRANGER_GROUPS_PER_SENDER: u32 = 3;
+
+/// The same limit for all the people the user does not know together.
+const STRANGER_GROUPS_TOTAL: u32 = 50;
+
+/// Whether `sender` may introduce a group this device does not know yet.
+///
+/// People the user follows or wrote to directly always can. The others are limited, so that
+/// nobody fills the list of chats, but not refused: an invitation from a new contact, and the
+/// groups a new device rebuilds from the relay, still arrive.
+fn may_open_group(
+    social: &SocialDb,
+    thread_id: &str,
+    local_actor: &str,
+    sender: &str,
+) -> Result<bool> {
+    if social.get_following_status(sender)?.is_some()
+        || social.wrote_directly_to(local_actor, sender)?
+    {
+        return Ok(true);
+    }
+    let (by_sender, total) = social.count_unanswered_groups(local_actor, sender)?;
+    let allowed = by_sender < STRANGER_GROUPS_PER_SENDER && total < STRANGER_GROUPS_TOTAL;
+    if !allowed {
+        warn!(thread=%thread_id, sender=%sender, "too many groups opened by strangers; skipping");
+    }
+    Ok(allowed)
+}
+
+/// Whether [`store_incoming_payload`] left out a message or a group, so that nothing is
+/// shown and nothing is acknowledged for it.
+pub(crate) fn was_refused(
+    social: &SocialDb,
+    env: &ChatEnvelope,
+    payload: &ChatPayload,
+) -> Result<bool> {
+    Ok(match payload.op.as_str() {
+        "message" => social
+            .get_chat_message_thread_id(&env.message_id)?
+            .is_none(),
+        "system" => {
+            payload.action.as_deref() != Some("delete_thread")
+                && !social.chat_thread_exists(&env.thread_id)?
+        }
+        _ => false,
+    })
+}
+
 pub fn store_incoming_payload_db(
     social: &SocialDb,
     local_actor: &str,
@@ -675,6 +724,9 @@ pub fn store_incoming_payload_db(
             {
                 "dm"
             } else {
+                if !may_open_group(social, thread_id, local_actor, sender)? {
+                    return Ok(());
+                }
                 "group"
             };
             let sender_role = if sender_is_local { "owner" } else { "member" };
@@ -720,6 +772,9 @@ pub fn store_incoming_payload_db(
                     sender=%sender,
                     "chat system message for unknown thread without valid membership; skipping"
                 );
+                return Ok(());
+            }
+            if !from_own_device && !may_open_group(social, thread_id, local_actor, sender)? {
                 return Ok(());
             }
         } else {
@@ -1518,6 +1573,9 @@ async fn apply_spooled(state: &ApState, env: &ChatEnvelope) -> Result<()> {
     store_incoming_payload(state, env, &payload).await?;
     if is_ephemeral(&payload) {
         // Nothing was stored in a thread: open chats have nothing to reload.
+        return Ok(());
+    }
+    if was_refused(&state.social, env, &payload)? {
         return Ok(());
     }
     if payload.op == "message" && !already_stored {

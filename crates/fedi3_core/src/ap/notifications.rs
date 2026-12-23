@@ -120,6 +120,9 @@ pub(super) async fn reactions_actors_get(state: &ApState, req: Request<Body>) ->
     .into_response()
 }
 
+/// Reads of the inbox for one page of notifications.
+const MAX_EMPTY_READS: usize = 10;
+
 pub(super) async fn notifications_get(state: &ApState, req: Request<Body>) -> Response<Body> {
     let (parts, _body) = req.into_parts();
     if let Err(resp) = require_internal(state, &parts.headers) {
@@ -129,14 +132,6 @@ pub(super) async fn notifications_get(state: &ApState, req: Request<Body>) -> Re
     let limit = query_number::<u32>(query, "limit").unwrap_or(50).min(200);
     let cursor = query_number::<i64>(query, "cursor");
 
-    let page = match state
-        .social
-        .list_inbox_notifications(limit.saturating_mul(3), cursor)
-    {
-        Ok(p) => p,
-        Err(e) => return simple(StatusCode::BAD_GATEWAY, &format!("db error: {e}")),
-    };
-
     let me_actor = canonical_actor_url(&state.cfg);
     let my_handle = format!("@{}@{}", state.cfg.username, state.cfg.domain);
 
@@ -144,31 +139,56 @@ pub(super) async fn notifications_get(state: &ApState, req: Request<Body>) -> Re
     let mut cache: std::collections::HashMap<String, serde_json::Value> =
         std::collections::HashMap::new();
     let hidden = crate::moderation::Hidden::load(state);
-    let mut next = page.next;
-    let mut read_until = None;
-    for (raw, ts) in page.items {
-        if items.len() as u32 >= limit {
-            // The rest of what was read belongs to the next page.
-            next = read_until;
-            break;
-        }
-        read_until = Some(ts.to_string());
-        if let Ok(mut v) = serde_json::from_slice::<serde_json::Value>(&raw) {
-            hydrate_activity(state, &mut v, &mut cache);
-            if let Some(ty) = v.get("type").and_then(|v| v.as_str()) {
-                if ty == "Create" || ty == "Announce" {
-                    if let Some(serde_json::Value::String(obj_ref)) = v.get("object") {
-                        if let Some(obj) = resolve_activity_ref(state, obj_ref).await {
-                            if let Some(map) = v.as_object_mut() {
-                                map.insert("object".to_string(), obj);
+    let mut next = None;
+    let mut before = cursor;
+    // Replies and boosts between other people are read and left out: when they are all
+    // there is, the notifications are further back.
+    for _ in 0..MAX_EMPTY_READS {
+        let page = match state.social.list_inbox_notifications(
+            &state.cfg.username,
+            limit.saturating_mul(3),
+            before,
+        ) {
+            Ok(p) => p,
+            Err(e) => return simple(StatusCode::BAD_GATEWAY, &format!("db error: {e}")),
+        };
+        next = page.next;
+        let mut read_until = None;
+        for (raw, ts) in page.items {
+            if items.len() as u32 >= limit {
+                // The rest of what was read belongs to the next page.
+                next = read_until;
+                break;
+            }
+            read_until = Some(ts.to_string());
+            if let Ok(mut v) = serde_json::from_slice::<serde_json::Value>(&raw) {
+                // The post a boost or a like is about is looked for, perhaps on another
+                // server, only when it is of this account.
+                if v.get("type").and_then(Value::as_str) != Some("Create")
+                    && !is_notification(state, &v, &me_actor, &my_handle)
+                {
+                    continue;
+                }
+                hydrate_activity(state, &mut v, &mut cache);
+                if let Some(ty) = v.get("type").and_then(|v| v.as_str()) {
+                    if ty == "Create" || ty == "Announce" {
+                        if let Some(serde_json::Value::String(obj_ref)) = v.get("object") {
+                            if let Some(obj) = resolve_activity_ref(state, obj_ref).await {
+                                if let Some(map) = v.as_object_mut() {
+                                    map.insert("object".to_string(), obj);
+                                }
                             }
                         }
                     }
                 }
+                if is_notification(state, &v, &me_actor, &my_handle) && !hidden.activity(&v) {
+                    items.push(serde_json::json!({ "ts": ts, "activity": v }));
+                }
             }
-            if is_notification(state, &v, &me_actor, &my_handle) && !hidden.activity(&v) {
-                items.push(serde_json::json!({ "ts": ts, "activity": v }));
-            }
+        }
+        before = next.as_deref().and_then(|ts| ts.parse().ok());
+        if !items.is_empty() || before.is_none() {
+            break;
         }
     }
 

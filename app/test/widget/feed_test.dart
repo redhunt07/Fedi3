@@ -5,6 +5,8 @@
 
 import 'dart:convert';
 
+import 'package:html/dom.dart' as dom;
+import 'package:fedi3/ui/utils/html_links.dart';
 import 'package:fedi3/core/core_http.dart';
 import 'package:fedi3/model/note_models.dart';
 import 'package:fedi3/state/app_state.dart';
@@ -312,5 +314,40 @@ void main() {
     expect(age(const Duration(days: 3)), '3 d');
     expect(age(const Duration(days: 14)), 'Jun 1');
     expect(age(const Duration(days: 365)), 'Jun 15, 2025');
+  });
+
+  testWidgets('older posts that arrive late are not counted as new',
+      (tester) async {
+    await setUpPumpEnv(tester);
+    _phone(tester);
+    final feed = _Feed()..install();
+    await pumpScreen(tester, TimelinesScreen(appState: await _runningApp()));
+    await tester.pumpAndSettle();
+
+    _controller(tester).jumpTo(500);
+    await tester.pumpAndSettle();
+    feed.fresh.add(_post('late', minute: 0));
+    await tester.pump(const Duration(seconds: 20));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('new post'), findsNothing);
+    feed.fresh.add(_post('newest', minute: 59));
+    await tester.pump(const Duration(seconds: 20));
+    await tester.pumpAndSettle();
+    expect(find.text('1 new post'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('links have the color of the app', (tester) async {
+    await setUpPumpEnv(tester);
+    late BuildContext context;
+    await pumpScreen(tester, Builder(builder: (c) {
+      context = c;
+      return const SizedBox();
+    }));
+    final rgb = Theme.of(context).colorScheme.primary.toARGB32() & 0xFFFFFF;
+    final styles = htmlLinkStyles(context);
+    expect(styles(dom.Element.tag('p')), isNull);
+    expect(styles(dom.Element.tag('a')),
+        {'color': '#${rgb.toRadixString(16).padLeft(6, '0')}'});
   });
 }

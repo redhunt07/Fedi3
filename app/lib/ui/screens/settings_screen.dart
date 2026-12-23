@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart'
     show defaultTargetPlatform, TargetPlatform;
 import 'package:material_ui/material_ui.dart';
 
+import '../../utils/plain_letters.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../l10n/l10n_ext.dart';
 import '../../model/core_config.dart';
@@ -230,7 +231,7 @@ class _SettingsScreenState extends State<SettingsScreen> with ReselectAware {
   /// Rows whose title, explanation or page speaks of [query].
   List<Widget> _found(
       BuildContext context, String query, Iterable<_Entry> entries) {
-    bool matches(String text) => text.toLowerCase().contains(query);
+    bool matches(String text) => plainLetters(text).contains(query);
     return [
       for (final entry in entries) ...[
         if (matches(entry.title) || matches(entry.subtitle))
@@ -263,7 +264,7 @@ class _SettingsScreenState extends State<SettingsScreen> with ReselectAware {
         final l10n = context.l10n;
         final cfg = widget.appState.config!;
         final groups = _groups(context, cfg);
-        final query = _search.text.trim().toLowerCase();
+        final query = plainLetters(_search.text.trim());
         final found = query.isEmpty
             ? const <Widget>[]
             : _found(context, query, [

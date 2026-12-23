@@ -1,3 +1,4 @@
+import '../utils/chat_notice.dart';
 import '../utils/app_sheet.dart';
 import '../../services/user_activity.dart';
 import '../../services/app_activity.dart';
@@ -2883,15 +2884,8 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
 
   Widget _systemNotice(BuildContext context, ChatPayload payload,
       ChatMessageItem message, bool isSelf) {
-    final label = switch (payload.action) {
-      'create_group' => context.l10n.chatGroupCreated,
-      'rename' => context.l10n.chatGroupRenamed,
-      'add_member' => context.l10n.chatMemberAdded,
-      'remove_member' => context.l10n.chatMemberRemoved,
-      'leave' => context.l10n.chatMemberLeft,
-      'delete_thread' => context.l10n.chatThreadDeleted,
-      _ => payload.text?.trim() ?? '',
-    };
+    final label =
+        chatSystemNotice(context, payload.action) ?? payload.text?.trim() ?? '';
     if (label.isEmpty) return const SizedBox.shrink();
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
