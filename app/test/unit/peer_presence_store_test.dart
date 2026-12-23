@@ -1,7 +1,11 @@
 import 'dart:async';
 
 import 'package:fedi3/core/core_api.dart';
+import 'package:fedi3/services/app_activity.dart';
+import 'package:fedi3/services/user_activity.dart';
 import 'package:fedi3/state/peer_presence_store.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/fake_http.dart';
@@ -131,5 +135,64 @@ void main() {
     await store.setAutoBusy(true);
     expect(store.selfStatus.value, PresenceStatus.offline);
     expect(published().last, contains('offline'));
+  });
+
+  test('background and inactivity show away, explicit choices stay', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+    addTearDown(() {
+      debugDefaultTargetPlatformOverride = null;
+      AppActivity.update(AppLifecycleState.resumed);
+      UserActivity.reset();
+    });
+    final client = FakeHttpClient();
+    client.json('GET', '/_fedi3/relay/peers', {});
+    client.json('POST', '/_fedi3/presence', {});
+    client.json('GET', '/_fedi3/presence', {});
+    final store = PeerPresenceStore.forTesting(
+        (config) => CoreApi(config: config, client: client));
+    addTearDown(store.stop);
+    store.start(buildTestConfig());
+    Future<String> lastPublished() async {
+      await pumpEventQueue();
+      return client.requestBodies.lastWhere((body) => body.contains('status'));
+    }
+
+    expect(await lastPublished(), contains('online'));
+    AppActivity.update(AppLifecycleState.hidden);
+    expect(store.selfStatus.value, PresenceStatus.afk);
+    expect(await lastPublished(), contains('afk'));
+    // A call goes on in the background.
+    await store.setAutoBusy(true);
+    expect(await lastPublished(), contains('busy'));
+    await store.setAutoBusy(false);
+    AppActivity.update(AppLifecycleState.resumed);
+    expect(await lastPublished(), contains('online'));
+
+    UserActivity.check(UserActivity.idleAfter);
+    expect(await lastPublished(), contains('afk'));
+    UserActivity.touch();
+    expect(await lastPublished(), contains('online'));
+    expect(store.backgroundStatus(), 'away');
+
+    await store.setSelfStatus(PresenceStatus.offline);
+    UserActivity.check(UserActivity.idleAfter);
+    AppActivity.update(AppLifecycleState.hidden);
+    expect(await lastPublished(), contains('offline'));
+    expect(store.backgroundStatus(), isNull);
+  });
+
+  test('closing the app waits until the contacts know it', () async {
+    final client = FakeHttpClient();
+    client.json('GET', '/_fedi3/relay/peers', {});
+    client.json('POST', '/_fedi3/presence', {});
+    client.json('GET', '/_fedi3/presence', {});
+    final store = PeerPresenceStore.forTesting(
+        (config) => CoreApi(config: config, client: client));
+    addTearDown(store.stop);
+    store.start(buildTestConfig());
+    await pumpEventQueue();
+    await store.leave(PresenceStatus.offline);
+    expect(client.requestBodies.last, contains('"status":"offline"'));
+    expect(client.requestBodies.last, contains('"wait":true'));
   });
 }

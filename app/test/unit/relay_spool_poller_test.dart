@@ -1,3 +1,4 @@
+import 'dart:async';
 /*
  * SPDX-FileCopyrightText: 2026 RedHunt07 - FEDI3 Project
  * SPDX-License-Identifier: AGPL-3.0-only
@@ -223,5 +224,25 @@ void main() {
     await poller.start();
     expect(wakes, 0);
     await poller.stop();
+  });
+
+  test('the poll tells the relay whether the app is open in the background',
+      () async {
+    for (final status in ['away', null]) {
+      final polled = Completer<Uri>();
+      final poller = RelaySpoolPoller(
+        config: _config(),
+        directory: dir,
+        onNewItems: () async {},
+        presence: () async => status,
+        client: MockClient((request) async {
+          if (!polled.isCompleted) polled.complete(request.url);
+          return http.Response('{"latest_id":0,"items":[]}', 200);
+        }),
+      );
+      await poller.start();
+      await poller.stop();
+      expect((await polled.future).queryParameters['presence'], status);
+    }
   });
 }

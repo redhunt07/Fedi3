@@ -8,6 +8,12 @@ pub const KEM_LEGACY_CIPHERTEXT_LEN: usize = 1088;
 pub const KEM_HYBRID: &str = "x-wing-768";
 pub const KEM_HYBRID_CIPHERTEXT_LEN: usize = 1120;
 
+/// Answer of a relay to a presence envelope, when the recipient is not connected
+/// but its app is open in the background.
+pub const RECIPIENT_PRESENCE_HEADER: &str = "x-fedi3-recipient-presence";
+pub const RECIPIENT_AWAY: &str = "away";
+pub const RECIPIENT_BUSY: &str = "busy";
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ChatEnvelope {
     pub v: u32,

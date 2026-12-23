@@ -10,6 +10,8 @@ import 'package:ffi/ffi.dart';
 import 'package:flutter/widgets.dart';
 import 'package:media_kit/media_kit.dart';
 
+import 'user_activity.dart';
+
 /// Creates the player of every video shown by the app.
 ///
 /// Phones record portrait videos as landscape pictures plus a rotation. The
@@ -22,6 +24,11 @@ Player createVideoPlayer({
 }) {
   final player = Player(configuration: configuration);
   final native = player.platform;
+  // Watching counts as using the app.
+  player.stream.playing.listen(
+    (playing) => UserActivity.setPlaying(player, playing),
+    onDone: () => UserActivity.setPlaying(player, false),
+  );
   if (Platform.isAndroid && native is NativePlayer) {
     _EngineShutdown.instance.watch(native);
   }
