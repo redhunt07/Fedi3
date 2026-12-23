@@ -9,6 +9,7 @@
 //! so only notes addressed to the public collection belong there. Removed notes
 //! leave a tombstone: it stops a peer that still has the note from bringing it
 //! back, and tells peers to remove their copy.
+use super::sql::pg;
 use super::*;
 use std::collections::HashSet;
 
@@ -451,11 +452,6 @@ async fn rebuild_meili_notes(state: &AppState, search: &MeiliSearch) -> Result<(
     Ok(())
 }
 
-/// The statements below are written once with SQLite placeholders.
-fn pg(sql: &str) -> String {
-    sql.replace('?', "$")
-}
-
 impl Db {
     /// Removes notes without a tombstone.
     fn purge_relay_notes(&self, ids: &[String]) -> Result<()> {
@@ -519,43 +515,23 @@ impl Db {
 
     /// `None` when the note is not stored, `Some(None)` when it has no author.
     fn relay_note_author(&self, id: &str) -> Result<Option<Option<String>>> {
-        const SQL: &str = "SELECT actor_id FROM relay_notes WHERE note_id=?1";
-        match self.driver {
-            DbDriver::Sqlite => Ok(self
-                .open_sqlite_conn()?
-                .query_row(SQL, params![id], |r| r.get(0))
-                .optional()?),
-            DbDriver::Postgres => Ok(self
-                .open_pg_conn()?
-                .query_opt(&pg(SQL), &[&id])?
-                .map(|r| r.get(0))),
-        }
+        self.query_opt(
+            "SELECT actor_id FROM relay_notes WHERE note_id=?1",
+            &[&id],
+            |r| r.get(0),
+        )
     }
 
     /// Notes written by `actors`, optionally only those published after a date.
     fn relay_notes_of(&self, actors: &[String], after: Option<i64>) -> Result<Vec<String>> {
-        const SQL: &str =
-            "SELECT note_id FROM relay_notes WHERE actor_id=?1 AND COALESCE(published_ms, created_at_ms) > ?2";
         let after = after.unwrap_or(i64::MIN);
         let mut out = Vec::new();
-        match self.driver {
-            DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                let mut stmt = conn.prepare(SQL)?;
-                for actor in actors {
-                    let rows = stmt.query_map(params![actor, after], |r| r.get(0))?;
-                    for id in rows {
-                        out.push(id?);
-                    }
-                }
-            }
-            DbDriver::Postgres => {
-                let mut conn = self.open_pg_conn()?;
-                for actor in actors {
-                    let rows = conn.query(&pg(SQL), &[actor, &after])?;
-                    out.extend(rows.iter().map(|r| r.get::<_, String>(0)));
-                }
-            }
+        for actor in actors {
+            out.extend(self.query(
+                "SELECT note_id FROM relay_notes WHERE actor_id=?1 AND COALESCE(published_ms, created_at_ms) > ?2",
+                &[actor, &after],
+                |r| r.get::<String>(0),
+            )?);
         }
         out.sort();
         out.dedup();
@@ -564,23 +540,11 @@ impl Db {
 
     /// `(note_id, note_json, created_at_ms)` in `note_id` order.
     fn relay_notes_page(&self, after: &str, limit: i64) -> Result<Vec<(String, String, i64)>> {
-        const SQL: &str = "SELECT note_id, note_json, created_at_ms FROM relay_notes WHERE note_id > ?1 ORDER BY note_id LIMIT ?2";
-        match self.driver {
-            DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                let mut stmt = conn.prepare(SQL)?;
-                let rows = stmt.query_map(params![after, limit], |r| {
-                    Ok((r.get(0)?, r.get(1)?, r.get(2)?))
-                })?;
-                Ok(rows.collect::<rusqlite::Result<_>>()?)
-            }
-            DbDriver::Postgres => Ok(self
-                .open_pg_conn()?
-                .query(&pg(SQL), &[&after, &limit])?
-                .iter()
-                .map(|r| (r.get(0), r.get(1), r.get(2)))
-                .collect()),
-        }
+        self.query(
+            "SELECT note_id, note_json, created_at_ms FROM relay_notes WHERE note_id > ?1 ORDER BY note_id LIMIT ?2",
+            &[&after, &limit],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
     }
 
     fn tombstoned_notes(&self, ids: &[String]) -> Result<HashSet<String>> {

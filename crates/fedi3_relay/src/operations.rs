@@ -20,11 +20,7 @@ pub(super) async fn authorized(state: &AppState, user: &str, headers: &HeaderMap
     let Some(token) = bearer_token(headers) else {
         return false;
     };
-    state
-        .db
-        .verify_user_token(user, &token)
-        .await
-        .unwrap_or(false)
+    state.db.verify_token(user, &token).await.unwrap_or(false)
         && state.db.is_user_enabled(user).await.unwrap_or(false)
 }
 

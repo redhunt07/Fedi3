@@ -67,19 +67,16 @@ impl DbDispatch {
         _cutoff: i64,
     ) -> Result<Vec<String>> {
         self.run(move |db| {
-            let sql="SELECT DISTINCT s.username FROM inbox_spool s JOIN users u ON u.username=s.username LEFT JOIN inbox_spool_delivery d ON d.id=s.id WHERE s.username>?1 AND d.delivered_at_ms IS NULL AND u.disabled=0 ORDER BY s.username LIMIT 64";
-            match db.driver {
-                DbDriver::Sqlite=>{
-                    let conn=db.open_sqlite_conn()?;let mut stmt=conn.prepare(sql)?;
-                    let rows=stmt.query_map(params![after],|r|r.get(0))?.collect::<rusqlite::Result<Vec<String>>>()?;
-                    Ok(rows)
-                }
-                DbDriver::Postgres=>{
-                    let mut conn=db.open_pg_conn()?;
-                    Ok(conn.query(&sql.replace("?1","$1").replace("?2","$2").replace("disabled=0","disabled=false"),&[&after])?.iter().map(|r|r.get(0)).collect())
-                }
-            }
-        }).await
+            db.query(
+                "SELECT DISTINCT s.username FROM inbox_spool s JOIN users u ON u.username=s.username
+                 LEFT JOIN inbox_spool_delivery d ON d.id=s.id
+                 WHERE s.username>?1 AND d.delivered_at_ms IS NULL AND u.disabled=FALSE
+                 ORDER BY s.username LIMIT 64",
+                &[&after],
+                |r| r.get(0),
+            )
+        })
+        .await
     }
     pub(super) async fn health_check(&self) -> Result<()> {
         let permit = self.probe.clone().acquire_owned().await?;
@@ -216,12 +213,6 @@ impl DbDispatch {
         self.run(move |db| db.create_user(&username, &token)).await
     }
 
-    pub(super) async fn verify_user_token(&self, username: &str, token: &str) -> Result<bool> {
-        let username = username.to_owned();
-        let token = token.to_owned();
-        self.run(move |db| db.verify_user_token(&username, &token))
-            .await
-    }
     pub(super) async fn user_exists(&self, username: &str) -> Result<bool> {
         let username = username.to_owned();
         self.run(move |db| db.user_exists(&username)).await
@@ -537,12 +528,6 @@ impl DbDispatch {
     }
     pub(super) async fn list_local_usernames(&self) -> Result<Vec<String>> {
         self.run(move |db| db.list_local_usernames()).await
-    }
-    pub(super) async fn user_token_matches(&self, username: &str, token: &str) -> Result<bool> {
-        let username = username.to_owned();
-        let token = token.to_owned();
-        self.run(move |db| db.user_token_matches(&username, &token))
-            .await
     }
     pub(super) async fn upsert_relay_block(
         &self,

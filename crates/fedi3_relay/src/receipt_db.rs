@@ -148,57 +148,23 @@ impl Db {
         limit: i64,
     ) -> Result<Vec<serde_json::Value>> {
         let limit = limit.clamp(1, 200);
-        let sql="SELECT seq,previous_hash,entry_hash,payload_hash,envelope_json FROM forward_receipts WHERE seq>?1 AND (?2='' OR username=?2) ORDER BY seq LIMIT ?3";
         let username = user.unwrap_or("");
-        let mut rows = Vec::new();
-        let row_value = |sequence: i64,
-                         previous: String,
-                         hash: String,
-                         commitment: String,
-                         envelope: String|
-         -> Result<serde_json::Value> {
-            if user.is_some() {
-                Ok(serde_json::from_str(&envelope)?)
-            } else {
-                Ok(
-                    serde_json::json!({"sequence":sequence,"previous_hash":previous,"hash":hash,"commitment":commitment}),
-                )
-            }
-        };
-        match self.driver {
-            DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                let mut stmt = conn.prepare(sql)?;
-                let mut cursor = stmt.query(params![after, username, limit])?;
-                while let Some(row) = cursor.next()? {
-                    rows.push(row_value(
-                        row.get(0)?,
-                        row.get(1)?,
-                        row.get(2)?,
-                        row.get(3)?,
-                        row.get(4)?,
-                    )?);
+        self.query(
+            "SELECT seq,previous_hash,entry_hash,payload_hash,envelope_json FROM forward_receipts
+             WHERE seq>?1 AND (?2='' OR username=?2) ORDER BY seq LIMIT ?3",
+            &[&after, &username, &limit],
+            |r| {
+                if user.is_some() {
+                    return Ok(serde_json::from_str(&r.get::<String>(4)?)?);
                 }
-            }
-            DbDriver::Postgres => {
-                let mut conn = self.open_pg_conn()?;
-                for row in conn.query(
-                    &sql.replace("?1", "$1")
-                        .replace("?2", "$2")
-                        .replace("?3", "$3"),
-                    &[&after, &username, &limit],
-                )? {
-                    rows.push(row_value(
-                        row.get(0),
-                        row.get(1),
-                        row.get(2),
-                        row.get(3),
-                        row.get(4),
-                    )?);
-                }
-            }
-        }
-        Ok(rows)
+                Ok(serde_json::json!({
+                    "sequence": r.get::<i64>(0)?,
+                    "previous_hash": r.get::<String>(1)?,
+                    "hash": r.get::<String>(2)?,
+                    "commitment": r.get::<String>(3)?,
+                }))
+            },
+        )
     }
 }
 

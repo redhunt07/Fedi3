@@ -56,6 +56,8 @@ use subtle::ConstantTimeEq;
 mod account_sync;
 mod db;
 mod db_dispatch;
+#[cfg(test)]
+mod db_tests;
 mod device_sync;
 mod landing;
 mod media_store;
@@ -68,6 +70,7 @@ mod reports;
 mod spool_db;
 mod spool_delivery;
 mod spool_pull;
+mod sql;
 use db_dispatch::DbDispatch;
 
 static REQ_ID: AtomicU64 = AtomicU64::new(1);
@@ -3190,7 +3193,7 @@ async fn media_upload(
         None => return (StatusCode::UNAUTHORIZED, "missing token").into_response(),
     };
     let db = state.db.clone();
-    let ok = db.verify_user_token(&user, &token).await.unwrap_or(false);
+    let ok = db.verify_token(&user, &token).await.unwrap_or(false);
     let enabled = db.is_user_enabled(&user).await.unwrap_or(false);
     drop(db);
     if !ok || !enabled {
@@ -3382,7 +3385,7 @@ async fn media_poster(
         return (StatusCode::UNAUTHORIZED, "missing token").into_response();
     };
     let db = state.db.clone();
-    let ok = db.verify_user_token(&user, &token).await.unwrap_or(false);
+    let ok = db.verify_token(&user, &token).await.unwrap_or(false);
     let item = match db.get_media_item(&user, &id).await {
         Ok(v) => v,
         Err(_) => return (StatusCode::BAD_GATEWAY, "db error").into_response(),
@@ -3453,7 +3456,7 @@ async fn media_delete(
         return (StatusCode::UNAUTHORIZED, "missing token").into_response();
     };
     let db = state.db.clone();
-    let ok = db.verify_user_token(&user, &token).await.unwrap_or(false);
+    let ok = db.verify_token(&user, &token).await.unwrap_or(false);
     let item = match db.get_media_item(&user, &id).await {
         Ok(v) => v,
         Err(_) => return (StatusCode::BAD_GATEWAY, "db error").into_response(),
@@ -6799,7 +6802,7 @@ async fn user_blocks_put(
         return (StatusCode::UNAUTHORIZED, "missing relay token").into_response();
     }
     let db = state.db.clone();
-    if !db.user_token_matches(&user, token).await.unwrap_or(false) {
+    if !db.verify_token(&user, token).await.unwrap_or(false) {
         return (StatusCode::UNAUTHORIZED, "invalid relay token").into_response();
     }
     match db
