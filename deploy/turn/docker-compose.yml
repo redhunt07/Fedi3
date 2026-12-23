@@ -11,6 +11,8 @@ services:
       # the container environment (compose substitution alone is not enough).
       - TURN_REALM=${TURN_REALM:-}
       - TURN_EXTERNAL_IP=${TURN_EXTERNAL_IP:-}
+      - TURN_EXTERNAL_HOST=${TURN_EXTERNAL_HOST:-}
+      - TURN_PRIVATE_IP=${TURN_PRIVATE_IP:-}
       - TURN_MIN_PORT=${TURN_MIN_PORT:-49152}
       - TURN_MAX_PORT=${TURN_MAX_PORT:-65535}
       - TURN_USER=${TURN_USER:-relay}
@@ -33,8 +35,32 @@ services:
         else
           auth="--lt-cred-mech --user=$${TURN_USER:-relay}:$${TURN_PASS:?set TURN_PASS in .env}"
         fi
+        # The public address of a home changes: TURN_EXTERNAL_HOST names it, and
+        # the server restarts by itself when the name moves to another address.
+        public_ip() {
+          ip="$$(getent ahostsv4 "$$1" 2>/dev/null | sort | awk 'NR == 1 { print $$1 }')"
+          case "$$ip" in
+            ""|0.*|10.*|127.*|169.254.*|192.168.*|172.1[6-9].*|172.2[0-9].*|172.3[01].*) return 1 ;;
+            *) echo "$$ip" ;;
+          esac
+        }
+        host="$${TURN_EXTERNAL_HOST:-}"
+        if [ -n "$$host" ]; then
+          TURN_EXTERNAL_IP="$$(public_ip "$$host")" || {
+            echo "TURN_EXTERNAL_HOST does not lead to a public IPv4 address" >&2
+            exit 1
+          }
+        fi
+        # Behind a router the server has only a private address, which has to be
+        # the local side of the mapping. Otherwise both sides are the public one:
+        # without it coturn rejects two calls that meet on this same server.
+        own="$${TURN_PRIVATE_IP:-$${TURN_EXTERNAL_IP:?set TURN_EXTERNAL_IP or TURN_EXTERNAL_HOST in .env}}"
+        ext="--external-ip=$${TURN_EXTERNAL_IP}/$${own}"
+        if [ -n "$${TURN_PRIVATE_IP:-}" ]; then
+          ext="$${ext} --relay-ip=$${own}"
+        fi
         # Nobody reaches the server's own network through TURN. Two people on the
-        # same server meet on its external address, which stays allowed.
+        # same server meet on its own address, which stays allowed.
         deny=""
         for range in 0.0.0.0-0.255.255.255 10.0.0.0-10.255.255.255 \
           100.64.0.0-100.127.255.255 127.0.0.0-127.255.255.255 \
@@ -46,13 +72,22 @@ services:
           fe80::-febf:ffff:ffff:ffff:ffff:ffff:ffff:ffff; do
           deny="$${deny} --denied-peer-ip=$${range}"
         done
-        if [ -n "$${TURN_EXTERNAL_IP:-}" ]; then
-          deny="$${deny} --allowed-peer-ip=$${TURN_EXTERNAL_IP}"
+        deny="$${deny} --allowed-peer-ip=$${own}"
+        if [ -n "$$host" ]; then
+          (
+            while sleep 60; do
+              now="$$(public_ip "$$host")" || continue
+              if [ "$$now" != "$${TURN_EXTERNAL_IP}" ]; then
+                echo "The public address has changed, restarting"
+                kill -TERM $$$$
+              fi
+            done
+          ) &
         fi
         exec turnserver -n --log-file=stdout --fingerprint --no-cli \
           --realm="$${TURN_REALM:?set TURN_REALM in .env}" \
           --listening-port="$${TURN_PORT:-3478}" \
-          --external-ip="$${TURN_EXTERNAL_IP:?set TURN_EXTERNAL_IP in .env}/$${TURN_EXTERNAL_IP}" \
+          $${ext} \
           --min-port="$${TURN_MIN_PORT:-49152}" \
           --max-port="$${TURN_MAX_PORT:-65535}" \
-          $${auth} $${deny} --no-multicast-peers --no-tlsv1 --no-tlsv1_1
+          $${auth} $${deny} --no-multicast-peers --no-tcp-relay --no-tlsv1 --no-tlsv1_1

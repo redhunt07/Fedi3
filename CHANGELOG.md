@@ -5,6 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+- TURN: it works on a server behind a home router (`TURN_PRIVATE_IP`), also when the public address changes (`TURN_EXTERNAL_HOST`), and relays only the UDP traffic that calls use.
+- Link previews: the app reads only the start of a page and never asks an address of the home network for one.
+- P2P mailbox: when a mailbox is full, the oldest message of the sender who fills it is dropped, not the messages of the others.
+
 ## [0.12.13] - 2026-12-23
 
 - Feed: posts, photos and videos use the whole width of the phone, with larger text and like, reply, boost, react and save always in sight. Older posts load by themselves before you get to the end, a refresh leaves the posts on screen, and new ones wait behind a button at the top while you read.

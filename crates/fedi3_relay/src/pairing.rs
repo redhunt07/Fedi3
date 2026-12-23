@@ -193,7 +193,7 @@ pub(super) fn envelope_version(envelope: &str) -> Option<u64> {
 
 pub(super) fn decode_query_value(value: &str) -> String {
     let bytes = value.as_bytes();
-    let mut out = String::with_capacity(value.len());
+    let mut out = Vec::with_capacity(value.len());
     let mut i = 0;
     while i < bytes.len() {
         match bytes[i] {
@@ -203,26 +203,26 @@ pub(super) fn decode_query_value(value: &str) -> String {
                     .and_then(|hex| u8::from_str_radix(hex, 16).ok())
                 {
                     Some(decoded) => {
-                        out.push(decoded as char);
+                        out.push(decoded);
                         i += 3;
                     }
                     None => {
-                        out.push('%');
+                        out.push(b'%');
                         i += 1;
                     }
                 }
             }
             b'+' => {
-                out.push(' ');
+                out.push(b' ');
                 i += 1;
             }
             byte => {
-                out.push(byte as char);
+                out.push(byte);
                 i += 1;
             }
         }
     }
-    out
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 pub(super) fn query_value(raw: Option<&str>, name: &str) -> Option<String> {
@@ -561,4 +561,18 @@ pub(super) async fn chat_spool_get(
         "pq": {"ready": hybrid_ready},
     }))
     .into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::decode_query_value;
+
+    #[test]
+    fn query_values_keep_accents_and_survive_broken_escapes() {
+        assert_eq!(decode_query_value("caff%C3%A8+nero"), "caffè nero");
+        assert_eq!(decode_query_value("caffè"), "caffè");
+        assert_eq!(decode_query_value("100%"), "100%");
+        assert_eq!(decode_query_value("%zz%4"), "%zz%4");
+        assert_eq!(decode_query_value("%FF"), "\u{fffd}");
+    }
 }
