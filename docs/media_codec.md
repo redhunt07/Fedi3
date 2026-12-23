@@ -155,6 +155,10 @@ opening a browser or a third-party embed. The resolver reverse-scrapes:
   encrypted videos.
 - Other pages: `og:video`/`twitter:player:stream`, `<video>`/`<source>` tags and
   JSON-LD `contentUrl`; relative URLs are resolved against the page.
+- FFmpeg before 8.0 loses its place when it seeks in an HLS playlist of MP4
+  pieces. For a jump past what is loaded, `HlsSeek` writes a copy of the playlist
+  without the pieces before that moment, with one picture and its sound, and the
+  player opens that. Other playlists seek as usual.
 - Direct files and HLS/DASH manifests (`mp4`, `webm`, `mov`, `m3u8`, `mpd`) are
   played as-is.
 

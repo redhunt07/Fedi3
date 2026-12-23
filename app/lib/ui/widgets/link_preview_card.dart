@@ -335,23 +335,6 @@ class _VideoPreviewCardState extends State<_VideoPreviewCard> {
                                     fontSize: 12,
                                   ),
                                 ),
-                              if (_failed) ...[
-                                Text(
-                                  context.l10n.mediaOnlyOnSite,
-                                  style: const TextStyle(color: Colors.white),
-                                ),
-                                TextButton(
-                                  onPressed: () => openUrlExternal(preview.url),
-                                  style: TextButton.styleFrom(
-                                    foregroundColor: Colors.white,
-                                    padding: EdgeInsets.zero,
-                                    minimumSize: const Size(0, 28),
-                                    tapTargetSize:
-                                        MaterialTapTargetSize.shrinkWrap,
-                                  ),
-                                  child: Text(context.l10n.mediaOpenInBrowser),
-                                ),
-                              ],
                             ],
                           ),
                         ),
@@ -372,6 +355,21 @@ class _VideoPreviewCardState extends State<_VideoPreviewCard> {
                     ],
                   ),
           ),
+          // Under the picture: over it, in a narrow card, it hides the icon.
+          if (_failed)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(context.l10n.mediaOnlyOnSite),
+                  TextButton(
+                    onPressed: () => openUrlExternal(preview.url),
+                    child: Text(context.l10n.mediaOpenInBrowser),
+                  ),
+                ],
+              ),
+            ),
         ],
       ),
     );
