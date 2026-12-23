@@ -8,6 +8,11 @@ use fedi3_protocol::RelayHttpRequest;
 use rusqlite::{params, Connection};
 use std::path::{Path, PathBuf};
 
+/// Total size of the messages in one poll response. They are base64-encoded once
+/// more, and the result has to fit in a 4 MiB frame: a larger page would fail on
+/// every poll and leave the mailbox stuck. The rest follows after the acknowledgement.
+pub const MAX_POLL_BYTES: usize = 2_900_000;
+
 #[derive(Clone)]
 pub struct MailboxStore {
     db_path: PathBuf,
@@ -150,11 +155,24 @@ impl MailboxStore {
             )?;
             let mut rows = stmt.query(params![for_peer_id, limit])?;
             let mut out = Vec::new();
+            let mut total_bytes = 0;
             while let Some(row) = rows.next()? {
                 let id: String = row.get(0)?;
                 let req_json: Vec<u8> = row.get(1)?;
-                let req: RelayHttpRequest =
-                    serde_json::from_slice(&req_json).context("parse req_json")?;
+                // Neither a row that cannot be read nor one that cannot be sent
+                // may hold back the messages after it.
+                let req = match serde_json::from_slice::<RelayHttpRequest>(&req_json) {
+                    Ok(req) if req_json.len() <= MAX_POLL_BYTES => req,
+                    _ => {
+                        tracing::warn!(%id, bytes = req_json.len(), "dropping an undeliverable mailbox message");
+                        conn.execute("DELETE FROM mailbox_messages WHERE id = ?1", params![id])?;
+                        continue;
+                    }
+                };
+                total_bytes += req_json.len();
+                if total_bytes > MAX_POLL_BYTES {
+                    break;
+                }
                 out.push(MailboxMessage { id, req });
             }
             Ok(out)
@@ -248,4 +266,55 @@ fn now_ms() -> i64 {
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
         .as_millis() as i64
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn request(id: &str, body_bytes: usize) -> RelayHttpRequest {
+        RelayHttpRequest {
+            id: id.into(),
+            method: "POST".into(),
+            path: "/inbox".into(),
+            query: String::new(),
+            headers: Vec::new(),
+            body_b64: "A".repeat(body_bytes),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_large_mailbox_is_read_in_pages_that_fit_in_a_frame() {
+        let db = std::env::temp_dir().join(format!("fedi3-mailbox-{}.db", crate::random_id()));
+        let store = MailboxStore::open(&db, 100, 64 * 1024 * 1024, 3600).unwrap();
+        for i in 0..6 {
+            let id = format!("m{i}");
+            let req = request(&id, 1024 * 1024);
+            store.put("from", "to", &id, &req, 3600).await.unwrap();
+        }
+        Connection::open(&db)
+            .unwrap()
+            .execute(
+                "INSERT INTO mailbox_messages VALUES ('broken', 'to', 'from', 0, ?1, 3, X'7B')",
+                params![i64::MAX],
+            )
+            .unwrap();
+        let mut read = 0;
+        while read < 6 {
+            let page = store.poll("to", 50).await.unwrap();
+            assert!(
+                !page.is_empty(),
+                "the mailbox is stuck after {read} messages"
+            );
+            let json = serde_json::to_vec(&page).unwrap();
+            assert!(json.len().div_ceil(3) * 4 + 1024 < crate::MAX_FRAME_BYTES);
+            read += page.len();
+            let ids: Vec<_> = page.into_iter().map(|m| m.id).collect();
+            store.ack("to", &ids).await.unwrap();
+        }
+        assert!(store.poll("to", 50).await.unwrap().is_empty());
+        for suffix in ["", "-wal", "-shm"] {
+            let _ = std::fs::remove_file(format!("{}{suffix}", db.display()));
+        }
+    }
 }
