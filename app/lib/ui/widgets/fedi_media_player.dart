@@ -250,12 +250,15 @@ class _FediMediaPlayerState extends State<FediMediaPlayer> {
           widget.loop ? PlaylistMode.single : PlaylistMode.none);
       await _player.setVolume(_volume);
       final startAt = widget.startAt ?? Duration.zero;
-      if (_segmented && await _playable() != null) {
+      final hls = _segmented ? await _playable() : null;
+      if (hls != null && hls.needed) {
         if (mounted && u == widget.url.trim()) {
           await _openFrom(startAt, play: autoplay);
         }
         return;
       }
+      if (!mounted || u != widget.url.trim()) return;
+      await _prepareSurface(hls);
       if (!mounted || u != widget.url.trim()) return;
       final media = Media(u, start: widget.startAt);
       await _player.open(media, play: autoplay);
@@ -276,7 +279,13 @@ class _FediMediaPlayerState extends State<FediMediaPlayer> {
   bool get _segmented =>
       Uri.tryParse(widget.url.trim())?.path.endsWith('.m3u8') ?? false;
 
-  /// The playlists of a video that must be opened again to seek in it.
+  Future<void> _prepareSurface(HlsSeek? hls) async {
+    final size = hls?.size(height: _height);
+    if (size == null) return;
+    await prepareSurface(_controller, width: size.width, height: size.height);
+  }
+
+  /// The playlists of a segmented video, null when they cannot be read.
   Future<HlsSeek?> _playable() => _hls ??= HlsSeek.load(
         Uri.parse(widget.url.trim()),
       ).then<HlsSeek?>((hls) => hls, onError: (_) => null);
@@ -301,7 +310,7 @@ class _FediMediaPlayerState extends State<FediMediaPlayer> {
     _seekDelay = Timer(const Duration(milliseconds: 300), () async {
       final hls = await _playable();
       if (!mounted || _seekingTo != moment) return;
-      if (hls != null) {
+      if (hls != null && hls.needed) {
         await _openFrom(moment, play: _playing);
       } else {
         await _player.seek(moment);
@@ -326,7 +335,7 @@ class _FediMediaPlayerState extends State<FediMediaPlayer> {
         mounted && _seekingTo == moment && url == widget.url.trim();
     try {
       final hls = await _playable();
-      if (hls == null || !current()) return;
+      if (hls == null || !hls.needed || !current()) return;
       final folder = await Directory.systemTemp.createTemp('fedi3_video');
       final ({String path, Duration start}) source;
       try {
@@ -335,6 +344,7 @@ class _FediMediaPlayerState extends State<FediMediaPlayer> {
         _drop(folder);
         rethrow;
       }
+      await _prepareSurface(hls);
       // Alone, the end of the video would repeat.
       await _player.setPlaylistMode(widget.loop && source.start == Duration.zero
           ? PlaylistMode.single
@@ -699,18 +709,22 @@ class _FediMediaPlayerState extends State<FediMediaPlayer> {
                         ),
                       ),
                     ],
-                    if (!compact) ...[
-                      const SizedBox(width: 4),
-                      Text(
-                        '${_time(_position)} / ${_time(_duration)}',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 11,
-                          fontFeatures: [FontFeature.tabularFigures()],
+                    const SizedBox(width: 4),
+                    // The buttons keep their place, down to full screen.
+                    Expanded(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          '${_time(_position)} / ${_time(_duration)}',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 11,
+                            fontFeatures: [FontFeature.tabularFigures()],
+                          ),
                         ),
                       ),
-                    ],
-                    const Spacer(),
+                    ),
                     _iconButton(
                       Icons.query_stats_rounded,
                       // The player is also mounted outside the localized app
@@ -818,7 +832,7 @@ class _FediMediaPlayerState extends State<FediMediaPlayer> {
           LayoutBuilder(
             builder: (context, constraints) {
               final compact =
-                  constraints.maxWidth < 360 || constraints.maxHeight < 200;
+                  constraints.maxWidth < 480 || constraints.maxHeight < 200;
               return Stack(
                 fit: StackFit.expand,
                 children: [

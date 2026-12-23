@@ -150,4 +150,29 @@ void main() {
     expect(message, findsNothing);
     await tester.pumpWidget(const SizedBox());
   });
+
+  testWidgets('the full screen button stays inside a phone card',
+      (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Material(
+          child: Center(
+            child: SizedBox(
+              width: 369,
+              height: 208,
+              child: FediMediaPlayer(
+                url: 'file:///tmp/fedi3-player-test.mp4',
+                autoplay: false,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    final player = tester.getRect(find.byType(FediMediaPlayer));
+    final button = tester.getRect(find.byIcon(Icons.fullscreen));
+    expect(button.right, lessThanOrEqualTo(player.right));
+  });
 }
