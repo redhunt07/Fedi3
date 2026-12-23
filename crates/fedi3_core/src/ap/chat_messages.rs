@@ -276,7 +276,13 @@ pub(super) async fn chat_send_post(state: &ApState, req: Request<Body>) -> Respo
         )
     };
 
-    if input.thread_id.is_none() {
+    if kind == "dm" {
+        let peer = members
+            .iter()
+            .find(|actor| *actor != &self_actor)
+            .unwrap_or(&self_actor);
+        let _ = state.social.set_direct_chat(&thread_id, &self_actor, peer);
+    } else if input.thread_id.is_none() {
         let _ = state
             .social
             .create_chat_thread(&thread_id, &kind, input.title.as_deref());

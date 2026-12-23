@@ -523,6 +523,104 @@ fn message_operation_allowed(
     Ok(true)
 }
 
+/// Whether the id is the one of a chat between two people.
+pub fn is_direct_thread(thread_id: &str) -> bool {
+    thread_id.starts_with("urn:fedi3:chat:dm:")
+}
+
+/// Whether `actor` may remove other members of a group. When this device does not know the
+/// creator every member may, as before: otherwise nobody could.
+pub fn may_remove_members(social: &SocialDb, thread_id: &str, actor: &str) -> Result<bool> {
+    Ok(match social.chat_group_creator(thread_id)? {
+        Some(creator) if creator != actor => matches!(
+            social.get_chat_member_role(thread_id, actor)?.as_deref(),
+            Some("owner" | "admin")
+        ),
+        _ => true,
+    })
+}
+
+/// Applies what another member announces about a group. Returns the notice to show, or
+/// `None` when nothing changed.
+///
+/// Everybody may rename the group, invite and leave. Only the creator deletes the group and
+/// removes people. Direct chats have no such changes: whoever deletes one deletes their own
+/// copy.
+fn apply_group_change(
+    social: &SocialDb,
+    thread_id: &str,
+    sender: &str,
+    payload: &ChatPayload,
+    known: bool,
+) -> Result<Option<ChatPayload>> {
+    let action = payload.action.as_deref().unwrap_or("");
+    let targets = payload.targets.as_deref().unwrap_or_default();
+    let refused = |reason: &str| {
+        warn!(thread=%thread_id, sender=%sender, action=%action, "chat change refused: {reason}");
+        Ok(None)
+    };
+    if is_direct_thread(thread_id) {
+        return refused("direct chat");
+    }
+    let mut notice = payload.clone();
+    match action {
+        "delete_thread" => {
+            let creator = social.chat_group_creator(thread_id)?;
+            if creator.as_deref() == Some(sender) {
+                social.delete_chat_thread(thread_id)?;
+                return Ok(None);
+            }
+            if creator.is_some() {
+                return refused("not the creator");
+            }
+            // The history stays: this device cannot tell who created the group.
+            social.remove_chat_member(thread_id, sender)?;
+            notice.action = Some("leave".to_string());
+            notice.text = Some("Left the group".to_string());
+        }
+        "leave" => {
+            let was_owner =
+                social.get_chat_member_role(thread_id, sender)?.as_deref() == Some("owner");
+            social.remove_chat_member(thread_id, sender)?;
+            if was_owner {
+                if let Some((next, _)) = social.list_chat_members(thread_id)?.first() {
+                    social.upsert_chat_member(thread_id, next, "owner")?;
+                }
+            }
+        }
+        "remove_member" => {
+            let only_self = targets.iter().all(|target| target == sender);
+            if !only_self && !may_remove_members(social, thread_id, sender)? {
+                return refused("not the creator");
+            }
+            for target in targets {
+                social.remove_chat_member(thread_id, target)?;
+            }
+        }
+        "add_member" | "create_group" => {
+            social.create_chat_thread(thread_id, "group", payload.title.as_deref())?;
+            // The list can only grow, and the notice names everybody who was added.
+            let mut added = Vec::new();
+            for actor in payload.members.iter().flatten().chain(targets) {
+                let actor = actor.trim().trim_end_matches('/');
+                if !actor.is_empty() && social.get_chat_member_role(thread_id, actor)?.is_none() {
+                    social.upsert_chat_member(thread_id, actor, "member")?;
+                    added.push(actor);
+                }
+            }
+            if known {
+                notice.action = Some("add_member".to_string());
+                if !added.is_empty() {
+                    notice.text = Some(format!("Added: {}", added.join(", ")));
+                }
+            }
+        }
+        "rename" => social.update_chat_thread_title(thread_id, payload.title.as_deref())?,
+        _ => {}
+    }
+    Ok(Some(notice))
+}
+
 pub fn store_incoming_payload_db(
     social: &SocialDb,
     local_actor: &str,
@@ -537,6 +635,25 @@ pub fn store_incoming_payload_db(
     if sender.is_empty() {
         warn!(thread=%thread_id, "chat envelope without sender_actor; skipping");
         return Ok(());
+    }
+    let from_own_device = sender.trim_end_matches('/') == local_actor.trim_end_matches('/');
+    let direct = is_direct_thread(thread_id);
+    // The id of a direct chat names its two people. If somebody else opened the thread
+    // first, it still belongs to them alone.
+    if direct && !from_own_device {
+        let mut pair = vec![
+            sender.to_string(),
+            local_actor.trim_end_matches('/').to_string(),
+        ];
+        pair.sort();
+        if thread_id == crate::ap::chat_dm_thread_id(&pair)
+            && social.chat_thread_exists(thread_id)?
+        {
+            let members = social.list_chat_members(thread_id)?;
+            if members.len() != 2 || !members.iter().any(|(actor, _)| actor == sender) {
+                social.set_direct_chat(thread_id, local_actor, sender)?;
+            }
+        }
     }
     let thread_exists = social.chat_thread_exists(thread_id)?;
     if !thread_exists {
@@ -597,7 +714,7 @@ pub fn store_incoming_payload_db(
             let local_listed = members
                 .iter()
                 .any(|m| m.trim_end_matches('/') == local_actor.trim_end_matches('/'));
-            if !sender_listed || !local_listed {
+            if !sender_listed || !local_listed || direct {
                 warn!(
                     thread=%thread_id,
                     sender=%sender,
@@ -709,17 +826,30 @@ pub fn store_incoming_payload_db(
             }
             social.mark_chat_message_deleted(message_id)?;
         }
+    } else if payload.op == "system" && !from_own_device {
+        if let Some(notice) = apply_group_change(social, thread_id, sender, payload, thread_exists)?
+        {
+            social.insert_chat_message(&ChatMessage {
+                message_id: env.message_id.clone(),
+                thread_id: thread_id.to_string(),
+                sender_actor: env.sender_actor.clone(),
+                sender_device: env.sender_device.clone(),
+                created_at_ms: env.created_at_ms,
+                edited_at_ms: None,
+                deleted: false,
+                body_json: serde_json::to_string(&notice)?,
+            })?;
+            social.touch_chat_thread(thread_id)?;
+        }
     } else if payload.op == "system" {
+        // Another device of this account: it already changed the thread the same way.
         let title = payload.title.as_deref();
         social.create_chat_thread(thread_id, "group", title)?;
         if let Some(members) = payload.members.as_ref() {
             social.set_chat_members(thread_id, members)?;
-            // The wire member list carries no roles. When the announcement is a self-sync
-            // copy of our own system message (sender is the local actor), this account
-            // created the group and must keep ownership locally.
-            if sender.trim_end_matches('/') == local_actor.trim_end_matches('/') {
-                social.upsert_chat_member(thread_id, local_actor, "owner")?;
-            }
+            // The wire member list carries no roles: this account created the group and
+            // must keep ownership locally.
+            social.upsert_chat_member(thread_id, local_actor, "owner")?;
         }
         if let Some(action) = payload.action.as_deref() {
             if action == "delete_thread" {

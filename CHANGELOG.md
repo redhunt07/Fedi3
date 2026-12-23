@@ -5,6 +5,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+- Posts: an edit, a deletion or the withdrawal of a reaction counts only when it comes from its author. A boosted post is always read from its own server.
+- Chat: deleting a direct chat removes it from your devices only, and a direct chat always has the same two people. In a group everybody can invite, rename and leave; only the creator deletes the group, and only the creator or an administrator removes people.
+- Relay: a notice that an account moved, received from another relay, no longer changes an account with the same name hosted here.
 - Chat: a message edited while the chat is open shows its new text at once, and the reactions no longer disappear from the other messages when a new one arrives.
 - Documents sent in chat are compressed before encryption when that makes them smaller. Contacts need version 0.12.12 or later to open them.
 - Captions: every photo, video or file attached to a post or a reply can have its own caption. It appears with the media in the feed and in full in the viewer, and reaches the other platforms as the media description (alt text on Mastodon). Descriptions written on other platforms are shown in the same way.

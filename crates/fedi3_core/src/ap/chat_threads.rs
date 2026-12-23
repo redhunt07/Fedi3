@@ -162,13 +162,19 @@ pub(super) async fn chat_thread_create_post(state: &ApState, req: Request<Body>)
     {
         return simple(StatusCode::BAD_GATEWAY, &format!("db error: {e}"));
     }
-    for actor in &members {
-        let role = if actor == &self_actor {
-            "owner"
-        } else {
-            "member"
-        };
-        let _ = state.social.upsert_chat_member(&thread_id, actor, role);
+    if let ("dm", Some(peer)) = (kind, members.iter().find(|actor| *actor != &self_actor)) {
+        if let Err(e) = state.social.set_direct_chat(&thread_id, &self_actor, peer) {
+            return simple(StatusCode::BAD_GATEWAY, &format!("db error: {e}"));
+        }
+    } else {
+        for actor in &members {
+            let role = if actor == &self_actor {
+                "owner"
+            } else {
+                "member"
+            };
+            let _ = state.social.upsert_chat_member(&thread_id, actor, role);
+        }
     }
     // A group only exists locally until it is announced: without this system
     // payload the other members reject the first message as an unknown thread.
@@ -350,6 +356,9 @@ pub(super) async fn chat_thread_join_post(state: &ApState, req: Request<Body>) -
     if input.thread_id.trim().is_empty() {
         return simple(StatusCode::BAD_REQUEST, "missing thread_id");
     }
+    if chat::is_direct_thread(input.thread_id.trim()) {
+        return simple(StatusCode::BAD_REQUEST, "a direct chat has two members");
+    }
     let self_actor = local_actor(state);
     let thread_id = input.thread_id.trim().to_string();
     let exists = state.social.chat_thread_exists(&thread_id).unwrap_or(false);
@@ -428,6 +437,9 @@ pub(super) async fn chat_thread_update_post(state: &ApState, req: Request<Body>)
     };
     if input.thread_id.trim().is_empty() || input.title.trim().is_empty() {
         return simple(StatusCode::BAD_REQUEST, "missing fields");
+    }
+    if chat::is_direct_thread(input.thread_id.trim()) {
+        return simple(StatusCode::BAD_REQUEST, "a direct chat has no name");
     }
 
     let _ = state
@@ -513,7 +525,12 @@ pub(super) async fn chat_thread_delete_post(state: &ApState, req: Request<Body>)
         reaction: None,
     };
     let env_id = chat::random_id();
-    let _sent = chat_delivery::dispatch_to_thread(state, &input.thread_id, &payload, &env_id).await;
+    let _sent = if chat::is_direct_thread(&input.thread_id) {
+        // Only this account's copy goes: the other person keeps theirs.
+        chat_delivery::dispatch(state, &input.thread_id, &[], &payload, &env_id).await
+    } else {
+        chat_delivery::dispatch_to_thread(state, &input.thread_id, &payload, &env_id).await
+    };
     if let Err(e) = state.social.delete_chat_thread(&input.thread_id) {
         return simple(StatusCode::BAD_GATEWAY, &format!("db error: {e}"));
     }
@@ -559,9 +576,8 @@ pub(super) async fn chat_thread_leave_post(state: &ApState, req: Request<Body>) 
     leave_chat_thread_impl(state, &input.thread_id).await
 }
 
-/// Remove the local user from a thread and notify the other members. For a
-/// direct chat the peer receives a `delete_thread` signal; for a group the
-/// remaining members receive `leave` and promote a new owner when needed.
+/// Remove the local user from a thread and notify the other members. A direct
+/// chat goes only from the devices of this account; for a group the remaining members receive `leave` and promote a new owner when needed.
 pub(super) async fn leave_chat_thread_impl(state: &ApState, thread_id: &str) -> Response<Body> {
     let kind = match state.social.get_chat_thread_kind(thread_id) {
         Ok(v) => v,
@@ -591,7 +607,11 @@ pub(super) async fn leave_chat_thread_impl(state: &ApState, thread_id: &str) -> 
         reaction: None,
     };
     let env_id = chat::random_id();
-    let _sent = chat_delivery::dispatch_to_thread(state, thread_id, &payload, &env_id).await;
+    let _sent = if chat::is_direct_thread(thread_id) {
+        chat_delivery::dispatch(state, thread_id, &[], &payload, &env_id).await
+    } else {
+        chat_delivery::dispatch_to_thread(state, thread_id, &payload, &env_id).await
+    };
     if let Err(e) = state.social.delete_chat_thread(thread_id) {
         return simple(StatusCode::BAD_GATEWAY, &format!("db error: {e}"));
     }
@@ -625,6 +645,18 @@ pub(super) async fn chat_thread_members_post(
 
     let add = input.add.unwrap_or_default();
     let remove = input.remove.unwrap_or_default();
+    // The other members refuse the same changes: the lists would no longer agree.
+    if chat::is_direct_thread(input.thread_id.trim()) {
+        return simple(StatusCode::BAD_REQUEST, "a direct chat has two members");
+    }
+    let self_actor = local_actor(state);
+    if remove.iter().any(|actor| actor != &self_actor) {
+        match chat::may_remove_members(&state.social, &input.thread_id, &self_actor) {
+            Ok(true) => {}
+            Ok(false) => return simple(StatusCode::FORBIDDEN, "owner or admin required"),
+            Err(e) => return simple(StatusCode::BAD_GATEWAY, &format!("db error: {e}")),
+        }
+    }
     let current = state
         .social
         .list_chat_members(&input.thread_id)
