@@ -1077,25 +1077,88 @@ async fn object_deref_get(state: &ApState, req: Request<Body>) -> Response<Body>
     let base = state.cfg.public_base_url.trim_end_matches('/');
     let object_url = format!("{base}{prefix}{suffix}");
 
-    match state.social.get_object_json(&object_url) {
-        Ok(Some(bytes)) => {
-            if serde_json::from_slice::<serde_json::Value>(&bytes)
-                .ok()
-                .as_ref()
-                .is_some_and(visual_story_expired)
-            {
-                return simple(StatusCode::GONE, "story expired");
-            }
-            (
-                StatusCode::OK,
-                [("Content-Type", "application/activity+json; charset=utf-8")],
-                bytes,
-            )
-                .into_response()
-        }
-        Ok(None) => simple(StatusCode::NOT_FOUND, "not found"),
-        Err(e) => simple(StatusCode::BAD_GATEWAY, &format!("db error: {e}")),
+    object_response(state, &parts.headers, &object_url)
+}
+
+/// Recipients named by an object.
+fn object_audience(object: &Value) -> Vec<&str> {
+    ["to", "cc", "audience"]
+        .iter()
+        .filter_map(|key| object.get(*key))
+        .flat_map(|value| match value {
+            Value::Array(items) => items.iter().filter_map(Value::as_str).collect(),
+            other => other.as_str().into_iter().collect::<Vec<_>>(),
+        })
+        .collect()
+}
+
+/// Who may read a stored object. The store also holds what this account received, so an
+/// address is not a permission. `requester` must come from a verified signature.
+fn object_visible_to(state: &ApState, object: &Value, requester: Option<&str>) -> bool {
+    let audience = object_audience(object);
+    if audience
+        .iter()
+        .any(|v| v.contains("activitystreams#Public") || matches!(*v, "as:Public" | "Public"))
+    {
+        return true;
     }
+    let author = object
+        .get("attributedTo")
+        .or_else(|| object.get("actor"))
+        .and_then(|v| v.as_str().or_else(|| v.get("id").and_then(Value::as_str)))
+        .unwrap_or("");
+    let accounts = [local_actor(state), canonical_actor_url(&state.cfg)];
+    let own = accounts.iter().any(|account| account == author);
+    // The outbox shows own posts without an audience as public.
+    if own && audience.is_empty() {
+        return true;
+    }
+    let Some(requester) = requester else {
+        return false;
+    };
+    requester == author
+        || accounts.iter().any(|account| account == requester)
+        || audience.contains(&requester)
+        || (own
+            && accounts
+                .iter()
+                .any(|account| audience.contains(&format!("{account}/followers").as_str()))
+            && state.social.is_follower(requester).unwrap_or(false))
+}
+
+/// Serves a stored object. The caller has already verified the signature, if any.
+/// A private object answers like a missing one, so its existence is not revealed.
+fn object_response(state: &ApState, headers: &HeaderMap, object_url: &str) -> Response<Body> {
+    let bytes = match state.social.get_object_json(object_url) {
+        Ok(Some(bytes)) => bytes,
+        Ok(None) => return simple(StatusCode::NOT_FOUND, "not found"),
+        Err(e) => return simple(StatusCode::BAD_GATEWAY, &format!("db error: {e}")),
+    };
+    let object = serde_json::from_slice::<Value>(&bytes).ok();
+    if !is_internal(state, headers) {
+        let requester = signature_requester_actor(headers);
+        if !object
+            .as_ref()
+            .is_some_and(|object| object_visible_to(state, object, requester.as_deref()))
+        {
+            return simple(StatusCode::NOT_FOUND, "not found");
+        }
+        match state.social.is_object_deleted(object_url) {
+            Ok(false) => {}
+            Ok(true) => return simple(StatusCode::GONE, "deleted"),
+            Err(e) => return simple(StatusCode::BAD_GATEWAY, &format!("db error: {e}")),
+        }
+    }
+    if object.as_ref().is_some_and(visual_story_expired) {
+        return simple(StatusCode::GONE, "story expired");
+    }
+    // Prefer ActivityPub content-type.
+    (
+        StatusCode::OK,
+        [("Content-Type", "application/activity+json; charset=utf-8")],
+        bytes,
+    )
+        .into_response()
 }
 
 /// Header added by the core when rebuilding a spooled request: it extends the accepted
@@ -2518,9 +2581,13 @@ async fn request_media_from_peer(
     Some((bytes, mime))
 }
 
+/// Object cache for the app, and for peers that ask over P2P.
 async fn object_get(state: &ApState, req: Request<Body>) -> Response<Body> {
-    let query = req.uri().query().unwrap_or("");
-    let object_url = query
+    let (parts, _body) = req.into_parts();
+    let object_url = parts
+        .uri
+        .query()
+        .unwrap_or("")
         .split('&')
         .find(|p| p.starts_with("url="))
         .and_then(|p| p.split_once('='))
@@ -2530,27 +2597,12 @@ async fn object_get(state: &ApState, req: Request<Body>) -> Response<Body> {
     if object_url.is_empty() {
         return simple(StatusCode::BAD_REQUEST, "missing url");
     }
-
-    match state.social.get_object_json(&object_url) {
-        Ok(Some(bytes)) => {
-            if serde_json::from_slice::<serde_json::Value>(&bytes)
-                .ok()
-                .as_ref()
-                .is_some_and(visual_story_expired)
-            {
-                return simple(StatusCode::GONE, "story expired");
-            }
-            // Prefer ActivityPub content-type.
-            (
-                StatusCode::OK,
-                [("Content-Type", "application/activity+json; charset=utf-8")],
-                bytes,
-            )
-                .into_response()
+    if !is_internal(state, &parts.headers) {
+        if let Err(resp) = verify_signature_if_present(state, &parts).await {
+            return resp;
         }
-        Ok(None) => simple(StatusCode::NOT_FOUND, "not found"),
-        Err(e) => simple(StatusCode::BAD_GATEWAY, &format!("db error: {e}")),
     }
+    object_response(state, &parts.headers, &object_url)
 }
 
 async fn hello_get(state: &ApState) -> Response<Body> {
@@ -11653,16 +11705,32 @@ async fn fetch_object_from_peer(
     }
 
     let query = format!("?url={}", urlencoding::encode(object_url));
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        "Accept",
+        "application/activity+json, application/ld+json; profile=\"https://www.w3.org/ns/activitystreams\""
+            .parse()?,
+    );
+    headers.insert("Host", "localhost".parse()?);
+    // Signed, so that the peer can show what was addressed to this account.
+    sign_request_rsa_sha256(
+        &state.private_key_pem,
+        &format!("{}#main-key", canonical_actor_url(&state.cfg)),
+        &Method::GET,
+        &format!("http://localhost/_fedi3/object{query}").parse()?,
+        &mut headers,
+        &[],
+        &["(request-target)", "host", "date"],
+    )?;
     let req = RelayHttpRequest {
         id: format!("obj-{}", now_ms()),
         method: "GET".to_string(),
         path: "/_fedi3/object".to_string(),
         query,
-        headers: vec![(
-            "accept".to_string(),
-            "application/activity+json, application/ld+json; profile=\"https://www.w3.org/ns/activitystreams\""
-                .to_string(),
-        )],
+        headers: headers
+            .iter()
+            .filter_map(|(k, v)| Some((k.to_string(), v.to_str().ok()?.to_string())))
+            .collect(),
         body_b64: "".to_string(),
     };
     let resp = match state.delivery.p2p_request(&peer_id, req).await {
