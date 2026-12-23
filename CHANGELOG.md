@@ -7,10 +7,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 - Captions: every photo, video or file attached to a post or a reply can have its own caption. It appears with the media in the feed and in full in the viewer, and reaches the other platforms as the media description (alt text on Mastodon). Descriptions written on other platforms are shown in the same way.
 - Relay: search, synchronization between relays and the profile copy shown while you are offline contain only public and unlisted posts. Anything else stored by earlier versions is removed when the updated relay starts.
-- Posts: editing one of your posts keeps its line breaks, a link written as plain text gets its preview, and a new search no longer shows a post under the name and picture of the author of a previous result.
 - Relay: deleted posts also disappear from relay search and from the other relays, instead of staying up to 30 days.
 - Relay: fix hashtag suggestions, hashtag search on SQLite and the paging of profiles read through another relay. The profile of an offline user shows the newest posts.
 - Relay: the online status of contacts is delivered only to connected apps and no longer stored with the messages. It woke a phone in the background every minute, which connected and disconnected each time, and slowly filled the space reserved for its messages. Stored status is removed when the updated relay starts.
+- Posts: editing one of your posts keeps its line breaks, a link written as plain text gets its preview, and a new search no longer shows a post under the name and picture of the author of a previous result.
 - Status: with **Online** chosen, you are shown away when the app is in the background or after 5 minutes without doing anything, unless a video or audio is playing, and offline when it is closed. With several devices, busy on any of them wins, then online, then away. Contacts need this version to see it; for phones in the background, update the relay too.
 - Privacy: knowing the exact address of a followers-only post, a direct post or a message received from another server is no longer enough to read it. The app now shows it only to its audience, and a deleted post is no longer served to others.
 
