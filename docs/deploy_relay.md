@@ -56,7 +56,8 @@ Fill in the essential fields:
   time, set `TURN_EXTERNAL_HOST` to a dynamic DNS name, not proxied by a CDN:
   it is used in place of `TURN_EXTERNAL_IP`, and coturn restarts by itself
   within a few minutes of a change. A name that leads to a private address is
-  refused.
+  refused: if the DNS of the server answers with one for its own name, give the
+  `turn` service public DNS servers (`dns:`) in `docker-compose.override.yml`.
   The TURN container receives its own settings (realm, external IP, port
   range, static account) through its environment block, because the shell
   entrypoint reads them at runtime; the shared secret is the only value both
