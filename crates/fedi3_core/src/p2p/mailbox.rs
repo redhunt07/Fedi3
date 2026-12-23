@@ -5,6 +5,7 @@
 
 //! Client side of the store-and-forward mailbox kept by infrastructure peers.
 use super::*;
+use crate::relay_bridge::handle_waiting_request;
 
 /// The infrastructure may keep a message this long, and the receiver accepts
 /// a signature that much older than usual.
@@ -80,8 +81,10 @@ where
             batch.done.push(msg.id);
             continue;
         }
-        let req = allow_mailbox_age(maybe_decrypt(private_key_pem, msg.req));
-        let status = handle_relay_http_request(handler, req).await.status;
+        let req = maybe_decrypt(private_key_pem, msg.req);
+        let status = handle_waiting_request(handler, req, MAX_MAILBOX_AGE_SECS)
+            .await
+            .status;
         match status {
             200..=299 => {
                 let _ = social.mark_inbox_seen(&dedup_key);
@@ -93,16 +96,6 @@ where
         }
     }
     batch
-}
-
-/// The request was signed when it was sent, possibly days ago. Like for the
-/// relay spool, the time it could spend waiting extends the accepted age.
-fn allow_mailbox_age(mut req: RelayHttpRequest) -> RelayHttpRequest {
-    let header = crate::ap::SPOOL_SKEW_HEADER;
-    req.headers.retain(|(k, _)| !k.eq_ignore_ascii_case(header));
-    req.headers
-        .push((header.to_string(), MAX_MAILBOX_AGE_SECS.to_string()));
-    req
 }
 
 /// Messages the local handler keeps refusing.
@@ -144,8 +137,7 @@ mod tests {
                 method: "POST".into(),
                 path: path.into(),
                 query: String::new(),
-                // A sender cannot choose the accepted age on its own.
-                headers: vec![("X-Fedi3-Spooled-Skew-Secs".into(), "1".into())],
+                headers: Vec::new(),
                 body_b64: String::new(),
             },
         }
@@ -157,12 +149,9 @@ mod tests {
         let social = SocialDb::open(dir.path().join("social.db")).unwrap();
         let mut router = Router::new().route(
             "/inbox",
-            post(|headers: http::HeaderMap| async move {
-                let ages: Vec<_> = headers
-                    .get_all(crate::ap::SPOOL_SKEW_HEADER)
-                    .iter()
-                    .collect();
-                if ages == ["604800"] {
+            post(|req: Request<Body>| async move {
+                let waited = req.extensions().get::<crate::ap::WaitedSecs>();
+                if waited == Some(&crate::ap::WaitedSecs(604_800)) {
                     StatusCode::ACCEPTED
                 } else {
                     StatusCode::UNAUTHORIZED
