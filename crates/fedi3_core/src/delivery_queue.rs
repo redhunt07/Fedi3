@@ -265,14 +265,16 @@ impl DeliveryQueue {
         let mut lanes: HashMap<(String, String), Vec<Work>> = HashMap::new();
         for job in jobs {
             let effective_key_id = job.effective_key_id(key_id);
-            let (lane, p2p) = if job.target.contains("/inbox") {
-                (job.target.clone(), false)
+            let (lane, peer) = if job.target.contains("/inbox") {
+                (job.target.clone(), None)
             } else {
                 match resolved.get(&(effective_key_id.clone(), job.target.clone())) {
                     // Keep P2P-capable jobs as-is: no sharedInbox concern and
                     // may use the mailbox fallback.
-                    Some(Ok(info)) if info.p2p_peer_id.is_some() => (job.target.clone(), true),
-                    Some(Ok(info)) => (info.inbox.clone(), false),
+                    Some(Ok(info)) if info.p2p_peer_id.is_some() => {
+                        (job.target.clone(), Some(info.clone()))
+                    }
+                    Some(Ok(info)) => (info.inbox.clone(), None),
                     Some(Err(e)) => {
                         self.record_failure(&job, settings, "actor resolve failed", e)
                             .await;
@@ -286,8 +288,8 @@ impl DeliveryQueue {
                 order.push(key);
                 Vec::new()
             });
-            if p2p {
-                works.push(Work::Peer(job));
+            if let Some(info) = peer {
+                works.push(Work::Peer(Box::new(job), info));
                 continue;
             }
             let same_body = works.iter_mut().find_map(|work| match work {
@@ -321,20 +323,20 @@ impl DeliveryQueue {
                                 )
                                 .await
                             }
-                            Work::Peer(job) => {
+                            Work::Peer(job, info) => {
                                 let result = self
                                     .process_one(
                                         delivery,
                                         private_key_pem,
-                                        key_id,
+                                        &effective_key_id,
                                         settings,
-                                        job.clone(),
+                                        &job,
+                                        &info,
                                     )
                                     .await;
                                 if let Err(e) = result {
                                     // Without a new due time the job would be picked
                                     // up again at once, in a tight loop.
-                                    warn!("delivery job error: {e:#}");
                                     self.record_failure(&job, settings, "delivery failed", &e)
                                         .await;
                                 }
@@ -406,168 +408,139 @@ impl DeliveryQueue {
         .await?
     }
 
+    /// Delivers to an actor with a P2P peer: directly, then over WebRTC, then
+    /// through store-and-forward.
     async fn process_one(
         &self,
         delivery: &Delivery,
         private_key_pem: &str,
         key_id: &str,
         settings: &QueueSettings,
-        job: Job,
+        job: &Job,
+        info: &ActorInfo,
     ) -> Result<()> {
-        let effective_key_id = job.key_id.as_deref().unwrap_or(key_id);
+        let peer_id = info.p2p_peer_id.as_deref().context("missing peer id")?;
+        let attempt = job.attempt.saturating_add(1);
+        if !info.p2p_peer_addrs.is_empty() {
+            let _ = delivery
+                .p2p_add_peer_addrs(peer_id, info.p2p_peer_addrs.clone())
+                .await;
+        }
 
-        let (inbox_url, p2p_peer_id, p2p_peer_addrs, public_key_pem) =
-            if job.target.contains("/inbox") {
-                (job.target.clone(), None, Vec::new(), None)
-            } else {
-                let info = delivery
-                    .resolve_actor_info_signed(private_key_pem, effective_key_id, &job.target)
-                    .await;
-                let info = if info.is_ok() {
-                    info
-                } else {
-                    delivery.resolve_actor_info(&job.target).await
-                };
-                match info {
-                    Ok(v) => (v.inbox, v.p2p_peer_id, v.p2p_peer_addrs, v.public_key_pem),
-                    Err(e) => {
-                        if crate::delivery::permanent_failure(&e) {
-                            self.mark_dead(&job.id, "peer deleted or unreachable")
-                                .await?;
-                            return Ok(());
-                        } else {
-                            return Err(e);
-                        }
-                    }
-                }
-            };
-
-        let attempt_no: u32 = job.attempt.saturating_add(1);
-
-        if let Some(peer_id) = p2p_peer_id.as_deref() {
-            if !p2p_peer_addrs.is_empty() {
-                let _ = delivery
-                    .p2p_add_peer_addrs(peer_id, p2p_peer_addrs.clone())
-                    .await;
-            }
-            if delivery
-                .deliver_json_p2p(
-                    peer_id,
-                    private_key_pem,
-                    effective_key_id,
-                    &inbox_url,
-                    public_key_pem.as_deref(),
-                    &job.activity_json,
-                )
-                .await
-                .is_ok()
-            {
-                self.mark_awaiting_receipt(
-                    &job.id,
-                    attempt_no,
-                    next_receipt_backoff(attempt_no),
-                    "p2p sent",
-                )
-                .await?;
-                return Ok(());
-            }
-
-            // libp2p direct failed: try WebRTC ICE/TURN (zero-setup NAT traversal) if enabled.
-            if delivery
-                .deliver_json_webrtc(
-                    &job.target,
-                    peer_id,
-                    private_key_pem,
-                    effective_key_id,
-                    &inbox_url,
-                    &job.activity_json,
-                )
-                .await
-                .is_ok()
-            {
-                self.mark_awaiting_receipt(
-                    &job.id,
-                    attempt_no,
-                    next_receipt_backoff(attempt_no),
-                    "webrtc sent",
-                )
-                .await?;
-                return Ok(());
-            }
-
-            // P2P direct failed: try store-and-forward mailbox (infra nodes).
-            if let Ok(signed_req) = build_signed_post_relay_http_request(
-                format!("job-{}", job.id),
+        let direct = delivery
+            .deliver_json_p2p(
+                peer_id,
                 private_key_pem,
-                effective_key_id,
-                &inbox_url,
+                key_id,
+                &info.inbox,
+                info.public_key_pem.as_deref(),
                 &job.activity_json,
-            ) {
-                let signed_req = if let Some(pem) = public_key_pem.as_deref() {
-                    encrypt_relay_http_request_body(pem, signed_req.clone()).unwrap_or(signed_req)
-                } else {
-                    signed_req
-                };
-                if delivery
-                    .store_in_mailboxes(peer_id, signed_req, settings.p2p_cache_ttl_secs)
-                    .await
-                    .is_ok()
-                {
-                    let delay = next_receipt_backoff(attempt_no).max(Duration::from_secs(60));
-                    self.mark_awaiting_receipt(&job.id, attempt_no, delay, "mailboxed")
-                        .await?;
-                    return Ok(());
-                }
-            }
+            )
+            .await;
+        if direct.is_ok() {
+            let delay = next_receipt_backoff(attempt);
+            return self
+                .mark_awaiting_receipt(&job.id, attempt, delay, "p2p sent")
+                .await;
+        }
 
-            if settings.post_delivery_mode == PostDeliveryMode::P2pOnly {
+        // libp2p direct failed: try WebRTC ICE/TURN (zero-setup NAT traversal) if enabled.
+        let webrtc = delivery
+            .deliver_json_webrtc(
+                &job.target,
+                peer_id,
+                private_key_pem,
+                key_id,
+                &info.inbox,
+                &job.activity_json,
+            )
+            .await;
+        if webrtc.is_ok() {
+            let delay = next_receipt_backoff(attempt);
+            return self
+                .mark_awaiting_receipt(&job.id, attempt, delay, "webrtc sent")
+                .await;
+        }
+
+        match settings.post_delivery_mode {
+            PostDeliveryMode::P2pOnly => {
+                if self
+                    .store_in_mailbox(delivery, private_key_pem, key_id, settings, job, info)
+                    .await
+                {
+                    let delay = next_receipt_backoff(attempt).max(Duration::from_secs(60));
+                    return self
+                        .mark_awaiting_receipt(&job.id, attempt, delay, "mailboxed")
+                        .await;
+                }
                 let delay = next_backoff(
-                    attempt_no,
+                    attempt,
                     settings.base_backoff_secs,
                     settings.max_backoff_secs,
                 );
-                self.reschedule(&job.id, attempt_no, delay, "p2p-only: no relay fallback")
-                    .await?;
-                return Ok(());
+                self.reschedule(&job.id, attempt, delay, "p2p-only: no relay fallback")
+                    .await
             }
-
-            if attempt_no == 1 && settings.p2p_relay_fallback_secs > 0 {
+            // The recipient reads only the mailbox of its own relay, which may
+            // not be ours: a stored copy is a first attempt, never the last one.
+            PostDeliveryMode::P2pRelay if attempt == 1 && settings.p2p_relay_fallback_secs > 0 => {
                 let delay = Duration::from_secs(settings.p2p_relay_fallback_secs);
-                self.reschedule(
-                    &job.id,
-                    attempt_no,
-                    delay,
-                    "p2p-first: relay fallback delayed",
-                )
-                .await?;
-                return Ok(());
+                if self
+                    .store_in_mailbox(delivery, private_key_pem, key_id, settings, job, info)
+                    .await
+                {
+                    return self
+                        .mark_awaiting_receipt(&job.id, attempt, delay, "mailboxed")
+                        .await;
+                }
+                self.reschedule(&job.id, attempt, delay, "p2p-first: relay fallback delayed")
+                    .await
+            }
+            PostDeliveryMode::P2pRelay => {
+                match delivery
+                    .deliver_json(private_key_pem, key_id, &info.inbox, &job.activity_json)
+                    .await
+                {
+                    Ok(()) => self.mark_delivered(&job.id).await,
+                    Err(e) => {
+                        self.record_failure(job, settings, "relay/http delivery failed", &e)
+                            .await;
+                        Ok(())
+                    }
+                }
             }
         }
+    }
 
-        if settings.post_delivery_mode == PostDeliveryMode::P2pOnly {
-            self.mark_dead(&job.id, "p2p-only: missing peer id").await?;
-            return Ok(());
+    /// Leaves the activity on an infrastructure peer that keeps it for the recipient.
+    async fn store_in_mailbox(
+        &self,
+        delivery: &Delivery,
+        private_key_pem: &str,
+        key_id: &str,
+        settings: &QueueSettings,
+        job: &Job,
+        info: &ActorInfo,
+    ) -> bool {
+        let Some(peer_id) = info.p2p_peer_id.as_deref() else {
+            return false;
+        };
+        let Ok(mut request) = build_signed_post_relay_http_request(
+            format!("job-{}", job.id),
+            private_key_pem,
+            key_id,
+            &info.inbox,
+            &job.activity_json,
+        ) else {
+            return false;
+        };
+        if let Some(pem) = info.public_key_pem.as_deref() {
+            request = encrypt_relay_http_request_body(pem, request.clone()).unwrap_or(request);
         }
-
-        match delivery
-            .deliver_json(
-                private_key_pem,
-                effective_key_id,
-                &inbox_url,
-                &job.activity_json,
-            )
+        delivery
+            .store_in_mailboxes(peer_id, request, settings.p2p_cache_ttl_secs)
             .await
-        {
-            Ok(()) => {
-                self.mark_delivered(&job.id).await?;
-                Ok(())
-            }
-            Err(e) => {
-                self.record_failure(&job, settings, "relay/http delivery failed", &e)
-                    .await;
-                Ok(())
-            }
-        }
+            .is_ok()
     }
 
     async fn mark_delivered(&self, id: &str) -> Result<()> {
@@ -815,10 +788,10 @@ fn attempt_limit(settings: &QueueSettings, error: &anyhow::Error) -> u32 {
 }
 
 /// One step for a destination: a single HTTP request that settles every job in
-/// the group, or a job that goes through the P2P pipeline.
+/// the group, or a job for an actor that can be reached peer to peer.
 enum Work {
     Http(Vec<Job>),
-    Peer(Job),
+    Peer(Box<Job>, ActorInfo),
 }
 
 impl Job {

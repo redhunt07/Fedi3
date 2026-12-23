@@ -635,3 +635,131 @@ fn own_publications_survive_cache_ttl_count_and_byte_pruning() {
         }
     }
 }
+
+/// The recipient may read another relay's mailbox: a stored copy must not keep
+/// the activity from going through the relay as well.
+#[tokio::test]
+async fn q_mailboxed_activity_still_reaches_an_unreachable_peer_through_its_relay() {
+    use axum::routing::post;
+    use fedi3_core::p2p;
+
+    ensure_test_env();
+    let (stop, shutdown) = tokio::sync::watch::channel(false);
+    let start_node = |name: &str, listen: String, router: axum::Router| {
+        let dir = fedi3_core::test_support::TempDir::new(name);
+        let handle = p2p::start_p2p(
+            p2p::P2pConfig {
+                enable: true,
+                listen: Some(listen),
+                public_discovery_enable: Some(false),
+                mdns_enable: Some(false),
+                ..Default::default()
+            },
+            p2p::load_or_generate_keypair(dir.path()).unwrap(),
+            "did:fedi3:test".into(),
+            "https://test.invalid/users/test".into(),
+            "internal-test-token".into(),
+            String::new(),
+            Arc::new(SocialDb::open(dir.path().join("social.db")).unwrap()),
+            Arc::new(fedi3_core::net_metrics::NetMetrics::new()),
+            router,
+            shutdown.clone(),
+        )
+        .unwrap()
+        .unwrap();
+        (handle, dir)
+    };
+
+    let (stored_tx, mut stored) = tokio::sync::mpsc::unbounded_channel();
+    let mailbox_addr = format!("/ip4/127.0.0.1/tcp/{}", free_port());
+    let (mailbox, _mailbox_dir) = start_node(
+        "queue-mailbox",
+        mailbox_addr.clone(),
+        axum::Router::new().route(
+            "/.fedi3/mailbox/put",
+            post(move || async move {
+                stored_tx.send(()).unwrap();
+                "{}"
+            }),
+        ),
+    );
+    let (sender, _sender_dir) = start_node(
+        "queue-sender",
+        "/ip4/127.0.0.1/tcp/0".into(),
+        axum::Router::new(),
+    );
+
+    // The recipient's device is offline; its relay accepts the activity.
+    let offline_dir = fedi3_core::test_support::TempDir::new("queue-offline");
+    let offline = p2p::peer_id_string(&p2p::load_or_generate_keypair(offline_dir.path()).unwrap());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let actor_url = format!("http://{}/users/bob", listener.local_addr().unwrap());
+    let actor = serde_json::json!({
+        "id": actor_url,
+        "inbox": format!("{actor_url}/inbox"),
+        "endpoints": { "fedi3PeerId": offline },
+    });
+    let (relayed_tx, mut relayed) = tokio::sync::mpsc::unbounded_channel();
+    let relay = axum::Router::new()
+        .route(
+            "/users/bob",
+            axum::routing::get(move || async move { axum::Json(actor) }),
+        )
+        .route(
+            "/users/bob/inbox",
+            post(move || async move {
+                relayed_tx.send(()).unwrap();
+                axum::http::StatusCode::ACCEPTED
+            }),
+        );
+    tokio::spawn(async move { axum::serve(listener, relay).await });
+
+    let delivery = Arc::new(Delivery::new());
+    delivery.set_p2p(Some(sender)).await;
+    delivery
+        .set_mailbox_targets_from_relay_reserve(vec![format!(
+            "{mailbox_addr}/p2p/{}",
+            mailbox.peer_id
+        )])
+        .await;
+    let (_dir, path) = temp_db();
+    let queue = DeliveryQueue::open(&path).unwrap();
+    let _worker = queue.start_worker(
+        shutdown.clone(),
+        delivery,
+        shared_private_pem(),
+        "https://sender.test/users/me#main-key".into(),
+        QueueSettings {
+            max_attempts: 5,
+            p2p_relay_fallback_secs: 1,
+            ..queue_settings()
+        },
+    );
+    queue
+        .enqueue_activity(
+            br#"{"id":"https://x.test/activities/mailboxed","type":"Create"}"#.to_vec(),
+            vec![actor_url],
+        )
+        .await
+        .unwrap();
+
+    tokio::time::timeout(Duration::from_secs(20), async {
+        stored.recv().await.unwrap();
+        relayed.recv().await.unwrap();
+    })
+    .await
+    .expect("the activity must be mailboxed first and relayed right after");
+    let delivered = wait_until(
+        || async {
+            queue
+                .stats()
+                .await
+                .map(|s| s.delivered == 1)
+                .unwrap_or(false)
+        },
+        Duration::from_secs(5),
+    )
+    .await;
+    stop.send(true).unwrap();
+    assert!(delivered);
+}

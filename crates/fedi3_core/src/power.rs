@@ -75,7 +75,11 @@ pub fn parse_mode(value: &str) -> Option<u8> {
 
 /// Polling cadence for a worker under the current profile.
 pub fn interval_secs(foreground: u64, background: u64, doze: u64) -> u64 {
-    match mode() {
+    interval_for(mode(), foreground, background, doze)
+}
+
+fn interval_for(mode: u8, foreground: u64, background: u64, doze: u64) -> u64 {
+    match mode {
         FOREGROUND => foreground,
         BACKGROUND => background,
         _ => doze,
@@ -103,15 +107,12 @@ mod tests {
 
     #[test]
     fn cadence_follows_the_profile() {
-        // Tests share the process-wide profile: restore it before asserting.
-        set_mode(FOREGROUND);
-        assert_eq!(interval_secs(3, 30, 120), 3);
-        assert!(set_mode(BACKGROUND));
-        assert_eq!(interval_secs(3, 30, 120), 30);
-        assert!(set_mode(DOZE));
-        assert_eq!(interval_secs(3, 30, 120), 120);
-        assert!(set_mode(FOREGROUND));
-        assert_eq!(interval_secs(0, 30, 120), 1);
+        // The profile itself is process-wide: changing it here would suspend the P2P
+        // swarm of the tests that run at the same time.
+        assert_eq!(interval_for(FOREGROUND, 3, 30, 120), 3);
+        assert_eq!(interval_for(BACKGROUND, 3, 30, 120), 30);
+        assert_eq!(interval_for(DOZE, 3, 30, 120), 120);
+        assert_eq!(interval_for(FOREGROUND, 0, 30, 120), 1);
         assert!(!set_mode(9));
         assert_eq!(parse_mode("background"), Some(BACKGROUND));
         assert_eq!(parse_mode(" nope "), None);

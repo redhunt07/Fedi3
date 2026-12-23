@@ -36,12 +36,23 @@ use crate::net_metrics::NetMetrics;
 use crate::social_db::SocialDb;
 
 mod discovery;
+mod lookups;
+mod mailbox;
+mod reservations;
 use discovery::{PeerBook, SignedContact};
+use lookups::{Lookup, Lookups, Progress};
+use reservations::RelayReservations;
 
 /// Maximum accepted P2P frame size (H-06).
 pub const MAX_P2P_FRAME: usize = 4 * 1024 * 1024;
 /// A sealed frame carries a complete plain frame plus its encryption overhead.
 const MAX_SEALED_P2P_FRAME: usize = 6 * 1024 * 1024;
+
+/// Pause before the next mailbox page, so that the acknowledgement arrives first.
+const MAILBOX_NEXT_PAGE_DELAY: Duration = Duration::from_secs(1);
+
+const MIN_RESTART_DELAY: Duration = Duration::from_secs(5);
+const MAX_RESTART_DELAY: Duration = Duration::from_secs(300);
 
 /// Relay peer ID encoded in a circuit multiaddress, when present.
 fn relay_peer_of(addr: &Multiaddr) -> Option<PeerId> {
@@ -61,11 +72,6 @@ const PUBLIC_BOOTSTRAP_EVERY: u64 = 6;
 const PUBLIC_PROVIDE_EVERY: u64 = 12;
 /// Public ticks between lookups of other Fedi3 providers.
 const PUBLIC_PROVIDERS_EVERY: u64 = 3;
-
-/// Exponential retry delay for a relay reservation that keeps closing.
-fn relay_retry_delay(attempts: u32) -> Duration {
-    Duration::from_secs(5u64.saturating_mul(1u64 << attempts.min(5))).min(Duration::from_secs(120))
-}
 
 /// Cached IPv6 route probe. A phone with no global IPv6 route cannot reach
 /// `/ip6/...` peers: dialling them only burns radio and floods the log with
@@ -544,17 +550,6 @@ where
     Ok(())
 }
 
-#[derive(Debug, serde::Deserialize)]
-struct MailboxPollResp {
-    messages: Vec<MailboxMessage>,
-}
-
-#[derive(Debug, serde::Deserialize)]
-struct MailboxMessage {
-    id: String,
-    req: RelayHttpRequest,
-}
-
 fn random_id() -> String {
     let mut b = [0u8; 16];
     use rand::RngCore as _;
@@ -695,7 +690,7 @@ enum InboundResult {
     },
     Mailbox {
         peer: PeerId,
-        ids: Vec<String>,
+        batch: mailbox::Batch,
     },
     Gossip,
 }
@@ -709,8 +704,8 @@ async fn run_p2p_with_shutdown<S>(
     private_key_pem: String,
     social: Arc<SocialDb>,
     metrics: Arc<NetMetrics>,
-    mut out_rx: mpsc::Receiver<OutboundMsg>,
-    mut relay_updates: Option<mpsc::Receiver<Vec<String>>>,
+    out_rx: &mut mpsc::Receiver<OutboundMsg>,
+    relay_updates: &mut Option<mpsc::Receiver<Vec<String>>>,
     handler: S,
     mut shutdown: watch::Receiver<bool>,
 ) -> Result<()>
@@ -745,17 +740,12 @@ where
     let (relay_transport, relay_behaviour) = relay::client::new(peer_id);
     let force_relay_only = cfg.force_relay_only.unwrap_or(false);
     let auto_force_relay_only = cfg.auto_force_relay_only.unwrap_or(true);
-    let has_any_relay = cfg
-        .relay_reserve
-        .as_ref()
-        .map(|v| v.iter().any(|s| !s.trim().is_empty()))
-        .unwrap_or(false);
-    if force_relay_only {
-        if !has_any_relay {
-            anyhow::bail!("p2p.force_relay_only=true requires at least one relay_reserve");
-        }
+    // Relays that hold our mailbox and our circuit reservations.
+    let relay_addrs = relay_addresses(cfg.relay_reserve.as_deref().unwrap_or_default());
+    let mut relay_peers: HashSet<PeerId> = relay_addrs.iter().filter_map(relay_peer_of).collect();
+    if force_relay_only && relay_peers.is_empty() {
+        anyhow::bail!("p2p.force_relay_only=true requires at least one relay_reserve");
     }
-    let auto_relay_allowed = !force_relay_only && auto_force_relay_only && has_any_relay;
 
     // Circuit relay transport must be combined at the "raw" (pre-upgrade) layer, then upgraded.
     let raw_tcp = || tcp::tokio::Transport::new(tcp::Config::default().nodelay(true));
@@ -940,49 +930,8 @@ where
 
     // The relay transport dials on listen_on itself. Sleeping here prevents
     // the swarm from being polled and cannot establish a connection.
-    let mut relay_listeners = HashMap::new();
-    let mut relay_retry = HashMap::new();
-    let mut relay_attempts: HashMap<PeerId, u32> = HashMap::new();
-    let mut relay_listener_started: HashMap<ListenerId, tokio::time::Instant> = HashMap::new();
-    // One reservation per relay peer. A reservation response already carries
-    // every external address of the relay, so listening on both its TCP and
-    // QUIC multiaddrs would open duplicate reservations and exhaust the
-    // relay's per-peer reservation budget.
-    let mut relay_choice: HashMap<PeerId, Multiaddr> = HashMap::new();
-    for s in cfg.relay_reserve.iter().flatten() {
-        let Ok(addr) = s.trim().parse::<Multiaddr>() else {
-            continue;
-        };
-        if !dialable(&addr) {
-            continue;
-        }
-        let Some(relay_peer) = relay_peer_of(&addr) else {
-            tracing::warn!(%addr, "relay reservation requires a terminal peer ID");
-            continue;
-        };
-        match relay_choice.get(&relay_peer) {
-            Some(existing) if relay_address_priority(existing) <= relay_address_priority(&addr) => {
-            }
-            _ => {
-                relay_choice.insert(relay_peer, addr);
-            }
-        }
-    }
-    for (relay_peer, selected) in &relay_choice {
-        let mut addr = selected.clone();
-        addr.push(Protocol::P2pCircuit);
-        match swarm.listen_on(addr.clone()) {
-            Ok(id) => {
-                relay_listener_started.insert(id, tokio::time::Instant::now());
-                relay_listeners.insert(id, addr);
-            }
-            Err(e) => {
-                tracing::warn!(%addr, error=%e, "relay reservation listen failed");
-                relay_retry.insert(addr, tokio::time::Instant::now() + Duration::from_secs(5));
-                *relay_attempts.entry(*relay_peer).or_insert(0) += 1;
-            }
-        }
-    }
+    let mut reservations = RelayReservations::default();
+    reservations.reserve(&mut swarm, &relay_addrs);
     let mut relay_tick = tokio::time::interval(Duration::from_secs(5));
     relay_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     // Request handlers can use this same swarm (e.g. chat delivery receipts).
@@ -1080,38 +1029,14 @@ where
     // holds the mailbox, and each poll is a full request/response round-trip.
     let mailbox_background_secs = mailbox_poll_secs.saturating_mul(8).min(1200);
     let mailbox_doze_secs = mailbox_poll_secs.saturating_mul(16).min(3600);
-    let mut mailbox_targets: Vec<PeerId> = Vec::new();
-    if let Some(relays) = cfg.relay_reserve.as_ref() {
-        let mut by_peer: HashMap<PeerId, Vec<Multiaddr>> = HashMap::new();
-        for s in relays {
-            if let Ok(addr) = s.parse::<Multiaddr>() {
-                if !dialable(&addr) {
-                    continue;
-                }
-                let mut pid: Option<PeerId> = None;
-                for p in addr.iter() {
-                    if let Protocol::P2p(h) = p {
-                        pid = Some(h);
-                    }
-                }
-                if let Some(pid) = pid {
-                    by_peer.entry(pid).or_default().push(addr);
-                }
-            }
-        }
-        for (pid, addrs) in by_peer {
-            for a in &addrs {
-                swarm.add_peer_address(pid, a.clone());
-                let _ = swarm.dial(a.clone());
-            }
-            mailbox_targets.push(pid);
-        }
+    for addr in &relay_addrs {
+        connect_relay(&mut swarm, addr);
     }
     // First mailbox poll runs immediately (previous interval behaviour); the
     // cadence after that follows the power profile.
     let mut mailbox_next = tokio::time::Instant::now();
     let mut mailbox_pending: HashMap<request_response::OutboundRequestId, PeerId> = HashMap::new();
-    // Persist mailbox dedup using the main inbox_seen table via a reserved namespace.
+    let mut mailbox_refusals = mailbox::Refusals::default();
 
     let mut pending: HashMap<
         request_response::OutboundRequestId,
@@ -1123,18 +1048,7 @@ where
         PeerId,
         Vec<(RelayHttpRequest, oneshot::Sender<Result<RelayHttpResponse>>)>,
     > = HashMap::new();
-    let mut kad_pending: HashMap<
-        kad::QueryId,
-        oneshot::Sender<Result<Option<PeerDiscoveryRecord>>>,
-    > = HashMap::new();
-    let mut kad_pending_did: HashMap<
-        kad::QueryId,
-        oneshot::Sender<Result<Option<DidDiscoveryRecord>>>,
-    > = HashMap::new();
-    // Expected identity for each lookup, so a record cannot answer another key.
-    let mut kad_pending_peer_key: HashMap<kad::QueryId, String> = HashMap::new();
-    let mut kad_pending_did_key: HashMap<kad::QueryId, String> = HashMap::new();
-    let mut did_publish_pending: HashSet<kad::QueryId> = HashSet::new();
+    let mut lookups = Lookups::default();
     let mut kad_bootstrapped = false;
     let mut self_republished = false;
     let public_seeds: Vec<String> = cfg.public_bootstrap.clone().unwrap_or_else(|| {
@@ -1157,26 +1071,6 @@ where
     let mut fedi_peers = HashSet::new();
     let mut public_ready = false;
     let mut provider_candidates = HashSet::new();
-    let mut public_relays = HashSet::new();
-    let configured_relays: HashSet<_> = cfg
-        .relay_reserve
-        .iter()
-        .flatten()
-        .filter_map(|s| s.parse::<Multiaddr>().ok())
-        .filter(dialable)
-        .filter_map(|addr| {
-            addr.iter()
-                .filter_map(|p| {
-                    if let Protocol::P2p(peer) = p {
-                        Some(peer)
-                    } else {
-                        None
-                    }
-                })
-                .last()
-        })
-        .collect();
-    let mut public_relay_cooldowns = HashMap::new();
     // While the UI is away the swarm keeps only the relay connections that
     // carry the mailbox and our relay reservations. The DHT/gossip mesh is
     // dropped: dozens of idle libp2p connections were the largest background
@@ -1187,24 +1081,9 @@ where
 
     if discovery_enabled {
         // Try to publish immediately (will replicate when peers are known).
-        self_record.updated_at_ms = now_ms();
-        let _ = sign_peer_record(&mut self_record, &private_key_pem);
-        if let Ok(value) = serde_json::to_vec(&self_record) {
-            let key = kad_key_for_peer(&peer_id.to_string());
-            let record = Record {
-                key,
-                value,
-                publisher: None,
-                expires: Some(Instant::now() + Duration::from_millis(RECORD_TTL_MS as u64)),
-            };
-            let _ = swarm.behaviour_mut().kad.store_mut().put(record.clone());
-            info!(record_peer = %self_record.peer_id, "kad self peer record stored");
-            let _ = swarm.behaviour_mut().kad.put_record(record, Quorum::One);
-        }
-
-        // Merge-publish DID record (best-effort) so multiple devices with same identity can coexist.
-        let q = swarm.behaviour_mut().kad.get_record(kad_key_for_did(&did));
-        did_publish_pending.insert(q);
+        publish_peer_record(&mut swarm, &mut self_record, &private_key_pem);
+        info!(record_peer = %self_record.peer_id, "kad self peer record stored");
+        find_own_devices(&mut swarm, &mut lookups, &did);
     }
 
     loop {
@@ -1212,8 +1091,10 @@ where
             _ = persist_tick.tick(), if exchange_enabled => {
                 metrics.p2p_known_peers.store(peer_book.len() as u64, std::sync::atomic::Ordering::Relaxed);
                 let snapshot = peer_book.snapshot();
-                if let Err(e) = tokio::task::spawn_blocking(move || discovery::save_snapshot(snapshot)).await? {
-                    tracing::warn!(error=%e, "could not save known P2P peers");
+                match tokio::task::spawn_blocking(move || discovery::save_snapshot(snapshot)).await {
+                    Ok(Ok(_)) => {}
+                    Ok(Err(e)) => tracing::warn!(error=%e, "could not save known P2P peers"),
+                    Err(e) => tracing::warn!(error=%e, "could not save known P2P peers"),
                 }
             }
             _ = peers_tick.tick(), if exchange_enabled => {
@@ -1246,7 +1127,6 @@ where
                 }
             }
             _ = public_tick.tick(), if public_enabled => {
-                public_relay_cooldowns.retain(|_, until| *until > tokio::time::Instant::now());
                 if !swarm_suspended {
                     for seed in public_seeds.iter().take(8) {
                     if let Ok(addr) = seed.parse::<Multiaddr>() {
@@ -1301,109 +1181,52 @@ where
                             error!(peer=%peer, "p2p send_response failed");
                         }
                     }
-                    Some(Ok(InboundResult::Mailbox { peer, ids })) if !ids.is_empty() => {
-                        let ack_req = RelayHttpRequest {
-                            id: format!("mbx-ack-{}", random_id()),
-                            method: "POST".to_string(),
-                            path: "/.fedi3/mailbox/ack".to_string(),
-                            query: String::new(),
-                            headers: vec![("content-type".to_string(), "application/json".to_string())],
-                            body_b64: B64.encode(serde_json::to_vec(&serde_json::json!({
-                                "for_peer_id": peer_id.to_string(), "ids": ids,
-                            }))?),
-                        };
-                        metrics.mailbox_tx_add(ack_req.body_b64.len() as u64);
-                        let id = swarm.behaviour_mut().rr.send_request(&peer, ack_req);
-                        mailbox_pending.insert(id, peer);
-                        mailbox_sent_at.insert(id, now_ms());
+                    Some(Ok(InboundResult::Mailbox { peer, batch })) => {
+                        let ids = mailbox_refusals.settle(batch, Instant::now());
+                        if !ids.is_empty() {
+                            let ack_req = mailbox::ack_request(&peer_id, &ids);
+                            metrics.mailbox_tx_add(ack_req.body_b64.len() as u64);
+                            let id = swarm.behaviour_mut().rr.send_request(&peer, ack_req);
+                            mailbox_pending.insert(id, peer);
+                            mailbox_sent_at.insert(id, now_ms());
+                            // A poll returns one page: more may be waiting.
+                            mailbox_next = mailbox_next
+                                .min(tokio::time::Instant::now() + MAILBOX_NEXT_PAGE_DELAY);
+                        }
                     }
                     Some(Err(e)) => tracing::warn!(error=%e, "p2p inbound handler failed"),
                     _ => {}
                 }
             }
-            update = async {
-                match relay_updates.as_mut() {
-                    Some(rx) => rx.recv().await,
-                    None => std::future::pending::<Option<Vec<String>>>().await,
-                }
-            } => {
-                if let Some(addrs) = update {
-                    let now = tokio::time::Instant::now();
-                    for raw in addrs {
-                        let Ok(mut addr) = raw.trim().parse::<Multiaddr>() else {
-                            continue;
-                        };
-                        if !dialable(&addr) {
-                            continue;
-                        }
-                        let Some(relay_peer) = relay_peer_of(&addr) else {
-                            continue;
-                        };
-                        if relay_choice.get(&relay_peer).is_some_and(|previous| {
-                            relay_address_priority(previous) <= relay_address_priority(&addr)
-                        }) {
-                            continue;
-                        }
-                        // Upgrade a failed/raw-port reservation when HTTPS discovery
-                        // advertises a reachable WSS endpoint for the same relay.
-                        let old: Vec<_> = relay_listeners.iter()
-                            .filter(|(_, a)| relay_peer_of(a) == Some(relay_peer))
-                            .map(|(id, _)| *id).collect();
-                        for id in old {
-                            relay_listeners.remove(&id);
-                            relay_listener_started.remove(&id);
-                            swarm.remove_listener(id);
-                        }
-                        relay_retry.retain(|a, _| relay_peer_of(a) != Some(relay_peer));
-                        relay_choice.insert(relay_peer, addr.clone());
-                        addr.push(Protocol::P2pCircuit);
-                        match swarm.listen_on(addr.clone()) {
-                            Ok(id) => {
-                                relay_listener_started.insert(id, now);
-                                relay_listeners.insert(id, addr);
-                            }
-                            Err(e) => {
-                                tracing::warn!(%addr, error=%e, "relay reservation listen failed");
-                                relay_retry.insert(addr, now + Duration::from_secs(5));
-                                *relay_attempts.entry(relay_peer).or_insert(0) += 1;
-                            }
-                        }
+            update = next_relay_update(relay_updates) => {
+                // Without a sender there will be no other update.
+                let Some(addrs) = update else {
+                    *relay_updates = None;
+                    continue;
+                };
+                let addrs = relay_addresses(&addrs);
+                reservations.reserve(&mut swarm, &addrs);
+                for addr in &addrs {
+                    let Some(relay) = relay_peer_of(addr) else { continue };
+                    if relay_peers.contains(&relay) {
+                        swarm.add_peer_address(relay, addr.clone());
+                    } else {
+                        // A device that started offline learns its relay only
+                        // now, and with it where its mailbox is.
+                        relay_peers.insert(relay);
+                        connect_relay(&mut swarm, addr);
+                        mailbox_next = tokio::time::Instant::now();
                     }
                 }
             }
             _ = relay_tick.tick() => {
-                let now = tokio::time::Instant::now();
-                let due: Vec<_> = relay_retry.iter()
-                    .filter(|(_, at)| **at <= now).map(|(addr, _)| addr.clone()).collect();
-                for addr in due {
-                    relay_retry.remove(&addr);
-                    match swarm.listen_on(addr.clone()) {
-                        Ok(id) => {
-                            relay_listener_started.insert(id, now);
-                            relay_listeners.insert(id, addr);
-                        }
-                        Err(e) => {
-                            tracing::warn!(%addr, error=%e, "relay reservation retry failed");
-                            let attempts = relay_peer_of(&addr)
-                                .map(|peer| {
-                                    let counter = relay_attempts.entry(peer).or_insert(0);
-                                    *counter = counter.saturating_add(1);
-                                    *counter
-                                })
-                                .unwrap_or(1);
-                            relay_retry.insert(addr, now + relay_retry_delay(attempts));
-                        }
-                    }
-                }
+                reservations.tick(&mut swarm);
                 pending.retain(|_, tx| !tx.is_closed());
                 connecting.retain(|_, requests| {
                     requests.retain(|(_, tx)| !tx.is_closed());
                     !requests.is_empty()
                 });
-                kad_pending.retain(|_, tx| !tx.is_closed());
-                kad_pending_did.retain(|_, tx| !tx.is_closed());
-                kad_pending_peer_key.retain(|k, _| kad_pending.contains_key(k));
-                kad_pending_did_key.retain(|k, _| kad_pending_did.contains_key(k));
+                lookups.drop_abandoned();
             }
             _ = shutdown.changed() => {
                 if *shutdown.borrow() {
@@ -1432,23 +1255,8 @@ where
                             self_record.addrs.truncate(32);
                         }
                     }
-                    self_record.updated_at_ms = now_ms();
-                    let _ = sign_peer_record(&mut self_record, &private_key_pem);
-                    if let Ok(value) = serde_json::to_vec(&self_record) {
-                        let key = kad_key_for_peer(&peer_id.to_string());
-                        let record = Record {
-                            key,
-                            value,
-                            publisher: None,
-                            expires: Some(Instant::now() + Duration::from_millis(RECORD_TTL_MS as u64)),
-                        };
-                        let _ = swarm.behaviour_mut().kad.store_mut().put(record.clone());
-                        let _ = swarm.behaviour_mut().kad.put_record(record, Quorum::One);
-                    }
-
-                    // Merge-publish DID record (best-effort) so multiple devices with same identity can coexist.
-                    let q = swarm.behaviour_mut().kad.get_record(kad_key_for_did(&did));
-                    did_publish_pending.insert(q);
+                    publish_peer_record(&mut swarm, &mut self_record, &private_key_pem);
+                    find_own_devices(&mut swarm, &mut lookups, &did);
                 }
             }
             _ = tokio::time::sleep_until(mailbox_next) => {
@@ -1458,27 +1266,12 @@ where
                         mailbox_background_secs,
                         mailbox_doze_secs,
                     ));
-                if mailbox_targets.is_empty() {
-                    continue;
-                }
-                for pid in &mailbox_targets {
-                    let poll_body = serde_json::json!({
-                        "for_peer_id": peer_id.to_string(),
-                        "limit": 50,
-                    });
-                    let poll_bytes = serde_json::to_vec(&poll_body).unwrap_or_default();
-                    let poll_req = RelayHttpRequest {
-                        id: format!("mbx-poll-{}", random_id()),
-                        method: "POST".to_string(),
-                        path: "/.fedi3/mailbox/poll".to_string(),
-                        query: "".to_string(),
-                        headers: vec![("content-type".to_string(), "application/json".to_string())],
-                        body_b64: B64.encode(poll_bytes),
-                    };
+                for pid in &relay_peers {
+                    let poll_req = mailbox::poll_request(&peer_id);
                     metrics.mailbox_tx_add(poll_req.body_b64.len() as u64);
                     metrics.mailbox_peer_seen(&pid.to_string());
                     let req_id = swarm.behaviour_mut().rr.send_request(pid, poll_req);
-                    mailbox_pending.insert(req_id, pid.clone());
+                    mailbox_pending.insert(req_id, *pid);
                     mailbox_sent_at.insert(req_id, now_ms());
                 }
             }
@@ -1487,15 +1280,9 @@ where
                 if background && crate::power::relay_available() && !swarm_suspended {
                     // Keep the relay peers that serve the mailbox and our
                     // reservations; drop the rest of the mesh.
-                    let keep: HashSet<PeerId> = mailbox_targets
-                        .iter()
-                        .copied()
-                        .chain(configured_relays.iter().copied())
-                        .chain(public_relays.iter().copied())
-                        .collect();
                     let drop: Vec<PeerId> = connected_peers
                         .iter()
-                        .filter(|peer| !keep.contains(*peer))
+                        .filter(|peer| !relay_peers.contains(*peer) && !reservations.contains(peer))
                         .copied()
                         .collect();
                     for peer in &drop {
@@ -1503,7 +1290,7 @@ where
                     }
                     swarm_suspended = true;
                     info!(
-                        kept = keep.len(),
+                        kept = connected_peers.len() - drop.len(),
                         closed = drop.len(),
                         "p2p swarm suspended in background"
                     );
@@ -1586,60 +1373,24 @@ where
                         let _ = swarm.behaviour_mut().gossip.publish(t, data);
                     }
                     OutboundMsg::KadGetPeer { peer_id, resp_tx } => {
-                        let key = kad_key_for_peer(&peer_id);
-                        let q = swarm.behaviour_mut().kad.get_record(key);
-                        kad_pending_peer_key.insert(q, peer_id.clone());
-                        kad_pending.insert(q, resp_tx);
+                        let id = swarm.behaviour_mut().kad.get_record(kad_key_for_peer(&peer_id));
+                        lookups.insert(id, Lookup::Peer { peer_id, resp_tx });
                     }
                     OutboundMsg::KadGetDid { did, resp_tx } => {
-                        let key = kad_key_for_did(&did);
-                        let q = swarm.behaviour_mut().kad.get_record(key);
-                        kad_pending_did_key.insert(q, did.clone());
-                        kad_pending_did.insert(q, resp_tx);
+                        let id = swarm.behaviour_mut().kad.get_record(kad_key_for_did(&did));
+                        lookups.insert(id, Lookup::Did { did, resp_tx, unsigned: None });
                     }
                 }
             }
             ev = swarm.select_next_some() => {
                 match ev {
-                    SwarmEvent::ListenerClosed { listener_id, reason, .. } => {
-                        if let Some(addr) = relay_listeners.remove(&listener_id) {
-                            let prefix = addr.to_string();
-                            base_self_addrs.retain(|a| !a.starts_with(&prefix));
-                            self_record.addrs.retain(|a| !a.starts_with(&prefix));
-                            let relay_peer = relay_peer_of(&addr);
-                            if let Some(peer) = relay_peer.filter(|p| public_relays.remove(p)) {
-                                // Public relays can reject reservations when full. Try
-                                // other discovered servers instead of pinning both slots
-                                // to two unavailable nodes and retrying them forever.
-                                public_relay_cooldowns.insert(peer, tokio::time::Instant::now() + Duration::from_secs(600));
-                                continue;
-                            }
-                            let now = tokio::time::Instant::now();
-                            let lived = relay_listener_started
-                                .remove(&listener_id)
-                                .map(|started| now.saturating_duration_since(started))
-                                .unwrap_or_default();
-                            let attempts = relay_peer
-                                .map(|peer| {
-                                    let counter = relay_attempts.entry(peer).or_insert(0);
-                                    // A reservation that stayed up for a while is
-                                    // not part of a failure loop: restart the backoff.
-                                    if lived >= Duration::from_secs(300) {
-                                        *counter = 0;
-                                    }
-                                    *counter = counter.saturating_add(1);
-                                    *counter
-                                })
-                                .unwrap_or(1);
-                            let delay = relay_retry_delay(attempts);
-                            tracing::warn!(
-                                %addr,
-                                ?reason,
-                                retry_in_secs = delay.as_secs(),
-                                "relay reservation closed; scheduling retry"
-                            );
-                            relay_retry.insert(addr, now + delay);
-                        }
+                    SwarmEvent::ListenerClosed { listener_id, addresses, reason } => {
+                        // Stop announcing what no longer reaches this device.
+                        let mut gone: Vec<_> = addresses.iter().map(ToString::to_string).collect();
+                        gone.extend(reservations.closed(listener_id, &reason).map(|a| a.to_string()));
+                        let reachable = |addr: &String| !gone.iter().any(|g| addr.starts_with(g.as_str()));
+                        base_self_addrs.retain(reachable);
+                        self_record.addrs.retain(reachable);
                     }
                     SwarmEvent::ListenerError { listener_id, error } => {
                         tracing::warn!(?listener_id, %error, "p2p listener error");
@@ -1677,11 +1428,13 @@ where
                         // discovery, but keep inbound ones: they are peers
                         // delivering traffic through the relay, and closing
                         // them makes senders retry in a loop.
+                        // Also keep a connection dialled for a request that
+                        // is waiting: background delivery depends on it.
                         if swarm_suspended
                             && matches!(endpoint, libp2p::core::ConnectedPoint::Dialer { .. })
-                            && !mailbox_targets.contains(&remote_peer)
-                            && !configured_relays.contains(&remote_peer)
-                            && !public_relays.contains(&remote_peer)
+                            && !connecting.contains_key(&remote_peer)
+                            && !relay_peers.contains(&remote_peer)
+                            && !reservations.contains(&remote_peer)
                         {
                             let _ = swarm.disconnect_peer_id(remote_peer);
                         }
@@ -1700,29 +1453,11 @@ where
                             // the same post-merge path).
                             if kad_bootstrapped && !self_republished {
                                 self_republished = true;
-                                self_record.updated_at_ms = now_ms();
-                                let _ = sign_peer_record(&mut self_record, &private_key_pem);
-                                if let Ok(value) = serde_json::to_vec(&self_record) {
-                                    let key = kad_key_for_peer(&peer_id.to_string());
-                                    let record = Record {
-                                        key,
-                                        value,
-                                        publisher: None,
-                                        expires: Some(
-                                            Instant::now()
-                                                + Duration::from_millis(RECORD_TTL_MS as u64),
-                                        ),
-                                    };
-                                    let _ = swarm.behaviour_mut().kad.store_mut().put(record.clone());
-                                    let _ = swarm
-                                        .behaviour_mut()
-                                        .kad
-                                        .put_record(record, Quorum::One);
-                                    info!(
-                                        record_peer = %self_record.peer_id,
-                                        "kad self peer record republished after bootstrap"
-                                    );
-                                }
+                                publish_peer_record(&mut swarm, &mut self_record, &private_key_pem);
+                                info!(
+                                    record_peer = %self_record.peer_id,
+                                    "kad self peer record republished after bootstrap"
+                                );
                             }
                         }
                     }
@@ -1782,21 +1517,14 @@ where
                         }
                         // Public relay reservations are opportunistic and bounded.
                         // Never assume that an IPFS bootstrap is also a relay.
-                        if public_enabled && public_relays.len() < 2 && !public_relays.contains(&remote_peer)
-                            && !configured_relays.contains(&remote_peer)
-                            && !relay_listeners.values().any(|a| relay_peer_of(a) == Some(remote_peer))
-                            && !relay_retry.keys().any(|a| relay_peer_of(a) == Some(remote_peer))
-                            && public_relay_cooldowns.get(&remote_peer).map(|until| *until <= tokio::time::Instant::now()).unwrap_or(true)
+                        if public_enabled && reservations.wants_community(&remote_peer)
                             && info.protocols.iter().any(|p| p.as_ref() == "/libp2p/circuit/relay/0.2.0/hop") {
                             let addrs = info.listen_addrs.iter().map(ToString::to_string).collect::<Vec<_>>();
-                            if let Some(addr) = discovery::sanitize_addrs(remote_peer, &addrs, true).first() {
-                                let mut circuit = addr.parse::<Multiaddr>()?;
-                                circuit.push(Protocol::P2pCircuit);
-                                if let Ok(id) = swarm.listen_on(circuit.clone()) {
-                                    relay_listener_started.insert(id, tokio::time::Instant::now());
-                                    relay_listeners.insert(id, circuit);
-                                    public_relays.insert(remote_peer);
-                                }
+                            let relay_addr = discovery::sanitize_addrs(remote_peer, &addrs, true)
+                                .first()
+                                .and_then(|addr| addr.parse::<Multiaddr>().ok());
+                            if let Some(addr) = relay_addr {
+                                reservations.reserve_community(&mut swarm, remote_peer, addr);
                             }
                         }
                         if !prefer_relay_addrs && dialable(&info.observed_addr) {
@@ -1910,7 +1638,7 @@ where
                                         Ok(b) => b,
                                         Err(_) => continue,
                                     };
-                                    let poll: MailboxPollResp = match serde_json::from_slice(&body) {
+                                    let poll: mailbox::PollResponse = match serde_json::from_slice(&body) {
                                         Ok(v) => v,
                                         Err(_) => continue,
                                     };
@@ -1922,21 +1650,14 @@ where
                                     let private_key_pem = private_key_pem.clone();
                                     let mut handler = handler.clone();
                                     inbound.spawn(async move {
-                                        let mut ids = Vec::new();
-                                        for msg in poll.messages {
-                                            let dedup_key = format!("urn:fedi3:mbx:{}", msg.id);
-                                            if social.has_inbox_seen(&dedup_key).unwrap_or(false) {
-                                                ids.push(msg.id);
-                                                continue;
-                                            }
-                                            let req = maybe_decrypt(&private_key_pem, msg.req);
-                                            let resp = handle_relay_http_request(&mut handler, req).await;
-                                            if (200..300).contains(&resp.status) {
-                                                let _ = social.mark_inbox_seen(&dedup_key);
-                                                ids.push(msg.id);
-                                            }
-                                        }
-                                        InboundResult::Mailbox { peer: mbx_peer, ids }
+                                        let batch = mailbox::deliver(
+                                            poll.messages,
+                                            &mut handler,
+                                            &social,
+                                            &private_key_pem,
+                                        )
+                                        .await;
+                                        InboundResult::Mailbox { peer: mbx_peer, batch }
                                     });
                                 }
                             }
@@ -1980,83 +1701,30 @@ where
                             metrics.p2p_rtt_update(rtt.as_millis() as u64);
                         }
                     }
-                    SwarmEvent::Behaviour(BehaviourEvent::Kad(ev)) => {
-                        match ev {
-                            kad::Event::OutboundQueryProgressed { id, result, .. } => {
-                                let tx_peer = kad_pending.remove(&id);
-                                let tx_did = kad_pending_did.remove(&id);
-                                let publish_did = did_publish_pending.remove(&id);
-                                if tx_peer.is_none() && tx_did.is_none() && !publish_did {
-                                    continue;
-                                }
-
-                                let value_opt: Option<Vec<u8>> = match result {
-                                    kad::QueryResult::GetRecord(Ok(ok)) => match ok {
-                                        kad::GetRecordOk::FoundRecord(r) => Some(r.record.value),
-                                        kad::GetRecordOk::FinishedWithNoAdditionalRecord { .. } => None,
-                                    },
-                                    kad::QueryResult::GetRecord(Err(_)) => None,
-                                    _ => None,
-                                };
-
-                                let now = now_ms();
-                                if let Some(tx) = tx_peer {
-                                    let expected = kad_pending_peer_key.remove(&id);
-                                    let raw = value_opt
-                                        .as_deref()
-                                        .and_then(|b| serde_json::from_slice::<PeerDiscoveryRecord>(b).ok());
-                                    if let Some(r) = raw.as_ref() {
-                                        tracing::debug!(
-                                            record_peer = %r.peer_id,
-                                            expected = ?expected,
-                                            v = r.v,
-                                            expires_at_ms = r.expires_at_ms,
-                                            verified = verify_peer_record(r, now),
-                                            "kad peer record"
-                                        );
-                                    } else {
-                                        tracing::debug!(expected = ?expected, "kad peer record missing");
-                                    }
-                                    let rec = raw
-                                        .filter(|r| expected.as_deref().map(|e| r.peer_id == e).unwrap_or(true))
-                                        .filter(|r| verify_peer_record(r, now));
-                                    let _ = tx.send(Ok(rec));
-                                }
-                                if let Some(tx) = tx_did {
-                                    let expected = kad_pending_did_key.remove(&id);
-                                    let rec = value_opt
-                                        .as_deref()
-                                        .and_then(|b| serde_json::from_slice::<DidDiscoveryRecord>(b).ok())
-                                        .filter(|r| expected.as_deref().map(|e| r.did == e).unwrap_or(true))
-                                        .filter(|r| verify_did_record(r, now));
-                                    let _ = tx.send(Ok(rec));
-                                }
-
-                                if publish_did {
-                                    let existing = value_opt
-                                        .as_deref()
-                                        .and_then(|b| serde_json::from_slice::<DidDiscoveryRecord>(b).ok())
-                                        .filter(|r| verify_did_record(r, now));
-                                    let mut merged = merge_did_record(existing.as_ref(), &did, &self_record);
-                                    if sign_did_record(&mut merged, &private_key_pem).is_ok() {
-                                        if let Ok(value) = serde_json::to_vec(&merged) {
-                                            let record = Record {
-                                                key: kad_key_for_did(&did),
-                                                value,
-                                                publisher: None,
-                                                expires: Some(Instant::now() + Duration::from_millis(RECORD_TTL_MS as u64)),
-                                            };
-                                            let _ = swarm.behaviour_mut().kad.store_mut().put(record.clone());
-                                            let _ = swarm.behaviour_mut().kad.put_record(record, Quorum::One);
-                                        }
-                                    }
+                    SwarmEvent::Behaviour(BehaviourEvent::Kad(kad::Event::OutboundQueryProgressed {
+                        id, result: kad::QueryResult::GetRecord(result), step, ..
+                    })) => {
+                        let value = match &result {
+                            Ok(kad::GetRecordOk::FoundRecord(found)) => Some(found.record.value.as_slice()),
+                            _ => None,
+                        };
+                        match lookups.progress(&id, value, step.last, &did, now_ms()) {
+                            Progress::Waiting => {}
+                            Progress::Answered => {
+                                if let Some(mut query) = swarm.behaviour_mut().kad.query_mut(&id) {
+                                    query.finish();
                                 }
                             }
-                            _ => {}
+                            Progress::OwnDevices(known) => {
+                                let mut merged = merge_did_record(known.as_ref(), &did, &self_record);
+                                if sign_did_record(&mut merged, &private_key_pem).is_ok() {
+                                    put_record(&mut swarm, kad_key_for_did(&did), &merged);
+                                }
+                            }
                         }
                     }
                     SwarmEvent::Behaviour(BehaviourEvent::Autonat(ev)) => {
-                        if !auto_relay_allowed {
+                        if force_relay_only || !auto_force_relay_only || relay_peers.is_empty() {
                             continue;
                         }
                         match ev {
@@ -2115,20 +1783,53 @@ where
     Ok(())
 }
 
-fn relay_address_priority(addr: &Multiaddr) -> u8 {
-    let secure = addr
+/// Usable relay multiaddresses among the configured or advertised ones.
+fn relay_addresses(addrs: &[String]) -> Vec<Multiaddr> {
+    addrs
         .iter()
-        .any(|p| matches!(p, Protocol::Tls | Protocol::Wss(_)));
-    let ws = addr
-        .iter()
-        .any(|p| matches!(p, Protocol::Ws(_) | Protocol::Wss(_)));
-    if secure && ws {
-        0
-    } else if addr.iter().any(|p| matches!(p, Protocol::Tcp(_))) {
-        1
-    } else {
-        2
+        .filter_map(|s| s.trim().parse().ok())
+        .filter(dialable)
+        .collect()
+}
+
+fn connect_relay(swarm: &mut Swarm<Behaviour>, addr: &Multiaddr) {
+    if let Some(relay) = relay_peer_of(addr) {
+        swarm.add_peer_address(relay, addr.clone());
+        let _ = swarm.dial(addr.clone());
     }
+}
+
+/// Stores a discovery record locally and replicates it (best-effort).
+fn put_record(swarm: &mut Swarm<Behaviour>, key: kad::RecordKey, value: &impl serde::Serialize) {
+    let Ok(value) = serde_json::to_vec(value) else {
+        return;
+    };
+    let record = Record {
+        key,
+        value,
+        publisher: None,
+        expires: Some(Instant::now() + Duration::from_millis(RECORD_TTL_MS as u64)),
+    };
+    let kad = &mut swarm.behaviour_mut().kad;
+    let _ = kad.store_mut().put(record.clone());
+    let _ = kad.put_record(record, Quorum::One);
+}
+
+fn publish_peer_record(
+    swarm: &mut Swarm<Behaviour>,
+    record: &mut PeerDiscoveryRecord,
+    private_key_pem: &str,
+) {
+    record.updated_at_ms = now_ms();
+    let _ = sign_peer_record(record, private_key_pem);
+    put_record(swarm, kad_key_for_peer(&record.peer_id), record);
+}
+
+/// Looks for the devices already announced for this account. This one is
+/// announced together with them, so several devices can share an identity.
+fn find_own_devices(swarm: &mut Swarm<Behaviour>, lookups: &mut Lookups, did: &str) {
+    let id = swarm.behaviour_mut().kad.get_record(kad_key_for_did(did));
+    lookups.insert(id, Lookup::OwnDevices { known: None });
 }
 
 pub fn start_p2p<S>(
@@ -2176,7 +1877,7 @@ where
 /// the runtime keep retrying that discovery and hand new addresses to the
 /// running swarm instead of requiring an app restart.
 pub fn start_p2p_with_relay_updates<S>(
-    cfg: P2pConfig,
+    mut cfg: P2pConfig,
     keypair: identity::Keypair,
     did: String,
     self_actor_url: String,
@@ -2185,8 +1886,8 @@ pub fn start_p2p_with_relay_updates<S>(
     social: Arc<SocialDb>,
     metrics: Arc<NetMetrics>,
     handler: S,
-    shutdown: watch::Receiver<bool>,
-    relay_updates: Option<mpsc::Receiver<Vec<String>>>,
+    mut shutdown: watch::Receiver<bool>,
+    mut relay_updates: Option<mpsc::Receiver<Vec<String>>>,
 ) -> Result<Option<P2pHandle>>
 where
     S: Clone
@@ -2204,25 +1905,45 @@ where
     }
     cfg.validate_bootstraps()?;
     let peer_id = PeerId::from(keypair.public()).to_string();
-    let (tx, rx) = mpsc::channel::<OutboundMsg>(64);
+    let (tx, mut rx) = mpsc::channel::<OutboundMsg>(64);
     tokio::spawn(async move {
-        if let Err(e) = run_p2p_with_shutdown(
-            cfg,
-            keypair,
-            did,
-            self_actor_url,
-            internal_token,
-            private_key_pem,
-            social,
-            metrics,
-            rx,
-            relay_updates,
-            handler,
-            shutdown,
-        )
-        .await
-        {
-            error!("p2p task stopped: {e:#}");
+        // Supervisor: a failure must not leave the device without P2P until
+        // the app is restarted.
+        let mut delay = MIN_RESTART_DELAY;
+        while !*shutdown.borrow() {
+            let started = Instant::now();
+            let result = run_p2p_with_shutdown(
+                cfg.clone(),
+                keypair.clone(),
+                did.clone(),
+                self_actor_url.clone(),
+                internal_token.clone(),
+                private_key_pem.clone(),
+                social.clone(),
+                metrics.clone(),
+                &mut rx,
+                &mut relay_updates,
+                handler.clone(),
+                shutdown.clone(),
+            )
+            .await;
+            let Err(e) = result else { break };
+            if started.elapsed() > MAX_RESTART_DELAY {
+                delay = MIN_RESTART_DELAY;
+            }
+            error!(retry_in_secs = delay.as_secs(), "p2p task stopped: {e:#}");
+            tokio::select! {
+                _ = tokio::time::sleep(delay) => {}
+                _ = shutdown.changed() => {}
+                // Relay-only mode cannot start before a relay is known.
+                Some(addrs) = next_relay_update(&mut relay_updates) => {
+                    let known = cfg.relay_reserve.get_or_insert_default();
+                    known.extend(addrs);
+                    known.sort();
+                    known.dedup();
+                }
+            }
+            delay = (delay * 2).min(MAX_RESTART_DELAY);
         }
     });
     Ok(Some(P2pHandle {
@@ -2230,6 +1951,16 @@ where
         tx,
         sealed: Default::default(),
     }))
+}
+
+/// Next set of relay addresses found by the runtime; never resolves without a source.
+async fn next_relay_update(
+    updates: &mut Option<mpsc::Receiver<Vec<String>>>,
+) -> Option<Vec<String>> {
+    match updates {
+        Some(rx) => rx.recv().await,
+        None => std::future::pending().await,
+    }
 }
 
 fn learn_contacts(
@@ -2295,11 +2026,11 @@ fn merge_did_record(
         });
     }
 
+    // This device was just seen, so the limit never drops it.
+    peers.sort_by_key(|p| std::cmp::Reverse(p.last_seen_ms));
+    peers.truncate(16);
     peers.sort_by(|a, b| a.peer_id.cmp(&b.peer_id));
     peers.dedup_by(|a, b| a.peer_id == b.peer_id);
-    if peers.len() > 16 {
-        peers.truncate(16);
-    }
 
     // Keep actor stable to avoid oscillations across devices.
     // If the existing record is stale and has no peers, prefer our current actor URL.
@@ -2426,26 +2157,30 @@ mod connectivity_tests {
         let db = Arc::new(SocialDb::open(dir.join("social.db")).unwrap());
         let metrics = Arc::new(NetMetrics::new());
         let (stop, shutdown) = watch::channel(false);
-        let (tx, rx) = mpsc::channel(64);
+        let (tx, mut rx) = mpsc::channel(64);
         let handle = P2pHandle {
             peer_id: key.public().to_peer_id().to_string(),
             tx,
             sealed: Default::default(),
         };
-        let task = tokio::spawn(run_p2p_with_shutdown(
-            cfg,
-            key,
-            "did:fedi3:test".into(),
-            "https://test.invalid/users/test".into(),
-            "internal-test-token".into(),
-            String::new(),
-            db,
-            metrics.clone(),
-            rx,
-            None,
-            Router::new().route("/echo", get(|| async { "echo" })),
-            shutdown,
-        ));
+        let task_metrics = metrics.clone();
+        let task = tokio::spawn(async move {
+            run_p2p_with_shutdown(
+                cfg,
+                key,
+                "did:fedi3:test".into(),
+                "https://test.invalid/users/test".into(),
+                "internal-test-token".into(),
+                String::new(),
+                db,
+                task_metrics,
+                &mut rx,
+                &mut None,
+                Router::new().route("/echo", get(|| async { "echo" })),
+                shutdown,
+            )
+            .await
+        });
         (handle, stop, task, metrics)
     }
 
@@ -2587,6 +2322,109 @@ mod connectivity_tests {
         .unwrap()
         .unwrap();
         (handle, dir)
+    }
+
+    /// A node that serves one mailbox message until it is acknowledged.
+    fn mailbox_node(
+        shutdown: watch::Receiver<bool>,
+    ) -> (String, P2pHandle, crate::test_support::TempDir) {
+        let acked = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let ack = acked.clone();
+        let router = Router::new()
+            .route(
+                "/.fedi3/mailbox/poll",
+                axum::routing::post(move || {
+                    let acked = acked.load(std::sync::atomic::Ordering::SeqCst);
+                    async move {
+                        let mut message = request("/inbox");
+                        message.method = "POST".into();
+                        let waiting = serde_json::json!([{ "id": "m1", "req": message }]);
+                        let messages = if acked {
+                            serde_json::json!([])
+                        } else {
+                            waiting
+                        };
+                        axum::Json(serde_json::json!({ "messages": messages }))
+                    }
+                }),
+            )
+            .route(
+                "/.fedi3/mailbox/ack",
+                axum::routing::post(move || async move {
+                    ack.store(true, std::sync::atomic::Ordering::SeqCst);
+                    "{}"
+                }),
+            );
+        let listen = format!("/ip4/127.0.0.1/tcp/{}", port());
+        let (node, dir) = node(
+            P2pConfig {
+                enable: true,
+                listen: Some(listen.clone()),
+                public_discovery_enable: Some(false),
+                mdns_enable: Some(false),
+                ..Default::default()
+            },
+            router,
+            shutdown,
+        );
+        (format!("{listen}/p2p/{}", node.peer_id), node, dir)
+    }
+
+    /// Starts a device that knows no relay, then tells it about one.
+    async fn exercise_late_relay(force_relay_only: bool) {
+        let (stop, shutdown) = watch::channel(false);
+        let (relay_addr, _relay, _relay_dir) = mailbox_node(shutdown.clone());
+        let dir = crate::test_support::TempDir::new("p2p-late-relay");
+        let (delivered_tx, mut delivered) = mpsc::channel(8);
+        let router = Router::new().route(
+            "/inbox",
+            axum::routing::post(move || {
+                let delivered = delivered_tx.clone();
+                async move {
+                    delivered.send(()).await.unwrap();
+                    "ok"
+                }
+            }),
+        );
+        let (updates, relay_updates) = mpsc::channel(4);
+        let _device = start_p2p_with_relay_updates(
+            P2pConfig {
+                force_relay_only: Some(force_relay_only),
+                enable: true,
+                public_discovery_enable: Some(false),
+                mdns_enable: Some(false),
+                mailbox_poll_secs: Some(300),
+                ..Default::default()
+            },
+            identity::Keypair::generate_ed25519(),
+            "did:fedi3:test".into(),
+            "https://test.invalid/users/test".into(),
+            "internal-test-token".into(),
+            String::new(),
+            Arc::new(SocialDb::open(dir.path().join("social.db")).unwrap()),
+            Arc::new(NetMetrics::new()),
+            router,
+            shutdown,
+            Some(relay_updates),
+        )
+        .unwrap();
+        // The first attempt, or the first mailbox poll, runs without a relay.
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        updates.send(vec![relay_addr]).await.unwrap();
+        tokio::time::timeout(Duration::from_secs(20), delivered.recv())
+            .await
+            .expect("the mailbox of a relay found after the start was not read");
+        stop.send(true).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_relay_found_after_the_start_delivers_its_mailbox() {
+        exercise_late_relay(false).await;
+    }
+
+    #[tokio::test]
+    async fn relay_only_mode_recovers_when_its_relay_is_found() {
+        exercise_late_relay(true).await;
     }
 
     #[tokio::test]
@@ -2809,22 +2647,6 @@ mod connectivity_tests {
         }
         stop.send(true).unwrap();
         relay_task.abort();
-    }
-}
-
-#[cfg(test)]
-mod relay_transport_priority_tests {
-    use super::*;
-    #[test]
-    fn secure_websocket_is_preferred_to_filtered_raw_ports() {
-        let tcp: Multiaddr = "/ip4/192.0.2.1/tcp/4001".parse().unwrap();
-        let quic: Multiaddr = "/ip4/192.0.2.1/udp/4001/quic-v1".parse().unwrap();
-        let wss: Multiaddr =
-            "/dns4/relay.example/tcp/443/tls/sni/relay.example/x-parity-ws/%2F_fedi3%2Fp2p"
-                .parse()
-                .unwrap();
-        assert!(relay_address_priority(&wss) < relay_address_priority(&tcp));
-        assert!(relay_address_priority(&tcp) < relay_address_priority(&quic));
     }
 }
 
