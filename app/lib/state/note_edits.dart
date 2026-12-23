@@ -7,7 +7,7 @@ import 'package:flutter/foundation.dart';
 
 import '../model/note_models.dart';
 
-/// Posts edited here since the app started.
+/// Posts edited or deleted here since the app started.
 ///
 /// The same post is on several pages, each with the copy it downloaded: they all
 /// show the new text at once. A copy with a text that was never here, such as an
@@ -25,6 +25,15 @@ class NoteEdits {
     _edits[after.id] = (old: old, latest: after);
     _changes.value++;
   }
+
+  static final Set<String> _deleted = {};
+
+  static void delete(String id) {
+    _deleted.add(id);
+    _changes.value++;
+  }
+
+  static bool isDeleted(String id) => _deleted.contains(id);
 
   static Note latest(Note note) {
     final edit = _edits[note.id];

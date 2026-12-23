@@ -36,4 +36,17 @@ void main() {
     expect(NoteEdits.latest(_note(id, 'one')).contentHtml, '<p>one</p>');
     expect(NoteEdits.latest(_note(id, 'two')).contentHtml, '<p>one</p>');
   });
+
+  test('a deleted post is deleted on every page', () {
+    var heard = 0;
+    void listen() => heard++;
+    NoteEdits.changes.addListener(listen);
+    addTearDown(() => NoteEdits.changes.removeListener(listen));
+
+    const id = 'https://a.example/notes/3';
+    expect(NoteEdits.isDeleted(id), isFalse);
+    NoteEdits.delete(id);
+    expect(NoteEdits.isDeleted(id), isTrue);
+    expect(heard, 1);
+  });
 }

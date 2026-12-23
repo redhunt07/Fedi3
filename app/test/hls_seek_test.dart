@@ -51,9 +51,12 @@ void main() {
     final folder = Directory.systemTemp.createTempSync('fedi3_hls_test');
     addTearDown(() => folder.deleteSync(recursive: true));
 
-    final video = (await HlsSeek.load(url, fetch: fetch))!;
+    final video = await HlsSeek.load(url, fetch: fetch);
+    expect(video.needed, isTrue);
     expect(video.duration, const Duration(milliseconds: 10500));
     expect(video.heights, [1080, 480]);
+    expect(video.size(), (width: 1920, height: 1080));
+    expect(video.size(height: 720), (width: 854, height: 480));
 
     final cut =
         await video.write(folder, const Duration(seconds: 5), height: 720);
@@ -90,7 +93,13 @@ https://tube.example/hls/480.mp4
       _media('a').replaceAll('#EXT-X-ENDLIST', ''),
       _media('a').replaceFirst('#EXTINF', '#EXT-X-KEY:METHOD=AES-128\n#EXTINF'),
     ]) {
-      expect(await HlsSeek.load(url, fetch: (_) async => text), isNull);
+      final video = await HlsSeek.load(
+        url,
+        fetch: (uri) async => uri == url ? _master : text,
+      );
+      expect(video.needed, isFalse);
+      // The player takes the one with the highest bandwidth.
+      expect(video.size(), (width: 1920, height: 1080));
     }
   });
 }

@@ -7,7 +7,8 @@ import 'dart:io';
 
 import 'package:http/http.dart' as http;
 
-/// Plays a segmented video from any moment, without seeking in it.
+/// What the playlists of a segmented video say, to play it from any moment
+/// without seeking in it.
 ///
 /// FFmpeg before 8.0 loses its place when it seeks in an HLS video made of MP4
 /// fragments, such as those of PeerTube: the picture stops there for good. The
@@ -18,12 +19,31 @@ class HlsSeek {
   final Future<String> Function(Uri url) _fetchPage;
 
   /// Best first. Their tag is empty when the video has one playlist only.
-  final List<({String tag, int height, Uri url})> _variants;
+  final List<_Variant> _variants;
   final List<({String tag, Uri url})> _sounds;
   final Map<Uri, _Playlist?> _playlists = {};
   Duration _duration = Duration.zero;
 
   Duration get duration => _duration;
+
+  /// False for a video that players can already seek in: [write] cannot cut it.
+  bool get needed => _duration > Duration.zero;
+
+  /// Size of the picture that plays: the one that [write] takes for [height], or
+  /// else the one that players choose by themselves. Null when it is not said.
+  ({int width, int height})? size({int? height}) {
+    final variant = needed
+        ? _variant(height)
+        : _variants.reduce((a, b) => b.bandwidth > a.bandwidth ? b : a);
+    return variant.width > 0 && variant.height > 0
+        ? (width: variant.width, height: variant.height)
+        : null;
+  }
+
+  _Variant _variant(int? height) => _variants.firstWhere(
+        (v) => height == null || v.height <= height,
+        orElse: () => _variants.last,
+      );
 
   /// Lines of the pictures to choose from, best first.
   Set<int> get heights => {
@@ -31,13 +51,12 @@ class HlsSeek {
           if (variant.height > 0) variant.height,
       };
 
-  /// Null for a video that players can already seek in.
-  static Future<HlsSeek?> load(
+  static Future<HlsSeek> load(
     Uri url, {
     Future<String> Function(Uri url) fetch = _fetch,
   }) async {
     final text = await fetch(url);
-    final variants = <({String tag, int height, Uri url})>[];
+    final variants = <_Variant>[];
     final sounds = <({String tag, Uri url})>[];
     var tag = '';
     for (final line in _lines(text)) {
@@ -48,26 +67,30 @@ class HlsSeek {
         final address = _uriAttribute.firstMatch(line)?[1];
         if (address != null) sounds.add((tag: line, url: url.resolve(address)));
       } else if (!line.startsWith('#') && tag.isNotEmpty) {
-        final height = RegExp(r'RESOLUTION=\d+x(\d+)').firstMatch(tag)?[1];
+        final size = RegExp(r'RESOLUTION=(\d+)x(\d+)').firstMatch(tag);
+        final bandwidth = RegExp(r'[:,]BANDWIDTH=(\d+)').firstMatch(tag);
         variants.add((
           // Subtitles would need the same cut, and the player does not use them.
           tag: tag.replaceAll(
               RegExp(r',(SUBTITLES|CLOSED-CAPTIONS)="[^"]*"'), ''),
-          height: int.tryParse(height ?? '') ?? 0,
+          bandwidth: int.tryParse(bandwidth?[1] ?? '') ?? 0,
+          width: int.tryParse(size?[1] ?? '') ?? 0,
+          height: int.tryParse(size?[2] ?? '') ?? 0,
           url: url.resolve(line),
         ));
         tag = '';
       }
     }
     variants.sort((a, b) => b.height.compareTo(a.height));
-    if (variants.isEmpty) variants.add((tag: '', height: 0, url: url));
+    if (variants.isEmpty) {
+      variants.add((tag: '', bandwidth: 0, width: 0, height: 0, url: url));
+    }
     final hls = HlsSeek._(fetch, variants, sounds);
     if (variants.first.url == url) {
       hls._playlists[url] = _Playlist.parse(text, url);
     }
     final playlist = await hls._playlist(variants.first.url);
-    if (playlist == null) return null;
-    hls._duration = playlist.duration;
+    hls._duration = playlist?.duration ?? Duration.zero;
     return hls;
   }
 
@@ -84,10 +107,7 @@ class HlsSeek {
     Duration moment, {
     int? height,
   }) async {
-    final variant = _variants.firstWhere(
-      (v) => height == null || v.height <= height,
-      orElse: () => _variants.last,
-    );
+    final variant = _variant(height);
     final group = RegExp('AUDIO="([^"]*)"').firstMatch(variant.tag)?[1];
     final sounds = [
       if (group != null)
@@ -129,6 +149,14 @@ class HlsSeek {
     return response.body;
   }
 }
+
+typedef _Variant = ({
+  String tag,
+  int bandwidth,
+  int width,
+  int height,
+  Uri url,
+});
 
 final _uriAttribute = RegExp('URI="([^"]*)"');
 
