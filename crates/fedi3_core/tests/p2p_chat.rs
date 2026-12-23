@@ -467,3 +467,91 @@ async fn notices_and_reactions_reach_a_member_that_was_unreachable() {
     .expect("the member did not catch up");
     server.abort();
 }
+
+/// The core of a phone in the background is stopped: its relay answers for it.
+#[tokio::test]
+async fn contact_in_the_background_is_shown_away_as_its_relay_says() {
+    use std::sync::{Arc, OnceLock};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let public_base = format!("http://{}", listener.local_addr().unwrap());
+    let target = Arc::new(OnceLock::<String>::new());
+    let relay = {
+        let target = target.clone();
+        axum::Router::new().fallback(move |method: axum::http::Method, uri: axum::http::Uri| {
+            let target = target.clone();
+            async move {
+                let mut headers = axum::http::HeaderMap::new();
+                if method == axum::http::Method::POST {
+                    headers.insert(
+                        fedi3_protocol::chat::RECIPIENT_PRESENCE_HEADER,
+                        fedi3_protocol::chat::RECIPIENT_AWAY.parse().unwrap(),
+                    );
+                    return (axum::http::StatusCode::ACCEPTED, headers, Vec::new());
+                }
+                match reqwest::get(format!("{}{}", target.get().unwrap(), uri.path())).await {
+                    Ok(response) => (
+                        response.status(),
+                        headers,
+                        response.bytes().await.unwrap().to_vec(),
+                    ),
+                    Err(_) => (
+                        axum::http::StatusCode::SERVICE_UNAVAILABLE,
+                        headers,
+                        Vec::new(),
+                    ),
+                }
+            }
+        })
+    };
+    let server = tokio::spawn(async move { axum::serve(listener, relay).await.unwrap() });
+    let p2p_port = free_port();
+    let b = TestCore::with_config(|cfg| {
+        cfg.public_base_url = public_base.clone();
+        cfg.p2p = Some(P2pConfig {
+            enable: true,
+            public_discovery_enable: Some(false),
+            mdns_enable: Some(false),
+            listen: Some(format!("/ip4/127.0.0.1/tcp/{p2p_port}")),
+            announce: Some(vec![format!("/ip4/127.0.0.1/tcp/{p2p_port}")]),
+            discovery_enable: Some(false),
+            gossip_enable: Some(false),
+            sync_enable: Some(false),
+            device_sync_enable: Some(false),
+            ..Default::default()
+        });
+    })
+    .unwrap();
+    target.set(b.base_url.clone()).unwrap();
+    let actor = format!("{public_base}/users/alice");
+    let a = core();
+    post(
+        &a,
+        "/_fedi3/chat/send",
+        json!({"recipients": [actor], "text": "Before the phone sleeps"}),
+    )
+    .await;
+    // What the phone said while it was in use is over once the relay speaks for it.
+    fedi3_core::social_db::SocialDb::open(a.db_path())
+        .unwrap()
+        .upsert_actor_presence(&actor, "phone", "online")
+        .unwrap();
+    drop(b);
+
+    post(&a, "/_fedi3/presence", json!({"status": "online"})).await;
+    tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            let presence: Value = a.get("/_fedi3/presence").await.json().await.unwrap();
+            let items = presence["items"].as_array().unwrap();
+            if items
+                .iter()
+                .any(|p| p["actor_id"] == actor && p["status"] == "afk")
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("the contact is not shown away");
+    server.abort();
+}
