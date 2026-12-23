@@ -27,7 +27,9 @@ import 'services/call_activity_marker.dart';
 import 'services/desktop_tray.dart';
 import 'services/incoming_call_notifications.dart';
 import 'services/notification_service.dart';
+import 'services/background_presence.dart';
 import 'services/relay_spool_poller.dart';
+import 'state/peer_presence_store.dart';
 import 'services/mobile_push_service.dart';
 import 'services/telemetry_service.dart';
 
@@ -125,6 +127,7 @@ Future<void> main(List<String> args) async {
           locale: appState.prefs.flutterLocale,
           onQuit: () async {
             try {
+              await PeerPresenceStore.instance.leave(PresenceStatus.offline);
               await appState.stopCore().timeout(const Duration(seconds: 20));
             } catch (_) {}
           },
@@ -330,6 +333,7 @@ Future<void> backgroundMain() async {
   final poller = RelaySpoolPoller(
     config: cfg,
     directory: support,
+    presence: BackgroundPresence.ask,
     onNewItems: startBackgroundCore,
     onNewNotifications: (cursor) async {
       final api = CoreApi(config: cfg);

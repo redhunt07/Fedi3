@@ -1964,6 +1964,17 @@ async fn presence_reaches_a_connected_client_and_is_never_stored() {
     let response = send(state.clone(), body.clone()).await;
     assert_eq!(response.status(), StatusCode::ACCEPTED);
 
+    // An app in the background is reported as away, until it connects.
+    let away_header = fedi3_protocol::chat::RECIPIENT_PRESENCE_HEADER;
+    assert!(response.headers().get(away_header).is_none());
+    let poll = device_sync::PollingDevice::from_query(Some("pq=keepalive&presence=away"));
+    state.account_events.note_client("alice", &poll);
+    let response = send(state.clone(), body.clone()).await;
+    assert_eq!(
+        response.headers().get(away_header).unwrap(),
+        fedi3_protocol::chat::RECIPIENT_AWAY
+    );
+
     let (tx, mut rx) = mpsc::channel::<TunnelRequest>(4);
     let tunnel = TunnelHandle {
         tx,
@@ -1983,6 +1994,7 @@ async fn presence_reaches_a_connected_client_and_is_never_stored() {
     });
     let response = send(state.clone(), body.clone()).await;
     assert_eq!(response.status(), StatusCode::ACCEPTED);
+    assert!(response.headers().get(away_header).is_none());
     assert_eq!(client.await.unwrap().body_b64, B64.encode(&body));
 
     assert!(state

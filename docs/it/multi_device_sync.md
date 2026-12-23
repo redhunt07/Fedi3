@@ -145,6 +145,25 @@ decifra e avvia il proprio core con l'identità trasferita e lo snapshot chat.
 Gli envelope vengono eliminati dopo 90 giorni e limitati per account, così lo
 spool non cresce senza limite. Lo spool memorizza solo testo cifrato.
 
+### Stato di un account con più dispositivi
+
+Ogni dispositivo comunica solo il proprio stato e i contatti uniscono quelli dei
+dispositivi di un account: vince occupato su uno qualsiasi, poi online, AFK e
+offline. Un dispositivo ripete il suo stato ogni minuto e non conta più dopo 150
+secondi.
+
+Con **Online** scelto, un dispositivo è occupato durante chiamate, live, storie e
+reel; AFK quando l'app è in background o dopo 5 minuti senza tocchi, movimenti del
+mouse o tasti, a meno che un video o un audio sia in riproduzione; altrimenti online.
+Uno stato scelto a mano (occupato, AFK, offline) non cambia mai da solo e vale per
+quel dispositivo.
+
+Un'app Android in background ferma il core. Il suo servizio aggiunge `presence=away`
+(o `busy`) alla lettura dello spool finché l'interfaccia è aperta. Quando nessun
+client dell'account è connesso, il relay risponde a un envelope di stato con
+`X-Fedi3-Recipient-Presence: away`, così il telefono non viene svegliato. Un'app
+chiusa smette di dirlo e risulta offline entro pochi minuti.
+
 ## Endpoint del core
 
 - `GET /_fedi3/identity/export` (token interno): restituisce

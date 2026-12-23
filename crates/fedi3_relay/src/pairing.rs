@@ -122,13 +122,27 @@ pub(super) async fn spool_chat_envelope(
         _ => return (StatusCode::BAD_REQUEST, "invalid signed chat envelope").into_response(),
     };
     if is_presence_envelope(&envelope) {
+        // A phone in the background is not connected and cannot answer: the relay
+        // says for it that the app is still open.
+        let background = if state.tunnels.read().await.contains_key(&user) {
+            None
+        } else {
+            state.account_events.background_status(&user)
+        };
         // Accepted also when nobody is connected, or the sender would fall back
         // to the P2P mailboxes.
         let _ = receipts::forward(
             state, user, method, &path, query, headers, body, false, None,
         )
         .await;
-        return (StatusCode::ACCEPTED, "accepted").into_response();
+        let mut response = (StatusCode::ACCEPTED, "accepted").into_response();
+        if let Some(status) = background {
+            response.headers_mut().insert(
+                fedi3_protocol::chat::RECIPIENT_PRESENCE_HEADER,
+                HeaderValue::from_static(status),
+            );
+        }
+        return response;
     }
     if let Err(e) = state
         .db

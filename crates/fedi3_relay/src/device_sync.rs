@@ -1,5 +1,6 @@
 //! Immediate delivery to the linked devices of an account, and what those devices support.
 use super::*;
+use fedi3_protocol::chat;
 
 /// Upper bound for a held request; common reverse proxies give up after 60 seconds.
 const MAX_WAIT: Duration = Duration::from_secs(55);
@@ -29,6 +30,8 @@ pub(super) struct PollingDevice {
     keys: Option<String>,
     wait: Duration,
     account_seen: Option<i64>,
+    /// What an app open in the background shows; none for a hidden or closed one.
+    background: Option<&'static str>,
 }
 
 impl PollingDevice {
@@ -38,18 +41,27 @@ impl PollingDevice {
             keys: query_value(query, "pq").filter(|v| v.len() <= 64),
             wait: Duration::from_secs(number("wait").unwrap_or(0)).min(MAX_WAIT),
             account_seen: number("account").and_then(|v| i64::try_from(v).ok()),
+            background: match query_value(query, "presence").as_deref() {
+                Some(chat::RECIPIENT_AWAY) => Some(chat::RECIPIENT_AWAY),
+                Some(chat::RECIPIENT_BUSY) => Some(chat::RECIPIENT_BUSY),
+                _ => None,
+            },
         }
     }
 }
 
 /// Keep-alive pollers only look for news and never read an envelope.
 const KEEP_ALIVE: &str = "keepalive";
+/// Keep-alive pollers ask every 15 seconds, later when the phone dozes.
+const BACKGROUND_TTL: Duration = Duration::from_secs(90);
 
 pub(super) struct AccountEvents {
     started: Instant,
     wake: tokio::sync::broadcast::Sender<String>,
     /// Per account: the key set of every client seen, `None` standing for older ones.
     clients: std::sync::Mutex<HashMap<String, HashMap<Option<String>, Instant>>>,
+    /// Accounts whose app is open in the background, with the last sign of it.
+    background: std::sync::Mutex<HashMap<String, (Instant, &'static str)>>,
 }
 
 impl Default for AccountEvents {
@@ -58,6 +70,7 @@ impl Default for AccountEvents {
             started: Instant::now(),
             wake: tokio::sync::broadcast::channel(1024).0,
             clients: Default::default(),
+            background: Default::default(),
         }
     }
 }
@@ -70,6 +83,16 @@ impl AccountEvents {
 
     pub(super) fn note_client(&self, user: &str, device: &PollingDevice) {
         if device.keys.as_deref() == Some(KEEP_ALIVE) {
+            // Another device of the account may be the one in the background, so a
+            // poller that does not say it only lets the state expire.
+            let Some(status) = device.background else {
+                return;
+            };
+            let mut background = self.background.lock().unwrap_or_else(|e| e.into_inner());
+            if background.len() >= MAX_TRACKED_ACCOUNTS {
+                background.retain(|_, (at, _)| at.elapsed() < BACKGROUND_TTL);
+            }
+            background.insert(user.to_string(), (Instant::now(), status));
             return;
         }
         let mut clients = self.clients.lock().unwrap_or_else(|e| e.into_inner());
@@ -81,6 +104,16 @@ impl AccountEvents {
         if seen.len() < 32 || seen.contains_key(&device.keys) {
             seen.insert(device.keys.clone(), Instant::now());
         }
+    }
+
+    /// Status of an account whose app is open in the background. Meaningful only
+    /// while no client is connected.
+    pub(super) fn background_status(&self, user: &str) -> Option<&'static str> {
+        let background = self.background.lock().unwrap_or_else(|e| e.into_inner());
+        background
+            .get(user)
+            .filter(|(at, _)| at.elapsed() < BACKGROUND_TTL)
+            .map(|(_, status)| *status)
     }
 
     /// Whether every client of the account reads hybrid envelopes with the same keys.
@@ -164,6 +197,27 @@ mod tests {
         events.note_client("carol", &device("pq=k3"));
         events.note_client("carol", &device("after=3"));
         assert!(!events.hybrid_ready("carol"), "an older client is active");
+    }
+
+    #[test]
+    fn background_status_follows_the_poller() {
+        let events = AccountEvents::default();
+        events.note_client("alice", &device("pq=keepalive"));
+        events.note_client("alice", &device("pq=keepalive&presence=other"));
+        assert_eq!(events.background_status("alice"), None);
+        events.note_client("alice", &device("pq=keepalive&presence=busy"));
+        assert_eq!(events.background_status("alice"), Some("busy"));
+        events.note_client("alice", &device("pq=keepalive&presence=away"));
+        assert_eq!(events.background_status("alice"), Some("away"));
+        assert_eq!(events.background_status("bob"), None);
+        events
+            .background
+            .lock()
+            .unwrap()
+            .get_mut("alice")
+            .unwrap()
+            .0 = Instant::now().checked_sub(BACKGROUND_TTL).unwrap();
+        assert_eq!(events.background_status("alice"), None, "closed");
     }
 
     #[test]
