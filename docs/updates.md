@@ -40,11 +40,17 @@ their existing data directories. Do not delete them during an update.
 ## Download verification
 
 Packages are streamed to a private temporary directory, with size limits,
-network timeouts and progress indication. The SHA256 must match the release
-asset's `sha256:` digest, or its unique entry in `checksums.txt` for older
-releases. Failed and partial downloads are removed. AppImage installation checks
-the checksum again after staging the file. SHA256 verifies integrity against the
-trusted GitHub release; this is not an independent code-signing system.
+network timeouts and progress indication. The SHA256 must match the unique entry
+of the package in `checksums.txt`, and the `sha256:` digest of the release asset
+when GitHub provides it. Failed and partial downloads are removed. AppImage
+installation checks the checksum again after staging the file.
+
+After 0.12.13 the client also requires `checksums.txt.sig`, an Ed25519 signature
+of the line `fedi3-release vX.Y.Z` followed by the contents of `checksums.txt`.
+One of the two public keys in `app/lib/services/release_keys.dart` must have made
+it. Whoever can replace the files of a release, but does not have a private key,
+cannot make the app install them, nor offer an old release as a new one.
+Android packages are signed separately and Android checks them.
 
 Expected package names:
 
@@ -53,6 +59,7 @@ Expected package names:
 | Linux x86_64 | `Fedi3-linux-x86_64.AppImage` |
 | Windows x64 | `Fedi3-windows-x64.zip` |
 | Checksums | `checksums.txt` |
+| Signature | `checksums.txt.sig` |
 
 Each checksum line has the format `<64 hex characters>  <exact asset name>`.
 
@@ -67,6 +74,15 @@ Follow the [reproducible release checklist](release_checklist.md) for all gates.
    checksums for those exact packages and creates a **draft** GitHub Release.
 5. Download and smoke-test both packages on their target systems, then publish
    the draft. The client sees the update only once it is published as stable.
+
+The publishing job signs the checksums with the Actions secret
+`UPDATE_SIGNING_KEY` (an Ed25519 private key in PEM format) and stops if it is
+missing or does not match the app. The second key stays offline: put it in the
+secret if the first is lost or stolen, then replace the compromised key in the
+app. If both are lost, installed apps accept no further update and people have to
+install the new version by hand. To check a release by hand, run
+`python3 scripts/sign_release.py verify vX.Y.Z checksums.txt` with the `.sig`
+file next to it.
 
 The CI token is read-only by default. Only the draft-release job receives
 `contents: write`. CI does not commit logs or push telemetry to the repository.

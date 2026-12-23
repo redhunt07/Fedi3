@@ -22,6 +22,7 @@ import 'core/core_api.dart';
 import 'core/fedi3_core.dart' show CorePowerMode;
 import 'l10n/l10n_ext.dart';
 import 'services/app_lock.dart';
+import 'services/recents_privacy.dart';
 import 'services/core_event_stream.dart';
 import 'services/call_activity_marker.dart';
 import 'services/desktop_tray.dart';
@@ -109,6 +110,7 @@ Future<void> main(List<String> args) async {
     };
 
     AppLock.instance.load();
+    RecentsPrivacy(AppLock.instance).start();
     runApp(AppRoot(appState: appState));
     // Keep a release-visible, non-sensitive marker for Android cold-start checks.
     if (Platform.isAndroid) {

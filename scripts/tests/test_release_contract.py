@@ -75,6 +75,9 @@ class ReleaseContract(unittest.TestCase):
         self.assertEqual(workflow['permissions'], {'contents': 'read'})
         self.assertEqual(workflow['jobs']['publish']['permissions'], {'contents': 'write'})
         self.assertIn('checksums.txt', str(workflow['jobs']['publish']))
+        script = workflow['jobs']['publish']['steps'][-1]['run']
+        self.assertLess(script.index('sign_release.py sign'), script.index('gh release'))
+        self.assertEqual(script.count('checksums.txt checksums.txt.sig'), 2)
         audit = next(s for s in workflow['jobs']['rust']['steps']
                      if s.get('name') == 'cargo audit (required for releases)')
         self.assertIn("!startsWith(github.ref, 'refs/tags/')", audit['continue-on-error'])

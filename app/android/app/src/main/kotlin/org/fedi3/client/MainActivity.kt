@@ -12,6 +12,7 @@ class MainActivity : FlutterFragmentActivity() {
     private val channelName = "org.fedi3.client/keepalive"
     private val callChannelName = "org.fedi3.client/call"
     private val networkChannelName = "org.fedi3.client/network"
+    private val privacyChannelName = "org.fedi3.client/privacy"
     private var videoCompressor: VideoCompressor? = null
     private var photoConverter: PhotoConverter? = null
 
@@ -56,6 +57,20 @@ class MainActivity : FlutterFragmentActivity() {
                         getSystemService(ConnectivityManager::class.java)
                             ?.isActiveNetworkMetered ?: true
                     )
+                    else -> result.notImplemented()
+                }
+            }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, privacyChannelName)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "hideInRecents" -> {
+                        // Unlike FLAG_SECURE it leaves screenshots and screen
+                        // sharing to the user.
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            setRecentsScreenshotEnabled(call.argument<Boolean>("hidden") != true)
+                        }
+                        result.success(null)
+                    }
                     else -> result.notImplemented()
                 }
             }
