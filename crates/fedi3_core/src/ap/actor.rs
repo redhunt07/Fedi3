@@ -337,23 +337,11 @@ pub(super) async fn collection_get_string(
     let col = format!("{base}/users/{}/{}", state.cfg.username, kind);
     let query = req.uri().query().unwrap_or("");
     let is_page = query.contains("page=");
-    let cursor = query
-        .split('&')
-        .find(|p| p.starts_with("cursor="))
-        .and_then(|p| p.split_once('='))
-        .map(|(_, v)| v.to_string())
-        .or_else(|| {
-            // Some client/server implementations send Mastodon-like paging params.
-            query
-                .split('&')
-                .find(|p| {
-                    p.starts_with("max_id=")
-                        || p.starts_with("since_id=")
-                        || p.starts_with("min_id=")
-                })
-                .and_then(|p| p.split_once('='))
-                .map(|(_, v)| v.to_string())
-        });
+    // Some client/server implementations send Mastodon-like paging params.
+    let cursor = ["cursor", "max_id", "since_id", "min_id"]
+        .iter()
+        .find_map(|name| query_param(query, name))
+        .map(str::to_string);
 
     if !is_page {
         // Top-level OrderedCollection

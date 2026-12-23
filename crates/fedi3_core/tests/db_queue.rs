@@ -249,22 +249,22 @@ fn d10_search_escapes_like_wildcards() {
     let db = SocialDb::open(&path).unwrap();
     db.upsert_object(
         "https://x.test/objects/a",
-        br#"{"content":"100% done"}"#.to_vec(),
+        br#"{"type":"Note","content":"100% done"}"#.to_vec(),
     )
     .unwrap();
     db.upsert_object(
         "https://x.test/objects/b",
-        br#"{"content":"1000 done"}"#.to_vec(),
+        br#"{"type":"Note","content":"1000 done"}"#.to_vec(),
     )
     .unwrap();
     db.upsert_object(
         "https://x.test/objects/c",
-        br#"{"content":"foo_bar"}"#.to_vec(),
+        br#"{"type":"Note","content":"foo_bar"}"#.to_vec(),
     )
     .unwrap();
     db.upsert_object(
         "https://x.test/objects/d",
-        br#"{"content":"fooXbar"}"#.to_vec(),
+        br#"{"type":"Note","content":"fooXbar"}"#.to_vec(),
     )
     .unwrap();
 

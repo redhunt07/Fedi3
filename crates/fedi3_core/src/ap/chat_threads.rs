@@ -51,18 +51,8 @@ pub(super) async fn chat_threads_get(state: &ApState, req: Request<Body>) -> Res
         return resp;
     }
     let query = parts.uri.query().unwrap_or("");
-    let limit = query
-        .split('&')
-        .find(|p| p.starts_with("limit="))
-        .and_then(|p| p.split_once('='))
-        .and_then(|(_, v)| v.parse::<u32>().ok())
-        .unwrap_or(50)
-        .min(200);
-    let cursor = query
-        .split('&')
-        .find(|p| p.starts_with("cursor="))
-        .and_then(|p| p.split_once('='))
-        .and_then(|(_, v)| v.parse::<i64>().ok());
+    let limit = query_number::<u32>(query, "limit").unwrap_or(50).min(200);
+    let cursor = query_number::<i64>(query, "cursor");
     match chat::list_threads(state, limit, cursor) {
         Ok(page) => {
             let self_actor = format!(
@@ -236,12 +226,7 @@ pub(super) async fn chat_thread_members_get(state: &ApState, req: Request<Body>)
         return resp;
     }
     let query = parts.uri.query().unwrap_or("");
-    let thread_id = query
-        .split('&')
-        .find(|p| p.starts_with("thread_id="))
-        .and_then(|p| p.split_once('='))
-        .map(|(_, v)| url_decode(v))
-        .unwrap_or_default();
+    let thread_id = query_text(query, "thread_id").unwrap_or_default();
     if thread_id.trim().is_empty() {
         return simple(StatusCode::BAD_REQUEST, "missing thread_id");
     }

@@ -188,18 +188,8 @@ pub(super) async fn global_timeline(state: &ApState, req: Request<Body>) -> Resp
         return resp;
     }
     let query = parts.uri.query().unwrap_or("");
-    let limit = query
-        .split('&')
-        .find(|p| p.starts_with("limit="))
-        .and_then(|p| p.split_once('='))
-        .and_then(|(_, v)| v.parse::<u32>().ok())
-        .unwrap_or(50)
-        .min(200);
-    let cursor = query
-        .split('&')
-        .find(|p| p.starts_with("cursor="))
-        .and_then(|p| p.split_once('='))
-        .and_then(|(_, v)| v.parse::<i64>().ok());
+    let limit = query_number::<u32>(query, "limit").unwrap_or(50).min(200);
+    let cursor = query_number::<i64>(query, "cursor");
 
     let page = match state.social.list_global_feed(limit, cursor) {
         Ok(p) => p,
@@ -223,16 +213,10 @@ pub(super) async fn discover_timeline(state: &ApState, req: Request<Body>) -> Re
         return resp;
     }
     let query = parts.uri.query().unwrap_or("");
-    let limit = query
-        .split('&')
-        .find_map(|part| part.strip_prefix("limit="))
-        .and_then(|v| v.parse::<u32>().ok())
+    let limit = query_number::<u32>(query, "limit")
         .unwrap_or(50)
         .clamp(1, 200);
-    let cursor_value = query
-        .split('&')
-        .find_map(|part| part.strip_prefix("cursor="))
-        .map(url_decode);
+    let cursor_value = query_text(query, "cursor");
     let cursor = if let Some(value) = cursor_value.as_deref() {
         let Some((ms, id)) = value.split_once(':') else {
             return simple(StatusCode::BAD_REQUEST, "invalid discovery cursor");
@@ -270,18 +254,8 @@ pub(super) async fn timeline_federated(state: &ApState, req: Request<Body>) -> R
         return resp;
     }
     let query = parts.uri.query().unwrap_or("");
-    let limit = query
-        .split('&')
-        .find(|p| p.starts_with("limit="))
-        .and_then(|p| p.split_once('='))
-        .and_then(|(_, v)| v.parse::<u32>().ok())
-        .unwrap_or(50)
-        .min(200);
-    let cursor = query
-        .split('&')
-        .find(|p| p.starts_with("cursor="))
-        .and_then(|p| p.split_once('='))
-        .and_then(|(_, v)| v.parse::<i64>().ok());
+    let limit = query_number::<u32>(query, "limit").unwrap_or(50).min(200);
+    let cursor = query_number::<i64>(query, "cursor");
 
     let page = match state.social.list_federated_feed(limit, cursor) {
         Ok(p) => p,
@@ -305,18 +279,8 @@ pub(super) async fn timeline_home(state: &ApState, req: Request<Body>) -> Respon
         return resp;
     }
     let query = parts.uri.query().unwrap_or("");
-    let limit = query
-        .split('&')
-        .find(|p| p.starts_with("limit="))
-        .and_then(|p| p.split_once('='))
-        .and_then(|(_, v)| v.parse::<u32>().ok())
-        .unwrap_or(50)
-        .min(200);
-    let cursor = query
-        .split('&')
-        .find(|p| p.starts_with("cursor="))
-        .and_then(|p| p.split_once('='))
-        .and_then(|(_, v)| v.parse::<i64>().ok());
+    let limit = query_number::<u32>(query, "limit").unwrap_or(50).min(200);
+    let cursor = query_number::<i64>(query, "cursor");
 
     let page = match state.social.list_home_feed(limit, cursor) {
         Ok(p) => p,
@@ -340,18 +304,8 @@ pub(super) async fn timeline_unified(state: &ApState, req: Request<Body>) -> Res
         return resp;
     }
     let query = parts.uri.query().unwrap_or("");
-    let limit = query
-        .split('&')
-        .find(|p| p.starts_with("limit="))
-        .and_then(|p| p.split_once('='))
-        .and_then(|(_, v)| v.parse::<u32>().ok())
-        .unwrap_or(50)
-        .min(200);
-    let cursor = query
-        .split('&')
-        .find(|p| p.starts_with("cursor="))
-        .and_then(|p| p.split_once('='))
-        .and_then(|(_, v)| v.parse::<i64>().ok());
+    let limit = query_number::<u32>(query, "limit").unwrap_or(50).min(200);
+    let cursor = query_number::<i64>(query, "cursor");
 
     let page = match state.social.list_unified_feed(limit, cursor) {
         Ok(p) => p,
@@ -375,27 +329,12 @@ pub(super) async fn note_replies_get(state: &ApState, req: Request<Body>) -> Res
         return resp;
     }
     let query = parts.uri.query().unwrap_or("");
-    let note_id = query
-        .split('&')
-        .find(|p| p.starts_with("note="))
-        .and_then(|p| p.split_once('='))
-        .map(|(_, v)| url_decode(v))
-        .unwrap_or_default();
+    let note_id = query_text(query, "note").unwrap_or_default();
     if note_id.trim().is_empty() {
         return simple(StatusCode::BAD_REQUEST, "missing note");
     }
-    let limit = query
-        .split('&')
-        .find(|p| p.starts_with("limit="))
-        .and_then(|p| p.split_once('='))
-        .and_then(|(_, v)| v.parse::<u32>().ok())
-        .unwrap_or(20)
-        .min(100);
-    let cursor = query
-        .split('&')
-        .find(|p| p.starts_with("cursor="))
-        .and_then(|p| p.split_once('='))
-        .and_then(|(_, v)| v.parse::<i64>().ok());
+    let limit = query_number::<u32>(query, "limit").unwrap_or(20).min(100);
+    let cursor = query_number::<i64>(query, "cursor");
 
     let page = match state.social.list_note_replies(&note_id, limit, cursor) {
         Ok(p) => p,
@@ -473,13 +412,7 @@ pub(super) async fn suggested_actors(state: &ApState, req: Request<Body>) -> Res
         return resp;
     }
     let query = parts.uri.query().unwrap_or("");
-    let limit = query
-        .split('&')
-        .find(|p| p.starts_with("limit="))
-        .and_then(|p| p.split_once('='))
-        .and_then(|(_, v)| v.parse::<u32>().ok())
-        .unwrap_or(6)
-        .min(20);
+    let limit = query_number::<u32>(query, "limit").unwrap_or(6).min(20);
     let mut exclude = state
         .social
         .list_following_accepted_ids(500)

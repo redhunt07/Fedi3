@@ -41,6 +41,7 @@ use outbox::*;
 pub(crate) use pool::*;
 pub use prune::*;
 pub use relays::*;
+pub(crate) use search::*;
 
 #[derive(Clone)]
 pub struct SocialDb {

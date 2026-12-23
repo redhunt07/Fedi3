@@ -239,16 +239,10 @@ pub(super) async fn timeline_visual(
         return resp;
     }
     let query = parts.uri.query().unwrap_or("");
-    let limit = query
-        .split('&')
-        .find_map(|p| p.strip_prefix("limit="))
-        .and_then(|v| v.parse::<u32>().ok())
+    let limit = query_number::<u32>(query, "limit")
         .unwrap_or(30)
         .clamp(1, 100);
-    let cursor_value = query
-        .split('&')
-        .find_map(|p| p.strip_prefix("cursor="))
-        .map(url_decode);
+    let cursor_value = query_text(query, "cursor");
     let cursor = if let Some(value) = cursor_value.as_deref() {
         let Some((ms, id)) = value.split_once(':') else {
             return simple(StatusCode::BAD_REQUEST, "invalid visual cursor");

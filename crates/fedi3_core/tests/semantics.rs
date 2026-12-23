@@ -1176,3 +1176,23 @@ async fn notifications_are_all_there_when_scrolling_back() {
     }
     assert_eq!(seen, (1..=10).rev().collect::<Vec<_>>());
 }
+
+/// Addresses carry accents and emoji as percent-encoded UTF-8.
+#[tokio::test]
+async fn searches_accept_accents_and_emoji() {
+    let core = TestCore::new().unwrap();
+    let db = SocialDb::open(core.db_path()).unwrap();
+    let id = "https://remote.example/notes/1";
+    let note = serde_json::json!({"id": id, "type": "Note", "attributedTo": "https://remote.example/users/bob", "content": "<p>Caff\u{e8} \u{2764}</p>"});
+    db.upsert_object(id, serde_json::to_vec(&note).unwrap())
+        .unwrap();
+    for q in ["caff%C3%A8", "CAFF%C3%88+%E2%9D%A4"] {
+        let found: Value = core
+            .get(&format!("/_fedi3/search/notes?source=local&q={q}"))
+            .await
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(found["items"][0]["object"]["id"], id, "{q}: {found}");
+    }
+}

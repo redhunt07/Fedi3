@@ -12,22 +12,11 @@ pub(super) async fn reactions_get(state: &ApState, req: Request<Body>) -> Respon
         return resp;
     }
     let query = parts.uri.query().unwrap_or("");
-    let object_id = query
-        .split('&')
-        .find(|p| p.starts_with("object="))
-        .and_then(|p| p.split_once('='))
-        .map(|(_, v)| url_decode(v))
-        .unwrap_or_default();
+    let object_id = query_text(query, "object").unwrap_or_default();
     if object_id.trim().is_empty() {
         return simple(StatusCode::BAD_REQUEST, "missing object");
     }
-    let limit = query
-        .split('&')
-        .find(|p| p.starts_with("limit="))
-        .and_then(|p| p.split_once('='))
-        .and_then(|(_, v)| v.parse::<u32>().ok())
-        .unwrap_or(50)
-        .min(200);
+    let limit = query_number::<u32>(query, "limit").unwrap_or(50).min(200);
 
     let rows = match state.social.list_reaction_counts(&object_id, limit) {
         Ok(v) => v,
@@ -46,12 +35,7 @@ pub(super) async fn reactions_me_get(state: &ApState, req: Request<Body>) -> Res
         return resp;
     }
     let query = parts.uri.query().unwrap_or("");
-    let object_id = query
-        .split('&')
-        .find(|p| p.starts_with("object="))
-        .and_then(|p| p.split_once('='))
-        .map(|(_, v)| url_decode(v))
-        .unwrap_or_default();
+    let object_id = query_text(query, "object").unwrap_or_default();
     if object_id.trim().is_empty() {
         return simple(StatusCode::BAD_REQUEST, "missing object");
     }
@@ -107,36 +91,16 @@ pub(super) async fn reactions_actors_get(state: &ApState, req: Request<Body>) ->
         return resp;
     }
     let query = parts.uri.query().unwrap_or("");
-    let object_id = query
-        .split('&')
-        .find(|p| p.starts_with("object="))
-        .and_then(|p| p.split_once('='))
-        .map(|(_, v)| url_decode(v))
-        .unwrap_or_default();
+    let object_id = query_text(query, "object").unwrap_or_default();
     if object_id.trim().is_empty() {
         return simple(StatusCode::BAD_REQUEST, "missing object");
     }
-    let ty = query
-        .split('&')
-        .find(|p| p.starts_with("type="))
-        .and_then(|p| p.split_once('='))
-        .map(|(_, v)| url_decode(v))
-        .unwrap_or_default();
+    let ty = query_text(query, "type").unwrap_or_default();
     if ty.trim().is_empty() {
         return simple(StatusCode::BAD_REQUEST, "missing type");
     }
-    let content = query
-        .split('&')
-        .find(|p| p.starts_with("content="))
-        .and_then(|p| p.split_once('='))
-        .map(|(_, v)| url_decode(v));
-    let limit = query
-        .split('&')
-        .find(|p| p.starts_with("limit="))
-        .and_then(|p| p.split_once('='))
-        .and_then(|(_, v)| v.parse::<u32>().ok())
-        .unwrap_or(50)
-        .min(200);
+    let content = query_text(query, "content");
+    let limit = query_number::<u32>(query, "limit").unwrap_or(50).min(200);
 
     let rows = match state.social.list_reaction_actors_for_object(
         &object_id,
@@ -162,18 +126,8 @@ pub(super) async fn notifications_get(state: &ApState, req: Request<Body>) -> Re
         return resp;
     }
     let query = parts.uri.query().unwrap_or("");
-    let limit = query
-        .split('&')
-        .find(|p| p.starts_with("limit="))
-        .and_then(|p| p.split_once('='))
-        .and_then(|(_, v)| v.parse::<u32>().ok())
-        .unwrap_or(50)
-        .min(200);
-    let cursor = query
-        .split('&')
-        .find(|p| p.starts_with("cursor="))
-        .and_then(|p| p.split_once('='))
-        .and_then(|(_, v)| v.parse::<i64>().ok());
+    let limit = query_number::<u32>(query, "limit").unwrap_or(50).min(200);
+    let cursor = query_number::<i64>(query, "cursor");
 
     let page = match state
         .social

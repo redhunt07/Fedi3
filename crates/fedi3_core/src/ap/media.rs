@@ -773,12 +773,7 @@ pub(super) async fn fetch_and_cache_media(
 
 pub(super) async fn media_p2p_get(state: &ApState, req: Request<Body>) -> Response<Body> {
     let query = req.uri().query().unwrap_or("");
-    let media_id = query
-        .split('&')
-        .find(|p| p.starts_with("id="))
-        .and_then(|p| p.split_once('='))
-        .map(|(_, v)| url_decode(v))
-        .unwrap_or_default();
+    let media_id = query_text(query, "id").unwrap_or_default();
     if !media_store::is_valid_media_id(&media_id) {
         return simple(StatusCode::BAD_REQUEST, "invalid media id");
     }

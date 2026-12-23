@@ -39,11 +39,7 @@ pub(super) async fn relays_list_get(state: &ApState, req: Request<Body>) -> Resp
         return resp;
     }
     let query = parts.uri.query().unwrap_or("");
-    let limit = query
-        .split('&')
-        .find_map(|kv| kv.strip_prefix("limit="))
-        .and_then(|v| v.parse::<u32>().ok())
-        .unwrap_or(200);
+    let limit = query_number::<u32>(query, "limit").unwrap_or(200);
     let items = state.social.list_relay_entries(limit).unwrap_or_default();
     axum::Json(serde_json::json!({ "items": items })).into_response()
 }
