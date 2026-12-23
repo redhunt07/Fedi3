@@ -137,6 +137,23 @@ starts its core with the transferred identity and chat snapshot.
 Envelopes are pruned after 90 days and capped per account so a spool cannot
 grow without bound. The spool stores ciphertext only.
 
+### Presence of an account with several devices
+
+Every device says only its own status, and contacts combine the devices of an account:
+busy on any device wins, then online, away and offline. A device repeats its status
+every minute and stops counting after 150 seconds.
+
+With **Online** chosen, a device is busy during calls, lives, stories and reels; away when
+the app is in the background or after 5 minutes without touches, mouse movements or
+keys, unless a video or audio is playing; online otherwise. A status chosen by hand
+(busy, away, offline) is never changed automatically, and applies to that device.
+
+An Android app in the background stops its core. Its keep-alive service adds
+`presence=away` (or `busy`) to the spool poll while the interface is still open. When
+no client of the account is connected, the relay answers a presence envelope with
+`X-Fedi3-Recipient-Presence: away`, so the phone is not woken. A closed app stops
+saying it and becomes offline within a few minutes.
+
 ## Core endpoints
 
 - `GET /_fedi3/identity/export` (internal token): return

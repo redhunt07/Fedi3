@@ -91,6 +91,37 @@ mod pool_tests {
     }
 
     #[test]
+    fn presence_of_an_account_is_the_strongest_of_its_devices() {
+        let dir = crate::test_support::TempDir::new("presence");
+        let db = SocialDb::open(dir.path().join("social.db")).unwrap();
+        let status = |db: &SocialDb| db.list_actor_presence().unwrap()[0].1.clone();
+        let bob = "https://peer.example/users/bob";
+        db.upsert_actor_presence(bob, "pc", "online").unwrap();
+        db.upsert_actor_presence(bob, "phone", "afk").unwrap();
+        assert_eq!(status(&db), "online");
+        db.upsert_actor_presence(bob, "phone", "busy").unwrap();
+        db.upsert_actor_presence(bob, "pc", "online").unwrap();
+        assert_eq!(status(&db), "busy");
+        db.upsert_actor_presence(bob, "phone", "afk").unwrap();
+        db.upsert_actor_presence(bob, "pc", "offline").unwrap();
+        assert_eq!(status(&db), "afk");
+        // A device that vanished without a word stops counting.
+        db.upsert_actor_presence(bob, "phone", "busy").unwrap();
+        db.connect()
+            .unwrap()
+            .execute(
+                "UPDATE actor_device_presence SET updated_at_ms=updated_at_ms-?1 WHERE device='phone'",
+                [PRESENCE_TTL_MS + 1000],
+            )
+            .unwrap();
+        assert_eq!(status(&db), "offline");
+        db.upsert_actor_presence(bob, "pc", "online").unwrap();
+        db.set_actor_background(bob, "afk").unwrap();
+        assert_eq!(status(&db), "afk");
+        assert_eq!(db.list_actor_presence().unwrap().len(), 1);
+    }
+
+    #[test]
     fn connection_left_in_a_transaction_is_not_reused() {
         let dir = crate::test_support::TempDir::new("pool-tx");
         let db = SocialDb::open(dir.path().join("social.db")).unwrap();
@@ -646,11 +677,15 @@ impl SocialDb {
               PRIMARY KEY(message_id, actor_id, reaction)
             );
             CREATE INDEX IF NOT EXISTS idx_chat_reactions_message ON chat_message_reactions(message_id);
-            CREATE TABLE IF NOT EXISTS actor_presence (
-              actor_id TEXT PRIMARY KEY,
+            -- One row per device; it replaces actor_presence, which kept only the last writer.
+            CREATE TABLE IF NOT EXISTS actor_device_presence (
+              actor_id TEXT NOT NULL,
+              device TEXT NOT NULL,
               status TEXT NOT NULL,
-              updated_at_ms INTEGER NOT NULL
+              updated_at_ms INTEGER NOT NULL,
+              PRIMARY KEY(actor_id, device)
             );
+            DROP TABLE IF EXISTS actor_presence;
             CREATE TABLE IF NOT EXISTS relay_registry (
               relay_base_url TEXT PRIMARY KEY,
               relay_ws_url TEXT NULL,
@@ -4826,35 +4861,46 @@ impl SocialDb {
             .map_err(Into::into)
     }
 
-    pub fn upsert_actor_presence(&self, actor_id: &str, status: &str) -> Result<()> {
-        let conn = self.connect()?;
-        conn.execute(
-            r#"
-            INSERT INTO actor_presence (actor_id, status, updated_at_ms)
-            VALUES (?1, ?2, ?3)
-            ON CONFLICT(actor_id)
-            DO UPDATE SET status=excluded.status, updated_at_ms=excluded.updated_at_ms
-            "#,
-            params![actor_id, status, now_ms()],
+    /// Stores what one device of an account says about itself.
+    pub fn upsert_actor_presence(&self, actor_id: &str, device: &str, status: &str) -> Result<()> {
+        let mut conn = self.connect()?;
+        let tx = conn.transaction()?;
+        let now = now_ms();
+        // Devices that stopped reporting are gone.
+        tx.execute(
+            "DELETE FROM actor_device_presence WHERE actor_id=?1 AND updated_at_ms<?2",
+            params![actor_id, now - PRESENCE_TTL_MS],
         )?;
+        tx.execute(
+            "INSERT OR REPLACE INTO actor_device_presence (actor_id, device, status, updated_at_ms) VALUES (?1, ?2, ?3, ?4)",
+            params![actor_id, device, status, now],
+        )?;
+        tx.commit()?;
         Ok(())
     }
 
-    pub fn get_actor_presence(&self, actor_id: &str) -> Result<Option<(String, i64)>> {
-        let conn = self.connect()?;
-        let mut stmt =
-            conn.prepare("SELECT status, updated_at_ms FROM actor_presence WHERE actor_id=?1")?;
-        let mut rows = stmt.query(params![actor_id])?;
-        if let Some(row) = rows.next()? {
-            return Ok(Some((row.get(0)?, row.get(1)?)));
-        }
-        Ok(None)
+    /// The relay of the account says that no device is connected and that the app is
+    /// open in the background: whatever the devices said before is over.
+    pub fn set_actor_background(&self, actor_id: &str, status: &str) -> Result<()> {
+        let mut conn = self.connect()?;
+        let tx = conn.transaction()?;
+        tx.execute(
+            "DELETE FROM actor_device_presence WHERE actor_id=?1",
+            params![actor_id],
+        )?;
+        tx.execute(
+            "INSERT INTO actor_device_presence (actor_id, device, status, updated_at_ms) VALUES (?1, '', ?2, ?3)",
+            params![actor_id, status, now_ms()],
+        )?;
+        tx.commit()?;
+        Ok(())
     }
 
+    /// One status per account: busy on any device wins, then online, away, offline.
     pub fn list_actor_presence(&self) -> Result<Vec<(String, String, i64)>> {
         let conn = self.connect()?;
         let mut stmt = conn.prepare(
-            "SELECT actor_id, status, updated_at_ms FROM actor_presence ORDER BY updated_at_ms DESC LIMIT 1000",
+            "SELECT actor_id, status, updated_at_ms FROM actor_device_presence ORDER BY updated_at_ms DESC LIMIT 2000",
         )?;
         let rows = stmt.query_map([], |r| {
             Ok((
@@ -4863,8 +4909,30 @@ impl SocialDb {
                 r.get::<_, i64>(2)?,
             ))
         })?;
-        rows.collect::<rusqlite::Result<Vec<_>>>()
-            .map_err(Into::into)
+        let rank = |status: &str| match status {
+            "busy" => 3,
+            "online" => 2,
+            "afk" => 1,
+            _ => 0,
+        };
+        let fresh_after = now_ms() - PRESENCE_TTL_MS;
+        let mut accounts: Vec<(String, String, i64)> = Vec::new();
+        let mut index = std::collections::HashMap::new();
+        for row in rows {
+            let (actor, status, updated) = row?;
+            match index.get(&actor) {
+                None => {
+                    index.insert(actor.clone(), accounts.len());
+                    accounts.push((actor, status, updated));
+                }
+                // The newest row comes first; an expired device never outranks it.
+                Some(&at) if updated >= fresh_after && rank(&status) > rank(&accounts[at].1) => {
+                    accounts[at] = (actor, status, updated);
+                }
+                Some(_) => {}
+            }
+        }
+        Ok(accounts)
     }
 
     pub fn upsert_relay_entry(
@@ -6334,6 +6402,8 @@ pub const SCHEMA_VERSION: u32 = 2;
 /// Idle connections kept for reuse; enough for the HTTP handlers and sync workers that run at
 /// the same time without holding descriptors for a burst that has passed.
 const POOL_MAX_IDLE: usize = 4;
+/// A device repeats its presence every minute; after this it no longer counts.
+const PRESENCE_TTL_MS: i64 = 150_000;
 
 #[derive(Default)]
 struct ConnPool {
