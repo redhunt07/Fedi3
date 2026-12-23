@@ -131,6 +131,8 @@ decifra e avvia il proprio core con l'identità trasferita e lo snapshot chat.
   chat): il relay aggiunge l'envelope allo spool del destinatario prima di
   inoltrarlo a un client online. La risposta è `202` anche quando nessun client
   è connesso.
+  Lo stato online (`thread_id` che inizia con `presence:`) viene solo inoltrato,
+  mai memorizzato.
 - `GET /_fedi3/chat/spool?user=:user&after=:id&limit=:n`: restituisce gli
   envelope memorizzati per l'account dopo l'id di spool indicato, dal più vecchio
   al più recente, come
