@@ -428,6 +428,36 @@ abstract class AppLocalizations {
   /// **'Core online'**
   String get coreOnline;
 
+  /// No description provided for @relayRefusedTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'The relay does not recognize this device'**
+  String get relayRefusedTitle;
+
+  /// No description provided for @relayRefusedShort.
+  ///
+  /// In en, this message translates to:
+  /// **'Relay access refused'**
+  String get relayRefusedShort;
+
+  /// No description provided for @relayRefusedHint.
+  ///
+  /// In en, this message translates to:
+  /// **'The account token saved here is not the one registered on the relay, so the relay does not accept files from this device or deliver messages to it. On a device where the account works, open Settings → Advanced → Server and connection and copy the Relay token without saving. Paste it into the same page here and save. If no device works, ask the administrator of the relay for a new token. Do not remove the account from this device.'**
+  String get relayRefusedHint;
+
+  /// No description provided for @relayRefusedFix.
+  ///
+  /// In en, this message translates to:
+  /// **'How to fix it'**
+  String get relayRefusedFix;
+
+  /// No description provided for @relayRefusedOpen.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter the token'**
+  String get relayRefusedOpen;
+
   /// No description provided for @coreOffline.
   ///
   /// In en, this message translates to:

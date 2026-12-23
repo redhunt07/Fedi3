@@ -57,6 +57,7 @@ AppState buildTestAppState({
   UiPrefs? prefs,
   FakeCoreRuntime? core,
   Future<bool> Function(CoreConfig)? healthCheck,
+  Future<bool?> Function(CoreConfig)? relayTokenCheck,
   bool watchdogEnabled = false,
   Duration restartBaseDelay = Duration.zero,
 }) {
@@ -65,6 +66,7 @@ AppState buildTestAppState({
     prefs: prefs ?? UiPrefs.defaults(),
     core: core ?? FakeCoreRuntime(),
     healthCheck: healthCheck ?? (_) async => true,
+    relayTokenCheck: relayTokenCheck ?? (_) async => null,
     watchdogEnabled: watchdogEnabled,
     restartBaseDelay: restartBaseDelay,
   );

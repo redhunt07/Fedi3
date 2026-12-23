@@ -39,7 +39,7 @@ docker compose logs relay | grep -iE 'signature|digest'
 
 The core reconnects on its own with exponential backoff. If you see continuous reconnections:
 
-- relay token revoked or wrong (the relay closes with 401);
+- relay token revoked or wrong (the relay closes with 401): the app shows **The relay does not recognize this device**. On a device where the account works, open **Settings → Advanced → Server and connection**, copy the **Relay token** without saving, then paste it into the same page of the refused device and save;
 - the relay does not respond within the connection timeout;
 - no `pong` within 30 s: unstable network or a proxy that drops idle connections.
 

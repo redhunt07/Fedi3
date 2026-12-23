@@ -186,6 +186,22 @@ class AppLocalizationsIt extends AppLocalizations {
   String get coreOnline => 'Core online';
 
   @override
+  String get relayRefusedTitle => 'Il relay non riconosce questo dispositivo';
+
+  @override
+  String get relayRefusedShort => 'Accesso al relay rifiutato';
+
+  @override
+  String get relayRefusedHint =>
+      'Il token dell’account salvato qui non è quello registrato sul relay, che quindi non accetta file da questo dispositivo e non gli consegna i messaggi. Su un dispositivo dove l’account funziona apri Impostazioni → Avanzate → Server e connessione e copia il Relay token senza salvare. Incollalo qui nella stessa pagina e salva. Se nessun dispositivo funziona, chiedi un nuovo token a chi gestisce il relay. Non rimuovere l’account da questo dispositivo.';
+
+  @override
+  String get relayRefusedFix => 'Come rimediare';
+
+  @override
+  String get relayRefusedOpen => 'Inserisci il token';
+
+  @override
   String get coreOffline => 'Core offline';
 
   @override
