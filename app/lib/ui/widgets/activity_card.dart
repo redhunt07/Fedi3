@@ -8,6 +8,7 @@ import 'dart:convert';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_widget_from_html_core/flutter_widget_from_html_core.dart';
 
+import '../../model/note_models.dart';
 import '../../core/core_api.dart';
 import '../../l10n/l10n_ext.dart';
 import '../../services/actor_repository.dart';
@@ -101,7 +102,7 @@ class _ActivityCardState extends State<ActivityCard> {
         (note?['name'] as String?)?.trim() ??
         '';
     final noteId = (note?['id'] as String?)?.trim() ?? '';
-    final noteActor = (note?['attributedTo'] as String?)?.trim() ?? '';
+    final noteActor = postAuthor(note?['attributedTo']);
     final published = (note?['published'] as String?)?.trim() ??
         (widget.activity['published'] as String?)?.trim() ??
         '';
@@ -258,14 +259,14 @@ class _ActivityCardState extends State<ActivityCard> {
     if (type == 'Create') {
       final inner = obj['object'];
       if (inner is Map) return inner.cast<String, dynamic>();
-      if (obj['type'] == 'Note') return obj;
+      if (isPostType(obj['type'])) return obj;
     }
     if (type == 'Announce') {
-      if (obj['type'] == 'Note') return obj;
+      if (isPostType(obj['type'])) return obj;
       final inner = obj['object'];
       if (inner is Map) return inner.cast<String, dynamic>();
     }
-    if (obj['type'] == 'Note') return obj;
+    if (isPostType(obj['type'])) return obj;
     return null;
   }
 

@@ -926,14 +926,14 @@ class _TimelineListState extends State<_TimelineList> with VisiblePolling {
         final inner = m['object'];
         if (inner is Map) {
           final n = inner.cast<String, dynamic>();
-          return (n['type'] as String?) == 'Note';
+          return isPostType(n['type']);
         }
-        return (m['type'] as String?) == 'Note';
+        return isPostType(m['type']);
       }
       if (type == 'Announce') {
-        if ((m['type'] as String?) == 'Note') return true;
+        if (isPostType(m['type'])) return true;
         final inner = m['object'];
-        if (inner is Map) return (inner['type'] as String?) == 'Note';
+        if (inner is Map) return isPostType(inner['type']);
         if (inner is String) return inner.trim().isNotEmpty;
       }
     }
@@ -1094,9 +1094,9 @@ class _TimelineListState extends State<_TimelineList> with VisiblePolling {
       if (type == 'Create') {
         final inner = m['object'];
         if (inner is Map) noteMap = inner.cast<String, dynamic>();
-        if (noteMap == null && (m['type'] as String?) == 'Note') noteMap = m;
+        if (noteMap == null && isPostType(m['type'])) noteMap = m;
       } else if (type == 'Announce') {
-        if ((m['type'] as String?) == 'Note') {
+        if (isPostType(m['type'])) {
           noteMap = m;
         } else if (m['object'] is Map) {
           noteMap = (m['object'] as Map).cast<String, dynamic>();

@@ -11,6 +11,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - Feed: the play button goes away when a video starts by itself, and older posts that arrive late are no longer counted as new.
 - Notifications: follows, replies and mentions no longer stay hidden behind the posts of a busy feed. Older ones are looked for by themselves when a page has none for you, and **Load more** no longer stays under an empty list.
 - Link previews: an article is no longer shown as a video that never starts because of its subtitles, its web player or the logo of the site: a tap opens it in the browser.
+- Feed and profiles: videos of PeerTube, tracks of Funkwhale, threads of Lemmy, events of Mobilizon, articles and polls are shown, with their title and picture. Videos and tracks play in the app.
 - Videos: one that cannot be played says so and offers to try again or to open it in the browser, instead of staying on its picture.
 - Profiles: posts no longer show through the name and the followers after you turn the phone.
 - Settings: the search ignores accents.

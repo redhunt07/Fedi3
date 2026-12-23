@@ -90,11 +90,17 @@ impl Hidden {
 
     /// An activity by a hidden account, or that brings one of its posts here.
     pub fn activity(&self, activity: &Value) -> bool {
-        let id = |value: &Value| -> Option<String> {
-            value
-                .as_str()
-                .or_else(|| value.get("id").and_then(Value::as_str))
+        // A video of PeerTube names its account and its channel.
+        let ids = |value: &Value| -> Vec<String> {
+            let values = match value {
+                Value::Array(values) => values.as_slice(),
+                value => std::slice::from_ref(value),
+            };
+            values
+                .iter()
+                .filter_map(|v| v.as_str().or_else(|| v.get("id").and_then(Value::as_str)))
                 .map(str::to_string)
+                .collect()
         };
         let object = &activity["object"];
         [
@@ -104,7 +110,7 @@ impl Hidden {
             &object["actor"],
         ]
         .into_iter()
-        .filter_map(id)
+        .flat_map(ids)
         .any(|actor| self.actor(&actor))
     }
 }
@@ -442,5 +448,9 @@ mod tests {
         assert!(hidden.activity(&post(alice, "https://a.example/users/bob/")));
         assert!(hidden.activity(&post("https://a.example/users/bob", alice)));
         assert!(hidden.activity(&post("https://x.spam.example/u/1", alice)));
+        let video = serde_json::json!({"actor": alice, "object": {"type": "Video",
+            "attributedTo": [{"type": "Group", "id": alice},
+                {"type": "Person", "id": "https://a.example/users/bob"}]}});
+        assert!(hidden.activity(&video));
     }
 }

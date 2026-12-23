@@ -633,6 +633,15 @@ pub(super) fn enqueue_object_fetch(
     Ok(())
 }
 
+/// Objects shown as posts. Videos of PeerTube, tracks of Funkwhale, threads of Lemmy and
+/// events of Mobilizon arrive as they are, not as notes.
+pub(super) fn is_post_type(ty: &str) -> bool {
+    matches!(
+        ty,
+        "Note" | "Article" | "Question" | "Page" | "Video" | "Audio" | "Image" | "Event"
+    )
+}
+
 pub(super) fn is_actor_value(v: &serde_json::Value) -> bool {
     v["type"]
         .as_str()

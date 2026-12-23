@@ -43,10 +43,18 @@ class NoteAttachment {
     this.height,
     this.blurhash,
     this.description,
+    this.previewUrl,
+    this.pageUrl,
   });
 
   final String url;
   final String mediaType;
+
+  /// Picture of a video or a track, when its server gives one.
+  final String? previewUrl;
+
+  /// Web page of the media, for a browser.
+  final String? pageUrl;
 
   /// Pixel size announced by the sender (ActivityPub `width`/`height`).
   final int? width;
@@ -80,6 +88,7 @@ class NoteAttachment {
         if (width != null) 'width': width,
         if (height != null) 'height': height,
         if (blurhash != null) 'blurhash': blurhash,
+        if (previewUrl != null) 'icon': {'type': 'Image', 'url': previewUrl},
       };
 
   /// Width / height when both are known and positive.
@@ -89,26 +98,91 @@ class NoteAttachment {
     return w / h;
   }
 
-  /// Address and type of an ActivityPub `url`: a string, a `Link` or a list of
-  /// them. Video servers put the web page next to the files, so a link that
-  /// says it is a media wins over one that does not.
-  static (String, String) _mediaLink(dynamic url) {
-    var best = ('', '');
-    for (final link in url is List ? url : [url]) {
-      final (href, type) = switch (link) {
-        String() => (link.trim(), ''),
-        {'href': String href} => (
-            href.trim(),
-            (link['mediaType'] as Object?)?.toString().trim() ?? ''
-          ),
-        _ => ('', ''),
-      };
+  /// The media among the addresses of an ActivityPub `url`: a string, a `Link`
+  /// or a list of them. Video servers put there the web page, the torrents and
+  /// one file for each size: a phone does not need more than 720 lines.
+  static ({String url, String type, Map<String, dynamic> link}) _mediaLink(
+      dynamic url) {
+    const none = (url: '', type: '', link: <String, dynamic>{});
+    var other = none;
+    var file = none;
+    var stream = none;
+    int height(Map<String, dynamic> link) => _int(link['height']) ?? 0;
+    for (final raw in url is List ? url : [url]) {
+      final link = raw is Map ? raw.cast<String, dynamic>() : {'href': raw};
+      final href = _string(link['href']) ?? _string(link['url']) ?? '';
       if (href.isEmpty) continue;
-      if (RegExp(r'^(image|video|audio)/').hasMatch(type)) return (href, type);
-      if (best.$1.isEmpty) best = (href, type);
+      final type = _mediaType(_string(link['mediaType']) ?? '');
+      final found = (url: href, type: type, link: link);
+      if (type == _streamType) {
+        if (stream.url.isEmpty) stream = found;
+      } else if (type.startsWith('video/') && _int(link['height']) == 0) {
+        // Only the sound of the video.
+        if (other.url.isEmpty) other = found;
+      } else if (RegExp(r'^(image|video|audio)/').hasMatch(type)) {
+        final now = height(file.link), next = height(link);
+        final better = file.url.isEmpty ||
+            (now > 720 ? next < now : next > now && next <= 720);
+        if (better) file = found;
+      } else if (other.url.isEmpty) {
+        other = found;
+      }
+    }
+    if (file.url.isNotEmpty) return file;
+    return stream.url.isNotEmpty ? stream : other;
+  }
+
+  /// Type given to the playlists of a video (HLS), which servers call in many
+  /// ways, some of them `audio/`.
+  static const _streamType = 'video/mpegurl';
+
+  static String _mediaType(String type) =>
+      type.toLowerCase().contains('mpegurl') ? _streamType : type;
+
+  static int? _int(Object? v) => v is num
+      ? v.toInt()
+      : v is String
+          ? int.tryParse(v)
+          : null;
+
+  static String? _string(Object? v) {
+    final t = v is String ? v.trim() : '';
+    return t.isEmpty ? null : t;
+  }
+
+  /// The largest picture of an `icon`.
+  static String? _picture(Object? icon) {
+    String? best;
+    var width = -1;
+    for (final it in icon is List ? icon : [icon]) {
+      if (it is! Map) continue;
+      final url = _mediaLink(it['url']).url;
+      final w = _int(it['width']) ?? 0;
+      if (url.isNotEmpty && w > width) (best, width) = (url, w);
     }
     return best;
   }
+
+  /// Media of a post. A video of PeerTube or a track of Funkwhale is itself the
+  /// media, in the `url` of the post.
+  static List<NoteAttachment> ofPost(Map<String, dynamic> post) {
+    final attached = parseList(post['attachment']);
+    if (post['type'] != 'Video' && post['type'] != 'Audio') return attached;
+    final own = parseList({...post}..remove('mediaType'))
+        .where((a) => a.isPlayable)
+        .toList();
+    return [...own, ...attached.where((a) => own.every((o) => o.url != a.url))];
+  }
+
+  bool get isPlayable =>
+      mediaType.startsWith('video/') || mediaType.startsWith('audio/');
+
+  /// Web pages attached to a post, such as the link of a post of Lemmy.
+  static List<String> linkedPages(dynamic raw) => [
+        for (final it in raw is List ? raw : [raw])
+          if (it is Map && it['type'] == 'Link')
+            if (_string(it['href']) case final href?) href,
+      ];
 
   static List<NoteAttachment> parseList(dynamic raw) {
     final items = raw is List
@@ -125,29 +199,24 @@ class NoteAttachment {
       }
       if (it is! Map) continue;
       final m = it.cast<String, dynamic>();
-      final (url, linkType) = _mediaLink(m['url']);
-      final ownType = (m['mediaType'] as String?)?.trim() ?? '';
-      final mt = ownType.isEmpty ? linkType : ownType;
-      int? dim(Object? v) => v is num
-          ? v.toInt()
-          : v is String
-              ? int.tryParse(v)
-              : null;
-      String? text(Object? v) {
-        final t = v is String ? v.trim() : '';
-        return t.isEmpty ? null : t;
-      }
-
-      if (url.isNotEmpty) {
-        out.add(NoteAttachment(
-          url: url,
-          mediaType: mt,
-          width: dim(m['width']),
-          height: dim(m['height']),
-          blurhash: text(m['blurhash']),
-          description: text(m['name']),
-        ));
-      }
+      final (:url, :type, :link) = _mediaLink(m['url']);
+      final ownType = _mediaType(_string(m['mediaType']) ?? '');
+      if (url.isEmpty || ownType == 'text/html') continue;
+      final page = [
+        for (final it in m['url'] is List ? m['url'] as List : const [])
+          if (it is Map && it['mediaType'] == 'text/html')
+            if (_string(it['href']) case final href?) href,
+      ].firstOrNull;
+      out.add(NoteAttachment(
+        url: url,
+        mediaType: ownType.isEmpty ? type : ownType,
+        width: _int(m['width']) ?? _int(link['width']),
+        height: _int(m['height']) ?? _int(link['height']),
+        blurhash: _string(m['blurhash']),
+        description: _string(m['name']),
+        previewUrl: _picture(m['icon']),
+        pageUrl: page,
+      ));
     }
     return out;
   }
@@ -242,14 +311,20 @@ class Note {
   }
 
   static Note? tryParse(Map<String, dynamic> json) {
-    final type = (json['type'] as String?)?.trim() ?? '';
-    if (type != 'Note' && type != 'Article' && type != 'Question') return null;
+    if (!isPostType(json['type'])) return null;
+    final type = (json['type'] as String).trim();
     final id = (json['id'] as String?)?.trim() ?? '';
     if (id.isEmpty) return null;
-    final attributedTo = (json['attributedTo'] as String?)?.trim() ?? '';
-    var content = (json['content'] as String?)?.trim() ??
-        (json['name'] as String?)?.trim() ??
-        '';
+    final attributedTo = postAuthor(json['attributedTo']);
+    // Everything but a note has a title, and a summary that is no warning.
+    final titled = type != 'Note' && type != 'Question';
+    final title = (json['name'] as String?)?.trim() ?? '';
+    final attachments = NoteAttachment.ofPost(json);
+    var content = (json['content'] as String?)?.trim() ?? '';
+    if (content.isEmpty && !titled) content = title;
+    if (content.isNotEmpty && json['mediaType'] == 'text/markdown') {
+      content = MfmCodec.toHtml(_shortened(content));
+    }
     if (content.isEmpty) {
       content = _contentFromMap(json['contentMap']);
     }
@@ -276,16 +351,26 @@ class Note {
         content = _htmlFromPlain(content);
       }
     }
+    if (titled && title.isNotEmpty) {
+      content = '<p><strong>${_escapeHtml(title)}</strong></p>$content';
+    }
+    for (final page in NoteAttachment.linkedPages(json['attachment'])) {
+      final url = _escapeHtml(page);
+      if (!content.contains(url)) {
+        content = '$content<p><a href="$url">$url</a></p>';
+      }
+    }
     final contentHtml = _normalizeHtmlEntities(content);
     var summary = (json['summary'] as String?)?.trim() ?? '';
     if (summary.isEmpty) {
       summary = _contentFromMap(json['summaryMap']);
     }
+    final sensitive =
+        (json['sensitive'] as bool?) ?? (!titled && summary.isNotEmpty);
+    if (titled && !sensitive) summary = '';
     final summaryHtml = _normalizeHtmlEntities(summary);
-    final sensitive = (json['sensitive'] as bool?) ?? summary.isNotEmpty;
     final published = (json['published'] as String?)?.trim() ?? '';
     final inReplyTo = (json['inReplyTo'] as String?)?.trim() ?? '';
-    final attachments = NoteAttachment.parseList(json['attachment']);
     final emojis = NoteEmoji.parseList(json['tag']);
     final hashtags = parseHashtags(json['tag']);
     return Note(
@@ -410,26 +495,24 @@ class TimelineItem {
       final inner = obj?['object'];
       if (inner is Map) {
         noteJson = inner.cast<String, dynamic>();
-      } else if (_isNoteLikeType(obj?['type'])) {
+      } else if (isPostType(obj?['type'])) {
         noteJson = obj;
       }
     } else if (activityType == 'Update') {
-      if (_isNoteLikeType(obj?['type'])) {
+      if (isPostType(obj?['type'])) {
         noteJson = obj;
       } else if (obj?['object'] is Map) {
         noteJson = (obj!['object'] as Map).cast<String, dynamic>();
       }
     } else if (activityType == 'Announce') {
-      if (_isNoteLikeType(obj?['type'])) {
+      if (isPostType(obj?['type'])) {
         noteJson = obj;
       } else if (obj?['object'] is Map) {
         noteJson = (obj!['object'] as Map).cast<String, dynamic>();
       } else {
         return null;
       }
-    } else if (activityType == 'Note' ||
-        activityType == 'Article' ||
-        activityType == 'Question') {
+    } else if (isPostType(activityType)) {
       noteJson = activity;
       effectiveType = 'Create';
     } else if (activityType.isEmpty && activity['content'] != null) {
@@ -443,9 +526,8 @@ class TimelineItem {
     if (note == null) return null;
 
     final boostedBy = effectiveType == 'Announce' ? actor : '';
-    final effectiveActor = actor.isNotEmpty
-        ? actor
-        : (noteJson?['attributedTo'] as String?)?.trim() ?? '';
+    final effectiveActor =
+        actor.isNotEmpty ? actor : postAuthor(noteJson?['attributedTo']);
     final inReplyToPreview = activity['fedi3InReplyToObject'] is Map
         ? (activity['fedi3InReplyToObject'] as Map).cast<String, dynamic>()
         : null;
@@ -467,7 +549,45 @@ class TimelineItem {
   }
 }
 
-bool _isNoteLikeType(dynamic value) {
-  final ty = value is String ? value.trim() : '';
-  return ty == 'Note' || ty == 'Article' || ty == 'Question';
+/// Objects shown as posts: videos of PeerTube, tracks of Funkwhale, threads of
+/// Lemmy and events of Mobilizon arrive as they are, not as notes.
+const postTypes = {
+  'Note',
+  'Article',
+  'Question',
+  'Page',
+  'Video',
+  'Audio',
+  'Image',
+  'Event',
+};
+
+bool isPostType(Object? type) =>
+    type is String && postTypes.contains(type.trim());
+
+/// Who wrote a post. Videos of PeerTube name the account and its channel.
+String postAuthor(Object? value) {
+  String id(Object? v) => switch (v) {
+        String() => v.trim(),
+        {'id': String id} => id.trim(),
+        _ => '',
+      };
+  if (value is! List) return id(value);
+  final person =
+      value.where((v) => v is Map && v['type'] == 'Person').firstOrNull;
+  return id(person ?? value.firstOrNull);
 }
+
+/// The start of a long description: the whole of it is on the page of the video.
+String _shortened(String text) {
+  const limit = 600;
+  if (text.length <= limit) return text;
+  final cut = text.lastIndexOf(RegExp(r'\s'), limit);
+  return '${text.substring(0, cut > limit ~/ 2 ? cut : limit).trimRight()}…';
+}
+
+String _escapeHtml(String text) => text
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;');
