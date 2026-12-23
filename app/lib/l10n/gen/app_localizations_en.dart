@@ -2730,6 +2730,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get mediaOpenInBrowser => 'Open in browser';
 
   @override
+  String get mediaCannotPlay => 'This file cannot be played here.';
+
+  @override
   String get mediaDownloaded => 'Downloaded';
 
   @override

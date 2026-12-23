@@ -266,6 +266,7 @@ class _VideoPreviewCardState extends State<_VideoPreviewCard> {
             child: _source != null
                 ? FediMediaPlayer(
                     url: _source!.streamUrl,
+                    pageUrl: widget.preview.url,
                     autoplay: true,
                     loop: false,
                     fit: BoxFit.contain,

@@ -46,6 +46,20 @@ void main() {
     await expectShown(('161', '240', '0'));
   });
 
+  test('a file without video or sound is reported', () async {
+    MediaKit.ensureInitialized();
+    final folder = Directory.systemTemp.createTempSync();
+    addTearDown(() => folder.deleteSync(recursive: true));
+    // Subtitles, as some pages give in place of their video.
+    final file = File('${folder.path}/a.vtt')
+      ..writeAsStringSync('WEBVTT\n\n00:01.000 --> 00:04.000\nHello\n');
+    final player = createVideoPlayer();
+    addTearDown(player.dispose);
+    final failure = playbackFailures(player).first;
+    await player.open(Media(file.path));
+    await failure.timeout(const Duration(seconds: 10));
+  });
+
   test('the filter follows the rotation of the file', () {
     expect(rotationFilter(0), isEmpty);
     expect(rotationFilter(90), contains('transpose=clock'));

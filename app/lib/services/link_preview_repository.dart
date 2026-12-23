@@ -11,6 +11,7 @@ import 'package:http/http.dart' as http;
 
 import '../core/core_http.dart';
 import '../utils/html_entities.dart';
+import '../utils/page_video.dart';
 import 'public_web_address.dart';
 
 class LinkPreview {
@@ -86,7 +87,7 @@ class LinkPreviewRepository {
     }
 
     // A direct video URL needs no page download; media_kit can open it.
-    if (_looksLikeVideoFile(uri.path)) {
+    if (looksLikeVideoFile(uri.path)) {
       final name = uri.pathSegments.isNotEmpty
           ? Uri.decodeComponent(uri.pathSegments.last)
           : url;
@@ -109,7 +110,8 @@ class LinkPreviewRepository {
     final description = _text(meta['og:description'] ?? meta['description']);
     final imageUrl = _publicUrl(meta['og:image'], pageUri) ?? '';
     final siteName = _text(meta['og:site_name']);
-    final videoUrl = _videoUrlFromHtml(html, pageUri) ?? '';
+    final videoUrl =
+        videoInPage(html, resolve: (raw) => _publicUrl(raw, pageUri)) ?? '';
 
     if (title.isEmpty &&
         description.isEmpty &&
@@ -265,18 +267,6 @@ class LinkPreviewRepository {
     return null;
   }
 
-  static bool _looksLikeVideoFile(String path) {
-    final p = path.toLowerCase();
-    return p.endsWith('.mp4') ||
-        p.endsWith('.webm') ||
-        p.endsWith('.mov') ||
-        p.endsWith('.m4v') ||
-        p.endsWith('.ogv') ||
-        p.endsWith('.mkv') ||
-        p.endsWith('.m3u8') ||
-        p.endsWith('.mpd');
-  }
-
   static String? _publicUrl(String? raw, Uri base) {
     final value = raw?.trim() ?? '';
     if (value.isEmpty) return null;
@@ -284,61 +274,6 @@ class LinkPreviewRepository {
     if (parsed == null) return null;
     final resolved = base.resolveUri(parsed);
     return isPublicWebAddress(resolved) ? resolved.toString() : null;
-  }
-
-  static String? _videoUrlFromHtml(String html, Uri base) {
-    String? resolve(String? raw) => _publicUrl(raw, base);
-
-    for (final key in const [
-      'og:video:secure_url',
-      'og:video:url',
-      'og:video',
-      'twitter:player:stream',
-    ]) {
-      final patterns = [
-        RegExp(
-          '<meta[^>]+(?:property|name)=["\']${RegExp.escape(key)}["\'][^>]*content=["\']([^"\']+)["\']',
-          caseSensitive: false,
-        ),
-        RegExp(
-          '<meta[^>]+content=["\']([^"\']+)["\'][^>]*(?:property|name)=["\']${RegExp.escape(key)}["\']',
-          caseSensitive: false,
-        ),
-      ];
-      for (final re in patterns) {
-        final m = re.firstMatch(html);
-        if (m != null) {
-          final resolved = resolve(m.group(1));
-          if (resolved != null) return resolved;
-        }
-      }
-    }
-
-    final videoSrc = RegExp(
-      '<video[^>]+src=["\']([^"\']+)["\']',
-      caseSensitive: false,
-    ).firstMatch(html);
-    if (videoSrc != null) {
-      final resolved = resolve(videoSrc.group(1));
-      if (resolved != null) return resolved;
-    }
-    final sourceSrc = RegExp(
-      '<source[^>]+src=["\']([^"\']+)["\']',
-      caseSensitive: false,
-    ).firstMatch(html);
-    if (sourceSrc != null) {
-      final resolved = resolve(sourceSrc.group(1));
-      if (resolved != null) return resolved;
-    }
-
-    // Pictures, such as the logo of the site, have a `contentUrl` too.
-    for (final m in RegExp(r'"contentUrl"\s*:\s*"([^"]+)"').allMatches(html)) {
-      final resolved = resolve(m.group(1)?.replaceAll(r'\/', '/'));
-      if (resolved != null && _looksLikeVideoFile(Uri.parse(resolved).path)) {
-        return resolved;
-      }
-    }
-    return null;
   }
 
   static String _decodeBestEffort(List<int> bytes) {

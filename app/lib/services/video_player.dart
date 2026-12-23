@@ -58,6 +58,16 @@ Player createVideoPlayer({
   return player;
 }
 
+/// Emits when [player] cannot open or play its file.
+///
+/// `Player.stream.error` leaves out the fatal messages of mpv, such as the one
+/// for a file without any video or sound.
+Stream<void> playbackFailures(Player player) =>
+    player.stream.log.where((entry) =>
+        entry.level == 'fatal' ||
+        (entry.level == 'error' &&
+            const {'cplayer', 'stream', 'file'}.contains(entry.prefix)));
+
 /// mpv filter that turns the picture clockwise by [degrees].
 String rotationFilter(int degrees) => switch (degrees % 360) {
       90 => 'lavfi=[transpose=clock]',

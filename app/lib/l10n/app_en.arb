@@ -1251,6 +1251,7 @@
   "mediaMuted": "Muted",
   "mediaSoundOn": "Sound on",
   "mediaOpenInBrowser": "Open in browser",
+  "mediaCannotPlay": "This file cannot be played here.",
   "mediaDownloaded": "Downloaded",
   "mediaDownloadFailed": "Download failed: {error}",
   "@mediaDownloadFailed": {

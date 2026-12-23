@@ -9,6 +9,7 @@ import 'dart:convert';
 import 'package:html/parser.dart' as html_parser;
 import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 import '../core/core_http.dart';
+import '../utils/page_video.dart';
 
 /// A playable web video resolved from a page URL.
 class WebVideoSource {
@@ -70,7 +71,7 @@ class WebVideoService {
     final vimeoId = _vimeoId(uri);
     if (vimeoId != null) return _vimeo(vimeoId);
 
-    if (_looksLikeVideoFile(uri.path)) {
+    if (looksLikeVideoFile(uri.path)) {
       return WebVideoSource(
         streamUrl: url,
         posterUrl: '',
@@ -307,23 +308,7 @@ class WebVideoService {
           ) ??
           '';
 
-      String? video;
-      for (final property in [
-        'og:video:secure_url',
-        'og:video:url',
-        'og:video',
-        'twitter:player:stream',
-      ]) {
-        final candidate = _meta(doc, property);
-        if (candidate != null && candidate.trim().isNotEmpty) {
-          video = _resolveUrl(candidate, uri);
-          if (video != null && _looksLikeVideoFile(Uri.parse(video).path)) {
-            break;
-          }
-        }
-      }
-      video ??= _videoElement(doc, uri);
-      video ??= _jsonLdContentUrl(html, uri);
+      final video = videoInPage(html, resolve: (raw) => _resolveUrl(raw, uri));
       if (video == null) return null;
       return WebVideoSource(
         streamUrl: video,
@@ -344,27 +329,6 @@ class WebVideoService {
     return (content == null || content.isEmpty) ? null : content;
   }
 
-  String? _videoElement(dynamic doc, Uri base) {
-    final video = doc.querySelector('video');
-    if (video != null) {
-      final src = video.attributes['src']?.trim();
-      if (src != null && src.isNotEmpty) return _resolveUrl(src, base);
-      for (final source in video.querySelectorAll('source')) {
-        final candidate = source.attributes['src']?.trim();
-        if (candidate == null || candidate.isEmpty) continue;
-        final resolved = _resolveUrl(candidate, base);
-        if (resolved != null) return resolved;
-      }
-    }
-    return null;
-  }
-
-  String? _jsonLdContentUrl(String html, Uri base) {
-    final m = RegExp(r'"contentUrl"\s*:\s*"([^"]+)"').firstMatch(html);
-    if (m == null) return null;
-    return _resolveUrl(m.group(1)!, base);
-  }
-
   String? _resolveUrl(String raw, Uri base) {
     final value = raw.trim();
     if (value.isEmpty) return null;
@@ -374,18 +338,6 @@ class WebVideoService {
     final resolved = parsed.hasScheme ? parsed : base.resolveUri(parsed);
     if (resolved.scheme != 'http' && resolved.scheme != 'https') return null;
     return resolved.toString();
-  }
-
-  bool _looksLikeVideoFile(String path) {
-    final p = path.toLowerCase();
-    return p.endsWith('.mp4') ||
-        p.endsWith('.webm') ||
-        p.endsWith('.mov') ||
-        p.endsWith('.m4v') ||
-        p.endsWith('.ogv') ||
-        p.endsWith('.mkv') ||
-        p.endsWith('.m3u8') ||
-        p.endsWith('.mpd');
   }
 
   String? _youtubeId(Uri uri) {

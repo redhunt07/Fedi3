@@ -336,9 +336,14 @@ class _ProfileScreenState extends State<ProfileScreen>
                         // The tabs stay, below the bar.
                         collapsed:
                             barHeight + (_blocked ? 0 : kTextTabBarHeight),
-                        child: Padding(
-                          padding: column,
-                          child: _header(context, profile, rounded: side > 0),
+                        // The posts can be under it: turning the phone makes
+                        // the header taller than what has scrolled away.
+                        child: Material(
+                          color: postBackground(context),
+                          child: Padding(
+                            padding: column,
+                            child: _header(context, profile, rounded: side > 0),
+                          ),
                         ),
                       ),
                     ),

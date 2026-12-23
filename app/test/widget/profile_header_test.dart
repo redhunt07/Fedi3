@@ -122,6 +122,30 @@ void main() {
         findsWidgets);
   });
 
+  testWidgets('posts do not show through the header of a turned phone',
+      (tester) async {
+    await setUpPumpEnv(tester);
+    final client = FakeHttpClient(defaultResponse: FakeHttpResponse(body: '{}'))
+      ..json('GET', '/users/alice', _actorDoc())
+      ..route(
+          'GET',
+          '/_fedi3/stream',
+          FakeHttpResponse(
+              headers: const {'content-type': 'text/event-stream'}, body: ''));
+    CoreHttp.useTestClient(client);
+    addTearDown(CoreHttp.reset);
+    final app = await _runningApp();
+    await pumpScreen(
+      tester,
+      ProfileScreen(appState: app, actorUrl: 'https://fedi3.test/users/alice'),
+    );
+    await tester.pumpAndSettle();
+    final background = tester.widget<Material>(find
+        .ancestor(of: find.byType(ProfileInfo), matching: find.byType(Material))
+        .first);
+    expect(background.color?.a, 1);
+  });
+
   testWidgets('reels appear only in the media gallery, stories nowhere',
       (tester) async {
     await setUpPumpEnv(tester);

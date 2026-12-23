@@ -15,6 +15,8 @@ import 'package:visibility_detector/visibility_detector.dart';
 import '../../l10n/gen/app_localizations.dart';
 import 'live/media_stats.dart';
 import '../../services/video_player.dart';
+import '../utils/chat_media_url.dart';
+import '../utils/open_url.dart';
 
 /// Inline video player used by feed, chat and the full-screen viewer.
 ///
@@ -27,6 +29,7 @@ class FediMediaPlayer extends StatefulWidget {
   const FediMediaPlayer({
     super.key,
     required this.url,
+    this.pageUrl,
     this.autoplay = false,
     this.loop = false,
     this.fit = BoxFit.contain,
@@ -42,6 +45,9 @@ class FediMediaPlayer extends StatefulWidget {
   });
 
   final String url;
+
+  /// Page to open in the browser when [url] does not play.
+  final String? pageUrl;
   final bool autoplay;
   final bool loop;
   final BoxFit fit;
@@ -85,9 +91,14 @@ class _FediMediaPlayerState extends State<FediMediaPlayer> {
   StreamSubscription<bool>? _bufferingSub;
   StreamSubscription<Tracks>? _tracksSub;
   StreamSubscription<bool>? _completedSub;
+  StreamSubscription<void>? _failureSub;
 
   bool _playing = false;
   bool _hasFrame = false;
+
+  /// Nothing of [FediMediaPlayer.url] could be played.
+  bool _failed = false;
+  Timer? _startLimit;
   bool _buffering = false;
   bool _controlsVisible = true;
   bool _volumePanelVisible = false;
@@ -101,6 +112,9 @@ class _FediMediaPlayerState extends State<FediMediaPlayer> {
   int? _videoWidth;
   int? _videoHeight;
   Timer? _hideTimer;
+
+  /// A server that sends nothing for this long is not going to.
+  static const _startTimeout = Duration(seconds: 30);
   final Key _visibilityKey = UniqueKey();
 
   @override
@@ -119,13 +133,17 @@ class _FediMediaPlayerState extends State<FediMediaPlayer> {
       if (v != null && v > 0) {
         setState(() {
           _hasFrame = true;
+          _failed = false;
           _videoWidth = v;
         });
       }
     });
     _positionSub = _player.stream.position.listen((v) {
       if (!mounted) return;
-      setState(() => _position = v);
+      setState(() {
+        _position = v;
+        if (v > Duration.zero) _failed = false;
+      });
       widget.onProgress?.call(v, _duration);
     });
     _completedSub = _player.stream.completed.listen((done) {
@@ -153,7 +171,19 @@ class _FediMediaPlayerState extends State<FediMediaPlayer> {
           .toList(growable: false);
       setState(() => _videoTracks = video);
     });
+    _failureSub = playbackFailures(_player).listen((_) => _fail());
     _open();
+  }
+
+  /// Says that the media does not play, unless some of it already did.
+  void _fail() {
+    if (!mounted || _hasFrame || _position > Duration.zero) return;
+    setState(() => _failed = true);
+  }
+
+  void _retry() {
+    setState(() => _failed = false);
+    _open(play: true);
   }
 
   @override
@@ -161,6 +191,8 @@ class _FediMediaPlayerState extends State<FediMediaPlayer> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.url.trim() != widget.url.trim()) {
       _hasFrame = false;
+      _failed = false;
+      _position = Duration.zero;
       _open();
     }
     if (oldWidget.muted != widget.muted) {
@@ -175,16 +207,21 @@ class _FediMediaPlayerState extends State<FediMediaPlayer> {
     }
   }
 
-  Future<void> _open() async {
+  Future<void> _open({bool? play}) async {
     final u = widget.url.trim();
     if (u.isEmpty) return;
+    final autoplay = play ?? widget.autoplay;
+    _startLimit?.cancel();
+    _startLimit = Timer(_startTimeout, () {
+      if (_duration == Duration.zero) _fail();
+    });
     try {
       await _player.setPlaylistMode(
           widget.loop ? PlaylistMode.single : PlaylistMode.none);
       await _player.setVolume(_volume);
       final media = Media(u, start: widget.startAt);
-      await _player.open(media, play: widget.autoplay);
-      if (!widget.autoplay) {
+      await _player.open(media, play: autoplay);
+      if (!autoplay) {
         // Decode the first frame and stop again so the widget can act as a
         // poster instead of showing a black rectangle.
         await _player.play();
@@ -194,7 +231,7 @@ class _FediMediaPlayerState extends State<FediMediaPlayer> {
         return;
       }
     } catch (_) {
-      // Best-effort: errors will reflect as no playback.
+      _fail();
     }
   }
 
@@ -276,6 +313,7 @@ class _FediMediaPlayerState extends State<FediMediaPlayer> {
         fullscreenDialog: true,
         builder: (_) => _FullscreenPlayerPage(
           url: widget.url,
+          pageUrl: widget.pageUrl,
           posterUrl: widget.posterUrl,
           startAt: position,
           volume: volume,
@@ -299,6 +337,8 @@ class _FediMediaPlayerState extends State<FediMediaPlayer> {
   void dispose() {
     VisibilityDetectorController.instance.forget(_visibilityKey);
     _hideTimer?.cancel();
+    _startLimit?.cancel();
+    _failureSub?.cancel();
     _playingSub?.cancel();
     _widthSub?.cancel();
     _positionSub?.cancel();
@@ -560,6 +600,53 @@ class _FediMediaPlayerState extends State<FediMediaPlayer> {
     );
   }
 
+  Widget _failure() {
+    final l10n = AppLocalizations.of(context);
+    final target = widget.pageUrl ?? widget.url;
+    return ColoredBox(
+      color: Colors.black54,
+      child: Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.error_outline, color: Colors.white, size: 32),
+              const SizedBox(height: 6),
+              Text(
+                l10n?.mediaCannotPlay ?? 'This file cannot be played here.',
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: Colors.white),
+              ),
+              if (widget.showControls)
+                Wrap(
+                  alignment: WrapAlignment.center,
+                  spacing: 8,
+                  children: [
+                    TextButton(
+                      onPressed: _retry,
+                      style:
+                          TextButton.styleFrom(foregroundColor: Colors.white),
+                      child: Text(l10n?.retry ?? 'Retry'),
+                    ),
+                    if (isAllowedExternalUrl(target) &&
+                        !isPrivateMediaUrl(target))
+                      TextButton(
+                        onPressed: () => openUrlExternal(target),
+                        style:
+                            TextButton.styleFrom(foregroundColor: Colors.white),
+                        child:
+                            Text(l10n?.mediaOpenInBrowser ?? 'Open in browser'),
+                      ),
+                  ],
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _body() {
     return Stack(
       fit: StackFit.expand,
@@ -587,7 +674,9 @@ class _FediMediaPlayerState extends State<FediMediaPlayer> {
               child: MediaStatsPanel(read: () async => playerStats(_player)),
             ),
           ),
-        if (widget.showControls)
+        if (_failed)
+          _failure()
+        else if (widget.showControls)
           LayoutBuilder(
             builder: (context, constraints) {
               final compact =
@@ -629,7 +718,7 @@ class _FediMediaPlayerState extends State<FediMediaPlayer> {
     }
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onTap: _togglePlay,
+      onTap: _failed ? null : _togglePlay,
       child: VisibilityDetector(
         key: _visibilityKey,
         onVisibilityChanged: (info) {
@@ -646,12 +735,14 @@ class _FediMediaPlayerState extends State<FediMediaPlayer> {
 class _FullscreenPlayerPage extends StatefulWidget {
   const _FullscreenPlayerPage({
     required this.url,
+    required this.pageUrl,
     required this.posterUrl,
     required this.startAt,
     required this.volume,
   });
 
   final String url;
+  final String? pageUrl;
   final String? posterUrl;
   final Duration startAt;
   final double volume;
@@ -682,6 +773,7 @@ class _FullscreenPlayerPageState extends State<_FullscreenPlayerPage> {
       backgroundColor: Colors.black,
       body: FediMediaPlayer(
         url: widget.url,
+        pageUrl: widget.pageUrl,
         autoplay: true,
         fit: BoxFit.contain,
         showControls: true,
