@@ -1894,40 +1894,34 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         if (!widget.isGroup && _recipients.length == 1)
-                          ValueListenableBuilder<Map<String, PresenceStatus>>(
-                            valueListenable:
-                                PeerPresenceStore.instance.statusByActor,
-                            builder: (context, map, _) {
-                              final actor = presenceActorKey(
-                                  _profiles[_recipients.first]?.statusKey ??
-                                      _recipients.first);
-                              final status =
-                                  map[actor] ?? PresenceStatus.offline;
-                              return Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Container(
-                                    width: 7,
-                                    height: 7,
-                                    decoration: BoxDecoration(
-                                      shape: BoxShape.circle,
-                                      color: _presenceColor(status),
+                          Flexible(
+                            child: ValueListenableBuilder<
+                                Map<String, PresenceStatus>>(
+                              valueListenable:
+                                  PeerPresenceStore.instance.statusByActor,
+                              builder: (context, map, _) {
+                                final actor = presenceActorKey(
+                                    _profiles[_recipients.first]?.statusKey ??
+                                        _recipients.first);
+                                final status =
+                                    map[actor] ?? PresenceStatus.offline;
+                                return Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Container(
+                                      width: 7,
+                                      height: 7,
+                                      decoration: BoxDecoration(
+                                        shape: BoxShape.circle,
+                                        color: _presenceColor(status),
+                                      ),
                                     ),
-                                  ),
-                                  const SizedBox(width: 4),
-                                  Text(
-                                    _presenceLabel(context, status),
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .labelSmall
-                                        ?.copyWith(
-                                          color: Theme.of(context)
-                                              .colorScheme
-                                              .onSurfaceVariant,
-                                        ),
-                                  ),
-                                  const SizedBox(width: 6),
-                                  Text('·',
+                                    const SizedBox(width: 4),
+                                    Flexible(
+                                        child: Text(
+                                      _presenceLabel(context, status),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
                                       style: Theme.of(context)
                                           .textTheme
                                           .labelSmall
@@ -1935,11 +1929,23 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
                                             color: Theme.of(context)
                                                 .colorScheme
                                                 .onSurfaceVariant,
-                                          )),
-                                  const SizedBox(width: 6),
-                                ],
-                              );
-                            },
+                                          ),
+                                    )),
+                                    const SizedBox(width: 6),
+                                    Text('·',
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .labelSmall
+                                            ?.copyWith(
+                                              color: Theme.of(context)
+                                                  .colorScheme
+                                                  .onSurfaceVariant,
+                                            )),
+                                    const SizedBox(width: 6),
+                                  ],
+                                );
+                              },
+                            ),
                           )
                         else if (widget.isGroup || _recipients.isNotEmpty)
                           Text(
@@ -1958,26 +1964,33 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
                                 ? Icons.verified_user_outlined
                                 : Icons.lock_outline_rounded,
                             size: 11,
+                            semanticLabel: verified
+                                ? context.l10n.chatVerifiedBadge
+                                : context.l10n.chatE2eBadge,
                             color:
                                 Theme.of(context).colorScheme.onSurfaceVariant),
                         const SizedBox(width: 3),
-                        Flexible(
-                          child: Text(
-                            verified
-                                ? context.l10n.chatVerifiedBadge
-                                : context.l10n.chatE2eBadge,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: Theme.of(context)
-                                .textTheme
-                                .labelSmall
-                                ?.copyWith(
-                                  color: Theme.of(context)
-                                      .colorScheme
-                                      .onSurfaceVariant,
-                                ),
+                        // Every chat is encrypted: a phone shows the padlock.
+                        if (verified ||
+                            MediaQuery.sizeOf(context).width >=
+                                UiTokens.desktopBreakpoint)
+                          Flexible(
+                            child: Text(
+                              verified
+                                  ? context.l10n.chatVerifiedBadge
+                                  : context.l10n.chatE2eBadge,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .labelSmall
+                                  ?.copyWith(
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .onSurfaceVariant,
+                                  ),
+                            ),
                           ),
-                        ),
                       ],
                     ),
                   ],
