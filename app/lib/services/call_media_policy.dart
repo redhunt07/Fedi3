@@ -96,32 +96,44 @@ class CallMediaPolicy {
     }
   }
 
+  /// Upload shared by the connections of a mesh call.
+  static const int meshVideoBudget = 1500000;
+
+  /// Video bitrate towards each of [peers] people: the more connections, the
+  /// less each of them gets, so that the upload is not saturated and the voice
+  /// stays clean.
+  static int videoBitrateFor(int peers) => peers <= 1
+      ? videoBitrateOneToOne
+      : (meshVideoBudget ~/ peers).clamp(300000, videoBitrateOneToOne);
+
   /// Apply per-sender bitrate/framerate caps after a track is attached.
+  /// [peers] is the number of connections that send the same track.
   static Future<void> tuneSender(
     RTCRtpSender sender, {
     required bool video,
     required bool group,
+    int peers = 3,
     bool screenShare = false,
   }) async {
     try {
       final params = sender.parameters;
       final encodings = params.encodings;
       if (encodings == null || encodings.isEmpty) return;
+      final shrink = video && group && !screenShare && peers > 1;
       for (final encoding in encodings) {
-        if (video) {
-          encoding.maxBitrate = screenShare
-              ? screenShareBitrate
-              : (group ? videoBitrateGroup : videoBitrateOneToOne);
-          encoding.maxFramerate = screenShare ? 15 : (group ? 24 : captureFps);
-          if (group && !screenShare) {
-            encoding.scaleResolutionDownBy = 1.5;
-          }
-          encoding.priority = RTCPriorityType.high;
-        } else {
+        encoding.priority = RTCPriorityType.high;
+        if (!video) {
           encoding.maxBitrate =
               group ? audioBitrateGroup : audioBitrateOneToOne;
-          encoding.priority = RTCPriorityType.high;
+          continue;
         }
+        encoding.maxBitrate = screenShare
+            ? screenShareBitrate
+            : (group ? videoBitrateFor(peers) : videoBitrateOneToOne);
+        encoding.maxFramerate = screenShare ? 15 : (shrink ? 24 : captureFps);
+        // Always written: the same sender carries the camera and the screen,
+        // and a screen at two thirds of its size cannot be read.
+        encoding.scaleResolutionDownBy = shrink ? (peers > 3 ? 2.0 : 1.5) : 1.0;
       }
       if (video) {
         params.degradationPreference = screenShare

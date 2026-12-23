@@ -16,9 +16,7 @@ import '../state/app_state.dart';
 import '../state/peer_presence_store.dart';
 import '../l10n/l10n_ext.dart';
 import '../model/core_config.dart';
-import '../model/chat_models.dart';
 import '../services/core_event_stream.dart';
-import '../services/incoming_call_notifications.dart';
 import '../services/client_update_service.dart';
 import 'screens/client_updates_screen.dart';
 import '../services/announcements_service.dart';
@@ -36,7 +34,7 @@ import 'screens/search_screen.dart';
 import 'screens/settings_screen.dart';
 import 'screens/timelines_screen.dart';
 import 'screens/chat_screen.dart';
-import 'screens/call_screen.dart';
+import 'widgets/call/incoming_call_prompt.dart';
 import 'widgets/fedi3_ui.dart';
 import 'widgets/right_sidebar.dart';
 import 'theme/ui_tokens.dart';
@@ -75,17 +73,11 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
   StreamSubscription<CoreEvent>? _activityStream;
   CoreConfig? _activityStreamConfig;
   Timer? _activityDebounce;
-  Timer? _callPollTimer;
-  ChatCallSignal? _pendingCallSignal;
+  late final IncomingCallListener _incomingCalls = IncomingCallListener(
+    appState: widget.appState,
+    context: () => mounted ? context : null,
+  );
   StreamSubscription<bool>? _activitySub;
-  int _lastCallSignalMs = 0;
-  int _lastCallSignalId = 0;
-  bool _pollingCalls = false;
-  String? _incomingCallId;
-  String? _incomingCallFrom;
-  Timer? _incomingCallTimer;
-  bool _callPromptOpen = false;
-  bool _callAnsweredElsewhere = false;
   late final AnimationController _sectionFade = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 220),
@@ -98,29 +90,7 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
     BusyActivity.depth.addListener(_onBusyChanged);
     _notificationTaps = NotificationService.taps.listen(_openNotifiedThread);
     _activitySub = AppActivity.changes.listen((foreground) {
-      // Re-evaluate the poller cadence as soon as the lifecycle changes, so a
-      // returning client rings without waiting out a background interval.
-      if (_callPollTimer != null) {
-        _scheduleCallPoll(immediate: foreground);
-      }
-      if (!foreground || !mounted) return;
-      final pending = _pendingCallSignal;
-      if (pending == null) return;
-      _pendingCallSignal = null;
-      unawaited(NotificationService.cancelCallNotification());
-      // Ignore a call that stopped ringing long before the app came back.
-      if (DateTime.now().millisecondsSinceEpoch - pending.createdAtMs >
-          const Duration(seconds: 120).inMilliseconds) {
-        return;
-      }
-      unawaited(_showGlobalIncomingCall(
-        threadId: pending.threadId,
-        title: pending.threadTitle.isNotEmpty
-            ? pending.threadTitle
-            : pending.fromActor.split('/').last,
-        media: pending.data['media']?.toString() ?? 'audio',
-        signal: pending,
-      ));
+      if (foreground) _incomingCalls.poll();
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final pending = NotificationService.pendingThread;
@@ -161,11 +131,11 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
         _activityStream?.cancel();
         _activityStream = null;
         _activityDebounce?.cancel();
-        _stopCallPolling();
+        _incomingCalls.stop();
       } else if (running && (!_lastRunning || configChanged)) {
         _startChatStream();
         _startActivityStream();
-        _startCallPolling();
+        _incomingCalls.start();
       }
       _lastRunning = running;
     };
@@ -173,7 +143,7 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
     if (widget.appState.isRunning) {
       _startChatStream();
       _startActivityStream();
-      _startCallPolling();
+      _incomingCalls.start();
     }
     if (kReleaseMode) {
       _updatesInitialCheck =
@@ -279,10 +249,9 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
   @override
   void dispose() {
     BusyActivity.depth.removeListener(_onBusyChanged);
-    _incomingCallTimer?.cancel();
+    _incomingCalls.stop();
     _notificationTaps?.cancel();
     _activitySub?.cancel();
-    unawaited(SoundService.stopCall());
     _chatStream?.cancel();
     _activityStream?.cancel();
     _activityDebounce?.cancel();
@@ -292,7 +261,6 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
     _updatesInitialCheck?.cancel();
     _announcementsTimer?.cancel();
     _announcementsInitialCheck?.cancel();
-    _callPollTimer?.cancel();
     widget.appState.removeListener(_appStateListener);
     _sectionFade.dispose();
     super.dispose();
@@ -372,7 +340,7 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
       if (!mounted) return;
       if (ev.kind != 'chat') return;
       if (ev.activityType == 'call') {
-        _pollIncomingCall();
+        _incomingCalls.poll();
         return;
       }
       if (ev.activityType != 'message' && ev.activityType != 'system') return;
@@ -419,248 +387,6 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
       _startChatStream();
       _startActivityStream();
     });
-  }
-
-  void _startCallPolling() {
-    if (!widget.appState.isRunning) return;
-    if (_lastCallSignalMs == 0) {
-      _lastCallSignalMs = DateTime.now().millisecondsSinceEpoch -
-          const Duration(seconds: 60).inMilliseconds;
-    }
-    _scheduleCallPoll(immediate: true);
-  }
-
-  /// Self-rescheduling poller. A visible client keeps the 3 s cadence; while
-  /// the UI is backgrounded the Android keep-alive isolate owns call polling
-  /// anyway, so the activity engine only needs a cheap safety net.
-  void _scheduleCallPoll({bool immediate = false}) {
-    _callPollTimer?.cancel();
-    _callPollTimer = null;
-    if (!widget.appState.isRunning) return;
-    final interval = AppActivity.foreground
-        ? const Duration(seconds: 3)
-        : const Duration(seconds: 10);
-    _callPollTimer = Timer(immediate ? Duration.zero : interval, () {
-      if (!mounted) return;
-      unawaited(_pollIncomingCall());
-      _scheduleCallPoll();
-    });
-  }
-
-  void _stopCallPolling() {
-    _callPollTimer?.cancel();
-    _callPollTimer = null;
-    _lastCallSignalMs = 0;
-    _lastCallSignalId = 0;
-  }
-
-  Future<void> _pollIncomingCall() async {
-    if (!mounted || !widget.appState.isRunning || _pollingCalls) {
-      return;
-    }
-    // Calls for other chats must still ring while a pushed route is visible.
-    if (CallScreen.active > 0 ||
-        (!AppActivity.foreground && Platform.isAndroid)) {
-      return;
-    }
-    final cfg = widget.appState.config;
-    if (cfg == null) return;
-    final api = CoreApi(config: cfg);
-    final self = _selfActorUrl(cfg);
-    _pollingCalls = true;
-    try {
-      final signals = await api.fetchGlobalChatCallSignals(
-          afterId: _lastCallSignalId, afterMs: _lastCallSignalMs, limit: 200);
-      final ended = signals.where(endsCall).map((s) => s.callId).toSet();
-      // A call answered on another client of the same account is owned there:
-      // stop ringing here and never send a busy decline.
-      final accepted = signals
-          .where((s) => s.action == 'accept')
-          .map((s) => s.callId)
-          .toSet();
-      // Advance in ID order: two events in the same millisecond are distinct.
-      for (final signal in signals) {
-        if (signal.id > _lastCallSignalId) _lastCallSignalId = signal.id;
-        if (signal.createdAtMs > _lastCallSignalMs) {
-          _lastCallSignalMs = signal.createdAtMs;
-        }
-      }
-      // Close a prompt that is already open when the caller hangs up or when
-      // another linked client answers or declines.
-      if (_callPromptOpen) {
-        if (mounted &&
-            signals.any((s) => stopsRinging(s,
-                callId: _incomingCallId,
-                caller: _incomingCallFrom,
-                self: self))) {
-          _callAnsweredElsewhere = true;
-          Navigator.of(context, rootNavigator: true).pop(false);
-        }
-        return;
-      }
-      final pending = _pendingCallSignal;
-      if (pending != null &&
-          signals.any((s) => stopsRinging(s,
-              callId: pending.callId, caller: pending.fromActor, self: self))) {
-        _pendingCallSignal = null;
-        unawaited(NotificationService.cancelCallNotification());
-      }
-      // Several calls can be ringing at once (a group where members invite each
-      // other); the newest one wins, otherwise a stale invite steals the prompt.
-      ChatCallSignal? newest;
-      for (final signal in signals) {
-        if (signal.action != 'invite' ||
-            signal.fromActor == self ||
-            ended.contains(signal.callId) ||
-            accepted.contains(signal.callId) ||
-            signal.callId == _incomingCallId ||
-            DateTime.now().millisecondsSinceEpoch - signal.createdAtMs >
-                60000) {
-          continue;
-        }
-        if (newest == null || signal.createdAtMs > newest.createdAtMs) {
-          newest = signal;
-        }
-      }
-      if (newest != null) {
-        final signal = newest;
-        _incomingCallId = signal.callId;
-        final title = signal.threadTitle.isNotEmpty
-            ? signal.threadTitle
-            : signal.fromActor.split('/').last;
-        final media = signal.data['media']?.toString() ?? 'audio';
-        if (!mounted) return;
-        if (!AppActivity.foreground) {
-          // A dialog is invisible in the background: ring through the system
-          // notification and keep the signal for the next resume.
-          _pendingCallSignal = signal;
-          unawaited(NotificationService.showCallNotification(
-            title: context.l10n.callIncoming,
-            body: title,
-            threadId: signal.threadId,
-          ));
-          return;
-        }
-        // Not awaited: polling goes on while the prompt rings, or it would
-        // never learn that the call was answered on another device.
-        unawaited(_showGlobalIncomingCall(
-            threadId: signal.threadId,
-            title: title,
-            media: media,
-            signal: signal));
-        return;
-      }
-    } catch (_) {
-      // Polling is best-effort; the chat thread screen still polls when open.
-    } finally {
-      _pollingCalls = false;
-    }
-  }
-
-  Future<void> _showGlobalIncomingCall({
-    required String threadId,
-    required String title,
-    required String media,
-    required ChatCallSignal signal,
-  }) async {
-    if (_callPromptOpen || !mounted || !IncomingCallGate.claim(signal.callId)) {
-      return;
-    }
-    _callPromptOpen = true;
-    _callAnsweredElsewhere = false;
-    _incomingCallId = signal.callId;
-    _incomingCallFrom = signal.fromActor;
-    // Loop the dedicated ringtone while the incoming-call prompt is open.
-    unawaited(SoundService.playCallLoop());
-    _incomingCallTimer?.cancel();
-    _incomingCallTimer = Timer(const Duration(seconds: 60), () {
-      if (!mounted || !_callPromptOpen) return;
-      Navigator.of(context, rootNavigator: true).pop(false);
-    });
-    final from = signal.fromActor;
-    final accepted = await showDialog<bool>(
-      context: context,
-      barrierDismissible: false,
-      builder: (context) => AlertDialog(
-        title: Text(context.l10n.callIncoming),
-        content: Row(
-          children: [
-            CircleAvatar(
-              radius: 24,
-              backgroundColor:
-                  Theme.of(context).colorScheme.primary.withAlpha(35),
-              child: Icon(
-                media == 'video' ? Icons.videocam_rounded : Icons.call_rounded,
-                color: Theme.of(context).colorScheme.primary,
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(title),
-                  Text(
-                    media == 'video'
-                        ? context.l10n.callIncomingVideo
-                        : context.l10n.callIncomingAudio,
-                    style: Theme.of(context).textTheme.labelSmall,
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: Text(context.l10n.callDecline),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: Text(context.l10n.callAccept),
-          ),
-        ],
-      ),
-    );
-    _incomingCallTimer?.cancel();
-    _incomingCallTimer = null;
-    await SoundService.stopCall();
-    _callPromptOpen = false;
-    final answeredElsewhere = _callAnsweredElsewhere;
-    _callAnsweredElsewhere = false;
-    if (accepted != true) {
-      _incomingCallId = null;
-      // The caller left or another linked client replied: nothing to decline.
-      if (!answeredElsewhere) {
-        try {
-          await CoreApi(config: widget.appState.config!).sendChatCallSignal(
-            threadId: threadId,
-            callId: signal.callId,
-            action: 'decline',
-            to: from,
-          );
-        } catch (_) {}
-      }
-      return;
-    }
-    if (!mounted) return;
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => CallScreen(
-          appState: widget.appState,
-          threadId: threadId,
-          title: title,
-          mediaType: media,
-          isGroup: false,
-          incoming: true,
-          callId: signal.callId,
-          remoteActor: from,
-        ),
-      ),
-    );
-    _incomingCallId = null;
   }
 
   bool get _isDesktopPlatform =>

@@ -118,6 +118,8 @@ void main() {
       }
       if (request.url.path == '/_fedi3/chat/call/signals' && callId != null) {
         final after = int.parse(request.url.queryParameters['after_ms']!);
+        final afterId =
+            int.tryParse(request.url.queryParameters['after_id'] ?? '') ?? 0;
         firstSignalMs ??= after + 1;
         final now = firstSignalMs!;
         final rows = [
@@ -132,14 +134,15 @@ void main() {
             'created_at_ms': now
           },
           {'id': 2, 'action': 'accept', 'data': {}, 'created_at_ms': now + 1},
-          {
-            'id': 3,
-            'action': 'answer',
-            'data': {'sdp': 'test-answer', 'type': 'answer'},
-            'created_at_ms': now + 2
-          },
+          if (sentActions.contains('offer'))
+            {
+              'id': 3,
+              'action': 'answer',
+              'data': {'sdp': 'test-answer', 'type': 'answer'},
+              'created_at_ms': now + 2
+            },
         ]
-            .where((s) => (s['created_at_ms'] as int) > after)
+            .where((s) => (s['id'] as int) > afterId)
             .map((s) => {
                   ...s,
                   'call_id': callId,
@@ -282,7 +285,9 @@ void main() {
     expect(tester.takeException(), isNull);
 
     await tester.pumpWidget(const SizedBox());
-    await tester.pump();
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
     expect(keepAliveCalls, contains('stopScreenShare'));
   });
 

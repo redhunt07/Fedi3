@@ -10,6 +10,7 @@ import 'dart:ui' show AppExitResponse;
 import '../services/app_activity.dart';
 import '../services/app_lock.dart';
 import '../services/background_presence.dart';
+import '../services/call/call_session.dart';
 import '../services/invite_inbox.dart';
 import '../services/mobile_push_service.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
@@ -22,12 +23,14 @@ import '../services/user_activity.dart';
 import '../state/app_state.dart';
 import '../state/peer_presence_store.dart';
 import '../l10n/gen/app_localizations.dart';
+import 'screens/call_screen.dart';
 import 'screens/first_run_screen.dart';
 import 'screens/profile_screen.dart';
 import 'shell.dart';
 import 'theme/misskey_theme.dart';
 import 'widgets/app_lock_gate.dart';
 import 'widgets/auto_start_core.dart';
+import 'widgets/call/call_bar.dart';
 
 class AppRoot extends StatefulWidget {
   const AppRoot({super.key, required this.appState});
@@ -115,6 +118,9 @@ class _AppRootState extends State<AppRoot> with WidgetsBindingObserver {
       }
     }, onExitRequested: () async {
       try {
+        await CallSession.current.value
+            ?.hangUp()
+            .timeout(const Duration(seconds: 3));
         await PeerPresenceStore.instance.leave(PresenceStatus.offline);
         await appState.stopCore().timeout(const Duration(seconds: 20));
       } catch (_) {}
@@ -180,8 +186,16 @@ class _AppRootState extends State<AppRoot> with WidgetsBindingObserver {
               child: AppLockGate(
                 lock: AppLock.instance,
                 active: appState.config != null,
-                inCall: () => appState.coreHeld,
-                child: child ?? const SizedBox.shrink(),
+                // A call behind the call bar leaves the chats in view: they
+                // still have to lock.
+                inCall: () =>
+                    appState.coreHeld &&
+                    (CallSession.current.value == null ||
+                        CallScreen.visible.value),
+                child: CallBarHost(
+                  navigator: _navigator,
+                  child: child ?? const SizedBox.shrink(),
+                ),
               ),
             );
           },

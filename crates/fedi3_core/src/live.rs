@@ -346,7 +346,7 @@ fn same_actor(a: &str, b: &str) -> bool {
 }
 
 /// Adds `id` to a bounded history; false when it was already there.
-fn remember(history: &mut VecDeque<String>, id: &str, max: usize) -> bool {
+pub(crate) fn remember(history: &mut VecDeque<String>, id: &str, max: usize) -> bool {
     if history.iter().any(|known| known == id) {
         return false;
     }
@@ -565,7 +565,7 @@ impl LiveManager {
         // Watching and broadcasting share the camera and the overlay.
         let _ = self.watching.lock().await.take();
         debug!(live = %live_id, "live started");
-        Ok((live_id, joined.offer))
+        Ok((live_id, joined.offer.sdp))
     }
 
     /// Moves or reshapes the camera bubble (or hides it). Viewers get the new
@@ -797,7 +797,7 @@ impl LiveManager {
         match wire.action.as_str() {
             ACTION_ANSWER => {
                 if let Some(sdp) = wire.sdp.clone() {
-                    hosting.sfu.apply_answer(from, sdp).await?;
+                    hosting.sfu.apply_answer(from, sdp, None).await?;
                 }
             }
             ACTION_CANDIDATE => {
@@ -899,7 +899,7 @@ impl LiveManager {
         if let Some(hosting) = self.hosting.lock().await.as_ref() {
             hosting
                 .sfu
-                .apply_answer(&self.local_actor, sdp.to_string())
+                .apply_answer(&self.local_actor, sdp.to_string(), None)
                 .await?;
             return Ok(Vec::new());
         }

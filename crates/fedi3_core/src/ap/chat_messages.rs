@@ -14,20 +14,7 @@ pub(super) struct ChatSendReq {
     pub(super) text: String,
     pub(super) reply_to: Option<String>,
     pub(super) title: Option<String>,
-    pub(super) attachments: Option<Vec<ChatAttachmentReq>>,
-}
-
-#[derive(Debug, serde::Deserialize)]
-pub(super) struct ChatAttachmentReq {
-    pub(super) id: String,
-    pub(super) url: String,
-    #[serde(rename = "mediaType")]
-    pub(super) media_type: String,
-    pub(super) name: Option<String>,
-    pub(super) width: Option<u32>,
-    pub(super) height: Option<u32>,
-    pub(super) blurhash: Option<String>,
-    pub(super) thumb: Option<String>,
+    pub(super) attachments: Option<Vec<chat::ChatAttachment>>,
 }
 
 #[derive(Debug, serde::Deserialize)]
@@ -324,20 +311,7 @@ pub(super) async fn chat_send_post(state: &ApState, req: Request<Body>) -> Respo
         message_id: None,
         status: None,
         thread_id: Some(thread_id.clone()),
-        attachments: input.attachments.as_ref().map(|list| {
-            list.iter()
-                .map(|a| chat::ChatAttachment {
-                    id: a.id.clone(),
-                    url: a.url.clone(),
-                    media_type: a.media_type.clone(),
-                    name: a.name.clone(),
-                    width: a.width,
-                    height: a.height,
-                    blurhash: a.blurhash.clone(),
-                    thumb: a.thumb.clone(),
-                })
-                .collect::<Vec<_>>()
-        }),
+        attachments: input.attachments.clone(),
         action: None,
         targets: None,
         members: None,

@@ -81,7 +81,8 @@ Capture settings use efficient codecs explicitly:
 
 - audio notes: AAC-LC, 48 kHz, mono, 96 kbps (transparent for voice and about a
   third of the previous 128 kbps stereo payload);
-- video notes: 720p30 captured through the platform hardware encoder;
+- video notes: 480p at 1.5 Mbps with the encoder of the phone or Mac. On Linux and Windows
+  VP8 at 720p30 and Opus, recorded by the core and converted like the other videos;
 - calls: Opus at 48 kHz mono with in-band FEC, see below.
 
 ### Private metadata

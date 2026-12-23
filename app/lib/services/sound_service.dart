@@ -24,6 +24,7 @@ class SoundService {
   static final AudioPlayer? _callPlayer =
       Platform.isLinux ? null : AudioPlayer();
   static int _callGeneration = 0;
+  static String? _loopAsset;
 
   // audioplayers_linux throws C++ exceptions when GStreamer elements are
   // unavailable. Dart cannot catch these: keep Linux playback in a subprocess.
@@ -91,10 +92,18 @@ class SoundService {
 
   static Future<void> playChat() => _playOnce(_chatPlayer, 'sounds/chat.wav');
 
-  static Future<void> playCallLoop() async {
+  /// Rings for an incoming call until [stopCall].
+  static Future<void> playCallLoop() => _loop('sounds/call.wav');
+
+  /// Tells the caller that the other side rings, until [stopRingback].
+  static Future<void> playRingback() => _loop('sounds/ringback.wav');
+
+  static Future<void> _loop(String asset) async {
+    await _stopLoop();
+    _loopAsset = asset;
     final generation = ++_callGeneration;
     if (Platform.isLinux) {
-      return _playLinux('sounds/call.wav', generation: generation);
+      return _playLinux(asset, generation: generation);
     }
     final player = _callPlayer;
     if (player == null) return;
@@ -103,16 +112,26 @@ class SoundService {
       if (generation != _callGeneration) return;
       await player.setReleaseMode(ReleaseMode.loop);
       if (generation != _callGeneration) return;
-      await player.play(AssetSource('sounds/call.wav'), volume: 0.8);
+      await player.play(AssetSource(asset), volume: 0.8);
     } catch (_) {
       // Audio is optional.
     }
   }
 
   static Future<void> stopCall() async {
+    if (_loopAsset == 'sounds/call.wav') await _stopLoop();
+  }
+
+  static Future<void> stopRingback() async {
+    if (_loopAsset == 'sounds/ringback.wav') await _stopLoop();
+  }
+
+  static Future<void> _stopLoop() async {
+    final asset = _loopAsset;
+    _loopAsset = null;
     _callGeneration++;
     if (Platform.isLinux) {
-      _linuxProcesses.remove('sounds/call.wav')?.kill();
+      _linuxProcesses.remove(asset)?.kill();
       return;
     }
     final player = _callPlayer;

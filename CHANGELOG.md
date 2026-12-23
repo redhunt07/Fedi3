@@ -31,6 +31,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - Relay: relays exchange data in parallel, so a slow or unreachable one no longer delays the others, an interrupted exchange resumes without skipping posts, and relays that no longer exist leave the list.
 - Chat: group notices, reactions and edits reach members who were offline when they were made, and accounts without a direct connection. Messages keep being tried for a whole day, no longer about 40 minutes, and somebody offline no longer slows down the messages for the others.
 - Chat: editing a message with a photo or a file no longer removes it.
+- Calls: a call that loses the network comes back by itself, also when the Wi-Fi changes to mobile data. The screen says who is connecting, reconnecting or muted and how good the connection is.
+- Calls: keep using the app during a call. The call shrinks to a bar at the top, and a tap opens it again. An audio call becomes a video call, or shares a screen, without calling again.
+- Calls: they ring in every chat and section with one prompt, the caller hears the ringing tone, and a call answered on another device stops ringing here. A second call while you are talking does not interrupt the first.
+- Android: a call goes on with the screen off or in another app. The screen turns off near the ear, and the notification has a button to hang up.
+- Group conferences: they no longer end for everybody when somebody leaves. When the person hosting it goes away another one takes over in about a second, and only people of the group can join or change it.
+- Voice messages: they show the shape of the voice and the length, play one after the other at 1x, 1.5x or 2x, and can be paused, heard and thrown away before sending. The microphone is in the place of the send button while the text is empty.
+- Video messages: up to a minute with sound, shown as a circle that plays in the chat. They can be recorded on Linux and Windows too. A voice or video message that could not be sent stays in the chat until you send it again or throw it away.
+- Privacy: recordings are deleted from the device as soon as they are sent or discarded, and the network addresses exchanged for a call are deleted from the local database after it.
 
 ## [0.12.12] - 2026-12-22
 

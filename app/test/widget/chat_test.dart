@@ -30,57 +30,6 @@ Future<AppState> _runningApp() async {
   return app;
 }
 
-/// Minimal audioplayers platform mock: the voice-note tile must reach its
-/// ready state without a native plugin in widget tests.
-void _mockAudioPlugin({
-  int sourceFailures = 0,
-  List<MethodCall>? calls,
-  List<MockStreamHandlerEventSink>? events,
-}) {
-  final sinks = <String, MockStreamHandlerEventSink>{};
-  final messenger =
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-  messenger.setMockMethodCallHandler(
-    const MethodChannel('xyz.luan/audioplayers.global'),
-    (call) async => null,
-  );
-  messenger.setMockMethodCallHandler(
-    const MethodChannel('xyz.luan/audioplayers'),
-    (call) async {
-      calls?.add(call);
-      final args = call.arguments is Map ? call.arguments as Map : const {};
-      final playerId = args['playerId']?.toString() ?? '';
-      if (call.method == 'setSourceUrl') {
-        sinks[playerId]?.success(<String, dynamic>{
-          'event': 'audio.onPrepared',
-          'value': true,
-        });
-      }
-      if (call.method == 'seek') {
-        sinks[playerId]?.success({'event': 'audio.onSeekComplete'});
-      }
-      if (call.method == 'setSourceUrl' && sourceFailures > 0) {
-        sourceFailures--;
-        throw PlatformException(code: 'temporary_network_error');
-      }
-      if (call.method == 'create') {
-        messenger.setMockStreamHandler(
-          EventChannel('xyz.luan/audioplayers/events/$playerId'),
-          MockStreamHandler.inline(
-            onListen: (arguments, sink) {
-              sinks[playerId] = sink;
-              events?.add(sink);
-            },
-          ),
-        );
-      }
-      if (call.method == 'getDuration') return 3000;
-      if (call.method == 'getCurrentPosition') return 0;
-      return null;
-    },
-  );
-}
-
 Map<String, dynamic> _attachmentMessage({
   required String attachmentId,
   required String url,
@@ -217,7 +166,8 @@ void main() {
     await pumpScreen(tester,
         ChatThreadScreen(appState: app, threadId: 'safe-chat', title: 'Chat'));
     await tester.pumpAndSettle();
-    expect(tester.getBottomRight(find.byIcon(Icons.send_rounded)).dy,
+    // With nothing to send, the button records a voice message.
+    expect(tester.getBottomRight(find.byIcon(Icons.mic_rounded)).dy,
         lessThanOrEqualTo(712));
     final before =
         client.requestsFor('GET', '/_fedi3/chat/threads/safe-chat').length;
@@ -247,6 +197,7 @@ void main() {
         '  A long message that must survive a network error.\nSecond line.  ';
     final field = find.byType(TextField).last;
     await tester.enterText(field, draft);
+    await tester.pump();
     await tester.tap(find.byIcon(Icons.send_rounded));
     await tester.pumpAndSettle();
     expect(tester.widget<TextField>(field).controller!.text, draft);
@@ -557,50 +508,6 @@ void main() {
     expect(find.text('Team'), findsOneWidget);
     expect(find.textContaining('ciao a tutti'), findsOneWidget);
     expect(find.textContaining('@bob'), findsOneWidget);
-  });
-
-  testWidgets(
-      'received voice note with missing MIME keeps play after failure and retries',
-      (tester) async {
-    await setUpPumpEnv(tester);
-    final calls = <MethodCall>[];
-    final events = <MockStreamHandlerEventSink>[];
-    _mockAudioPlugin(sourceFailures: 1, calls: calls, events: events);
-    CoreHttp.useTestClient(_attachmentClient(_attachmentMessage(
-      attachmentId: 'retry-audio',
-      url: 'https://fedi3.test/media/voice',
-      mediaType: '',
-      name: 'voice.m4a',
-    )));
-    addTearDown(CoreHttp.reset);
-    final app = await _runningApp();
-    await pumpScreen(tester,
-        ChatThreadScreen(appState: app, threadId: 't1', title: 'Thread'));
-    await tester.pumpAndSettle();
-
-    expect(find.byIcon(Icons.play_arrow_rounded), findsOneWidget);
-    expect(find.byIcon(Icons.insert_drive_file), findsNothing);
-    expect(calls.where((c) => c.method == 'setSourceUrl'), hasLength(1),
-        reason: calls.map((c) => c.method).join(', '));
-    await tester.tap(find.byIcon(Icons.play_arrow_rounded));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 100));
-    expect(calls.where((c) => c.method == 'setSourceUrl'), hasLength(2));
-    expect(calls.where((c) => c.method == 'resume'), hasLength(1));
-    expect(find.byIcon(Icons.pause_rounded), findsOneWidget);
-    await tester.tap(find.byIcon(Icons.pause_rounded));
-    await tester.pumpAndSettle();
-    expect(calls.where((c) => c.method == 'pause'), hasLength(1));
-    expect(find.byIcon(Icons.play_arrow_rounded), findsOneWidget);
-    events.single.success({'event': 'audio.onComplete'});
-    await tester.pumpAndSettle();
-    await tester.tap(find.byIcon(Icons.play_arrow_rounded));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 100));
-    expect(calls.where((c) => c.method == 'resume'), hasLength(2));
-    expect(calls.where((c) => c.method == 'seek'), hasLength(1));
-    await tester.tap(find.byIcon(Icons.pause_rounded));
-    await tester.pumpAndSettle();
   });
 
   testWidgets(

@@ -1778,6 +1778,7 @@ class CoreApi {
     String? roomId,
     String? hostPeerId,
     List<String>? members,
+    String? media,
   }) async {
     final uri = _internal('/_fedi3/conference/start');
     final resp = await _request(
@@ -1790,6 +1791,7 @@ class CoreApi {
         if (hostPeerId != null && hostPeerId.isNotEmpty)
           'host_peer_id': hostPeerId,
         if (members != null && members.isNotEmpty) 'members': members,
+        if (media != null) 'media': media,
       }),
       anySuccess: false,
       okStatus: const {200},
@@ -1825,7 +1827,7 @@ class CoreApi {
   }
 
   /// Applies the answer produced by the local client.
-  Future<void> answerConference({required String sdp, String? threadId}) async {
+  Future<void> answerConference({required String sdp, String? offerId}) async {
     final uri = _internal('/_fedi3/conference/answer');
     await _request(
       method: 'POST',
@@ -1833,7 +1835,7 @@ class CoreApi {
       headers: _jsonHeaders,
       body: jsonEncode({
         'sdp': sdp,
-        if (threadId != null && threadId.isNotEmpty) 'thread_id': threadId,
+        if (offerId != null) 'offer_id': offerId,
       }),
       anySuccess: true,
     );
@@ -1842,7 +1844,6 @@ class CoreApi {
   /// Forwards a local ICE candidate to the conference host.
   Future<void> addConferenceCandidate({
     required Map<String, dynamic> candidate,
-    String? threadId,
   }) async {
     final uri = _internal('/_fedi3/conference/candidate');
     await _request(
@@ -1851,15 +1852,17 @@ class CoreApi {
       headers: _jsonHeaders,
       body: jsonEncode({
         'candidate': candidate,
-        if (threadId != null && threadId.isNotEmpty) 'thread_id': threadId,
       }),
       anySuccess: true,
     );
   }
 
   /// Polls the conference: pending local candidates and the current state.
-  Future<ConferencePoll> pollConference() async {
-    final uri = _internal('/_fedi3/conference/poll');
+  /// [connected] tells the core that media flows, so that late signals do not
+  /// look like a lost host.
+  Future<ConferencePoll> pollConference({bool connected = false}) async {
+    final uri =
+        _internal('/_fedi3/conference/poll', {if (connected) 'connected': '1'});
     final resp = await _request(
       method: 'GET',
       uri: uri,
@@ -1904,6 +1907,59 @@ class CoreApi {
       anySuccess: true,
     );
   }
+
+  /// Prepares the core to record a video message of this computer and returns
+  /// the offer to answer with camera and microphone.
+  Future<String> startVideoNote() async {
+    final resp = await _request(
+      method: 'POST',
+      uri: _internal('/_fedi3/chat/video-note/start'),
+      headers: _internalHeaders,
+    );
+    return _decodeMap(resp, 'video note')['offer']?.toString() ?? '';
+  }
+
+  /// Applies the answer and returns the ICE candidates of the core.
+  Future<List<Map<String, dynamic>>> answerVideoNote(String sdp) async {
+    final resp = await _request(
+      method: 'POST',
+      uri: _internal('/_fedi3/chat/video-note/answer'),
+      headers: _jsonHeaders,
+      body: jsonEncode({'sdp': sdp}),
+    );
+    final raw = _decodeMap(resp, 'video note')['candidates'];
+    return raw is List
+        ? [
+            for (final item in raw.whereType<Map>())
+              item.cast<String, dynamic>()
+          ]
+        : const [];
+  }
+
+  /// Camera and microphone are ready: the core begins to write.
+  Future<void> recordVideoNote() => _request(
+        method: 'POST',
+        uri: _internal('/_fedi3/chat/video-note/record'),
+        headers: _internalHeaders,
+      );
+
+  /// Ends the recording and returns the WebM file, or null when no picture
+  /// arrived. The core does not keep it.
+  Future<Uint8List?> finishVideoNote() async {
+    final resp = await _request(
+      method: 'POST',
+      uri: _internal('/_fedi3/chat/video-note/finish'),
+      headers: _internalHeaders,
+      okStatus: const {200, 204},
+    );
+    return resp.statusCode == 204 ? null : resp.bodyBytes;
+  }
+
+  Future<void> cancelVideoNote() => _request(
+        method: 'POST',
+        uri: _internal('/_fedi3/chat/video-note/cancel'),
+        headers: _internalHeaders,
+      );
 
   /// Starts a live broadcast: the core runs the SFU and returns the offer
   /// this client answers with its camera and microphone.
@@ -2219,6 +2275,9 @@ class ConferenceState {
     this.hostPeerId = '',
     this.participants = const [],
     this.offer,
+    this.offerId,
+    this.connection,
+    this.endedReason,
     this.e2e = false,
   });
 
@@ -2229,6 +2288,15 @@ class ConferenceState {
   final String hostPeerId;
   final List<String> participants;
   final String? offer;
+
+  /// Name of [offer], repeated with its answer.
+  final String? offerId;
+
+  /// Changes when the client has to start from a new peer connection.
+  final String? connection;
+
+  /// Why the room is not active any more: `ended` or `unreachable`.
+  final String? endedReason;
   final bool e2e;
 
   factory ConferenceState.fromJson(Map<String, dynamic> json) {
@@ -2245,6 +2313,9 @@ class ConferenceState {
       hostPeerId: json['host_peer_id']?.toString() ?? '',
       participants: participants,
       offer: offer == null || offer.isEmpty ? null : offer,
+      offerId: json['offer_id']?.toString(),
+      connection: json['connection']?.toString(),
+      endedReason: json['ended_reason']?.toString(),
       e2e: json['e2e'] == true,
     );
   }

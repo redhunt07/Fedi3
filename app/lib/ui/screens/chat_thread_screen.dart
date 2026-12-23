@@ -10,12 +10,10 @@ import '../../services/media_upload_service.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
-import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:file_selector/file_selector.dart';
-import 'package:audioplayers/audioplayers.dart';
 
 import '../../core/core_api.dart';
 import '../../l10n/l10n_ext.dart';
@@ -26,8 +24,6 @@ import '../../model/note_models.dart';
 import '../../model/ui_prefs.dart';
 import '../../services/actor_repository.dart';
 import '../../services/core_event_stream.dart';
-import '../../services/incoming_call_notifications.dart';
-import '../../services/sound_service.dart';
 import '../../services/gif_service.dart';
 import '../../state/app_state.dart';
 import '../theme/ui_tokens.dart';
@@ -44,14 +40,18 @@ import 'profile_screen.dart';
 import 'verify_contact_screen.dart';
 import '../widgets/account_moderation.dart';
 import '../widgets/emoji_picker.dart';
-import '../widgets/audio_note_recorder.dart';
-import '../widgets/media_note_recorder.dart';
 import '../widgets/status_avatar.dart';
 import '../../state/peer_presence_store.dart';
 import '../../state/chat_status_store.dart';
 import '../../state/moderation_store.dart';
 import 'package:http/http.dart' as http;
+import '../../services/voice/note_file.dart';
+import '../../services/voice/voice_player.dart';
 import '../widgets/video_progress.dart';
+import '../widgets/voice/video_note_tile.dart';
+import '../widgets/voice/video_recorder.dart';
+import '../widgets/voice/voice_recorder.dart';
+import '../widgets/voice/voice_tile.dart';
 
 class ChatThreadScreen extends StatefulWidget {
   const ChatThreadScreen({
@@ -89,7 +89,6 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
   Timer? _searchDebounce;
   Map<String, dynamic>? _pin;
   String _myRole = 'member';
-  Timer? _callPollTimer;
   Timer? _messagePoll;
   StreamSubscription<bool>? _activity;
   bool _pendingMessageRefresh = false;
@@ -97,13 +96,6 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
   // the list when nothing changed.
   String _lastSnapshot = '';
   final Set<String> _reactedIds = {};
-  int _lastCallSignalMs = 0;
-  int _lastCallSignalId = 0;
-  String? _incomingCallId;
-  String? _incomingCallFrom;
-  bool _callPromptOpen = false;
-  bool _callAnsweredElsewhere = false;
-  Timer? _incomingCallTimer;
   StreamSubscription<CoreEvent>? _streamSub;
   Timer? _streamDebounce;
   Timer? _streamRetry;
@@ -113,6 +105,10 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
   String? _sendClientId;
   String? _sendFingerprint;
   bool _sending = false;
+  int _sendingNotes = 0;
+
+  /// Voice and video messages that did not leave. They exist only here.
+  final List<_UnsentNote> _unsentNotes = [];
   Map<String, _StatusSummary> _statusMap = const {};
   bool _olderRequested = false;
   final Set<String> _seenMessageIds = <String>{};
@@ -153,12 +149,6 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
     });
     _markSeen();
     _markThreadSeen();
-    _lastCallSignalMs = DateTime.now().millisecondsSinceEpoch - 30000;
-    // Call signals for this thread also arrive through the chat event
-    // stream; the poll is a fallback, so it does not need a 2 s heartbeat.
-    _callPollTimer = AppActivity.periodic(const Duration(seconds: 4), (_) {
-      _pollCallSignals();
-    });
     // The chat SSE stream already pushes new messages; this poll is only a
     // safety net, so it does not need to refetch everything every 5 seconds.
     _messagePoll = AppActivity.periodic(
@@ -166,7 +156,6 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
     _activity = AppActivity.changes.listen((foreground) {
       if (foreground && mounted) {
         _loadMessages(reset: true);
-        _pollCallSignals();
       }
     });
     _lastRunning = widget.appState.isRunning;
@@ -193,6 +182,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
     }
     _composerCtrl.addListener(_onComposerChanged);
     ModerationStore.instance.addListener(_onModeration);
+    VoicePlayer.instance.next = _nextVoice;
     unawaited(_loadModeration());
   }
 
@@ -212,10 +202,14 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
     _loadRetry?.cancel();
     _typingDebounce?.cancel();
     _searchDebounce?.cancel();
-    _callPollTimer?.cancel();
     _messagePoll?.cancel();
     _activity?.cancel();
     ModerationStore.instance.removeListener(_onModeration);
+    // Another chat may have opened in the meantime.
+    if (VoicePlayer.instance.next == _nextVoice) {
+      VoicePlayer.instance.next = null;
+      unawaited(VoicePlayer.instance.stop());
+    }
     _composerFocus.dispose();
     _composerCtrl.dispose();
     _searchCtrl.dispose();
@@ -271,10 +265,8 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
         }
         return;
       }
-      if (ty == 'call') {
-        _pollCallSignals();
-        return;
-      }
+      // Calls ring for every chat in the shell.
+      if (ty == 'call') return;
       if (ty == 'react') {
         final ids = _messages
             .map((m) => m.messageId)
@@ -578,264 +570,16 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
     );
   }
 
-  Future<void> _startCall(String mediaType) async {
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (context) => CallScreen(
+  Future<void> _startCall(String mediaType) => CallScreen.open(
+        context,
+        CallScreen(
           appState: widget.appState,
           threadId: widget.threadId,
           title: _title,
           mediaType: mediaType,
           isGroup: widget.isGroup,
         ),
-      ),
-    );
-    _incomingCallId = null;
-  }
-
-  Future<void> _pollCallSignals() async {
-    if (!mounted || CallScreen.active > 0 || !AppActivity.foreground) return;
-    final cfg = widget.appState.config;
-    if (cfg == null) return;
-    try {
-      final items = await CoreApi(config: cfg).fetchChatCallSignals(
-        threadId: widget.threadId,
-        afterMs: _lastCallSignalMs,
-        afterId: _lastCallSignalId,
       );
-      final ended = items.where(endsCall).map((s) => s.callId).toSet();
-      // Another client of the same account answered: stop ringing here and do
-      // not send a busy decline for a call that is already owned elsewhere.
-      final accepted =
-          items.where((s) => s.action == 'accept').map((s) => s.callId).toSet();
-      for (final s in items) {
-        if (s.id > _lastCallSignalId) _lastCallSignalId = s.id;
-        if (s.createdAtMs > _lastCallSignalMs) {
-          _lastCallSignalMs = s.createdAtMs;
-        }
-      }
-      if (_callPromptOpen) {
-        if (mounted &&
-            items.any((s) => stopsRinging(s,
-                callId: _incomingCallId,
-                caller: _incomingCallFrom,
-                self: _selfActor()))) {
-          _callAnsweredElsewhere = true;
-          Navigator.of(context, rootNavigator: true).pop(false);
-        }
-        return;
-      }
-      for (final s in items) {
-        // Joining is open: the SFU flag gates hosting, not accepting an invite.
-        if (s.action == 'conference_start') {
-          if (_incomingCallId == s.callId) continue;
-          if (s.fromActor == _selfActor()) continue;
-          final roomId = s.data['room_id']?.toString() ?? '';
-          if (roomId.isEmpty) continue;
-          _incomingCallId = s.callId;
-          unawaited(_showIncomingConference(s, roomId));
-          break;
-        }
-        if (s.action != 'invite') continue;
-        // Skip invites whose call was already settled in this same batch.
-        if (accepted.contains(s.callId) || ended.contains(s.callId)) continue;
-        if (_incomingCallId == s.callId) continue;
-        if (s.fromActor == _selfActor()) continue;
-        final media = s.data['media']?.toString() ?? 'audio';
-        _incomingCallId = s.callId;
-        unawaited(_showIncomingCall(s, media));
-        break;
-      }
-    } catch (_) {}
-  }
-
-  Future<void> _showIncomingConference(
-    ChatCallSignal signal,
-    String roomId,
-  ) async {
-    if (_callPromptOpen || !mounted || !IncomingCallGate.claim(signal.callId)) {
-      return;
-    }
-    _callPromptOpen = true;
-    _incomingCallFrom = signal.fromActor;
-    unawaited(SoundService.playCallLoop());
-    _incomingCallTimer?.cancel();
-    _incomingCallTimer = Timer(const Duration(seconds: 60), () {
-      if (!mounted || !_callPromptOpen) return;
-      Navigator.of(context, rootNavigator: true).pop(false);
-    });
-    final from = signal.fromActor;
-    final accepted = await showDialog<bool>(
-      context: context,
-      barrierDismissible: false,
-      builder: (context) => AlertDialog(
-        title: Text(context.l10n.callIncoming),
-        content: Row(
-          children: [
-            CircleAvatar(
-              radius: 24,
-              backgroundColor:
-                  Theme.of(context).colorScheme.primary.withAlpha(35),
-              child: Icon(Icons.hub_rounded,
-                  color: Theme.of(context).colorScheme.primary),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(_usernameFromActor(from)),
-                  Text(
-                    context.l10n.conferenceSectionTitle,
-                    style: Theme.of(context).textTheme.labelSmall,
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: Text(context.l10n.callDecline),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: Text(context.l10n.callAccept),
-          ),
-        ],
-      ),
-    );
-    _incomingCallTimer?.cancel();
-    _incomingCallTimer = null;
-    await SoundService.stopCall();
-    _callPromptOpen = false;
-    if (accepted != true) {
-      _incomingCallId = null;
-      return;
-    }
-    debugPrint('[conf] invite accepted room=$roomId host=$from');
-    if (!mounted) return;
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (context) => CallScreen(
-          appState: widget.appState,
-          threadId: widget.threadId,
-          title: _title,
-          mediaType: 'video',
-          isGroup: true,
-          incoming: true,
-          conference: true,
-          callId: signal.callId,
-          remoteActor: from,
-          conferenceRoomId: roomId,
-          conferenceHostActor: from,
-        ),
-      ),
-    );
-    _incomingCallId = null;
-  }
-
-  Future<void> _showIncomingCall(ChatCallSignal signal, String media) async {
-    if (_callPromptOpen || !mounted || !IncomingCallGate.claim(signal.callId)) {
-      return;
-    }
-    _callPromptOpen = true;
-    _callAnsweredElsewhere = false;
-    _incomingCallFrom = signal.fromActor;
-    unawaited(SoundService.playCallLoop());
-    _incomingCallTimer?.cancel();
-    _incomingCallTimer = Timer(const Duration(seconds: 60), () {
-      if (!mounted || !_callPromptOpen) return;
-      Navigator.of(context, rootNavigator: true).pop(false);
-    });
-    final from = signal.fromActor;
-    final accepted = await showDialog<bool>(
-      context: context,
-      barrierDismissible: false,
-      builder: (context) => AlertDialog(
-        title: Text(context.l10n.callIncoming),
-        content: Row(
-          children: [
-            CircleAvatar(
-              radius: 24,
-              backgroundColor:
-                  Theme.of(context).colorScheme.primary.withAlpha(35),
-              child: Icon(
-                media == 'video' ? Icons.videocam_rounded : Icons.call_rounded,
-                color: Theme.of(context).colorScheme.primary,
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(_usernameFromActor(from)),
-                  Text(
-                    media == 'video'
-                        ? context.l10n.callIncomingVideo
-                        : context.l10n.callIncomingAudio,
-                    style: Theme.of(context).textTheme.labelSmall,
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: Text(context.l10n.callDecline),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: Text(context.l10n.callAccept),
-          ),
-        ],
-      ),
-    );
-    _incomingCallTimer?.cancel();
-    _incomingCallTimer = null;
-    await SoundService.stopCall();
-    _callPromptOpen = false;
-    final answeredElsewhere = _callAnsweredElsewhere;
-    _callAnsweredElsewhere = false;
-    if (accepted != true) {
-      _incomingCallId = null;
-      // The caller left or another linked client replied: closing the dialog
-      // here must not send a decline.
-      if (!answeredElsewhere) {
-        try {
-          await CoreApi(config: widget.appState.config!).sendChatCallSignal(
-            threadId: widget.threadId,
-            callId: signal.callId,
-            action: 'decline',
-            to: from,
-          );
-        } catch (_) {}
-      }
-      return;
-    }
-    if (!mounted) return;
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (context) => CallScreen(
-          appState: widget.appState,
-          threadId: widget.threadId,
-          title: _title,
-          mediaType: media,
-          isGroup: widget.isGroup,
-          incoming: true,
-          callId: signal.callId,
-          remoteActor: from,
-        ),
-      ),
-    );
-    _incomingCallId = null;
-  }
 
   Future<void> _loadPin() async {
     final cfg = widget.appState.config;
@@ -1255,9 +999,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
           jsonEncode([widget.threadId, text, attachments, reply?.messageId]);
       if (_sendFingerprint != fingerprint || _sendClientId == null) {
         _sendFingerprint = fingerprint;
-        _sendClientId = base64UrlEncode(
-                List<int>.generate(18, (_) => Random.secure().nextInt(256)))
-            .replaceAll('=', '');
+        _sendClientId = _newClientId();
       }
       await api.sendChatMessage(
         threadId: widget.threadId,
@@ -1299,58 +1041,103 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
     }
   }
 
-  Future<void> _recordNote(bool video) async {
-    if (video && Platform.isLinux) {
-      await _pickVideoNote();
-      return;
+  /// A series of voice messages plays without a tap on each one.
+  String? _nextVoice(String url) {
+    // Newest first.
+    for (final (index, message) in _messages.indexed) {
+      if (_voiceOf(message) == url) {
+        return index == 0 ? null : _voiceOf(_messages[index - 1]);
+      }
     }
-    final path = await showDialog<String>(
-      context: context,
-      barrierDismissible: false,
-      builder: (context) => video
-          ? const MediaNoteRecorder(video: true)
-          : const AudioNoteRecorder(),
-    );
-    if (path == null || path.trim().isEmpty) {
-      if (mounted) setState(() => _error = context.l10n.chatRecordingEmpty);
-      return;
-    }
+    return null;
+  }
+
+  String? _voiceOf(ChatMessageItem message) {
+    if (message.deleted) return null;
+    final note = message.payload?.attachments
+        ?.where((a) => a.note && _isAudio(a.mediaType, a.url, a.name))
+        .firstOrNull;
+    return note == null ? null : _attachmentUrl(note);
+  }
+
+  Future<void> _recordNote({required bool video}) async {
+    final cfg = widget.appState.config;
+    if (cfg == null) return;
+    final note = await (video
+        ? VideoRecorder.show(
+            context, CoreApi(config: cfg), widget.appState.prefs)
+        : VoiceRecorder.show(context));
+    if (note == null || !mounted) return;
+    final unsent = _UnsentNote(note, _newClientId(), _replyTo?.messageId);
+    _replyTo = null;
+    await _sendNote(unsent);
+  }
+
+  /// Sends a voice or video message on its own: a text that is being written
+  /// stays where it is.
+  Future<void> _sendNote(_UnsentNote unsent) async {
+    final cfg = widget.appState.config;
+    if (cfg == null) return;
+    final note = unsent.note;
+    setState(() {
+      _unsentNotes.remove(unsent);
+      _sendingNotes++;
+    });
     try {
-      final bytes = await File(path).readAsBytes();
-      if (!mounted) return;
-      setState(() {
-        _media.add(_PickedMedia(
-          name: path.split(Platform.pathSeparator).last,
-          bytes: bytes,
-        ));
-      });
-      await _sendMessage();
+      final api = CoreApi(config: cfg);
+      final uploaded = unsent.uploaded ??= await MediaUploadService.uploadChat(
+          api,
+          bytes: note.bytes,
+          filename: note.name);
+      await api.sendChatMessage(
+        threadId: widget.threadId,
+        clientMessageId: unsent.clientId,
+        recipients: const [],
+        text: '',
+        attachments: [
+          {...uploaded, ...note.details}
+        ],
+        replyTo: unsent.replyTo,
+      );
+      if (mounted) await _loadMessages(reset: true);
     } catch (e) {
-      if (mounted) setState(() => _error = e.toString());
+      if (!mounted) return;
+      setState(() => _unsentNotes.add(unsent
+        ..error = e is MediaTooLargeException
+            ? context.l10n.visualFileTooLarge
+            : e.toString()));
+    } finally {
+      if (mounted) setState(() => _sendingNotes--);
     }
   }
 
-  Future<void> _pickVideoNote() async {
-    try {
-      final file = await openFile(
-        acceptedTypeGroups: const [
-          XTypeGroup(
-            label: 'video',
-            extensions: ['mp4', 'mov', 'webm', 'mkv', 'm4v'],
+  Widget _buildUnsentNote(_UnsentNote unsent) => Row(
+        children: [
+          Icon(Icons.error_outline_rounded,
+              color: Theme.of(context).colorScheme.error),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              context.l10n.chatSendFailed(unsent.error),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          TextButton(
+            onPressed: () => _sendNote(unsent),
+            child: Text(context.l10n.retry),
+          ),
+          IconButton(
+            tooltip: context.l10n.voiceDiscard,
+            onPressed: () => setState(() => _unsentNotes.remove(unsent)),
+            icon: const Icon(Icons.delete_outline_rounded),
           ),
         ],
       );
-      if (file == null) return;
-      final bytes = await file.readAsBytes();
-      if (!mounted) return;
-      setState(() {
-        _media.add(_PickedMedia(name: file.name, bytes: bytes));
-      });
-      await _sendMessage();
-    } catch (e) {
-      if (mounted) setState(() => _error = e.toString());
-    }
-  }
+
+  static String _newClientId() => base64UrlEncode(
+          List<int>.generate(18, (_) => Random.secure().nextInt(256)))
+      .replaceAll('=', '');
 
   Future<void> _pickFiles() async {
     try {
@@ -2729,6 +2516,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
+          for (final unsent in _unsentNotes) _buildUnsentNote(unsent),
           if (_replyTo != null)
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
@@ -2830,9 +2618,20 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
                   icon: const Icon(Icons.emoji_emotions_outlined, size: 20),
                 ),
                 const SizedBox(width: 4),
-                _ChatSendButton(
-                  sending: _sending,
-                  onPressed: _sending ? null : _sendMessage,
+                ValueListenableBuilder(
+                  valueListenable: _composerCtrl,
+                  builder: (context, draft, _) {
+                    final empty = draft.text.trim().isEmpty && _media.isEmpty;
+                    return _ChatSendButton(
+                      sending: _sending || (empty && _sendingNotes > 0),
+                      record: empty,
+                      onPressed: _sending
+                          ? null
+                          : empty
+                              ? () => _recordNote(video: false)
+                              : _sendMessage,
+                    );
+                  },
                 ),
               ],
             ),
@@ -2877,9 +2676,9 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
     if (!mounted || action == null) return;
     switch (action) {
       case 'audio':
-        await _recordNote(false);
+        await _recordNote(video: false);
       case 'video':
-        await _recordNote(true);
+        await _recordNote(video: true);
       case 'gif':
         await _openGifPicker();
       default:
@@ -2991,8 +2790,10 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
       {bool isSelf = false}) {
     final audio =
         attachments.where((a) => _isAudio(a.mediaType, a.url, a.name)).toList();
+    final videoNotes = attachments.where(_isVideoNote).toList();
     final media = attachments
         .where((a) =>
+            !_isVideoNote(a) &&
             _isMedia(a.mediaType, a.url, a.name) &&
             !_isAudio(a.mediaType, a.url, a.name))
         .toList();
@@ -3005,11 +2806,19 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
         for (final a in audio)
           Padding(
             padding: const EdgeInsets.only(bottom: 6),
-            child: _ChatAudioTile(
+            child: VoiceTile(
               key: ValueKey(_attachmentUrl(a)),
               url: _attachmentUrl(a),
               isSelf: isSelf,
+              duration: a.duration,
+              waveform: a.waveform,
             ),
+          ),
+        for (final a in videoNotes)
+          VideoNoteTile(
+            key: ValueKey(_attachmentUrl(a)),
+            url: _attachmentUrl(a),
+            duration: a.duration,
           ),
         if (media.isNotEmpty)
           Wrap(
@@ -3126,6 +2935,9 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
         _hasExtension(name, _imageExtensions);
   }
 
+  bool _isVideoNote(ChatAttachment a) =>
+      a.note && _isVideo(a.mediaType, a.url, a.name);
+
   bool _isMedia(String mediaType, String url, [String? name]) =>
       _isAudio(mediaType, url, name) ||
       _isVideo(mediaType, url, name) ||
@@ -3184,10 +2996,31 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
   }
 }
 
+class _UnsentNote {
+  _UnsentNote(this.note, this.clientId, this.replyTo);
+
+  final RecordedNote note;
+
+  /// The same for every try, so that it is not delivered twice.
+  final String clientId;
+  final String? replyTo;
+
+  /// The attachment, once the file was uploaded.
+  Map<String, dynamic>? uploaded;
+  String error = '';
+}
+
 class _ChatSendButton extends StatelessWidget {
-  const _ChatSendButton({required this.sending, required this.onPressed});
+  const _ChatSendButton({
+    required this.sending,
+    required this.record,
+    required this.onPressed,
+  });
 
   final bool sending;
+
+  /// With nothing to send it records a voice message.
+  final bool record;
   final VoidCallback? onPressed;
 
   @override
@@ -3231,7 +3064,7 @@ class _ChatSendButton extends StatelessWidget {
                         color: Colors.white,
                       ),
                     )
-                  : const Icon(Icons.send_rounded,
+                  : Icon(record ? Icons.mic_rounded : Icons.send_rounded,
                       color: Colors.white, size: 20),
             ),
           ),
@@ -3524,191 +3357,6 @@ class _AttachOption extends StatelessWidget {
       leading: Icon(icon),
       title: Text(label),
       onTap: () => Navigator.of(context).pop(value),
-    );
-  }
-}
-
-/// Voice note bubble: play/pause, progress and duration for audio attachments.
-class _ChatAudioTile extends StatefulWidget {
-  const _ChatAudioTile({super.key, required this.url, this.isSelf = false});
-
-  final String url;
-  final bool isSelf;
-
-  @override
-  State<_ChatAudioTile> createState() => _ChatAudioTileState();
-}
-
-class _ChatAudioTileState extends State<_ChatAudioTile> {
-  final AudioPlayer _player = AudioPlayer();
-  Duration _duration = Duration.zero;
-  Duration _position = Duration.zero;
-  bool _playing = false;
-  bool _loading = false;
-  bool _failed = false;
-  bool _completed = false;
-  Future<void>? _preparation;
-
-  @override
-  void initState() {
-    super.initState();
-    _player.onDurationChanged.listen((d) {
-      if (mounted) setState(() => _duration = d);
-    });
-    _player.onPositionChanged.listen((p) {
-      if (mounted) setState(() => _position = p);
-    });
-    _player.onPlayerStateChanged.listen((state) {
-      if (!mounted) return;
-      setState(() => _playing = state == PlayerState.playing);
-    });
-    _player.onPlayerComplete.listen((_) {
-      if (!mounted) return;
-      setState(() {
-        _playing = false;
-        _position = Duration.zero;
-        _completed = true;
-      });
-    });
-    // Keep preparation serialized with play/retry; a failed preload must not
-    // permanently remove the recipient's play button.
-    _preparation = _prepare();
-  }
-
-  @override
-  void dispose() {
-    _player.dispose();
-    super.dispose();
-  }
-
-  Future<void> _prepare() async {
-    try {
-      await _player.setReleaseMode(ReleaseMode.stop);
-      await _player.setSourceUrl(widget.url);
-      final duration = await _player.getDuration();
-      if (mounted) {
-        setState(() {
-          _failed = false;
-          if (duration != null && duration > Duration.zero) {
-            _duration = duration;
-          }
-        });
-      }
-    } catch (_) {
-      if (mounted) setState(() => _failed = true);
-    }
-  }
-
-  Future<void> _toggle() async {
-    if (_loading) return;
-    setState(() => _loading = true);
-    try {
-      await _preparation;
-      if (!mounted) return;
-      if (_failed) {
-        _preparation = _prepare();
-        await _preparation;
-        if (!mounted || _failed) return;
-      }
-      if (_playing) {
-        await _player.pause();
-        return;
-      }
-      if (_completed || (_duration > Duration.zero && _position >= _duration)) {
-        await _player.seek(Duration.zero);
-        _completed = false;
-      }
-      await _player.resume();
-    } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _loading = false;
-        _failed = true;
-      });
-    } finally {
-      if (mounted) setState(() => _loading = false);
-    }
-  }
-
-  String _label(Duration d) {
-    final total = d.inSeconds;
-    final m = (total ~/ 60).toString().padLeft(2, '0');
-    final s = (total % 60).toString().padLeft(2, '0');
-    return '$m:$s';
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final fg = widget.isSelf ? Colors.white : scheme.onSurface;
-    final track =
-        widget.isSelf ? Colors.white.withAlpha(70) : scheme.outlineVariant;
-    final total = _duration.inMilliseconds;
-    final progress =
-        total <= 0 ? 0.0 : (_position.inMilliseconds / total).clamp(0.0, 1.0);
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-      decoration: BoxDecoration(
-        color: widget.isSelf
-            ? Colors.white.withAlpha(28)
-            : scheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(14),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          SizedBox(
-            width: 40,
-            height: 40,
-            child: IconButton(
-              padding: EdgeInsets.zero,
-              tooltip:
-                  _failed ? context.l10n.retry : (_playing ? 'Pause' : 'Play'),
-              onPressed: _loading ? null : _toggle,
-              icon: _loading
-                  ? SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: fg,
-                      ),
-                    )
-                  : Icon(
-                      _playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                      color: fg,
-                      size: 26,
-                    ),
-            ),
-          ),
-          const SizedBox(width: 4),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              SizedBox(
-                width: 150,
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(4),
-                  child: LinearProgressIndicator(
-                    value: progress,
-                    minHeight: 4,
-                    backgroundColor: track,
-                    color: fg,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                _duration == Duration.zero
-                    ? 'Audio'
-                    : '${_label(_position)} / ${_label(_duration)}',
-                style: TextStyle(fontSize: 10, color: fg.withAlpha(190)),
-              ),
-            ],
-          ),
-        ],
-      ),
     );
   }
 }

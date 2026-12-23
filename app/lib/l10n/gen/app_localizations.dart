@@ -920,6 +920,48 @@ abstract class AppLocalizations {
   /// **'Send note'**
   String get chatSendNote;
 
+  /// No description provided for @voicePlay.
+  ///
+  /// In en, this message translates to:
+  /// **'Play'**
+  String get voicePlay;
+
+  /// No description provided for @voicePause.
+  ///
+  /// In en, this message translates to:
+  /// **'Pause'**
+  String get voicePause;
+
+  /// No description provided for @voiceResume.
+  ///
+  /// In en, this message translates to:
+  /// **'Continue recording'**
+  String get voiceResume;
+
+  /// No description provided for @voiceListen.
+  ///
+  /// In en, this message translates to:
+  /// **'Stop and listen'**
+  String get voiceListen;
+
+  /// No description provided for @voiceDiscard.
+  ///
+  /// In en, this message translates to:
+  /// **'Discard'**
+  String get voiceDiscard;
+
+  /// No description provided for @voiceRecordFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not record. Check the microphone.'**
+  String get voiceRecordFailed;
+
+  /// No description provided for @videoRecordFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not record. Check the camera and the microphone.'**
+  String get videoRecordFailed;
+
   /// No description provided for @callNoPermission.
   ///
   /// In en, this message translates to:
@@ -973,6 +1015,84 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'No answer'**
   String get callNoAnswer;
+
+  /// No description provided for @callReconnecting.
+  ///
+  /// In en, this message translates to:
+  /// **'Reconnecting…'**
+  String get callReconnecting;
+
+  /// No description provided for @callRinging.
+  ///
+  /// In en, this message translates to:
+  /// **'Ringing…'**
+  String get callRinging;
+
+  /// No description provided for @callEnded.
+  ///
+  /// In en, this message translates to:
+  /// **'Call ended'**
+  String get callEnded;
+
+  /// No description provided for @callEndedDeclined.
+  ///
+  /// In en, this message translates to:
+  /// **'Call declined'**
+  String get callEndedDeclined;
+
+  /// No description provided for @callEndedBusy.
+  ///
+  /// In en, this message translates to:
+  /// **'On another call'**
+  String get callEndedBusy;
+
+  /// No description provided for @callEndedLost.
+  ///
+  /// In en, this message translates to:
+  /// **'Connection lost'**
+  String get callEndedLost;
+
+  /// No description provided for @callEndedFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'The call could not start'**
+  String get callEndedFailed;
+
+  /// No description provided for @callMicrophoneHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Check the microphone, its permission and the network, then call again.'**
+  String get callMicrophoneHint;
+
+  /// No description provided for @callReturn.
+  ///
+  /// In en, this message translates to:
+  /// **'Return to the call'**
+  String get callReturn;
+
+  /// No description provided for @callWeakConnection.
+  ///
+  /// In en, this message translates to:
+  /// **'Weak connection'**
+  String get callWeakConnection;
+
+  /// No description provided for @callSpeaker.
+  ///
+  /// In en, this message translates to:
+  /// **'Speaker'**
+  String get callSpeaker;
+
+  /// No description provided for @callCameraFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not turn on the camera.'**
+  String get callCameraFailed;
+
+  /// No description provided for @callScreenShareFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not share the screen.'**
+  String get callScreenShareFailed;
 
   /// No description provided for @chatSearchAllTitle.
   ///

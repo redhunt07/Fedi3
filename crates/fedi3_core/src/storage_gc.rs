@@ -187,6 +187,17 @@ async fn run_once(
             info!(deleted, "gc pruned audit_events");
         }
     }
+    {
+        let cutoff = now.saturating_sub(24 * 3600 * 1000);
+        let deleted = tokio::task::spawn_blocking({
+            let s = social.clone();
+            move || s.prune_chat_call_signals_before(cutoff)
+        })
+        .await??;
+        if deleted > 0 {
+            info!(deleted, "gc pruned chat_call_signals");
+        }
+    }
 
     if let Some(max) = cfg.global_feed_max_items {
         let deleted = tokio::task::spawn_blocking({

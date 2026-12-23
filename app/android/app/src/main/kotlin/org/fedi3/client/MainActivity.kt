@@ -1,6 +1,7 @@
 package org.fedi3.client
 
 import android.os.Build
+import android.view.WindowManager
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -8,6 +9,7 @@ import io.flutter.plugin.common.MethodChannel
 // A FragmentActivity because the fingerprint prompt needs one.
 class MainActivity : FlutterFragmentActivity() {
     private val channelName = "org.fedi3.client/keepalive"
+    private val callChannelName = "org.fedi3.client/call"
     private var videoCompressor: VideoCompressor? = null
     private var photoConverter: PhotoConverter? = null
 
@@ -45,9 +47,43 @@ class MainActivity : FlutterFragmentActivity() {
                     else -> result.notImplemented()
                 }
             }
+        val calls = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, callChannelName)
+        CallService.onHangUp = { calls.invokeMethod("hangUp", null) }
+        calls.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "start" -> {
+                    val video = call.argument<Boolean>("video") ?: false
+                    CallService.start(
+                        this,
+                        title = call.argument<String>("title") ?: "Fedi3",
+                        text = call.argument<String>("text") ?: "",
+                        hangUp = call.argument<String>("hangUp") ?: "",
+                        video = video,
+                        nearEar = call.argument<Boolean>("nearEar") ?: false
+                    )
+                    keepScreenOn(video)
+                    result.success(null)
+                }
+                "stop" -> {
+                    CallService.stop(this)
+                    keepScreenOn(false)
+                    result.success(null)
+                }
+                else -> result.notImplemented()
+            }
+        }
+    }
+
+    /** Nobody touches the phone during a video call. */
+    private fun keepScreenOn(on: Boolean) {
+        val flag = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+        if (on) window.addFlags(flag) else window.clearFlags(flag)
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        // The call lives in this engine and ends with it.
+        CallService.onHangUp = null
+        CallService.stop(this)
         videoCompressor?.dispose()
         videoCompressor = null
         photoConverter?.dispose()

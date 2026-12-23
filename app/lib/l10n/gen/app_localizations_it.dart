@@ -445,6 +445,29 @@ class AppLocalizationsIt extends AppLocalizations {
   String get chatSendNote => 'Invia nota';
 
   @override
+  String get voicePlay => 'Riproduci';
+
+  @override
+  String get voicePause => 'Pausa';
+
+  @override
+  String get voiceResume => 'Continua a registrare';
+
+  @override
+  String get voiceListen => 'Ferma e ascolta';
+
+  @override
+  String get voiceDiscard => 'Elimina';
+
+  @override
+  String get voiceRecordFailed =>
+      'Impossibile registrare. Controlla il microfono.';
+
+  @override
+  String get videoRecordFailed =>
+      'Impossibile registrare. Controlla la fotocamera e il microfono.';
+
+  @override
   String get callNoPermission => 'Permesso microfono negato';
 
   @override
@@ -470,6 +493,46 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get callNoAnswer => 'Nessuna risposta';
+
+  @override
+  String get callReconnecting => 'Riconnessione…';
+
+  @override
+  String get callRinging => 'Sta squillando…';
+
+  @override
+  String get callEnded => 'Chiamata terminata';
+
+  @override
+  String get callEndedDeclined => 'Chiamata rifiutata';
+
+  @override
+  String get callEndedBusy => 'In un\'altra chiamata';
+
+  @override
+  String get callEndedLost => 'Connessione persa';
+
+  @override
+  String get callEndedFailed => 'Impossibile avviare la chiamata';
+
+  @override
+  String get callMicrophoneHint =>
+      'Controlla il microfono, il suo permesso e la rete, poi richiama.';
+
+  @override
+  String get callReturn => 'Torna alla chiamata';
+
+  @override
+  String get callWeakConnection => 'Connessione debole';
+
+  @override
+  String get callSpeaker => 'Vivavoce';
+
+  @override
+  String get callCameraFailed => 'Impossibile accendere la fotocamera.';
+
+  @override
+  String get callScreenShareFailed => 'Impossibile condividere lo schermo.';
 
   @override
   String get chatSearchAllTitle => 'Cerca nelle chat';

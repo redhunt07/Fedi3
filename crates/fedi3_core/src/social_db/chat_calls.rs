@@ -27,6 +27,16 @@ impl SocialDb {
         Ok(())
     }
 
+    /// Signals are useless once the call is over, and they hold the network
+    /// addresses of the people in it.
+    pub fn prune_chat_call_signals_before(&self, cutoff_ms: i64) -> Result<u64> {
+        let conn = self.connect()?;
+        Ok(conn.execute(
+            "DELETE FROM chat_call_signals WHERE created_at_ms < ?1",
+            params![cutoff_ms],
+        )? as u64)
+    }
+
     pub fn list_global_chat_call_signals(
         &self,
         self_actor: &str,
@@ -37,7 +47,7 @@ impl SocialDb {
         let conn = self.connect()?;
         let mut stmt = conn.prepare(
             "SELECT s.id, s.thread_id, s.from_actor, s.to_actor, s.call_id,
-                    s.action, s.data_json, s.created_at_ms, t.title
+                    s.action, s.data_json, s.created_at_ms, t.title, t.kind
              FROM chat_call_signals s JOIN chat_threads t ON t.thread_id=s.thread_id
              WHERE s.id>?1 AND s.created_at_ms>=?2
                AND (s.to_actor IS NULL OR s.to_actor=?3)
@@ -49,7 +59,8 @@ impl SocialDb {
                 "from_actor": r.get::<_, String>(2)?, "to_actor": r.get::<_, Option<String>>(3)?,
                 "call_id": r.get::<_, String>(4)?, "action": r.get::<_, String>(5)?,
                 "data": serde_json::from_str::<serde_json::Value>(&data).unwrap_or_default(),
-                "created_at_ms": r.get::<_, i64>(7)?, "thread_title": r.get::<_, Option<String>>(8)?}))
+                "created_at_ms": r.get::<_, i64>(7)?, "thread_title": r.get::<_, Option<String>>(8)?,
+                "thread_kind": r.get::<_, String>(9)?}))
         })?;
         rows.collect::<rusqlite::Result<Vec<_>>>()
             .map_err(Into::into)

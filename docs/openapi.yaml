@@ -974,6 +974,72 @@ paths:
                   items:
                     type: array
                     items: {type: object, additionalProperties: true}
+  /_fedi3/chat/video-note/start:
+    post:
+      security: [{internalToken: []}]
+      tags: [core]
+      summary: Prepara la registrazione di un messaggio video
+      description: Solo per l'app dello stesso computer. Restituisce in offer la SDP a cui rispondere con camera e microfono; una registrazione abbandonata viene eliminata.
+      responses:
+        '200':
+          description: Offerta SDP
+          content:
+            application/json:
+              schema: {type: object, additionalProperties: true}
+        '409': {description: Registrazione non avviabile}
+  /_fedi3/chat/video-note/answer:
+    post:
+      security: [{internalToken: []}]
+      tags: [core]
+      summary: Applica la risposta SDP dell'app
+      description: Restituisce in candidates gli indirizzi ICE del core.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sdp]
+              properties:
+                sdp: {type: string}
+      responses:
+        '200':
+          description: Candidati ICE
+          content:
+            application/json:
+              schema: {type: object, additionalProperties: true}
+        '409': {description: Nessuna registrazione in corso}
+  /_fedi3/chat/video-note/record:
+    post:
+      security: [{internalToken: []}]
+      tags: [core]
+      summary: Comincia a scrivere
+      description: Da chiamare quando camera e microfono sono pronti.
+      responses:
+        '200': {description: Registrazione iniziata}
+        '409': {description: Nessuna registrazione in corso}
+  /_fedi3/chat/video-note/finish:
+    post:
+      security: [{internalToken: []}]
+      tags: [core]
+      summary: Termina e restituisce il file
+      description: Il core non conserva il file.
+      responses:
+        '200':
+          description: Video WebM (VP8 e Opus)
+          content:
+            video/webm:
+              schema: {type: string, format: binary}
+        '204': {description: Nessuna immagine ricevuta}
+        '409': {description: Nessuna registrazione in corso}
+  /_fedi3/chat/video-note/cancel:
+    post:
+      security: [{internalToken: []}]
+      tags: [core]
+      summary: Elimina la registrazione in corso
+      description: Non fa nulla se non ce n'è una.
+      responses:
+        '200': {description: Registrazione eliminata}
   /_fedi3/chat/media:
     post:
       security: [{internalToken: []}, {clientToken: []}]
@@ -3108,6 +3174,8 @@ paths:
       tags: [core]
       summary: Avanza la conferenza e restituisce i candidati ICE locali
       description: Invia i segnali in attesa ai partecipanti, quindi con un token client richiede lo scope write.
+      parameters:
+        - {name: connected, in: query, schema: {type: string, enum: ['1']}, description: I media scorrono, quindi un segnale in ritardo non indica che l'host è perso}
       responses:
         '200':
           description: Stato e candidati
@@ -3137,6 +3205,7 @@ paths:
                 room_id: {type: string}
                 host_peer_id: {type: string}
                 members: {type: array, items: {type: string}}
+                media: {type: string, enum: [audio, video], description: Tipo annunciato agli invitati}
       responses:
         '200':
           description: Conferenza avviata
@@ -3182,8 +3251,8 @@ paths:
               type: object
               required: [sdp]
               properties:
-                thread_id: {type: string}
                 sdp: {type: string}
+                offer_id: {type: string, description: Offerta a cui si risponde; una risposta a un'offerta superata viene ignorata}
       responses:
         '200': {description: SDP applicata}
   /_fedi3/conference/candidate:
@@ -3200,7 +3269,6 @@ paths:
               type: object
               required: [candidate]
               properties:
-                thread_id: {type: string}
                 candidate: {type: object, additionalProperties: true}
       responses:
         '200': {description: Candidato applicato}
@@ -4592,7 +4660,21 @@ components:
         title: {type: string}
         attachments:
           type: array
-          items: {type: object, additionalProperties: true}
+          items:
+            type: object
+            required: [id, url, mediaType]
+            properties:
+              id: {type: string}
+              url: {type: string}
+              mediaType: {type: string}
+              name: {type: string}
+              width: {type: integer}
+              height: {type: integer}
+              blurhash: {type: string}
+              thumb: {type: string}
+              note: {type: boolean, description: Registrato nella chat come messaggio vocale o video}
+              durationMs: {type: integer, minimum: 0}
+              waveform: {type: string, description: Volume lungo il messaggio vocale, una cifra esadecimale per barra}
     RelayUser:
       type: object
       required: [username]

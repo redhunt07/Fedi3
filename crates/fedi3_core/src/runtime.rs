@@ -28,6 +28,12 @@ use tokio::sync::watch;
 use tower_http::trace::TraceLayer;
 use tracing::{debug, error, info, warn};
 
+/// Used for conferences and lives when no ICE server is configured.
+const DEFAULT_STUN_URLS: [&str; 2] = [
+    "stun:stun.cloudflare.com:3478",
+    "stun:stun.l.google.com:19302",
+];
+
 static HANDLE_SEQ: AtomicU64 = AtomicU64::new(1);
 
 struct RunningCore {
@@ -999,7 +1005,15 @@ fn run_core(
                 ..Default::default()
             }]
         } else {
-            Vec::new()
+            // Same servers as the app: without them a host behind a NAT only
+            // knows its private addresses.
+            DEFAULT_STUN_URLS
+                .iter()
+                .map(|url| rtc::peer_connection::transport::RTCIceServer {
+                    urls: vec![url.to_string()],
+                    ..Default::default()
+                })
+                .collect()
         };
         let conference_actor = format!(
             "{}/users/{}",
@@ -1026,6 +1040,9 @@ fn run_core(
             devices: Arc::default(),
             stories_seen: Arc::default(),
             live,
+            notes: Arc::new(crate::note_record::NoteRecorder::new(
+                data_dir.join("video-note"),
+            )),
             max_body_bytes,
             cfg: {
                 let mut c = ap_cfg;
