@@ -753,9 +753,37 @@ async fn o05_outbox_get_returns_collection() {
         .await
         .unwrap();
     assert_eq!(resp.status(), StatusCode::OK);
+    let etag = resp.headers()["etag"].clone();
     let v: serde_json::Value = serde_json::from_str(&text(resp).await).unwrap();
     assert_eq!(v["type"], "OrderedCollectionPage");
     assert!(!v["orderedItems"].as_array().unwrap().is_empty());
+
+    // The relay reads the outbox every few minutes: the same posts are not sent twice.
+    let read_again = || {
+        TestCore::client()
+            .get(core.url(&format!("/users/{}/outbox?page=true", core.username)))
+            .header("If-None-Match", etag.clone())
+            .send()
+    };
+    let unchanged = read_again().await.unwrap();
+    assert_eq!(unchanged.status(), StatusCode::NOT_MODIFIED);
+    assert_eq!(unchanged.headers()["etag"], etag);
+    assert!(text(unchanged).await.is_empty());
+    let body = json_body(&serde_json::json!({
+        "type": "Create",
+        "to": ["https://www.w3.org/ns/activitystreams#Public"],
+        "cc": [format!("{}/followers", core.actor_url())],
+        "object": {"type": "Note", "content": "another"}
+    }));
+    assert_eq!(
+        core.post_internal(&format!("/users/{}/outbox", core.username), &body)
+            .await
+            .status(),
+        StatusCode::ACCEPTED
+    );
+    let changed = read_again().await.unwrap();
+    assert_eq!(changed.status(), StatusCode::OK);
+    assert!(text(changed).await.contains("another"));
 }
 
 #[tokio::test]

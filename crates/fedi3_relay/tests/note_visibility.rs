@@ -125,6 +125,121 @@ async fn shared_inbox_shows_public_notes_until_their_author_deletes_them() {
     assert!(note_ids(&synced(&relay).await).is_empty());
 }
 
+/// Two outbox pages of a device that sends an `ETag`, as the app does.
+#[derive(Default)]
+struct PagedOutbox {
+    pages: Mutex<[Vec<Value>; 2]>,
+    /// How many times each page was sent in full.
+    sent: Mutex<[u32; 2]>,
+    /// How many times each page was confirmed as unchanged.
+    confirmed: Mutex<[u32; 2]>,
+}
+
+impl PagedOutbox {
+    fn answer(&self, request: &Value) -> Value {
+        if !request["path"].as_str().unwrap().ends_with("/outbox") {
+            return json!({"id": request["id"], "status": 404, "headers": [], "body_b64": ""});
+        }
+        let page = usize::from(request["query"].as_str().unwrap().contains("cursor=2"));
+        let mut body = json!({"type": "OrderedCollectionPage",
+            "orderedItems": self.pages.lock().unwrap()[page]});
+        if page == 0 {
+            body["next"] = json!("page=true&cursor=2");
+        }
+        let body = B64.encode(body.to_string());
+        let etag = format!("W/\"{body}\"");
+        let known = request["headers"].as_array().unwrap().iter().any(|h| {
+            h[0].as_str().unwrap().eq_ignore_ascii_case("if-none-match") && h[1] == json!(etag)
+        });
+        let counter = if known { &self.confirmed } else { &self.sent };
+        counter.lock().unwrap()[page] += 1;
+        json!({"id": request["id"], "status": if known { 304 } else { 200 },
+            "headers": [["etag", etag]], "body_b64": if known { "" } else { &body }})
+    }
+
+    /// Connects the device, which makes the relay read the outbox, and waits for
+    /// the second page to be asked for.
+    async fn connect_and_wait(self: &Arc<Self>, relay: &TestRelay) -> tokio::task::JoinHandle<()> {
+        let asked = |o: &PagedOutbox| o.sent.lock().unwrap()[1] + o.confirmed.lock().unwrap()[1];
+        let before = asked(self);
+        let url = relay.ws_url(&format!("/tunnel/alice?token={TOKEN}"));
+        let (mut ws, _) = tokio_tungstenite::connect_async(&url).await.unwrap();
+        let outbox = self.clone();
+        let device = tokio::spawn(async move {
+            while let Some(Ok(message)) = ws.next().await {
+                let Message::Text(text) = message else {
+                    continue;
+                };
+                let answer = outbox.answer(&serde_json::from_str(&text).unwrap());
+                if ws.send(Message::Text(answer.to_string())).await.is_err() {
+                    break;
+                }
+            }
+        });
+        let deadline = Instant::now() + Duration::from_secs(15);
+        while asked(self) == before {
+            assert!(Instant::now() < deadline, "outbox not read");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        device
+    }
+}
+
+#[tokio::test]
+async fn unchanged_outbox_pages_are_not_sent_again() {
+    // Only connections make this relay read the outbox during the test.
+    let relay =
+        TestRelay::start_with_env(&[("FEDI3_RELAY_OUTBOX_INDEX_INTERVAL_SECS", "3600")]).await;
+    relay.register("alice", TOKEN).await;
+    let actor = format!("{}/users/alice", relay.base_url());
+    let id = |name: &str| format!("{actor}/objects/{name}");
+    let item = |name: &str, text: &str| {
+        json!({"type": "Create", "actor": actor, "to": [PUBLIC], "object": {
+            "id": id(name), "type": "Note", "attributedTo": actor, "content": text,
+            "to": [PUBLIC], "published": "2026-12-01T00:00:00Z"}})
+    };
+    let outbox = Arc::new(PagedOutbox::default());
+    *outbox.pages.lock().unwrap() = [
+        vec![item("new", "new")],
+        vec![item("old", "old"), item("older", "older")],
+    ];
+    let all = vec![id("new"), id("old"), id("older")];
+    let device = outbox.connect_and_wait(&relay).await;
+    wait_for_ids(&relay, &all).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    device.abort();
+    assert_eq!(*outbox.sent.lock().unwrap(), [1, 1]);
+
+    let device = outbox.connect_and_wait(&relay).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    device.abort();
+    assert_eq!(
+        *outbox.sent.lock().unwrap(),
+        [1, 1],
+        "a page was sent again"
+    );
+    assert_eq!(*outbox.confirmed.lock().unwrap(), [1, 1]);
+    assert_eq!(note_ids(&synced(&relay).await), all);
+
+    // An edit and a deletion on the second page: only that page is sent.
+    outbox.pages.lock().unwrap()[1] = vec![item("old", "edited")];
+    let device = outbox.connect_and_wait(&relay).await;
+    wait_for_ids(&relay, &[id("new"), id("old")]).await;
+    assert_eq!(*outbox.sent.lock().unwrap(), [1, 2]);
+    let after = synced(&relay).await;
+    assert_eq!(after["deleted"], json!([id("older")]));
+    assert!(after.to_string().contains("edited"));
+
+    // An administrator who asks for a new index gets a complete read.
+    reindex(&relay).await;
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while *outbox.sent.lock().unwrap() != [2, 3] {
+        assert!(Instant::now() < deadline, "{:?}", outbox.sent.lock());
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    device.abort();
+}
+
 #[tokio::test]
 async fn local_outbox_hides_followers_posts_and_forgets_deleted_ones() {
     let relay = TestRelay::start().await;

@@ -125,6 +125,18 @@ jobs:
         env:
           FEDI3_TEST_POSTGRES_URL: postgres://fedi3:test-only-ci-password@127.0.0.1:5432/audit_quota
         run: cargo test -p fedi3_relay postgres_note_visibility_matches_sqlite --locked -- --ignored
+      - name: Compare the shared statements on PostgreSQL and SQLite
+        env:
+          FEDI3_TEST_POSTGRES_URL: postgres://fedi3:test-only-ci-password@127.0.0.1:5432/shared_statements
+        run: |
+          PGPASSWORD=test-only-ci-password createdb -h 127.0.0.1 -U fedi3 shared_statements
+          cargo test -p fedi3_relay postgres_shared_statements_match_sqlite --locked -- --ignored
+      - name: Verify the inbox queue and its expiry on PostgreSQL
+        env:
+          FEDI3_TEST_POSTGRES_URL: postgres://fedi3:test-only-ci-password@127.0.0.1:5432/inbox_queue
+        run: |
+          PGPASSWORD=test-only-ci-password createdb -h 127.0.0.1 -U fedi3 inbox_queue
+          cargo test -p fedi3_relay --locked -- --ignored --test-threads=1 postgres_spool_delivery postgres_only_old
 
   flutter:
     name: Flutter (${{ matrix.job }})

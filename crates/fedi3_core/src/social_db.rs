@@ -17,6 +17,7 @@ pub struct SocialDb {
     path: PathBuf,
     pool: std::sync::Arc<ConnPool>,
     pub(crate) account_notify: std::sync::Arc<tokio::sync::Notify>,
+    pub(crate) account_capture: std::sync::Arc<crate::account_changes::CaptureState>,
     pub(crate) chat_notify: std::sync::Arc<tokio::sync::Notify>,
 }
 
@@ -841,6 +842,7 @@ impl SocialDb {
             pool,
             chat_notify: std::sync::Arc::new(tokio::sync::Notify::new()),
             account_notify: std::sync::Arc::new(tokio::sync::Notify::new()),
+            account_capture: Default::default(),
         })
     }
 
