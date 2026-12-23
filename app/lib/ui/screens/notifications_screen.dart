@@ -232,7 +232,12 @@ class _NotificationsScreenState extends State<NotificationsScreen>
         final known = _items.map(_notificationKey).toSet();
         final fresh =
             items.where((m) => !known.contains(_notificationKey(m))).toList();
-        freshCount = fresh.length;
+        // Older ones come from the other devices: they were seen there.
+        final seen = widget.appState.prefs.lastNotificationsSeenMs;
+        freshCount = fresh.where((m) {
+          final ts = m['ts'];
+          return ts is! num || ts > seen;
+        }).length;
         _items.insertAll(0, fresh);
         final next = (resp['next'] as String?)?.trim();
         if (_cursor == null && next != null && next.isNotEmpty) {

@@ -5,6 +5,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+- Linked devices: a phone or computer that you just linked first shows how much of the account is still to be copied and how long it takes, and opens the app when everything is there. What happened before does not ring, does not fill the notifications and is not unread again: chats read on the other device stay read, and stories already watched stay watched.
+- Linked devices: a message that you write on one device no longer alerts you on the others.
 - Write a post: the text takes the whole page, with who can read it under your name and a single bar of tools above the keyboard. Formatting opens only when you ask for it, and photos are larger, with their caption beside them.
 - Live: the name and picture of who broadcasts are always in sight, commands are on the side, and two taps on the video send a heart.
 - Relays, relay administration, backup, account and server, and audio have the look of the other settings. Tokens and passwords are covered until you ask to see them, and the relay administration asks for its token only once.

@@ -9,16 +9,16 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import '../widgets/pairing_scanner.dart';
 
-import '../../core/core_api.dart';
 import '../../l10n/l10n_ext.dart';
 import '../../services/identity_sync.dart';
+import '../../services/initial_sync.dart';
 import '../../state/app_state.dart';
 import '../theme/ui_tokens.dart';
 
 /// Target side of the QR login flow: the device that is not logged in yet scans
 /// the QR shown by an already logged-in client, downloads the sealed identity
-/// package from the relay, starts the core with that account and imports the
-/// chat snapshot.
+/// package from the relay and starts the core with that account. The page of the
+/// synchronization then shows the rest.
 class LinkDeviceScreen extends StatefulWidget {
   const LinkDeviceScreen({super.key, required this.appState});
 
@@ -31,7 +31,6 @@ class LinkDeviceScreen extends StatefulWidget {
 class _LinkDeviceScreenState extends State<LinkDeviceScreen> {
   bool _busy = false;
   bool _done = false;
-  String? _status;
   String? _error;
   String? _lastInvalidCode;
 
@@ -70,7 +69,6 @@ class _LinkDeviceScreenState extends State<LinkDeviceScreen> {
     setState(() {
       _busy = true;
       _error = null;
-      _status = null;
     });
     try {
       // The QR appears only after the source uploaded its package, but a scan
@@ -97,44 +95,32 @@ class _LinkDeviceScreenState extends State<LinkDeviceScreen> {
       }
       final package = await IdentitySync.open(sealed, code);
       final config = IdentitySync.configFromPackage(package);
-      // replaceConfig stops a running core first, so this also works when the
-      // device already has a local profile and the user logs in again.
-      await widget.appState.replaceConfig(config);
-      if (!mounted) return;
-      if (!widget.appState.isRunning) {
-        throw StateError(
-            widget.appState.lastError ?? context.l10n.networkErrorTitle);
+      // Before the core starts: the app must not open while the account is copied.
+      await InitialSync.begin(widget.appState, package['chats_read']);
+      try {
+        // replaceConfig stops a running core first, so this also works when the
+        // device already has a local profile and the user logs in again.
+        await widget.appState.replaceConfig(config);
+        if (!widget.appState.isRunning) {
+          throw StateError(widget.appState.lastError ?? 'core not running');
+        }
+      } catch (_) {
+        await InitialSync.end(widget.appState);
+        rethrow;
       }
       // The snapshot is only carried by the pairing package: it is not part of
-      // CoreConfig. Importing it is best-effort, login still succeeds.
-      final rawSnapshot = package['chat_snapshot'];
-      final chatSnapshot =
-          rawSnapshot is Map ? rawSnapshot.cast<String, dynamic>() : null;
-      if (chatSnapshot != null && chatSnapshot.isNotEmpty) {
-        try {
-          await CoreApi(
-            config: config,
-            totalTimeout: const Duration(seconds: 120),
-          ).importChatSnapshot(chatSnapshot);
-        } catch (e) {
-          // Identity login already succeeded; history can be rebuilt from the
-          // relay spool later.
-          debugPrint('Fedi3 pairing: chat snapshot import failed: $e');
-        }
+      // CoreConfig. The page of the synchronization waits for it.
+      final snapshot = package['chat_snapshot'];
+      if (snapshot is Map && snapshot.isNotEmpty) {
+        InitialSync.importSnapshot(config, snapshot.cast<String, dynamic>());
       }
       if (!mounted) return;
-      setState(() {
-        _done = true;
-        _busy = false;
-        _status = context.l10n.linkDeviceSuccess;
-      });
-      await Future<void>.delayed(const Duration(milliseconds: 400));
-      if (mounted) Navigator.of(context).pop(true);
+      _done = true;
+      Navigator.of(context).pop(true);
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _busy = false;
-        _status = null;
         _error = context.l10n.linkDeviceError(e.toString());
       });
     }
@@ -183,8 +169,6 @@ class _LinkDeviceScreenState extends State<LinkDeviceScreen> {
             padding: const EdgeInsets.all(16),
             child: Column(
               children: [
-                if (_status != null)
-                  Text(_status!, textAlign: TextAlign.center),
                 if (_error != null)
                   Padding(
                     padding: const EdgeInsets.only(top: 6),

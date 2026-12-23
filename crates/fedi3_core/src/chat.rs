@@ -1381,7 +1381,12 @@ impl SpoolPoller {
         self.note_relay_state(&page);
 
         let rescan_until = self.meta(HYBRID_RESCAN_META);
-        let full = page.items.len() >= CHAT_SPOOL_PAGE;
+        let received = page.items.len();
+        let full = received >= CHAT_SPOOL_PAGE;
+        let sent_at = |item: Option<&ChatSpoolItem>| {
+            item.and_then(|item| item.envelope["created_at_ms"].as_i64())
+        };
+        let span = sent_at(page.items.first()).zip(sent_at(page.items.last()));
         let mut highest = cursor.max(page.latest_id);
         for item in page.items {
             highest = highest.max(item.id);
@@ -1413,9 +1418,14 @@ impl SpoolPoller {
                 .social
                 .set_local_meta(CHAT_SPOOL_AFTER_META, &highest.to_string());
         }
+        if let Some((first, last)) = span {
+            self.state.sync.chat_page(first, last, now_ms(), received);
+        }
         if full && highest > cursor {
-            PollResult::More
-        } else if held {
+            return PollResult::More;
+        }
+        self.state.sync.chat_done();
+        if held {
             PollResult::Held
         } else {
             PollResult::Idle
@@ -1444,6 +1454,7 @@ impl SpoolPoller {
             self.state.social.account_notify.notify_one();
         }
         self.account_seen = Some(page.account_cursor);
+        self.state.sync.account_target(page.account_cursor);
     }
 
     async fn retry_deferred(&self) {
@@ -1463,6 +1474,24 @@ impl SpoolPoller {
                 debug!(error=%e, "deferred chat envelope not updated");
             }
         }
+    }
+}
+
+/// UI event of a change that open chats must show and nobody has to be told about.
+pub(crate) const SYNC_EVENT: &str = "sync";
+
+/// Whether a message can be news for whoever uses this device: written by somebody else,
+/// after the device was linked.
+pub(crate) fn is_news(state: &ApState, sender: &str, created_at_ms: i64) -> bool {
+    !is_local_actor(state, sender) && created_at_ms >= crate::notifications::epoch(&state.social)
+}
+
+/// The UI event for a stored envelope: the app alerts on `message` and `system`.
+pub(crate) fn message_event<'a>(state: &ApState, env: &ChatEnvelope, op: &'a str) -> &'a str {
+    if matches!(op, "message" | "system") && !is_news(state, &env.sender_actor, env.created_at_ms) {
+        SYNC_EVENT
+    } else {
+        op
     }
 }
 
@@ -1504,7 +1533,7 @@ async fn apply_spooled(state: &ApState, env: &ChatEnvelope) -> Result<()> {
     }
     let _ = state.ui_events.send(UiEvent::new(
         "chat",
-        Some(payload.op.clone()),
+        Some(message_event(state, env, &payload.op).to_string()),
         Some(env.thread_id.clone()),
     ));
     Ok(())
@@ -1545,6 +1574,10 @@ pub struct ChatSnapshot {
     pub call_signals: Vec<SnapshotCallSignal>,
     #[serde(default)]
     pub truncated: bool,
+    /// Stories and reels already watched. Not part of the conversations, but it goes to
+    /// the same devices at the same time.
+    #[serde(default)]
+    pub stories_seen: Vec<crate::story_seen::SeenStory>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -1742,6 +1775,7 @@ pub fn export_chat_snapshot(state: &ApState) -> Result<ChatSnapshot> {
         pins,
         call_signals,
         truncated: false,
+        stories_seen: crate::story_seen::snapshot(&state.social)?,
     };
     // Fetch one extra row to detect that the count cap was hit.
     let raw_messages = state
@@ -1784,7 +1818,8 @@ pub fn import_chat_snapshot(state: &ApState, snapshot: &ChatSnapshot) -> Result<
     // Import in one transaction: the previous per-row helpers opened a
     // connection (and an implicit transaction) for every insert, which made
     // large histories take minutes and time out the pairing HTTP call.
-    state.social.import_chat_snapshot(snapshot)
+    state.social.import_chat_snapshot(snapshot)?;
+    crate::story_seen::import(state, &snapshot.stories_seen)
 }
 
 pub fn list_threads(

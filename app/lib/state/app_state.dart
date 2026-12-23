@@ -307,6 +307,9 @@ class AppState extends ChangeNotifier {
     AppLock.instance.clear();
     PeerPresenceStore.instance.stop();
     notifyListeners();
+    if (_prefs.deviceSyncPending) {
+      await updatePrefs((p) => p.copyWith(deviceSyncPending: false));
+    }
   }
 
   // ---------------------------------------------------------------------------

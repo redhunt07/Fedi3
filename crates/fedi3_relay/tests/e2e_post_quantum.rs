@@ -254,7 +254,14 @@ async fn linked_devices_share_post_quantum_chat_history_and_state() {
              VALUES('old-message','old-thread','https://old.example/u','d',1,'{\"op\":\"message\",\"text\":\"anni fa\"}');",
         )
         .unwrap();
-    let _tablet = Core::start(
+    // Watched on the desktop, and no longer in the spool.
+    connection
+        .execute(
+            "INSERT INTO stories_seen VALUES('https://old.example/s/1',?1,1)",
+            [envelope["created_at_ms"].as_i64().unwrap()],
+        )
+        .unwrap();
+    let tablet = Core::start(
         &relay,
         "alice",
         tablet_dir.path(),
@@ -267,6 +274,62 @@ async fn linked_devices_share_post_quantum_chat_history_and_state() {
             && body(tablet_dir.path(), &message).is_some()
     })
     .await;
+    // The new device says when the copy is complete.
+    let started = Instant::now();
+    loop {
+        let sync = tablet
+            .call(reqwest::Method::GET, "/_fedi3/sync/initial", None)
+            .await;
+        if sync["done"] == true {
+            assert_eq!(sync["percent"], 100);
+            assert!(sync["account"]["items"].as_u64().unwrap() > 0, "{sync}");
+            assert!(sync["chat"]["items"].as_u64().unwrap() > 0, "{sync}");
+            assert!(sync["history"]["items"].as_u64().unwrap() > 0, "{sync}");
+            break;
+        }
+        assert!(started.elapsed() < Duration::from_secs(30), "{sync}");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let seen = tablet
+        .call(reqwest::Method::GET, "/_fedi3/stories/seen", None)
+        .await;
+    assert_eq!(seen["items"], json!(["https://old.example/s/1"]));
+
+    // The same message is news before the device is linked again, and history after.
+    for kind in ["message", "sync"] {
+        let mut events = reqwest::Client::new()
+            .get(format!("http://{}/_fedi3/stream?kind=chat", tablet.bind))
+            .header("X-Fedi3-Internal", "test-internal-token")
+            .send()
+            .await
+            .unwrap();
+        let received = {
+            let anew = if kind == "sync" { "9999999999999" } else { "0" };
+            database(tablet_dir.path())
+                .execute(
+                    "UPDATE local_meta SET value=?1 WHERE key='notification_alert_epoch'",
+                    [anew],
+                )
+                .unwrap();
+            let posted = reqwest::Client::new()
+                .post(format!("http://{}/_fedi3/chat/inbox", tablet.bind))
+                .json(&envelope)
+                .send()
+                .await
+                .unwrap();
+            assert!(posted.status().is_success());
+            let expected = format!("\"activity_type\":\"{kind}\"");
+            let mut buffer = String::new();
+            tokio::time::timeout(Duration::from_secs(10), async {
+                while !buffer.contains(&expected) {
+                    let chunk = events.chunk().await.unwrap().expect("stream closed");
+                    buffer.push_str(&String::from_utf8_lossy(&chunk));
+                }
+            })
+            .await
+        };
+        assert!(received.is_ok(), "no {kind} event");
+    }
     connection
         .execute(
             "UPDATE chat_messages SET deleted=1 WHERE message_id='old-message'",

@@ -1415,9 +1415,28 @@
       }
     }
   },
+  "syncTitle": "Copying your account",
+  "syncIntro": "Your profile, chats and notifications are coming to this device. Fedi3 opens by itself when everything is here.",
+  "syncStepAccount": "Profile, contacts and notifications",
+  "syncStepChat": "Chats and watched stories",
+  "syncStepHistory": "Older chats from your other devices",
+  "syncSecondsLeft": "About {count} seconds left",
+  "@syncSecondsLeft": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "syncMinutesLeft": "{count, plural, one{About 1 minute left} other{About {count} minutes left}}",
+  "@syncMinutesLeft": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "syncRelayUnreachable": "The relay is not answering. Trying again by itself.",
+  "syncOpenNow": "Open Fedi3 now",
+  "syncOpenNowHint": "The rest arrives while you use it, without alerts for what is old.",
   "linkDeviceTitle": "Log in with QR",
   "linkDeviceIntro": "Scan the QR code shown by the device that is already logged in to this account.",
-  "linkDeviceSuccess": "Logged in. Syncing…",
   "linkDeviceExpired": "This QR code expired. Ask the logged-in device for a new one.",
   "linkDeviceInvalidCode": "This QR code is not a Fedi3 pairing code.",
   "linkDeviceError": "Could not log in: {error}",
