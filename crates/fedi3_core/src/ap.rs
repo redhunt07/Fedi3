@@ -59,6 +59,7 @@ mod moderation;
 mod notifications;
 mod objects;
 mod outbox;
+mod query;
 mod receipts;
 mod relays;
 mod search;
@@ -86,6 +87,7 @@ pub use moderation::*;
 pub(crate) use notifications::*;
 pub(crate) use objects::*;
 use outbox::*;
+use query::*;
 use receipts::*;
 use relays::*;
 use search::*;
@@ -592,18 +594,10 @@ async fn legacy_sync_trigger(state: &ApState, req: Request<Body>) -> Response<Bo
         return resp;
     }
     let query = parts.uri.query().unwrap_or("");
-    let pages = query
-        .split('&')
-        .find(|p| p.starts_with("pages="))
-        .and_then(|p| p.split_once('='))
-        .and_then(|(_, v)| v.parse::<usize>().ok())
+    let pages = query_number::<usize>(query, "pages")
         .unwrap_or(6)
         .clamp(1, 40);
-    let items_per_actor = query
-        .split('&')
-        .find(|p| p.starts_with("items="))
-        .and_then(|p| p.split_once('='))
-        .and_then(|(_, v)| v.parse::<usize>().ok())
+    let items_per_actor = query_number::<usize>(query, "items")
         .unwrap_or(200)
         .clamp(20, 2000);
 
@@ -833,15 +827,7 @@ fn signature_requester_actor(headers: &HeaderMap) -> Option<String> {
 /// Object cache for the app, and for peers that ask over P2P.
 async fn object_get(state: &ApState, req: Request<Body>) -> Response<Body> {
     let (parts, _body) = req.into_parts();
-    let object_url = parts
-        .uri
-        .query()
-        .unwrap_or("")
-        .split('&')
-        .find(|p| p.starts_with("url="))
-        .and_then(|p| p.split_once('='))
-        .map(|(_, v)| url_decode(v))
-        .unwrap_or_default();
+    let object_url = query_text(parts.uri.query().unwrap_or(""), "url").unwrap_or_default();
 
     if object_url.is_empty() {
         return simple(StatusCode::BAD_REQUEST, "missing url");
@@ -1186,46 +1172,6 @@ fn simple(status: StatusCode, msg: &str) -> Response<Body> {
     let mut resp = Response::new(Body::from(msg.to_string()));
     *resp.status_mut() = status;
     resp
-}
-
-fn url_decode(s: &str) -> String {
-    // Minimal decoding for `resource=`: percent escapes and '+' only.
-    let mut out = String::with_capacity(s.len());
-    let bytes = s.as_bytes();
-    let mut i = 0;
-    while i < bytes.len() {
-        match bytes[i] {
-            b'+' => {
-                out.push(' ');
-                i += 1;
-            }
-            b'%' if i + 2 < bytes.len() => {
-                let h1 = bytes[i + 1];
-                let h2 = bytes[i + 2];
-                if let (Some(a), Some(b)) = (from_hex(h1), from_hex(h2)) {
-                    out.push((a * 16 + b) as char);
-                    i += 3;
-                } else {
-                    out.push('%');
-                    i += 1;
-                }
-            }
-            c => {
-                out.push(c as char);
-                i += 1;
-            }
-        }
-    }
-    out
-}
-
-fn from_hex(c: u8) -> Option<u8> {
-    match c {
-        b'0'..=b'9' => Some(c - b'0'),
-        b'a'..=b'f' => Some(c - b'a' + 10),
-        b'A'..=b'F' => Some(c - b'A' + 10),
-        _ => None,
-    }
 }
 
 #[cfg(test)]

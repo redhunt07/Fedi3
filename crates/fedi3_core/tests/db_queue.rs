@@ -10,7 +10,8 @@ mod common;
 use common::*;
 use fedi3_core::delivery::Delivery;
 use fedi3_core::delivery_queue::{DeliveryQueue, PostDeliveryMode, QueueSettings};
-use fedi3_core::social_db::SocialDb;
+use fedi3_core::social_db::Authors::{FollowedFedi3, Others};
+use fedi3_core::social_db::{ByteLimit, SocialDb};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -248,22 +249,22 @@ fn d10_search_escapes_like_wildcards() {
     let db = SocialDb::open(&path).unwrap();
     db.upsert_object(
         "https://x.test/objects/a",
-        br#"{"content":"100% done"}"#.to_vec(),
+        br#"{"type":"Note","content":"100% done"}"#.to_vec(),
     )
     .unwrap();
     db.upsert_object(
         "https://x.test/objects/b",
-        br#"{"content":"1000 done"}"#.to_vec(),
+        br#"{"type":"Note","content":"1000 done"}"#.to_vec(),
     )
     .unwrap();
     db.upsert_object(
         "https://x.test/objects/c",
-        br#"{"content":"foo_bar"}"#.to_vec(),
+        br#"{"type":"Note","content":"foo_bar"}"#.to_vec(),
     )
     .unwrap();
     db.upsert_object(
         "https://x.test/objects/d",
-        br#"{"content":"fooXbar"}"#.to_vec(),
+        br#"{"type":"Note","content":"fooXbar"}"#.to_vec(),
     )
     .unwrap();
 
@@ -616,31 +617,21 @@ fn own_publications_survive_cache_ttl_count_and_byte_pruning() {
                 conn.execute("UPDATE objects SET actor_id=?1", [own])
                     .unwrap();
             }
+            let limit = ByteLimit {
+                max_bytes: 1,
+                max_actors: 100,
+                max_deletes: 100,
+            };
             match mode % 7 {
-                0 => {
-                    db.prune_objects_before(i64::MAX, 100).unwrap();
-                }
-                1 => {
-                    db.prune_objects_other_before(i64::MAX, 100).unwrap();
-                }
-                2 => {
-                    db.prune_objects_followed_fedi3_before(i64::MAX, 100)
-                        .unwrap();
-                }
-                3 => {
-                    db.prune_objects_per_actor_other(1, 100).unwrap();
-                }
-                4 => {
-                    db.prune_objects_per_actor_followed_fedi3(1, 100).unwrap();
-                }
-                5 => {
-                    db.prune_object_bytes_per_actor_other(1, 100, 100).unwrap();
-                }
-                _ => {
-                    db.prune_object_bytes_per_actor_followed_fedi3(1, 100, 100)
-                        .unwrap();
-                }
+                0 => db.prune_objects_before(None, i64::MAX, 100),
+                1 => db.prune_objects_before(Some(Others), i64::MAX, 100),
+                2 => db.prune_objects_before(Some(FollowedFedi3), i64::MAX, 100),
+                3 => db.prune_objects_per_actor(Others, 1, 100),
+                4 => db.prune_objects_per_actor(FollowedFedi3, 1, 100),
+                5 => db.prune_object_bytes_per_actor(Others, limit),
+                _ => db.prune_object_bytes_per_actor(FollowedFedi3, limit),
             }
+            .unwrap();
             let left: i64 = conn
                 .query_row("SELECT COUNT(*) FROM objects", [], |r| r.get(0))
                 .unwrap();

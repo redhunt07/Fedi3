@@ -907,6 +907,10 @@ paths:
       responses:
         '200':
           description: Membri aggiornati
+        '400':
+          description: Una chat diretta ha sempre le stesse due persone
+        '403':
+          description: Solo chi ha creato il gruppo, o un amministratore, rimuove altri membri
   /_fedi3/chat/call/signal:
     post:
       security: [{internalToken: []}, {clientToken: []}]

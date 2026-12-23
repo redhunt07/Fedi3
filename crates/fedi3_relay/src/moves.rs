@@ -176,16 +176,25 @@ pub(super) async fn relay_move_notice_post(
         .map(|v| v.trim().to_string())
         .filter(|v| !v.is_empty());
 
-    let sig_ok = match verify_move_notice_signature(&state, &headers, &user, &body).await {
+    let db = state.db.clone();
+    let local = match db.user_exists(&user).await {
+        Ok(v) => v,
+        Err(e) => return user_lookup_failed(&user, &e),
+    };
+    let signer = match verify_move_notice_signature(&state, &headers, &user, local, &body).await {
         Ok(v) => v,
         Err(e) => {
             error!(%user, "move_notice signature error: {e}");
-            false
+            None
         }
     };
+    if local && signer == Some(NoticeSigner::Relay) {
+        // The notice is about an account with the same name on another relay. Only the
+        // account hosted here, or the administrator, can move it.
+        return (StatusCode::OK, "ok").into_response();
+    }
 
-    let db = state.db.clone();
-    let authorized = if sig_ok || is_authorized_admin(&state.cfg, &headers) {
+    let authorized = if signer.is_some() || is_authorized_admin(&state.cfg, &headers) {
         true
     } else if let Some(tok) = bearer.as_deref() {
         db.verify_token(&user, tok).await.unwrap_or(false)
@@ -198,6 +207,15 @@ pub(super) async fn relay_move_notice_post(
             "signature or admin/user token required",
         )
             .into_response();
+    }
+
+    let self_actor = format!("{}/users/{}", relay_self_base(&state.cfg), user);
+    if moved_to.trim_end_matches('/') == self_actor {
+        // The account moved here: an older move away from here is over.
+        if let Err(e) = db.clear_user_move(&user).await {
+            return (StatusCode::BAD_GATEWAY, format!("db error: {e}")).into_response();
+        }
+        return (StatusCode::OK, "ok").into_response();
     }
 
     let notice_id = notice_id_hex(&notice);
@@ -361,25 +379,37 @@ pub(super) async fn fanout_pending_move_notices(state: &AppState) -> Result<()> 
     Ok(())
 }
 
+/// Whose key signed a move notice.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum NoticeSigner {
+    Account,
+    /// Another relay passing a notice on. Any relay can register itself, so its word is
+    /// not enough to change an account hosted here.
+    Relay,
+}
+
+/// `local`: whether the account is hosted here. Only the key already known for it counts
+/// then, never one from an address the sender chose.
 pub(super) async fn verify_move_notice_signature(
     state: &AppState,
     headers: &HeaderMap,
     user: &str,
+    local: bool,
     body: &[u8],
-) -> Result<bool> {
+) -> Result<Option<NoticeSigner>> {
     let sig = headers
         .get("Signature")
         .or_else(|| headers.get("signature"))
         .and_then(|v| v.to_str().ok())
         .unwrap_or("");
     if sig.trim().is_empty() {
-        return Ok(false);
+        return Ok(None);
     }
     let Ok(params) = parse_signature_header(sig) else {
-        return Ok(false);
+        return Ok(None);
     };
     if require_signed_headers(&params, true).is_err() {
-        return Ok(false);
+        return Ok(None);
     }
 
     // Date skew (5 minutes).
@@ -389,10 +419,10 @@ pub(super) async fn verify_move_notice_signature(
         .and_then(|v| v.to_str().ok())
         .unwrap_or("");
     if date.is_empty() {
-        return Ok(false);
+        return Ok(None);
     }
     let Ok(ts) = parse_http_date(date) else {
-        return Ok(false);
+        return Ok(None);
     };
     let now = std::time::SystemTime::now();
     let diff = if now > ts {
@@ -401,17 +431,17 @@ pub(super) async fn verify_move_notice_signature(
         ts.duration_since(now).unwrap_or_default()
     };
     if diff > Duration::from_secs(300) {
-        return Ok(false);
+        return Ok(None);
     }
 
     if verify_digest_header(headers, Some(body), true).is_err() {
-        return Ok(false);
+        return Ok(None);
     }
 
     let uri: http::Uri = "/_fedi3/relay/move_notice".parse()?;
     let Ok(signing_string) = build_signing_string(&Method::POST, &uri, headers, &params.headers)
     else {
-        return Ok(false);
+        return Ok(None);
     };
 
     // Fan-out notices are signed by the sending relay with its Ed25519 key; the
@@ -424,11 +454,10 @@ pub(super) async fn verify_move_notice_signature(
                 db.get_relay_pubkey_b64(&origin).await.ok().flatten()
             };
             if let Some(pk) = pinned.filter(|v| !v.trim().is_empty()) {
-                return Ok(verify_signature_ed25519(
-                    &pk,
-                    &signing_string,
-                    &params.signature,
-                ));
+                return Ok(
+                    verify_signature_ed25519(&pk, &signing_string, &params.signature)
+                        .then_some(NoticeSigner::Relay),
+                );
             }
         }
     }
@@ -443,7 +472,7 @@ pub(super) async fn verify_move_notice_signature(
             .and_then(|actor_json| extract_public_key_pem_from_actor_json(&actor_json))
             .unwrap_or_default()
     };
-    if pem.trim().is_empty() {
+    if pem.trim().is_empty() && !local {
         if let Ok(notice) = serde_json::from_slice::<RelayMoveNotice>(body) {
             if let Some(old_actor) = notice
                 .old_actor
@@ -460,12 +489,13 @@ pub(super) async fn verify_move_notice_signature(
         }
     }
     if pem.trim().is_empty() {
-        return Ok(false);
+        return Ok(None);
     }
     Ok(verify_signature_with_algorithm(
         &pem,
         &signing_string,
         &params.signature,
         params.algorithm.as_deref(),
-    ))
+    )
+    .then_some(NoticeSigner::Account))
 }

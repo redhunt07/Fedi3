@@ -180,6 +180,15 @@ impl SocialDb {
         Ok(row)
     }
 
+    /// Removes a reaction only if `actor_id` made it.
+    pub fn remove_reaction_of(&self, reaction_id: &str, actor_id: &str) -> Result<()> {
+        self.connect()?.execute(
+            "DELETE FROM reactions WHERE reaction_id=?1 AND RTRIM(actor_id,'/')=RTRIM(?2,'/')",
+            params![reaction_id, actor_id],
+        )?;
+        Ok(())
+    }
+
     pub fn remove_reaction(&self, reaction_id: &str) -> Result<()> {
         let conn = self.connect()?;
         conn.execute(

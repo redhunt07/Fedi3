@@ -581,6 +581,217 @@ async fn i17_update_of_someone_elses_note_is_ignored() {
     assert!(!json.contains("hijacked"));
 }
 
+fn stored_object(core: &TestCore, id: &str) -> Option<String> {
+    let conn = rusqlite::Connection::open(core.db_path()).unwrap();
+    conn.query_row(
+        "SELECT CAST(object_json AS TEXT) FROM objects WHERE object_id=?1",
+        rusqlite::params![id],
+        |r| r.get(0),
+    )
+    .ok()
+}
+
+fn claimed_note(actor: &str, kind: &str, n: u32, object: serde_json::Value) -> serde_json::Value {
+    serde_json::json!({
+        "@context": "https://www.w3.org/ns/activitystreams",
+        "id": format!("{actor}/activities/claim-{n}"),
+        "type": kind,
+        "actor": actor,
+        "to": ["https://www.w3.org/ns/activitystreams#Public"],
+        "object": object,
+    })
+}
+
+#[tokio::test]
+async fn i17b_claiming_authorship_does_not_replace_or_delete_a_note() {
+    let core = TestCore::new().unwrap();
+    let alice = MockActorServer::new("alice").await.unwrap();
+    let bob = MockActorServer::new("bob").await.unwrap();
+    let signer_a = Signer::new(alice.key_id.clone());
+    let signer_b = Signer::new(bob.key_id.clone());
+    let note_id = format!("{}/objects/80", alice.actor_url);
+    let create = create_note(&alice.actor_url, &note_id, "original");
+    core.post_inbox_signed(&signer_a, &json_body(&create)).await;
+
+    // Bob names himself as the author of Alice's note, also inside a wrapper.
+    let forged = serde_json::json!({
+        "id": note_id, "type": "Note", "attributedTo": bob.actor_url, "content": "hijacked"
+    });
+    let wrapped = serde_json::json!({
+        "id": format!("{}/activities/inner", bob.actor_url),
+        "type": "Create", "attributedTo": bob.actor_url, "object": forged,
+    });
+    for (n, (kind, object)) in [
+        ("Update", forged.clone()),
+        ("Create", forged),
+        ("Create", wrapped),
+        ("Delete", serde_json::json!(note_id)),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let activity = claimed_note(&bob.actor_url, kind, n as u32, object);
+        let resp = core
+            .post_inbox_signed(&signer_b, &json_body(&activity))
+            .await;
+        assert_eq!(resp.status(), StatusCode::ACCEPTED);
+        let json = stored_object(&core, &note_id).unwrap();
+        assert!(
+            json.contains("original"),
+            "{kind} replaced the note: {json}"
+        );
+        assert!(!timeline_json(&core, "federated")
+            .await
+            .to_string()
+            .contains("hijacked"));
+    }
+    assert_eq!(
+        sqlite_count(
+            &core.db_path(),
+            "SELECT deleted FROM objects WHERE object_id=?1",
+            &[&note_id]
+        ),
+        0
+    );
+}
+
+#[tokio::test]
+async fn i17c_a_note_cannot_be_introduced_by_another_account() {
+    let core = TestCore::new().unwrap();
+    let bob = MockActorServer::new("bob").await.unwrap();
+    let signer = Signer::new(bob.key_id.clone());
+    // Unknown note of the local user, and of a neighbour on Bob's own server.
+    for (n, id) in [
+        format!("{}/objects/unknown", core.actor_url()),
+        format!("{}/users/carol/objects/1", bob.base_url),
+        format!("{}by/objects/1", bob.actor_url),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let object = serde_json::json!({
+            "id": id, "type": "Note", "attributedTo": bob.actor_url, "content": "hijacked"
+        });
+        let activity = claimed_note(&bob.actor_url, "Create", n as u32, object);
+        core.post_inbox_signed(&signer, &json_body(&activity)).await;
+        assert_eq!(stored_object(&core, &id), None, "{id}");
+    }
+}
+
+/// An account with its identity on a static site keeps its posts on the relay.
+#[tokio::test]
+async fn i17d_a_note_on_another_host_is_accepted_when_that_host_confirms_the_author() {
+    let core = TestCore::new().unwrap();
+    let bob = MockActorServer::new("bob").await.unwrap();
+    let signer = Signer::new(bob.key_id.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let note_id = format!("{base}/users/bob/objects/1");
+    let note = serde_json::json!({
+        "id": note_id, "type": "Note", "attributedTo": bob.actor_url, "content": "from the relay"
+    });
+    let served = note.clone();
+    let server = tokio::spawn(async move {
+        let app = axum::Router::new().fallback(axum::routing::get(move || {
+            let served = served.clone();
+            async move { axum::Json(served) }
+        }));
+        axum::serve(listener, app).await.ok();
+    });
+    let activity = claimed_note(&bob.actor_url, "Create", 1, note);
+    core.post_inbox_signed(&signer, &json_body(&activity)).await;
+    server.abort();
+    assert!(stored_object(&core, &note_id)
+        .unwrap()
+        .contains("from the relay"));
+    assert!(timeline_json(&core, "federated")
+        .await
+        .to_string()
+        .contains("from the relay"));
+}
+
+#[tokio::test]
+async fn i17e_a_boost_does_not_carry_the_content_of_the_note() {
+    let core = TestCore::new().unwrap();
+    let alice = MockActorServer::new("alice").await.unwrap();
+    let bob = MockActorServer::new("bob").await.unwrap();
+    let signer = Signer::new(bob.key_id.clone());
+    let object = serde_json::json!({
+        "id": format!("{}/objects/90", alice.actor_url),
+        "type": "Note", "attributedTo": alice.actor_url, "content": "hijacked"
+    });
+    let activity = claimed_note(&bob.actor_url, "Announce", 1, object);
+    core.post_inbox_signed(&signer, &json_body(&activity)).await;
+    let timeline = timeline_json(&core, "federated").await.to_string();
+    assert!(timeline.contains("claim-1"));
+    assert!(!timeline.contains("hijacked"));
+}
+
+#[tokio::test]
+async fn i13d_only_the_followed_account_can_reject_a_follow() {
+    let core = TestCore::new().unwrap();
+    let alice = MockActorServer::new("alice").await.unwrap();
+    let bob = MockActorServer::new("bob").await.unwrap();
+    let db = fedi3_core::social_db::SocialDb::open(core.db_path()).unwrap();
+    db.set_following(
+        &alice.actor_url,
+        fedi3_core::social_db::FollowingStatus::Accepted,
+    )
+    .unwrap();
+    let reject = |actor: &str| {
+        serde_json::json!({
+            "id": format!("{actor}/activities/reject"), "type": "Reject", "actor": actor,
+            "object": {"type": "Follow", "actor": core.actor_url(), "object": alice.actor_url}
+        })
+    };
+    let forged = json_body(&reject(&bob.actor_url));
+    core.post_inbox_signed(&Signer::new(bob.key_id.clone()), &forged)
+        .await;
+    assert!(db.get_following_status(&alice.actor_url).unwrap().is_some());
+    let real = json_body(&reject(&alice.actor_url));
+    core.post_inbox_signed(&Signer::new(alice.key_id.clone()), &real)
+        .await;
+    assert!(db.get_following_status(&alice.actor_url).unwrap().is_none());
+}
+
+#[tokio::test]
+async fn i13e_only_the_author_can_undo_a_reaction() {
+    let core = TestCore::new().unwrap();
+    let alice = MockActorServer::new("alice").await.unwrap();
+    let bob = MockActorServer::new("bob").await.unwrap();
+    let like = format!("{}/activities/like", alice.actor_url);
+    let db = fedi3_core::social_db::SocialDb::open(core.db_path()).unwrap();
+    db.upsert_reaction_with_content(&like, "Like", &alice.actor_url, "https://x.test/1", None)
+        .unwrap();
+    let count = || {
+        sqlite_count(
+            &core.db_path(),
+            "SELECT COUNT(*) FROM reactions WHERE reaction_id=?1",
+            &[&like],
+        )
+    };
+    assert_eq!(count(), 1);
+    let undo = |actor: &str, n: u32, object: serde_json::Value| {
+        json_body(&claimed_note(actor, "Undo", n, object))
+    };
+    let bob_signer = Signer::new(bob.key_id.clone());
+    let embedded = serde_json::json!({"id": like, "type": "Like"});
+    for (n, object) in [serde_json::json!(like), embedded.clone()]
+        .into_iter()
+        .enumerate()
+    {
+        core.post_inbox_signed(&bob_signer, &undo(&bob.actor_url, n as u32, object))
+            .await;
+        assert_eq!(count(), 1);
+    }
+    core.post_inbox_signed(
+        &Signer::new(alice.key_id.clone()),
+        &undo(&alice.actor_url, 9, embedded),
+    )
+    .await;
+    assert_eq!(count(), 0);
+}
+
 #[tokio::test]
 async fn i18_delete_of_someone_elses_note_is_ignored() {
     let core = TestCore::new().unwrap();

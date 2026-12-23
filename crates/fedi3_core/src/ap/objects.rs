@@ -508,6 +508,19 @@ pub(crate) async fn fetch_and_store_object(
     {
         return Ok(());
     }
+    fetch_remote_object(state, object_url).await
+}
+
+/// Like [`fetch_and_store_object`], also for the posts of the other accounts on our relay.
+pub(super) async fn fetch_remote_object(state: &ApState, object_url: &str) -> anyhow::Result<()> {
+    let own = format!(
+        "{}/users/{}/",
+        state.cfg.public_base_url.trim_end_matches('/'),
+        state.cfg.username
+    );
+    if object_url.starts_with(&own) {
+        return Ok(());
+    }
 
     let (p2p_attempted, mut bytes) = fetch_object_from_peer(state, object_url).await?;
     if bytes.is_none() {
@@ -621,14 +634,9 @@ pub(super) fn enqueue_object_fetch(
 }
 
 pub(super) fn is_actor_value(v: &serde_json::Value) -> bool {
-    matches!(
-        v.get("type").and_then(|t| t.as_str()),
-        Some("Person")
-            | Some("Service")
-            | Some("Organization")
-            | Some("Group")
-            | Some("Application")
-    )
+    v["type"]
+        .as_str()
+        .is_some_and(|ty| crate::social_db::ACTOR_TYPES.contains(&ty))
 }
 
 pub(super) fn activity_from_note(note: &serde_json::Value) -> Option<serde_json::Value> {

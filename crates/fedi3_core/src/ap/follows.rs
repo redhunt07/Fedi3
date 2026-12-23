@@ -13,12 +13,7 @@ pub(super) async fn p2p_resolve(state: &ApState, req: Request<Body>) -> Response
     }
 
     let query = parts.uri.query().unwrap_or("");
-    let peer_id = query
-        .split('&')
-        .find(|p| p.starts_with("peer_id="))
-        .and_then(|p| p.split_once('='))
-        .map(|(_, v)| url_decode(v))
-        .unwrap_or_default();
+    let peer_id = query_text(query, "peer_id").unwrap_or_default();
     if peer_id.is_empty() {
         return simple(StatusCode::BAD_REQUEST, "missing peer_id");
     }
@@ -37,12 +32,7 @@ pub(super) async fn p2p_resolve_did(state: &ApState, req: Request<Body>) -> Resp
     }
 
     let query = parts.uri.query().unwrap_or("");
-    let did = query
-        .split('&')
-        .find(|p| p.starts_with("did="))
-        .and_then(|p| p.split_once('='))
-        .map(|(_, v)| url_decode(v))
-        .unwrap_or_default();
+    let did = query_text(query, "did").unwrap_or_default();
     if did.is_empty() {
         return simple(StatusCode::BAD_REQUEST, "missing did");
     }
@@ -418,11 +408,7 @@ pub(super) async fn social_follow_status_get(
         return resp;
     }
     let query = parts.uri.query().unwrap_or("");
-    let actor = query
-        .split('&')
-        .find(|p| p.starts_with("actor="))
-        .and_then(|p| p.split_once('='))
-        .map(|(_, v)| url_decode(v))
+    let actor = query_text(query, "actor")
         .unwrap_or_default()
         .trim()
         .to_string();

@@ -12,19 +12,8 @@ pub(super) async fn blocks_list(state: &ApState, req: Request<Body>) -> Response
         return simple(StatusCode::UNAUTHORIZED, "internal token required");
     }
     let query = parts.uri.query().unwrap_or("");
-    let limit = query
-        .split('&')
-        .find(|p| p.starts_with("limit="))
-        .and_then(|p| p.split_once('='))
-        .and_then(|(_, v)| v.parse::<u32>().ok())
-        .unwrap_or(100)
-        .min(1000);
-    let offset = query
-        .split('&')
-        .find(|p| p.starts_with("offset="))
-        .and_then(|p| p.split_once('='))
-        .and_then(|(_, v)| v.parse::<u32>().ok())
-        .unwrap_or(0);
+    let limit = query_number::<u32>(query, "limit").unwrap_or(100).min(1000);
+    let offset = query_number::<u32>(query, "offset").unwrap_or(0);
     crate::moderation::list_blocks(state, limit, offset)
 }
 
@@ -48,13 +37,7 @@ pub(super) async fn audit_recent(state: &ApState, req: Request<Body>) -> Respons
     }
 
     let query = parts.uri.query().unwrap_or("");
-    let limit = query
-        .split('&')
-        .find(|p| p.starts_with("limit="))
-        .and_then(|p| p.split_once('='))
-        .and_then(|(_, v)| v.parse::<u32>().ok())
-        .unwrap_or(200)
-        .min(500);
+    let limit = query_number::<u32>(query, "limit").unwrap_or(200).min(500);
 
     let rows = match state.social.list_audit_events(limit) {
         Ok(v) => v,

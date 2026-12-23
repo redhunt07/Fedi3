@@ -322,6 +322,164 @@ fn h40_add_member_system_message_creates_group_thread_on_the_new_member() {
 }
 
 // ---------------------------------------------------------------------------
+// Who may change a chat thread.
+// ---------------------------------------------------------------------------
+
+const ALICE: &str = "https://local.test/users/alice";
+const BOB: &str = "https://remote.test/users/bob";
+const CAROL: &str = "https://remote.test/users/carol";
+const EVE: &str = "https://remote.test/users/eve";
+
+/// Delivers a system message of `sender` to Alice.
+fn system(
+    db: &SocialDb,
+    thread: &str,
+    sender: &str,
+    action: &str,
+    targets: &[&str],
+    members: Option<&[&str]>,
+) {
+    let mut payload = message_payload(action);
+    payload.op = "system".into();
+    payload.action = Some(action.into());
+    payload.title = (action == "rename").then(|| "Renamed".into());
+    payload.targets = Some(targets.iter().map(|v| v.to_string()).collect());
+    payload.members = members.map(|list| list.iter().map(|v| v.to_string()).collect());
+    let id = format!("{thread}-{sender}-{action}-{}", targets.join(","));
+    let env = envelope(thread, sender, &id);
+    fedi3_core::chat::store_incoming_payload_db(db, ALICE, &env, &payload).unwrap();
+}
+
+fn text(db: &SocialDb, thread: &str, sender: &str, id: &str) {
+    let env = envelope(thread, sender, id);
+    fedi3_core::chat::store_incoming_payload_db(db, ALICE, &env, &message_payload("hello"))
+        .unwrap();
+}
+
+fn member_ids(db: &SocialDb, thread: &str) -> Vec<String> {
+    let mut ids: Vec<String> = db
+        .list_chat_members(thread)
+        .unwrap()
+        .into_iter()
+        .map(|(actor, _)| actor)
+        .collect();
+    ids.sort();
+    ids
+}
+
+fn dm_id(peer: &str) -> String {
+    let mut pair = vec![ALICE.to_string(), peer.to_string()];
+    pair.sort();
+    fedi3_core::ap::chat_dm_thread_id(&pair)
+}
+
+#[test]
+fn direct_chat_keeps_its_two_members_and_its_history() {
+    let (_dir, db) = test_db("dm-fixed");
+    let dm = dm_id(BOB);
+    text(&db, &dm, BOB, "m1");
+    system(
+        &db,
+        &dm,
+        BOB,
+        "add_member",
+        &[EVE],
+        Some(&[ALICE, BOB, EVE]),
+    );
+    system(&db, &dm, BOB, "remove_member", &[ALICE], Some(&[BOB]));
+    system(&db, &dm, BOB, "rename", &[], None);
+    system(&db, &dm, BOB, "leave", &[], None);
+    system(&db, &dm, BOB, "delete_thread", &[], None);
+    assert_eq!(member_ids(&db, &dm), [ALICE, BOB]);
+    assert_eq!(db.get_chat_thread_title(&dm).unwrap(), None);
+    assert!(db.get_chat_message_body("m1").unwrap().is_some());
+    // The other device of this account still deletes it.
+    system(&db, &dm, ALICE, "delete_thread", &[], None);
+    assert!(!db.chat_thread_exists(&dm).unwrap());
+}
+
+#[test]
+fn nobody_can_prepare_the_direct_chat_of_two_other_people() {
+    let (_dir, db) = test_db("dm-prepared");
+    let dm = dm_id(BOB);
+    system(&db, &dm, EVE, "create_group", &[], Some(&[ALICE, BOB, EVE]));
+    assert!(!db.chat_thread_exists(&dm).unwrap());
+    text(&db, &dm, EVE, "from-eve");
+    text(&db, &dm, BOB, "from-bob");
+    assert_eq!(member_ids(&db, &dm), [ALICE, BOB]);
+    assert_eq!(db.get_chat_thread_kind(&dm).unwrap().as_deref(), Some("dm"));
+    assert!(db.get_chat_message_body("from-bob").unwrap().is_some());
+}
+
+#[test]
+fn group_is_deleted_only_by_its_creator() {
+    let (_dir, db) = test_db("group-delete");
+    let group = "urn:fedi3:chat:team";
+    system(
+        &db,
+        group,
+        BOB,
+        "create_group",
+        &[],
+        Some(&[ALICE, BOB, EVE]),
+    );
+    text(&db, group, BOB, "m1");
+    // A second announcement does not make its sender the creator.
+    system(&db, group, EVE, "create_group", &[], Some(&[ALICE, EVE]));
+    system(&db, group, EVE, "delete_thread", &[], None);
+    assert!(db.get_chat_message_body("m1").unwrap().is_some());
+    assert_eq!(member_ids(&db, group), [ALICE, BOB, EVE]);
+    system(&db, group, BOB, "delete_thread", &[], None);
+    assert!(!db.chat_thread_exists(group).unwrap());
+}
+
+#[test]
+fn group_members_can_invite_and_leave_but_only_the_creator_removes() {
+    let (_dir, db) = test_db("group-members");
+    let group = "urn:fedi3:chat:team";
+    system(
+        &db,
+        group,
+        BOB,
+        "create_group",
+        &[],
+        Some(&[ALICE, BOB, EVE]),
+    );
+    // The announced list cannot drop anybody, and the notice names who was added.
+    system(&db, group, EVE, "add_member", &[], Some(&[CAROL, EVE]));
+    assert_eq!(member_ids(&db, group), [ALICE, BOB, CAROL, EVE]);
+    let notice = db
+        .get_chat_message_body(&format!("{group}-{EVE}-add_member-"))
+        .unwrap()
+        .unwrap();
+    assert!(notice.contains(&format!("Added: {CAROL}")), "{notice}");
+    system(&db, group, EVE, "remove_member", &[BOB], Some(&[EVE]));
+    assert_eq!(member_ids(&db, group), [ALICE, BOB, CAROL, EVE]);
+    system(&db, group, EVE, "rename", &[], None);
+    assert_eq!(
+        db.get_chat_thread_title(group).unwrap().as_deref(),
+        Some("Renamed")
+    );
+    system(&db, group, BOB, "remove_member", &[EVE], None);
+    assert_eq!(member_ids(&db, group), [ALICE, BOB, CAROL]);
+    system(&db, group, CAROL, "leave", &[], None);
+    assert_eq!(member_ids(&db, group), [ALICE, BOB]);
+}
+
+#[test]
+fn group_without_a_known_creator_keeps_its_history() {
+    let (_dir, db) = test_db("group-unknown-creator");
+    let group = "urn:fedi3:chat:old";
+    text(&db, group, BOB, "m1");
+    system(&db, group, BOB, "add_member", &[EVE], None);
+    system(&db, group, EVE, "delete_thread", &[], None);
+    assert!(db.get_chat_message_body("m1").unwrap().is_some());
+    // Nobody could remove people otherwise.
+    system(&db, group, BOB, "remove_member", &[EVE], None);
+    assert_eq!(member_ids(&db, group), [ALICE, BOB]);
+}
+
+// ---------------------------------------------------------------------------
 // H-39: outbox visibility.
 // ---------------------------------------------------------------------------
 
@@ -1175,4 +1333,24 @@ async fn notifications_are_all_there_when_scrolling_back() {
         cursor = format!("&cursor={}", page["next"].as_str().unwrap_or_default());
     }
     assert_eq!(seen, (1..=10).rev().collect::<Vec<_>>());
+}
+
+/// Addresses carry accents and emoji as percent-encoded UTF-8.
+#[tokio::test]
+async fn searches_accept_accents_and_emoji() {
+    let core = TestCore::new().unwrap();
+    let db = SocialDb::open(core.db_path()).unwrap();
+    let id = "https://remote.example/notes/1";
+    let note = serde_json::json!({"id": id, "type": "Note", "attributedTo": "https://remote.example/users/bob", "content": "<p>Caff\u{e8} \u{2764}</p>"});
+    db.upsert_object(id, serde_json::to_vec(&note).unwrap())
+        .unwrap();
+    for q in ["caff%C3%A8", "CAFF%C3%88+%E2%9D%A4"] {
+        let found: Value = core
+            .get(&format!("/_fedi3/search/notes?source=local&q={q}"))
+            .await
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(found["items"][0]["object"]["id"], id, "{q}: {found}");
+    }
 }

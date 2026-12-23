@@ -157,9 +157,7 @@ pub(super) fn webfinger(cfg: &ApConfig, req: Request<Body>) -> Response<Body> {
     let resource = req
         .uri()
         .query()
-        .and_then(|q| q.split('&').find(|p| p.starts_with("resource=")))
-        .and_then(|p| p.split_once('='))
-        .map(|(_, v)| url_decode(v))
+        .and_then(|q| query_text(q, "resource"))
         .unwrap_or_default();
 
     let actor_url = canonical_actor_url(cfg);

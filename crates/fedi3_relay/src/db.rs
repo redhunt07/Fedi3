@@ -828,6 +828,10 @@ CREATE INDEX IF NOT EXISTS forward_receipts_created ON forward_receipts(created_
             "INSERT INTO users(username, token_sha256, created_at_ms) VALUES (?1, ?2, ?3) ON CONFLICT(username) DO NOTHING",
             &[&username, &token_hash_hex(token), &now_ms()],
         )?;
+        if added > 0 {
+            // A notice may have named this account before it existed here.
+            self.clear_user_move(username)?;
+        }
         Ok(added > 0)
     }
 
