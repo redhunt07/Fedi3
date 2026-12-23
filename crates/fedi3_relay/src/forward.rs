@@ -189,6 +189,13 @@ pub(super) fn user_lookup_failed(user: &str, error: &anyhow::Error) -> Response 
         .into_response()
 }
 
+/// Answer when the database fails. What it says goes to the log only: it can name tables,
+/// paths and hosts that a client has no reason to know.
+pub(super) fn db_unavailable(error: &dyn std::fmt::Display) -> Response {
+    error!("db error: {error:#}");
+    (StatusCode::BAD_GATEWAY, "db error").into_response()
+}
+
 /// Route a request for a user hosted on a peer relay (relay mesh). Returns `None` when no
 /// peer is known to host the user or the hop budget is exhausted. A peer that cannot be
 /// reached answers 502: the user exists, and the sender must try again.

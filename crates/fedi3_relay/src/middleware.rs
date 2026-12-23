@@ -72,10 +72,7 @@ pub(super) async fn add_security_headers(
             "geolocation=(), microphone=(), camera=()",
         ));
     if state.cfg.hsts_max_age_secs > 0 {
-        let value = format!(
-            "max-age={}; includeSubDomains; preload",
-            state.cfg.hsts_max_age_secs
-        );
+        let value = format!("max-age={}; includeSubDomains", state.cfg.hsts_max_age_secs);
         headers.insert(
             "Strict-Transport-Security",
             HeaderValue::from_str(&value).unwrap_or_else(|_| HeaderValue::from_static("max-age=0")),

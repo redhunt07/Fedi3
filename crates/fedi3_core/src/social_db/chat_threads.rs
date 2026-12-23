@@ -160,6 +160,38 @@ impl SocialDb {
             .map_err(Into::into)
     }
 
+    /// Whether this account wrote in its direct chat with `peer`.
+    pub fn wrote_directly_to(&self, local: &str, peer: &str) -> Result<bool> {
+        let (local, peer) = (local.trim_end_matches('/'), peer.trim_end_matches('/'));
+        let mut pair = vec![local.to_string(), peer.to_string()];
+        pair.sort();
+        Ok(self.connect()?.query_row(
+            "SELECT EXISTS(SELECT 1 FROM chat_messages
+             WHERE thread_id=?1 AND RTRIM(sender_actor, '/')=?2)",
+            params![crate::ap::chat_dm_thread_id(&pair), local],
+            |r| r.get(0),
+        )?)
+    }
+
+    /// Groups in which this account never wrote and that somebody else opened: how many
+    /// by `sender`, and how many in all. Who sent the oldest message here opened it.
+    pub fn count_unanswered_groups(&self, local: &str, sender: &str) -> Result<(u32, u32)> {
+        Ok(self.connect()?.query_row(
+            r#"
+            SELECT COUNT(CASE WHEN opener=?2 THEN 1 END), COUNT(opener) FROM (
+              SELECT (SELECT RTRIM(sender_actor, '/') FROM chat_messages
+                      WHERE thread_id=t.thread_id ORDER BY rowid LIMIT 1) AS opener
+              FROM chat_threads t
+              WHERE t.kind='group' AND NOT EXISTS(
+                SELECT 1 FROM chat_messages
+                WHERE thread_id=t.thread_id AND RTRIM(sender_actor, '/')=?1)
+            )
+            "#,
+            params![local.trim_end_matches('/'), sender.trim_end_matches('/')],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?)
+    }
+
     pub fn list_chat_members(&self, thread_id: &str) -> Result<Vec<(String, String)>> {
         let conn = self.connect()?;
         let mut stmt = conn.prepare(

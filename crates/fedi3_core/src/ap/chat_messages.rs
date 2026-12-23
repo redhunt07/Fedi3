@@ -128,6 +128,10 @@ pub(super) async fn chat_inbox_post(state: &ApState, req: Request<Body>) -> Resp
         // Nothing was stored in a thread: open chats have nothing to reload.
         return simple(StatusCode::OK, "ok");
     }
+    if chat::was_refused(&state.social, &env, &payload).unwrap_or(false) {
+        // Same answer as always, as for a block.
+        return simple(StatusCode::OK, "ok");
+    }
 
     if payload.op == "message" {
         let _ = state.ui_events.send(UiEvent::new(

@@ -14,7 +14,10 @@ pub(super) async fn global_ingest(state: &ApState, req: Request<Body>) -> Respon
             .get("X-Fedi3-Internal")
             .and_then(|v| v.to_str().ok())
             .unwrap_or("");
-        if token != state.internal_token {
+        if !bool::from(subtle::ConstantTimeEq::ct_eq(
+            token.as_bytes(),
+            state.internal_token.as_bytes(),
+        )) {
             return simple(StatusCode::FORBIDDEN, "forbidden");
         }
     }

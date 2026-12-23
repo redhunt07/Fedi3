@@ -103,7 +103,7 @@ pub(super) async fn webrtc_signal_send(
                 return (StatusCode::TOO_MANY_REQUESTS, "queue full").into_response();
             }
             Ok(_) => {}
-            Err(e) => return (StatusCode::BAD_GATEWAY, format!("db error: {e}")).into_response(),
+            Err(e) => return db_unavailable(&e),
         }
     }
 
@@ -123,7 +123,7 @@ pub(super) async fn webrtc_signal_send(
             )
             .await
         {
-            return (StatusCode::BAD_GATEWAY, format!("db error: {e}")).into_response();
+            return db_unavailable(&e);
         }
     }
 
@@ -181,7 +181,7 @@ pub(super) async fn webrtc_signal_poll(
             .await
         {
             Ok(v) => v,
-            Err(e) => return (StatusCode::BAD_GATEWAY, format!("db error: {e}")).into_response(),
+            Err(e) => return db_unavailable(&e),
         }
     };
 
@@ -259,7 +259,7 @@ pub(super) async fn webrtc_signal_ack(
             .await
         {
             Ok(v) => v,
-            Err(e) => return (StatusCode::BAD_GATEWAY, format!("db error: {e}")).into_response(),
+            Err(e) => return db_unavailable(&e),
         }
     };
 

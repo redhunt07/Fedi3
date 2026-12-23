@@ -140,7 +140,7 @@ pub(super) async fn relay_list(
     let db = state.db.clone();
     let rows = match db.list_relays(limit).await {
         Ok(v) => v,
-        Err(e) => return (StatusCode::BAD_GATEWAY, format!("db error: {e}")).into_response(),
+        Err(e) => return db_unavailable(&e),
     };
     drop(db);
 
@@ -170,7 +170,7 @@ pub(super) async fn relay_peers(
     let db = state.db.clone();
     let rows = match db.list_peer_directory(&query, limit).await {
         Ok(v) => v,
-        Err(e) => return (StatusCode::BAD_GATEWAY, format!("db error: {e}")).into_response(),
+        Err(e) => return db_unavailable(&e),
     };
     let items: Vec<serde_json::Value> = rows
         .into_iter()
@@ -238,7 +238,7 @@ pub(super) async fn relay_telemetry_post(
             return (StatusCode::UNAUTHORIZED, "relay pubkey mismatch").into_response()
         }
         Ok(_) => {}
-        Err(e) => return (StatusCode::BAD_GATEWAY, format!("db error: {e}")).into_response(),
+        Err(e) => return db_unavailable(&e),
     }
     if let Err(_e) = verify_telemetry_signature(&input) {
         return (StatusCode::UNAUTHORIZED, "bad telemetry signature").into_response();
