@@ -80,6 +80,7 @@ def main():
             assert set(service['environment']) == turn_env
             assert service['environment']['TURN_EXTERNAL_IP'] == '198.51.100.1'
             assert str(service['mem_limit']) not in ('0', '') and service['healthcheck']['test']
+            assert service['init'] is True
             command = ' '.join(service['command'])
             assert '--external-ip' in command and 'TURN_EXTERNAL_IP' in command
             assert '--denied-peer-ip' in command and '--no-tcp-relay' in command

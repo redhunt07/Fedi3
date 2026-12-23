@@ -319,6 +319,8 @@ services:
     image: instrumentisto/coturn:4.5.2
     restart: unless-stopped
     network_mode: host
+    # coturn ignores the stop signal when it is the first process.
+    init: true
     mem_limit: 512m
     environment:
       - TURN_PORT=${TURN_PORT:-3478}
