@@ -47,7 +47,9 @@ Controlla `docker compose logs relay | grep -E 'tunnel (connected|disconnected)'
 
 ## Utente offline: attività in spool
 
-Se un utente non è connesso, le attività vengono messe in spool e consegnate alla riconnessione. Se lo spool supera il limite per utente (`FEDI3_RELAY_SPOOL_MAX_ROWS_PER_USER`) le più vecchie vengono scartate. Se il mittente riceve 503, significa che nessun destinatario è stato consegnato né accodato: riprova più tardi.
+Se un utente non è connesso, le attività vengono messe in spool e consegnate alla riconnessione. Il mittente riceve 202 appena l'attività è salvata. Quando lo spool è pieno (`FEDI3_RELAY_SPOOL_MAX_ROWS_PER_USER`) le nuove attività vengono rifiutate e quelle già in attesa restano. Se il mittente riceve 503, significa che nessun destinatario è stato consegnato né accodato: riprova più tardi.
+
+Il corpo di una richiesta può essere al massimo di 11,25 MiB per passare dal tunnel e di circa 7,6 MiB per essere accodato a un utente offline; oltre, la risposta è 413.
 
 ## Dragonfly crash (memoria)
 

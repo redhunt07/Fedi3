@@ -315,7 +315,7 @@ To be created once and reused:
 | RT-03 | integration | Tunnel with invalid username | 400 (new) |
 | RT-04 | integration | Reconnection: the old disconnect does not remove the new one | The new tunnel stays active (new) |
 | RT-05 | integration | **Forward with a slow client** | A second client receives the response within the timeout (new) |
-| RT-06 | integration | Forward with offline user | Spool + 503 (new) |
+| RT-06 | integration | Inbox activity for an offline user | Spool + 202; other requests 503 |
 | RT-07 | integration | Forward with full inflight | 429 and spool |
 | RT-08 | integration | Tunnel timeout | 504 and spool |
 | RT-09 | unit | `inflight` entry removed on timeout | No leak (new) |
@@ -330,7 +330,7 @@ To be created once and reused:
 | RI-04 | integration | Activity with 30 recipients (beyond `max_inbox_fanout`) | 413 |
 | RI-05 | integration | Non-local recipients | 400 |
 | RI-06 | integration | Same activity twice | Dedupe, no double delivery (new) |
-| RI-07 | integration | Failed delivery to an online user | Spool, 503 to the sender (new) |
+| RI-07 | integration | Failed delivery to an online user | Spool, 202 to the sender; 503 if it cannot be stored |
 | RI-08 | integration | Spool beyond the byte cap | 413 or discard of the oldest |
 | RI-09 | unit | Spool: body in BLOB, not base64 | Consistent size |
 | RI-10 | integration | Two concurrent flushes | No double delivery |

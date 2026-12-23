@@ -14,6 +14,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - Relay: the online status of contacts is delivered only to connected apps and no longer stored with the messages. It woke a phone in the background every minute, which connected and disconnected each time, and slowly filled the space reserved for its messages. Stored status is removed when the updated relay starts.
 - Status: with **Online** chosen, you are shown away when the app is in the background or after 5 minutes without doing anything, unless a video or audio is playing, and offline when it is closed. With several devices, busy on any of them wins, then online, then away. Contacts need this version to see it; for phones in the background, update the relay too.
 - Privacy: knowing the exact address of a followers-only post, a direct post or a message received from another server is no longer enough to read it. The app now shows it only to its audience, and a deleted post is no longer served to others.
+- Messages and posts reach more people when a direct connection is not possible: a copy left in the mailbox of your relay no longer replaces the delivery through the recipient's relay, which may be another one.
+- Messages that waited in a mailbox for more than a few minutes are no longer refused, a large mailbox no longer gets stuck, and a phone that starts without a connection finds its mailbox when the connection comes back.
+- Devices linked to the same account keep finding each other: announcing one no longer hides the others, and an invalid record published by someone else is ignored.
+- In the background, sending directly to a contact works again. The direct connection restarts by itself after an error instead of waiting for the app to be reopened.
+- Less data and battery: the profiles of the accounts you follow are no longer downloaded every 30 seconds to look for new posts, and unreachable devices are asked less often.
+- Relay: a request that is too large receives 413 instead of disconnecting the recipient's device, again and again at every reconnection.
+- Relay: an activity is not lost when the sender closes the connection before the answer, and the sender receives 202 once it is stored for an offline user, so it does not send it again.
+- Relay: relays exchange data in parallel, so a slow or unreachable one no longer delays the others, an interrupted exchange resumes without skipping posts, and relays that no longer exist leave the list.
 
 ## [0.12.12] - 2026-12-22
 
