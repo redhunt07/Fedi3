@@ -150,14 +150,12 @@ class WebVideoService {
 
   Future<String?> _peertube(WebVideo video) async {
     final answer = await _ask(video.page.resolve('/api/v1/videos/${video.id}'));
-    final list = _maps(_at(answer, ['streamingPlaylists'])).firstOrNull;
     // Some servers offer the sound alone as one more file.
-    final files = [
-      ..._maps(_at(answer, ['files'])),
-      if (_at(answer, ['isLive']) != true) ..._maps(list?['files']),
-    ].where((f) => f['hasVideo'] != false && _tall(f) > 0);
-    // A whole file before the playlist: the FFmpeg of the desktop packages
-    // stops early on some of them.
+    final files = _maps(_at(answer, ['files']))
+        .where((f) => f['hasVideo'] != false && _tall(f) > 0);
+    // The files inside the playlist are cut in pieces: a player asks for the
+    // start of each before it plays, which takes minutes for a long video.
+    final list = _maps(_at(answer, ['streamingPlaylists'])).firstOrNull;
     return _public(
             _best(files.where((f) => f['hasAudio'] != false))?['fileUrl']) ??
         _public(list?['playlistUrl']) ??

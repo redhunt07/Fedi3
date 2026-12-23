@@ -59,7 +59,7 @@ void main() {
       expect(video.pageUrl, contains('/w/'));
     });
 
-    test('a video without files uses the playlist', () {
+    test('a video without whole files uses the playlist, not its pieces', () {
       final video = announced(peertube['hls'])!.attachments.single;
       expect(video.url, endsWith('-master.m3u8'));
       expect(video.mediaType, startsWith('video/'));

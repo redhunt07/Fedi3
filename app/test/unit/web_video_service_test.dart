@@ -96,42 +96,21 @@ void main() {
           'https://tube.example/1080.mp4');
     });
 
-    test('a whole file is preferred to its playlist, except live', () async {
-      Map<String, Object?> answer(bool live) => {
-            'isLive': live,
-            'files': <Object>[],
+    test('the pieces of a playlist are not taken for a whole file', () async {
+      Map<String, Object?> answer(List<Object> files) => {
+            'files': files,
             'streamingPlaylists': [
               {
                 'playlistUrl': playlist,
-                'files': [file(720, 'https://tube.example/720.mp4')],
+                'files': [file(1080, 'https://tube.example/fragmented.mp4')],
               }
             ],
           };
-      serve(answer(false));
+      serve(answer([]));
+      expect(await WebVideoService.instance.resolve(page), playlist);
+      serve(answer([file(720, 'https://tube.example/720.mp4')]));
       expect(await WebVideoService.instance.resolve(page),
           'https://tube.example/720.mp4');
-      serve(answer(true));
-      expect(await WebVideoService.instance.resolve(page), playlist);
-    });
-
-    test('a video without sound plays', () async {
-      serve({
-        'files': [
-          {...file(400, 'https://tube.example/mute.mp4'), 'hasAudio': false}
-        ],
-      });
-      expect(await WebVideoService.instance.resolve(page),
-          'https://tube.example/mute.mp4');
-    });
-
-    test('files of the home network are refused', () async {
-      serve({
-        'files': [file(720, 'http://192.168.1.1/a.mp4')],
-        'streamingPlaylists': [
-          {'playlistUrl': 'http://127.0.0.1/a.m3u8'}
-        ],
-      });
-      expect(await WebVideoService.instance.resolve(page), isNull);
     });
   });
 

@@ -100,7 +100,8 @@ class NoteAttachment {
 
   /// The media among the addresses of an ActivityPub `url`: a string, a `Link`
   /// or a list of them. Video servers put there the web page, the torrents and
-  /// one file for each size: a phone does not need more than 720 lines.
+  /// one file for each size: a phone does not need more than 720 lines. The
+  /// pieces of a playlist do not count: a player takes minutes to open a long one.
   static ({String url, String type, Map<String, dynamic> link}) _mediaLink(
       dynamic url) {
     const none = (url: '', type: '', link: <String, dynamic>{});

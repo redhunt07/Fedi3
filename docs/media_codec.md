@@ -148,8 +148,9 @@ opening a browser or a third-party embed. The resolver reverse-scrapes:
   `edl://` address. Each file is asked once before it is used: YouTube refuses
   many of them to players that are not its own.
 - PeerTube (pages with `og:platform`): the `/api/v1/videos/{id}` answer of the
-  server. The best file with a picture, up to 1080p, is preferred to the HLS
-  playlist, which is used for lives.
+  server. The best whole file with a picture, up to 1080p, is preferred to the
+  HLS playlist. The files inside a playlist are in pieces, and a long video
+  would take minutes to open.
 - Vimeo: the public `player.vimeo.com/video/{id}/config` answer, except for
   encrypted videos.
 - Other pages: `og:video`/`twitter:player:stream`, `<video>`/`<source>` tags and

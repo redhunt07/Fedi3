@@ -156,8 +156,9 @@ scraping di:
   in un indirizzo `edl://`. Ogni file viene chiesto una volta prima dell'uso:
   YouTube ne rifiuta molti ai player che non sono il suo.
 - PeerTube (pagine con `og:platform`): la risposta `/api/v1/videos/{id}` del
-  server. Il miglior file con immagini, fino a 1080p, è preferito alla playlist
-  HLS, usata per le dirette.
+  server. Il miglior file intero con immagini, fino a 1080p, è preferito alla
+  playlist HLS. I file dentro una playlist sono a pezzi e un video lungo
+  impiegherebbe minuti ad aprirsi.
 - Vimeo: la risposta pubblica `player.vimeo.com/video/{id}/config`, tranne per i
   video cifrati.
 - Altre pagine: `og:video`/`twitter:player:stream`, tag `<video>`/`<source>` e

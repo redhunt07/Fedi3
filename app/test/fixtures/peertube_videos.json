@@ -60,7 +60,87 @@
       {
         "type": "Link",
         "mediaType": "application/x-mpegURL",
-        "href": "https://framatube.org/static/streaming-playlists/hls/9c9de5e8-0a1e-484a-b099-e80766180a6d/c28d0633-b88d-44c0-a236-e5f40f7e2d35-master.m3u8"
+        "href": "https://framatube.org/static/streaming-playlists/hls/9c9de5e8-0a1e-484a-b099-e80766180a6d/c28d0633-b88d-44c0-a236-e5f40f7e2d35-master.m3u8",
+        "tag": [
+          {
+            "type": "Link",
+            "mediaType": "video/mp4",
+            "href": "https://framatube.org/static/streaming-playlists/hls/9c9de5e8-0a1e-484a-b099-e80766180a6d/9c9de5e8-0a1e-484a-b099-e80766180a6d-1080-fragmented.mp4",
+            "height": 1080,
+            "width": 1920,
+            "size": 16815344,
+            "fps": 24,
+            "attachment": [
+              {
+                "type": "PropertyValue",
+                "name": "ffprobe_codec_type",
+                "value": "audio"
+              },
+              {
+                "type": "PropertyValue",
+                "name": "ffprobe_codec_type",
+                "value": "video"
+              },
+              {
+                "type": "PropertyValue",
+                "name": "peertube_format_flag",
+                "value": "fragmented"
+              }
+            ]
+          },
+          {
+            "type": "Link",
+            "mediaType": "video/mp4",
+            "href": "https://framatube.org/static/streaming-playlists/hls/9c9de5e8-0a1e-484a-b099-e80766180a6d/9c9de5e8-0a1e-484a-b099-e80766180a6d-720-fragmented.mp4",
+            "height": 720,
+            "width": 1280,
+            "size": 10017104,
+            "fps": 24,
+            "attachment": [
+              {
+                "type": "PropertyValue",
+                "name": "ffprobe_codec_type",
+                "value": "audio"
+              },
+              {
+                "type": "PropertyValue",
+                "name": "ffprobe_codec_type",
+                "value": "video"
+              },
+              {
+                "type": "PropertyValue",
+                "name": "peertube_format_flag",
+                "value": "fragmented"
+              }
+            ]
+          },
+          {
+            "type": "Link",
+            "mediaType": "video/mp4",
+            "href": "https://framatube.org/static/streaming-playlists/hls/9c9de5e8-0a1e-484a-b099-e80766180a6d/9c9de5e8-0a1e-484a-b099-e80766180a6d-480-fragmented.mp4",
+            "height": 480,
+            "width": 852,
+            "size": 6557911,
+            "fps": 24,
+            "attachment": [
+              {
+                "type": "PropertyValue",
+                "name": "ffprobe_codec_type",
+                "value": "audio"
+              },
+              {
+                "type": "PropertyValue",
+                "name": "ffprobe_codec_type",
+                "value": "video"
+              },
+              {
+                "type": "PropertyValue",
+                "name": "peertube_format_flag",
+                "value": "fragmented"
+              }
+            ]
+          }
+        ]
       },
       {
         "type": "Link",
