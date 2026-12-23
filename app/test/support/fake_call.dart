@@ -29,7 +29,13 @@ class FakeCall {
       mock('FlutterWebRTC/peerConnectionEventpc-$i', (_) async => null);
     }
     mock('FlutterWebRTC.Method', _native);
-    client.handler = _core;
+    client.handler = (request) {
+      final response = _core(request);
+      if (request.method != 'POST' || confirmsAfter == Duration.zero) {
+        return response;
+      }
+      return Future.delayed(confirmsAfter, () => response);
+    };
     CoreHttp.useTestClient(client);
     addTearDown(CoreHttp.reset);
   }
@@ -45,6 +51,9 @@ class FakeCall {
   final List<Map<String, Object?>> _signals = [];
   String callId = '';
   bool microphone = true;
+
+  /// How long the core takes to confirm that a signal was delivered.
+  Duration confirmsAfter = Duration.zero;
   int _textures = 0;
   int _peers = 0;
 

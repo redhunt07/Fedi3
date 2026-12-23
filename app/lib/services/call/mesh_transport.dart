@@ -224,14 +224,15 @@ class MeshTransport extends CallTransport {
     peer
       ..openOffer = local
       ..offerTries = 0;
-    await _sendOffer(peer, local);
+    // Not awaited: the answer can be here before the core confirms the offer.
+    unawaited(_sendOffer(peer, local));
     peer.gatherer.sent(local.sdp ?? '');
     await _attach(peer);
   }
 
   Future<void> _repeatOffer(_Peer peer) async {
     final open = peer.openOffer;
-    if (open != null) await _sendOffer(peer, open);
+    if (open != null) unawaited(_sendOffer(peer, open));
   }
 
   Future<void> _sendOffer(_Peer peer, RTCSessionDescription offer) =>
@@ -246,7 +247,7 @@ class MeshTransport extends CallTransport {
     if (sdp == peer.answeredSdp) {
       // The other side asks again: the answer was lost.
       final answer = peer.answer;
-      if (answer != null) await _sendAnswer(peer, answer, again: true);
+      if (answer != null) unawaited(_sendAnswer(peer, answer, again: true));
       return;
     }
     if (peer.openOffer != null) {
@@ -260,7 +261,7 @@ class MeshTransport extends CallTransport {
     peer
       ..answeredSdp = sdp
       ..answer = local;
-    await _sendAnswer(peer, local);
+    unawaited(_sendAnswer(peer, local));
     peer.gatherer.sent(local.sdp ?? '');
     await _addEarly(peer);
     await _attach(peer);
