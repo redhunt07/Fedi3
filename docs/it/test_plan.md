@@ -621,7 +621,7 @@ Implementato il 2026-10-31 e il 2026-11-01, poi esteso nel ciclo 0.11.x. Contegg
 | Integrazione core — chat P2P | 3 | `crates/fedi3_core/tests/p2p_chat.rs` |
 | Unit protocollo | 6 | `crates/fedi3_protocol/src/*.rs` |
 | Unit P2P infra | 4 | `crates/fedi3_p2p_infra/src/main.rs` |
-| Unit relay | 61 (1 ignorato) | `crates/fedi3_relay/src/main.rs` (mod `tests`) |
+| Unit relay | 61 (1 ignorato) | `crates/fedi3_relay/src/tests.rs` |
 | Integrazione relay | 35 | `crates/fedi3_relay/tests/relay_http.rs` |
 | **End-to-end federazione (relay reale + due core reali)** | **1** | `crates/fedi3_relay/tests/e2e_federation.rs` |
 | **End-to-end identità anchor + spool cieco** | **1** | `crates/fedi3_relay/tests/e2e_anchor_spool.rs` |

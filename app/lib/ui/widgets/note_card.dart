@@ -25,6 +25,7 @@ import '../screens/media_viewer_screen.dart';
 import '../utils/open_url.dart';
 import '../utils/time_ago.dart';
 import '../utils/media_url.dart';
+import '../utils/note_text.dart';
 import 'account_moderation.dart';
 import 'actor_hover_card.dart';
 import 'inline_media_tile.dart';
@@ -39,7 +40,12 @@ import '../../state/emoji_store.dart';
 import '../../state/note_flags_store.dart';
 import '../../state/saved_notes_store.dart';
 
-class NoteCard extends StatefulWidget {
+part 'note_card/content.dart';
+part 'note_card/reactions.dart';
+part 'note_card/thread.dart';
+
+/// A post of a timeline.
+class NoteCard extends StatelessWidget {
   const NoteCard({
     super.key,
     required this.appState,
@@ -59,11 +65,46 @@ class NoteCard extends StatefulWidget {
   final bool autoExpandThread;
   final bool autoExpandReplies;
 
+  /// What the card loads and what the user opens belong to one post: a list that
+  /// puts another post in the same place gets a new card.
   @override
-  State<NoteCard> createState() => _NoteCardState();
+  Widget build(BuildContext context) => _NoteCardBody(
+        key: ValueKey((item.note.id, item.boostedBy)),
+        appState: appState,
+        item: item,
+        elevated: elevated,
+        showRawFallback: showRawFallback,
+        rawActivity: rawActivity,
+        autoExpandThread: autoExpandThread,
+        autoExpandReplies: autoExpandReplies,
+      );
 }
 
-class _NoteCardState extends State<NoteCard> {
+class _NoteCardBody extends StatefulWidget {
+  const _NoteCardBody({
+    required super.key,
+    required this.appState,
+    required this.item,
+    required this.elevated,
+    required this.showRawFallback,
+    required this.rawActivity,
+    required this.autoExpandThread,
+    required this.autoExpandReplies,
+  });
+
+  final AppState appState;
+  final TimelineItem item;
+  final bool elevated;
+  final bool showRawFallback;
+  final Map<String, dynamic>? rawActivity;
+  final bool autoExpandThread;
+  final bool autoExpandReplies;
+
+  @override
+  State<_NoteCardBody> createState() => _NoteCardState();
+}
+
+class _NoteCardState extends State<_NoteCardBody> {
   ActorProfile? _noteActor;
   ActorProfile? _boostActor;
   bool _showRaw = false;
@@ -83,6 +124,10 @@ class _NoteCardState extends State<NoteCard> {
   bool _cwOpen = false;
   Note? _overrideNote;
   bool _deletedOverride = false;
+
+  /// Post that [_previewUrl] was read from: the card is rebuilt often.
+  Note? _previewNote;
+  String? _previewUrl;
 
   String _resolveMediaUrl(String url) {
     return resolveLocalMediaUrl(widget.appState.config, url);
@@ -161,31 +206,10 @@ class _NoteCardState extends State<NoteCard> {
   }
 
   @override
-  void didUpdateWidget(covariant NoteCard oldWidget) {
+  void didUpdateWidget(covariant _NoteCardBody oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.rawActivity != widget.rawActivity) {
       _liveStats = _statsFromRaw(widget.rawActivity);
-    }
-    if (oldWidget.item.note.id != widget.item.note.id) {
-      _overrideNote = null;
-      _deletedOverride = false;
-      _myLikeId = null;
-      _myAnnounceId = null;
-      _myEmojiIds.clear();
-      _bookmarked = false;
-      _pinned = false;
-      _muted = false;
-      _translationLoading = false;
-      _translationVisible = false;
-      _translatedText = null;
-      _translationSource = null;
-      _translationError = null;
-      final cfg = widget.appState.config;
-      if (cfg != null && widget.appState.isRunning) {
-        _loadMyReactions(CoreApi(config: cfg), widget.item.note.id);
-      }
-      EmojiStore.addAll(widget.item.note.emojis);
-      _loadFlags(widget.item.note.id);
     }
   }
 
@@ -226,8 +250,12 @@ class _NoteCardState extends State<NoteCard> {
     final isOwner = _isOwner(note);
     final stats = _liveStats ?? _statsFromRaw(widget.rawActivity);
     final content = _injectCustomEmoji(note.contentHtml, note.emojis);
-    final previewUrl =
-        _extractFirstLinkPreviewUrl(note.contentHtml, note.attachments);
+    if (!identical(_previewNote, note)) {
+      _previewNote = note;
+      _previewUrl = firstLinkedPage(note.contentHtml,
+          exclude: {for (final a in note.attachments) a.url.trim()});
+    }
+    final previewUrl = _previewUrl;
     final display =
         _noteActor?.displayName ?? _fallbackActorLabel(note.attributedTo);
     final handle =
@@ -429,7 +457,7 @@ class _NoteCardState extends State<NoteCard> {
                         appState: widget.appState,
                         html: content,
                         onTapUrl: (url) {
-                          if (_looksLikeActorUrl(url)) {
+                          if (looksLikeActorUrl(url)) {
                             _openProfile(context, url);
                             return true;
                           }
@@ -442,7 +470,7 @@ class _NoteCardState extends State<NoteCard> {
                       appState: widget.appState,
                       html: content,
                       onTapUrl: (url) {
-                        if (_looksLikeActorUrl(url)) {
+                        if (looksLikeActorUrl(url)) {
                           _openProfile(context, url);
                           return true;
                         }
@@ -936,7 +964,7 @@ class _NoteCardState extends State<NoteCard> {
       setState(() => _translationVisible = !_translationVisible);
       return;
     }
-    final plain = _plainTextFromHtml(html);
+    final plain = noteHtmlToPlainText(html);
     if (plain.isEmpty) return;
     setState(() {
       _translationLoading = true;
@@ -967,19 +995,6 @@ class _NoteCardState extends State<NoteCard> {
     return Localizations.localeOf(context).languageCode;
   }
 
-  String _plainTextFromHtml(String html) {
-    var text = html;
-    text = text.replaceAll(RegExp(r'<br\\s*/?>', caseSensitive: false), '\n');
-    text = text.replaceAll(RegExp(r'</p>', caseSensitive: false), '\n');
-    text = text.replaceAll(RegExp(r'<[^>]+>'), ' ');
-    text = text.replaceAll('&amp;', '&');
-    text = text.replaceAll('&quot;', '"');
-    text = text.replaceAll('&#39;', "'");
-    text = text.replaceAll('&lt;', '<');
-    text = text.replaceAll('&gt;', '>');
-    return text.replaceAll(RegExp(r'\\s+'), ' ').trim();
-  }
-
   String _htmlFromPlain(String text) {
     final escaped = _escape(text);
     final withBreaks = escaped.replaceAll('\n', '<br>');
@@ -1003,12 +1018,6 @@ class _NoteCardState extends State<NoteCard> {
       .replaceAll('<', '&lt;')
       .replaceAll('>', '&gt;')
       .replaceAll('"', '&quot;');
-
-  bool _looksLikeActorUrl(String url) {
-    final uri = Uri.tryParse(url);
-    if (uri == null || uri.host.isEmpty) return false;
-    return uri.path.startsWith('/users/') || uri.path.startsWith('/@');
-  }
 
   bool _isOwner(Note note) {
     final cfg = widget.appState.config;
@@ -1115,9 +1124,9 @@ class _NoteCardState extends State<NoteCard> {
 
   Future<void> _editNote(BuildContext context, CoreApi api, Note note) async {
     final contentCtrl =
-        TextEditingController(text: _plainTextFromHtml(note.contentHtml));
+        TextEditingController(text: noteHtmlToPlainText(note.contentHtml));
     final summaryCtrl =
-        TextEditingController(text: _plainTextFromHtml(note.summary));
+        TextEditingController(text: noteHtmlToPlainText(note.summary));
     var sensitive = note.sensitive;
     final result = await showDialog<bool>(
       context: context,
@@ -1536,7 +1545,7 @@ class _NoteCardState extends State<NoteCard> {
                     leading: Text(
                       (r['content'] as String?)?.trim().isNotEmpty == true
                           ? (r['content'] as String)
-                          : _fallbackEmojiForType(r['type']?.toString() ?? ''),
+                          : _emojiOfReaction(r['type']?.toString() ?? ''),
                     ),
                     title: Text(
                         '${(r['count'] is num) ? (r['count'] as num).toInt() : int.tryParse(r['count']?.toString() ?? '') ?? 0}'),
@@ -1565,12 +1574,6 @@ class _NoteCardState extends State<NoteCard> {
     );
   }
 
-  String _fallbackEmojiForType(String ty) {
-    if (ty == 'Like') return '❤️';
-    if (ty == 'Announce') return '🔁';
-    return '⭐';
-  }
-
   Future<void> _showReactionActorsDialog(
     BuildContext context,
     CoreApi api,
@@ -1580,7 +1583,7 @@ class _NoteCardState extends State<NoteCard> {
   ) async {
     final label = (content != null && content.trim().isNotEmpty)
         ? content.trim()
-        : _fallbackEmojiForType(type);
+        : _emojiOfReaction(type);
     showDialog(
       context: context,
       builder: (context) {
@@ -1807,185 +1810,6 @@ class _NoteCardState extends State<NoteCard> {
     }
     return host;
   }
-
-  String? _extractFirstLinkPreviewUrl(
-      String html, List<NoteAttachment> attachments) {
-    final h = html.trim();
-    if (h.isEmpty) return null;
-
-    final attachmentUrls =
-        attachments.map((a) => a.url.trim()).where((s) => s.isNotEmpty).toSet();
-
-    String? pick(String candidate) {
-      final u = candidate.trim();
-      if (!(u.startsWith('http://') || u.startsWith('https://'))) return null;
-      final uri = Uri.tryParse(u);
-      if (uri == null || uri.host.isEmpty) return null;
-      final path = uri.path;
-      if (path.startsWith('/users/') || path.startsWith('/@')) return null;
-      if (attachmentUrls.contains(u)) return null;
-      return u;
-    }
-
-    // Prefer <a href="..."> URLs.
-    final hrefRe =
-        RegExp("href=[\"'](https?://[^\"'\\s<>]+)[\"']", caseSensitive: false);
-    for (final m in hrefRe.allMatches(h)) {
-      final v = m.group(1);
-      if (v == null) continue;
-      final p = pick(v);
-      if (p != null) return p;
-    }
-
-    // Fallback: raw URL text in HTML.
-    final urlRe = RegExp(r'(https?://[^\\s<>\"\\)\\]]+)', caseSensitive: false);
-    for (final m in urlRe.allMatches(h)) {
-      final v = m.group(1);
-      if (v == null) continue;
-      final p = pick(v);
-      if (p != null) return p;
-    }
-    return null;
-  }
-}
-
-class _ReactionStats {
-  const _ReactionStats({
-    required this.likeCount,
-    required this.boostCount,
-    required this.emojis,
-  });
-
-  final int likeCount;
-  final int boostCount;
-  final List<_EmojiCount> emojis;
-}
-
-class _EmojiCount {
-  const _EmojiCount({required this.emoji, required this.count});
-  final String emoji;
-  final int count;
-}
-
-_ReactionStats? _statsFromRaw(Map<String, dynamic>? activity) {
-  final a = activity;
-  if (a == null) return null;
-  final list = a['fedi3ReactionCounts'];
-  if (list is! List) return null;
-
-  var likes = 0;
-  var boosts = 0;
-  final emojis = <_EmojiCount>[];
-
-  for (final it in list) {
-    if (it is! Map) continue;
-    final m = it.cast<String, dynamic>();
-    final ty = (m['type'] as String?)?.trim() ?? '';
-    final count = (m['count'] is num)
-        ? (m['count'] as num).toInt()
-        : int.tryParse(m['count']?.toString() ?? '') ?? 0;
-    if (count <= 0) continue;
-
-    if (ty == 'Like') {
-      likes += count;
-      continue;
-    }
-    if (ty == 'Announce') {
-      boosts += count;
-      continue;
-    }
-    if (ty == 'EmojiReact') {
-      final e = (m['content'] as String?)?.trim() ?? '';
-      if (e.isEmpty) continue;
-      emojis.add(_EmojiCount(emoji: e, count: count));
-    }
-  }
-
-  if (likes == 0 && boosts == 0 && emojis.isEmpty) return null;
-  return _ReactionStats(likeCount: likes, boostCount: boosts, emojis: emojis);
-}
-
-class _StatsRow extends StatelessWidget {
-  const _StatsRow(
-      {required this.stats, required this.noteEmojis, required this.onTap});
-
-  final _ReactionStats stats;
-  final List<NoteEmoji> noteEmojis;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final fg = theme.colorScheme.onSurface.withAlpha(179);
-
-    final emojiChips = stats.emojis.take(6).toList(growable: false);
-    // Like and boost counts sit next to their buttons; this row only shows
-    // emoji reactions.
-    if (emojiChips.isEmpty) return const SizedBox.shrink();
-    final emojiMap = <String, String>{
-      for (final e in noteEmojis) e.name.trim(): e.iconUrl.trim(),
-    };
-
-    final row = Wrap(
-      spacing: 10,
-      runSpacing: 8,
-      children: [
-        for (final e in emojiChips)
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-            decoration: BoxDecoration(
-              color: theme.colorScheme.surfaceContainerHighest.withAlpha(150),
-              borderRadius: BorderRadius.circular(999),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                _EmojiOrImage(code: e.emoji, emojiMap: emojiMap),
-                const SizedBox(width: 6),
-                Text('${e.count}',
-                    style: TextStyle(
-                        color: fg, fontSize: 12, fontWeight: FontWeight.w700)),
-              ],
-            ),
-          ),
-      ],
-    );
-    if (onTap == null) return row;
-    return InkWell(
-      borderRadius: BorderRadius.circular(10),
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 4),
-        child: row,
-      ),
-    );
-  }
-}
-
-class _EmojiOrImage extends StatelessWidget {
-  const _EmojiOrImage({required this.code, required this.emojiMap});
-
-  final String code;
-  final Map<String, String> emojiMap;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = code.trim();
-    final url = emojiMap[c];
-    if (url == null || url.isEmpty) {
-      return Text(c, style: const TextStyle(fontSize: 14));
-    }
-    return Image.network(
-      url,
-      semanticLabel: code,
-      cacheWidth: 48,
-      width: 16,
-      height: 16,
-      fit: BoxFit.contain,
-      errorBuilder: (_, __, ___) =>
-          Text(c, style: const TextStyle(fontSize: 14)),
-    );
-  }
 }
 
 class _Avatar extends StatelessWidget {
@@ -2012,714 +1836,6 @@ class _Avatar extends StatelessWidget {
   }
 }
 
-class _AttachmentsGrid extends StatelessWidget {
-  const _AttachmentsGrid({
-    required this.attachments,
-    required this.onOpen,
-    required this.autoplay,
-    required this.muted,
-    required this.resolveUrl,
-  });
-
-  final List<NoteAttachment> attachments;
-  final void Function(int index) onOpen;
-  final bool autoplay;
-  final bool muted;
-  final String Function(String url) resolveUrl;
-
-  @override
-  Widget build(BuildContext context) {
-    final items =
-        attachments.where((a) => a.url.trim().startsWith('http')).toList();
-    if (items.isEmpty) return const SizedBox.shrink();
-    final count = items.length.clamp(1, 4);
-    final display = items.take(count).toList();
-    final dpr = MediaQuery.of(context).devicePixelRatio;
-
-    if (count == 1) {
-      final a = display.first;
-      final caption = a.caption;
-      final tile = InlineMediaTile(
-        url: resolveUrl(a.url),
-        mediaType: a.mediaType,
-        aspectRatio: a.aspectRatio,
-        blurhash: a.blurhash,
-        description: a.description,
-        cacheWidth: (700 * dpr).round(),
-        borderRadius: 12,
-        onOpen: () => onOpen(attachments.indexOf(a)),
-        autoplay: autoplay,
-        muted: muted,
-        poster: true,
-      );
-      if (caption == null) return tile;
-      final theme = Theme.of(context);
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          tile,
-          // The viewer shows the whole text of long captions.
-          InkWell(
-            borderRadius: BorderRadius.circular(8),
-            onTap: () => onOpen(attachments.indexOf(a)),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(4, 6, 4, 2),
-              child: Text(
-                caption,
-                maxLines: 4,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.bodySmall
-                    ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-              ),
-            ),
-          ),
-        ],
-      );
-    }
-
-    return GridView.count(
-      crossAxisCount: 2,
-      mainAxisSpacing: 6,
-      crossAxisSpacing: 6,
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      children: [
-        for (var i = 0; i < display.length; i++)
-          Stack(
-            fit: StackFit.expand,
-            children: [
-              InlineMediaTile(
-                url: resolveUrl(display[i].url),
-                mediaType: display[i].mediaType,
-                blurhash: display[i].blurhash,
-                description: display[i].description,
-                // The last tile may carry the "+N" of the hidden media.
-                caption:
-                    i == display.length - 1 && items.length > display.length
-                        ? null
-                        : display[i].caption,
-                cacheWidth: (350 * dpr).round(),
-                borderRadius: 12,
-                onOpen: () => onOpen(attachments.indexOf(display[i])),
-                autoplay: autoplay,
-                muted: muted,
-                poster: true,
-              ),
-              if (i == display.length - 1 && items.length > display.length)
-                Container(
-                  decoration: BoxDecoration(
-                    color: Colors.black.withAlpha(120),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  alignment: Alignment.center,
-                  child: Text(
-                    '+${items.length - display.length}',
-                    style: const TextStyle(
-                        fontWeight: FontWeight.w800, fontSize: 18),
-                  ),
-                ),
-            ],
-          ),
-      ],
-    );
-  }
-}
-
-class _QuotedPreview extends StatelessWidget {
-  const _QuotedPreview({
-    required this.appState,
-    required this.label,
-    required this.inReplyTo,
-    required this.replyPreview,
-    required this.quotePreview,
-  });
-
-  final AppState appState;
-  final String label;
-  final String inReplyTo;
-  final Map<String, dynamic>? replyPreview;
-  final Map<String, dynamic>? quotePreview;
-
-  @override
-  Widget build(BuildContext context) {
-    final prev = replyPreview ?? quotePreview;
-    if (prev == null) return const SizedBox.shrink();
-    final inner = (prev['content'] as String?)?.trim() ??
-        (prev['name'] as String?)?.trim() ??
-        '';
-    if (inner.isEmpty) return const SizedBox.shrink();
-
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(12),
-        onTap: () async {
-          if (inReplyTo.isEmpty) return;
-          final obj = await ObjectRepository.instance.fetchObject(inReplyTo);
-          if (!context.mounted || obj == null) return;
-          final note = Note.tryParse(obj);
-          if (note == null) return;
-          final activity = {
-            'id': note.id,
-            'type': 'Create',
-            'actor': note.attributedTo,
-            'object': obj,
-          };
-          Navigator.of(context).push(
-            MaterialPageRoute(
-                builder: (_) =>
-                    NoteDetailScreen(appState: appState, activity: activity)),
-          );
-        },
-        child: Container(
-          decoration: BoxDecoration(
-            color: Theme.of(context)
-                .colorScheme
-                .surfaceContainerHighest
-                .withAlpha(130),
-            borderRadius: BorderRadius.circular(12),
-          ),
-          padding: const EdgeInsets.all(10),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(label,
-                  style: TextStyle(
-                      color: Theme.of(context)
-                          .colorScheme
-                          .onSurface
-                          .withAlpha(179),
-                      fontSize: 12)),
-              const SizedBox(height: 6),
-              HtmlWidget(inner, onTapUrl: UrlPolicy.handleTap),
-              if (inReplyTo.isNotEmpty) ...[
-                const SizedBox(height: 6),
-                Text(
-                  replyTargetLabel(inReplyTo),
-                  style: TextStyle(
-                      color: Theme.of(context)
-                          .colorScheme
-                          .onSurface
-                          .withAlpha(128),
-                      fontSize: 12),
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ],
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _NoteContent extends StatelessWidget {
-  const _NoteContent(
-      {required this.appState, required this.html, required this.onTapUrl});
-
-  final AppState appState;
-  final String html;
-  final FutureOr<bool> Function(String url) onTapUrl;
-
-  @override
-  Widget build(BuildContext context) {
-    return HtmlWidget(
-      html,
-      // Only very long posts are laid out later: a short one must not show a
-      // spinner first and then push the page down.
-      enableCaching: true,
-      onTapUrl: onTapUrl,
-      customWidgetBuilder: (element) {
-        if (element.localName != 'a') return null;
-        final href = element.attributes['href']?.trim() ?? '';
-        if (href.isEmpty) return null;
-        final isMention = element.classes.contains('mention') ||
-            element.classes.contains('u-url');
-        if (!isMention) return null;
-        // Prefer "mention-like" text (e.g. @user@host)
-        final label = element.text.trim();
-        if (label.isEmpty || !label.startsWith('@')) return null;
-        return Padding(
-          padding: const EdgeInsets.only(right: 4, bottom: 2),
-          child: MentionPill(appState: appState, actorUrl: href, label: label),
-        );
-      },
-    );
-  }
-}
-
-class _ContentWarning extends StatelessWidget {
-  const _ContentWarning({
-    required this.titleHtml,
-    required this.open,
-    required this.onToggle,
-    required this.child,
-  });
-
-  final String titleHtml;
-  final bool open;
-  final VoidCallback onToggle;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        color:
-            Theme.of(context).colorScheme.surfaceContainerHighest.withAlpha(90),
-        borderRadius: BorderRadius.circular(12),
-      ),
-      padding: const EdgeInsets.all(10),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(child: HtmlWidget(titleHtml, enableCaching: true)),
-              TextButton(
-                onPressed: onToggle,
-                child: Text(open
-                    ? context.l10n.noteHideContent
-                    : context.l10n.noteShowContent),
-              ),
-            ],
-          ),
-          if (open) ...[
-            const SizedBox(height: 8),
-            child,
-          ],
-        ],
-      ),
-    );
-  }
-}
-
-class _ReactionsPanel extends StatelessWidget {
-  const _ReactionsPanel({
-    required this.loading,
-    required this.error,
-    required this.counts,
-    required this.onAdd,
-    required this.myEmojis,
-    required this.onToggle,
-  });
-
-  final bool loading;
-  final String? error;
-  final List<Map<String, dynamic>> counts;
-  final VoidCallback? onAdd;
-  final Set<String> myEmojis;
-  final void Function(String emoji)? onToggle;
-
-  @override
-  Widget build(BuildContext context) {
-    if (loading) {
-      return Text(context.l10n.noteReactionLoading);
-    }
-    if (error != null) {
-      return Text(error!,
-          style: TextStyle(color: Theme.of(context).colorScheme.error));
-    }
-    return Row(
-      children: [
-        Expanded(
-          child: Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final r in counts.take(16))
-                _ReactionChip(
-                  emoji: (r['content'] as String?)?.trim().isNotEmpty == true
-                      ? (r['content'] as String)
-                      : _fallbackEmoji(r['type']?.toString() ?? ''),
-                  count: (r['count'] is num)
-                      ? (r['count'] as num).toInt()
-                      : int.tryParse(r['count']?.toString() ?? '') ?? 0,
-                  selected: myEmojis
-                      .contains((r['content'] as String?)?.trim() ?? ''),
-                  onTap:
-                      (r['type']?.toString() == 'EmojiReact') ? onToggle : null,
-                ),
-            ],
-          ),
-        ),
-        const SizedBox(width: 10),
-        FilledButton(
-          onPressed: onAdd,
-          child: Text(context.l10n.noteReactionAdd),
-        ),
-      ],
-    );
-  }
-
-  String _fallbackEmoji(String ty) {
-    if (ty == 'Like') return '❤️';
-    if (ty == 'Announce') return '🔁';
-    return '⭐';
-  }
-}
-
-class _ReactionChip extends StatelessWidget {
-  const _ReactionChip({
-    required this.emoji,
-    required this.count,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String emoji;
-  final int count;
-  final bool selected;
-  final void Function(String emoji)? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Container(
-      decoration: BoxDecoration(
-        color: selected
-            ? theme.colorScheme.primary.withAlpha(30)
-            : theme.colorScheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(999),
-        border: selected
-            ? Border.all(color: theme.colorScheme.primary.withAlpha(120))
-            : null,
-      ),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(999),
-        onTap: onTap == null ? null : () => onTap!(emoji),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(emoji),
-              const SizedBox(width: 6),
-              Text('$count',
-                  style: const TextStyle(fontWeight: FontWeight.w700)),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _InlineThread extends StatelessWidget {
-  const _InlineThread({
-    required this.appState,
-    required this.note,
-    required this.show,
-    required this.loading,
-    required this.error,
-    required this.parents,
-    required this.onToggle,
-  });
-
-  final AppState appState;
-  final Note note;
-  final bool show;
-  final bool loading;
-  final String? error;
-  final List<Note> parents;
-  final VoidCallback onToggle;
-
-  @override
-  Widget build(BuildContext context) {
-    final line = Theme.of(context).dividerColor.withAlpha(120);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            Icon(Icons.reply_rounded,
-                size: 16,
-                color: Theme.of(context).colorScheme.onSurfaceVariant),
-            const SizedBox(width: 6),
-            Expanded(
-              // "In reply to @bob@host" instead of the raw object URL.
-              child: Text(
-                '${context.l10n.noteInReplyTo} ${replyTargetLabel(note.inReplyTo)}',
-                style: TextStyle(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                    fontWeight: FontWeight.w500,
-                    fontSize: 12.5),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-            TextButton(
-              onPressed: onToggle,
-              child: Text(show
-                  ? context.l10n.noteHideThread
-                  : context.l10n.noteShowThread),
-            ),
-          ],
-        ),
-        if (show) ...[
-          if (loading)
-            Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: Text(context.l10n.noteLoadingThread),
-            ),
-          if (error != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: Text(
-                error!,
-                style: TextStyle(
-                    color: Theme.of(context).colorScheme.error, fontSize: 12),
-              ),
-            ),
-          if (!loading && parents.isEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: 6, left: 10),
-              child: Text(
-                note.inReplyTo,
-                style: TextStyle(
-                    color:
-                        Theme.of(context).colorScheme.onSurface.withAlpha(128),
-                    fontSize: 12),
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-          if (parents.isNotEmpty) ...[
-            const SizedBox(height: 6),
-            for (final p in parents.reversed)
-              _Nest(
-                lineColor: line,
-                child: _ThreadNotePreview(appState: appState, note: p),
-              ),
-          ],
-        ],
-      ],
-    );
-  }
-}
-
-class _ThreadNotePreview extends StatefulWidget {
-  const _ThreadNotePreview({required this.appState, required this.note});
-
-  final AppState appState;
-  final Note note;
-
-  @override
-  State<_ThreadNotePreview> createState() => _ThreadNotePreviewState();
-}
-
-class _InlineReplies extends StatelessWidget {
-  const _InlineReplies({
-    required this.appState,
-    required this.noteId,
-    required this.show,
-    required this.loading,
-    required this.error,
-    required this.replies,
-    required this.onToggle,
-    required this.onLoadMore,
-  });
-
-  final AppState appState;
-  final String noteId;
-  final bool show;
-  final bool loading;
-  final String? error;
-  final List<Map<String, dynamic>> replies;
-  final VoidCallback onToggle;
-  final VoidCallback? onLoadMore;
-
-  @override
-  Widget build(BuildContext context) {
-    final line = Theme.of(context).dividerColor.withAlpha(120);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        // The toggle is the only control: the old duplicated label rendered the
-        // same string twice side by side.
-        TextButton(
-          onPressed: onToggle,
-          style: TextButton.styleFrom(
-            padding: EdgeInsets.zero,
-            minimumSize: const Size(0, 32),
-            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            textStyle: Theme.of(context)
-                .textTheme
-                .labelMedium
-                ?.copyWith(fontWeight: FontWeight.w600),
-          ),
-          child: Text(show
-              ? context.l10n.noteHideReplies
-              : context.l10n.noteShowReplies),
-        ),
-        if (show) ...[
-          if (loading)
-            Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: Text(context.l10n.noteLoadingReplies),
-            ),
-          if (error != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: Text(
-                error!,
-                style: TextStyle(
-                    color: Theme.of(context).colorScheme.error, fontSize: 12),
-              ),
-            ),
-          if (!loading && replies.isEmpty && error == null)
-            Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: Text(
-                context.l10n.listNoItems,
-                style: TextStyle(
-                    color:
-                        Theme.of(context).colorScheme.onSurface.withAlpha(128),
-                    fontSize: 12),
-              ),
-            ),
-          if (replies.isNotEmpty) ...[
-            for (final a in replies.take(10))
-              _Nest(
-                lineColor: line,
-                child: Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: NoteCard(
-                    appState: appState,
-                    item: TimelineItem.tryFromActivity(a) ??
-                        TimelineItem(
-                          activityId: (a['id'] as String?)?.trim() ?? '',
-                          activityType: (a['type'] as String?)?.trim() ?? '',
-                          actor: (a['actor'] as String?)?.trim() ?? '',
-                          note: Note(
-                            id: noteId,
-                            attributedTo: '',
-                            contentHtml: '',
-                            summary: '',
-                            sensitive: false,
-                            published: '',
-                            inReplyTo: '',
-                            attachments: const [],
-                            emojis: const [],
-                            hashtags: const [],
-                          ),
-                          boostedBy: '',
-                          inReplyToPreview: null,
-                          quotePreview: null,
-                        ),
-                    showRawFallback: true,
-                    rawActivity: a,
-                  ),
-                ),
-              ),
-            if (onLoadMore != null)
-              Align(
-                alignment: Alignment.centerRight,
-                child: TextButton(
-                  onPressed: onLoadMore,
-                  child: Text(context.l10n.listLoadMore),
-                ),
-              ),
-          ],
-        ],
-      ],
-    );
-  }
-}
-
-class _Nest extends StatelessWidget {
-  const _Nest({required this.child, required this.lineColor});
-
-  final Widget child;
-  final Color lineColor;
-
-  @override
-  Widget build(BuildContext context) {
-    return IntrinsicHeight(
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const SizedBox(width: 10),
-          VerticalDivider(width: 2, thickness: 2, color: lineColor),
-          const SizedBox(width: 10),
-          Expanded(child: child),
-        ],
-      ),
-    );
-  }
-}
-
-class _ThreadNotePreviewState extends State<_ThreadNotePreview> {
-  ActorProfile? _actor;
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  Future<void> _load() async {
-    final url = widget.note.attributedTo.trim();
-    if (url.isEmpty) return;
-    final p = await ActorRepository.instance.getActor(url);
-    if (!mounted) return;
-    setState(() => _actor = p);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final name = _actor?.displayName ?? widget.note.attributedTo;
-    return Padding(
-      padding: const EdgeInsets.only(top: 8),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _Avatar(
-            url: _actor?.iconUrl ?? '',
-            size: 28,
-            showStatus: true,
-            statusKey: _actor?.statusKey,
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(name,
-                    style: const TextStyle(
-                        fontWeight: FontWeight.w700, fontSize: 12),
-                    overflow: TextOverflow.ellipsis),
-                const SizedBox(height: 2),
-                _NoteContent(
-                  appState: widget.appState,
-                  html: widget.note.contentHtml,
-                  onTapUrl: (url) async {
-                    if (_looksLikeActorUrlLite(url)) {
-                      Navigator.of(context).push(MaterialPageRoute(
-                          builder: (_) => ProfileScreen(
-                              appState: widget.appState, actorUrl: url)));
-                      return true;
-                    }
-                    return UrlPolicy.handleTap(url);
-                  },
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  bool _looksLikeActorUrlLite(String url) {
-    final u = url.trim();
-    if (!u.startsWith('http://') && !u.startsWith('https://')) return false;
-    final uri = Uri.tryParse(u);
-    if (uri == null || uri.host.isEmpty) return false;
-    final p = uri.path;
-    return p.startsWith('/users/') || p.startsWith('/@');
-  }
-}
-
 class _NoteAudience {
   const _NoteAudience({
     required this.to,
@@ -2732,96 +1848,4 @@ class _NoteAudience {
   final List<String> cc;
   final String objectType;
   final Map<String, dynamic>? objectMap;
-}
-
-/// Hashtag rendered as an inline link: lighter than a chip, so a post with
-/// several tags does not turn into a wall of buttons.
-class _HashtagLink extends StatelessWidget {
-  const _HashtagLink({required this.tag, required this.onTap});
-
-  final String tag;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Semantics(
-      button: true,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(8),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-          child: Text(
-            '#$tag',
-            style: TextStyle(
-              color: scheme.primary,
-              fontWeight: FontWeight.w600,
-              fontSize: 14,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Short, human label for the target of a reply: `@user@host` when the object
-/// URL names its author (Mastodon, Misskey, Fedi3 layouts), else the host.
-@visibleForTesting
-String replyTargetLabel(String url) {
-  final uri = Uri.tryParse(url.trim());
-  if (uri == null || uri.host.isEmpty) return url;
-  final segments = uri.pathSegments.where((s) => s.isNotEmpty).toList();
-  for (var i = 0; i < segments.length; i++) {
-    final seg = segments[i];
-    if (seg.startsWith('@') && seg.length > 1) {
-      return '@${seg.substring(1)}@${uri.host}';
-    }
-    if ((seg == 'users' || seg == 'u') && i + 1 < segments.length) {
-      return '@${segments[i + 1]}@${uri.host}';
-    }
-  }
-  return uri.host;
-}
-
-/// Action icon with its count beside it, as in the big social apps.
-class _CountedIcon extends StatelessWidget {
-  const _CountedIcon({required this.count, required this.child, this.color});
-
-  final int count;
-  final Widget child;
-  final Color? color;
-
-  @override
-  Widget build(BuildContext context) {
-    if (count <= 0) return child;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        child,
-        const SizedBox(width: 4),
-        Text(
-          compactCount(count),
-          style: TextStyle(
-            fontSize: 13,
-            fontWeight: FontWeight.w600,
-            color: color ?? Theme.of(context).colorScheme.onSurfaceVariant,
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-/// 999 -> "999", 1234 -> "1.2K", 2500000 -> "2.5M".
-String compactCount(int n) {
-  String trim(double v) {
-    final s = v.toStringAsFixed(1);
-    return s.endsWith('.0') ? s.substring(0, s.length - 2) : s;
-  }
-
-  if (n < 1000) return '$n';
-  if (n < 1000000) return '${trim(n / 1000)}K';
-  return '${trim(n / 1000000)}M';
 }

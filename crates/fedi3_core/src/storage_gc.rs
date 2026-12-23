@@ -38,7 +38,8 @@ pub struct StorageConfig {
     pub max_object_bytes_actors_per_run: Option<u32>,
     pub max_object_bytes_deletes_per_actor: Option<u32>,
 
-    /// Maximum size of the local media cache (the `media/` directory).
+    /// Maximum size of what the `media/` directory keeps of other people. The files of
+    /// this account are not cache: they do not count and are never deleted.
     pub media_max_local_cache_bytes: Option<u64>,
     pub followed_fedi3_max_media_items_per_actor: Option<u32>,
     pub other_max_media_items_per_actor: Option<u32>,
@@ -510,13 +511,17 @@ async fn prune_media_dir(dir: &Path, max_bytes: u64, social: &SocialDb) -> Resul
     let dir = dir.to_path_buf();
     let social = social.clone();
     tokio::task::spawn_blocking(move || -> Result<()> {
+        let mut own = social.own_media_files()?;
+        let previews: Vec<String> = own.iter().map(|n| fedi3_media::thumbnail_key(n)).collect();
+        own.extend(previews);
         let mut entries: Vec<(PathBuf, u64, std::time::SystemTime)> = Vec::new();
         let mut total: u64 = 0;
 
         for ent in std::fs::read_dir(&dir).context("read media dir")? {
             let ent = ent?;
             let path = ent.path();
-            if !path.is_file() {
+            let is_own = ent.file_name().to_str().is_some_and(|n| own.contains(n));
+            if is_own || !path.is_file() {
                 continue;
             }
             let meta = ent.metadata()?;
@@ -558,4 +563,71 @@ fn now_ms() -> i64 {
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
         .as_millis() as i64
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::TempDir;
+
+    const OWN: &str = "https://me.example/users/alice";
+
+    /// Photos published from this device can exist nowhere else.
+    #[tokio::test]
+    async fn the_files_of_this_account_are_never_deleted() {
+        let dir = TempDir::new("gc-own-media");
+        let media = dir.path().join("media");
+        std::fs::create_dir_all(&media).unwrap();
+        let social = SocialDb::open(dir.path().join("social.db")).unwrap();
+        social
+            .set_local_meta(&format!("owned_actor:{OWN}"), "1")
+            .unwrap();
+        for (who, actor) in [("own", OWN), ("other", "https://other.example/users/eve")] {
+            for i in 0..4 {
+                let name = format!("{who}{i}.jpg");
+                std::fs::write(media.join(&name), [0; 100]).unwrap();
+                std::fs::write(media.join(fedi3_media::thumbnail_key(&name)), [0; 10]).unwrap();
+                social
+                    .upsert_media(
+                        &name,
+                        &name,
+                        "image/jpeg",
+                        100,
+                        Some(&name),
+                        Some(actor),
+                        None,
+                        None,
+                        None,
+                    )
+                    .unwrap();
+            }
+        }
+        let files = |who: &str| {
+            std::fs::read_dir(&media)
+                .unwrap()
+                .filter(|f| {
+                    let name = f.as_ref().unwrap().file_name();
+                    name.to_str().unwrap().starts_with(who)
+                })
+                .count()
+        };
+
+        let by_count = social.prune_media_per_actor_other(3, 100).unwrap();
+        assert_eq!(by_count.len(), 1);
+        let by_size = social
+            .prune_media_bytes_per_actor_other(200, 10, 10)
+            .unwrap();
+        assert_eq!(by_size.len(), 1);
+        let pruned = [by_count, by_size].concat();
+        assert!(pruned.iter().all(|n| n.starts_with("other")), "{pruned:?}");
+        delete_local_media_files(&media, &pruned).unwrap();
+        assert_eq!((files("own"), files("other")), (8, 4));
+
+        // The files of this account alone are over the limit: the rest fits, and stays.
+        prune_media_dir(&media, 250, &social).await.unwrap();
+        assert_eq!((files("own"), files("other")), (8, 4));
+        prune_media_dir(&media, 1, &social).await.unwrap();
+        assert_eq!((files("own"), files("other")), (8, 0));
+        assert!(social.get_media("own0.jpg").unwrap().is_some());
+    }
 }

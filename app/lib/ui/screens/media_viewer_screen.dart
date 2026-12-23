@@ -188,7 +188,7 @@ class _MediaViewerScreenState extends State<MediaViewerScreen> {
                     fit: BoxFit.contain,
                     showControls: true,
                     muted: _muted,
-                    posterUrl: thumbUrl(item.url),
+                    posterUrl: videoPosterUrl(item.url),
                   ),
                 ),
               ],

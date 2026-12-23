@@ -107,6 +107,48 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
     expect(opened, contains('https://external.example/article'));
   });
+  testWidgets('a card reused for another post shows its author',
+      (tester) async {
+    await setUpPumpEnv(tester);
+    final client =
+        FakeHttpClient(defaultResponse: FakeHttpResponse(body: '{}'));
+    CoreHttp.useTestClient(client);
+    addTearDown(CoreHttp.reset);
+    final app = await _runningApp();
+    TimelineItem by(String name) => TimelineItem.tryFromActivity({
+          'id': 'https://reuse.test/activities/$name',
+          'type': 'Create',
+          'actor': 'https://reuse.test/users/$name',
+          'object': {
+            'id': 'https://reuse.test/notes/$name',
+            'type': 'Note',
+            'attributedTo': 'https://reuse.test/users/$name',
+            'content': '<p>post of $name</p>',
+          },
+        })!;
+    client.handler = (request) {
+      final name = ['ann', 'carl'].firstWhere(
+          (n) => Uri.decodeFull('${request.url}').contains('users/$n'),
+          orElse: () => '');
+      return FakeHttpResponse(
+          body: name.isEmpty
+              ? '{}'
+              : jsonEncode({
+                  'id': 'https://reuse.test/users/$name',
+                  'type': 'Person',
+                  'preferredUsername': name,
+                  'name': 'Name of $name',
+                }));
+    };
+    for (final name in ['ann', 'carl']) {
+      await pumpScreen(tester, NoteCard(appState: app, item: by(name)));
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(find.text('Name of $name'), findsOneWidget);
+    }
+  });
+
   testWidgets('a media-only post is not shown as unsupported', (tester) async {
     await setUpPumpEnv(tester);
     CoreHttp.useTestClient(FakeHttpClient(defaultResponse: FakeHttpResponse()));

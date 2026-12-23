@@ -11,6 +11,7 @@ import '../utils/media_url.dart';
 import '../utils/open_url.dart';
 import '../utils/blurhash_color.dart';
 import 'fedi_media_player.dart';
+import 'network_preview.dart';
 
 class InlineMediaTile extends StatefulWidget {
   const InlineMediaTile({
@@ -92,33 +93,22 @@ class _InlineMediaTileState extends State<InlineMediaTile> {
     );
   }
 
-  /// Until the first byte arrives there is no loading progress either, and
-  /// the image paints nothing.
-  Widget _firstFrame(
-      BuildContext context, Widget child, int? frame, bool wasSync) {
-    if (wasSync) return child;
-    if (frame == null) return _waiting(context, null);
-    return TweenAnimationBuilder<double>(
-      tween: Tween(begin: 0, end: 1),
-      duration: const Duration(milliseconds: 180),
-      builder: (_, opacity, child) => Opacity(opacity: opacity, child: child),
-      child: child,
-    );
-  }
+  Widget _broken(BuildContext context) => Container(
+        color: _placeholder(context),
+        height: widget.aspectRatio == null ? 180 : null,
+        width: double.infinity,
+        alignment: Alignment.center,
+        child: Icon(
+          Icons.broken_image_outlined,
+          color: Theme.of(context).colorScheme.onSurfaceVariant,
+        ),
+      );
 
   Color _placeholder(BuildContext context) =>
       blurhashAverageColor(widget.blurhash) ??
       Theme.of(context).colorScheme.surfaceContainerHighest;
 
   bool get _isVideoOrAudio => _isAudio || _isVideo;
-
-  /// Only Fedi3 media URLs honour `?thumb=1`; remote servers often ignore the
-  /// query and would stream the whole video just to fail image decoding.
-  bool get _hasFedi3MediaPath {
-    final path = Uri.tryParse(widget.url.trim())?.path ?? '';
-    return isPrivateMediaUrl(widget.url) ||
-        RegExp(r'/users/[^/]+/media/[^/]+$').hasMatch(path);
-  }
 
   bool get _isGenericMediaType {
     final mt = widget.mediaType.toLowerCase().trim();
@@ -181,16 +171,20 @@ class _InlineMediaTileState extends State<InlineMediaTile> {
   /// memory, decoder time and battery while scrolling, and on Linux a libmpv
   /// instance created during the first timeline frames crashed the flatpak
   /// build. A lightweight placeholder is shown until the user taps play.
-  Widget _posterFallback(String url) {
-    return const DecoratedBox(
+  Widget _posterFallback() {
+    final color = blurhashAverageColor(widget.blurhash);
+    return DecoratedBox(
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Color(0xFF1C1F28), Color(0xFF0B0C11)],
-        ),
+        color: color,
+        gradient: color != null
+            ? null
+            : const LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [Color(0xFF1C1F28), Color(0xFF0B0C11)],
+              ),
       ),
-      child: Center(
+      child: const Center(
         child: Icon(Icons.movie_outlined, color: Colors.white38, size: 40),
       ),
     );
@@ -242,42 +236,14 @@ class _InlineMediaTileState extends State<InlineMediaTile> {
         borderRadius: BorderRadius.circular(widget.borderRadius),
         child: InkWell(
           onTap: widget.onOpen,
-          child: Image.network(
-            thumbUrl(url),
+          child: NetworkPreview(
+            url: thumbUrl(url),
+            // Not every media has a preview.
+            fallbackUrl: url,
             semanticLabel: widget.description ?? context.l10n.semanticsMedia,
-            fit: BoxFit.cover,
             cacheWidth: widget.cacheWidth,
-            filterQuality: FilterQuality.low,
-            frameBuilder: _firstFrame,
-            loadingBuilder: (context, child, progress) =>
-                progress == null ? child : _waiting(context, progress),
-            errorBuilder: (_, __, ___) {
-              final preview = thumbUrl(url);
-              if (preview != url) {
-                // Servers that do not understand `?thumb=1` still serve the
-                // original; retry there instead of showing a broken image.
-                return Image.network(
-                  url,
-                  semanticLabel:
-                      widget.description ?? context.l10n.semanticsMedia,
-                  fit: BoxFit.cover,
-                  cacheWidth: widget.cacheWidth,
-                  filterQuality: FilterQuality.low,
-                  frameBuilder: _firstFrame,
-                  loadingBuilder: (context, child, progress) =>
-                      progress == null ? child : _waiting(context, progress),
-                  errorBuilder: (_, __, ___) => Container(
-                    color:
-                        Theme.of(context).colorScheme.surfaceContainerHighest,
-                    child: const Icon(Icons.broken_image_outlined),
-                  ),
-                );
-              }
-              return Container(
-                color: Theme.of(context).colorScheme.surfaceContainerHighest,
-                child: const Icon(Icons.broken_image_outlined),
-              );
-            },
+            waiting: _waiting,
+            failed: _broken,
           ),
         ),
       );
@@ -305,21 +271,22 @@ class _InlineMediaTileState extends State<InlineMediaTile> {
                 fit: BoxFit.cover,
                 showControls: true,
                 muted: widget.muted,
-                posterUrl: thumbUrl(url),
+                posterUrl: videoPosterUrl(url),
               )
             else
               Stack(
                 fit: StackFit.expand,
                 children: [
                   if (widget.poster && !isAudio)
-                    if (_hasFedi3MediaPath)
-                      Image.network(
-                        thumbUrl(url),
-                        fit: BoxFit.cover,
-                        errorBuilder: (_, __, ___) => _posterFallback(url),
+                    if (videoPosterUrl(url) case final poster?)
+                      NetworkPreview(
+                        url: poster,
+                        cacheWidth: widget.cacheWidth,
+                        waiting: (_, __) => _posterFallback(),
+                        failed: (_) => _posterFallback(),
                       )
                     else
-                      _posterFallback(url),
+                      _posterFallback(),
                   InkWell(
                     onTap: () => setState(() => _showPlayer = true),
                     child: Container(

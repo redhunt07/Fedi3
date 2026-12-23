@@ -232,7 +232,7 @@ encrypted storage. For a restore follow [ops_backup_restore.md](ops_backup_resto
 - After a code update: fetch the release commit, rebuild the affected service,
   `docker compose up -d`, then smoke test. Do not rely on a stale local HEAD:
   verify the deployed tree matches the intended release
-  (`git log -1 --format='%h %s'`, `sha256sum crates/fedi3_relay/src/main.rs`).
+  (`git log -1 --format='%h %s'` and an empty `git status --short`).
 - `deploy/relay/Dockerfile` must copy the `fedi3_push_gateway` crate: since
   0.12.0 it is a workspace member, and a Dockerfile without that `COPY` fails
   with `failed to read /src/crates/fedi3_push_gateway/Cargo.toml`.

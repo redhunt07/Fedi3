@@ -1,6 +1,44 @@
 //! Synchronous SQL implementation. Runtime callers use DbDispatch.
 use super::*;
 
+/// `LIKE` pattern for text that contains `words`; everything when there are none.
+fn like_pattern(words: &str) -> String {
+    if words.is_empty() {
+        "%".to_string()
+    } else {
+        format!("%{}%", escape_like(words))
+    }
+}
+
+/// A full page may be followed by another one.
+fn next_cursor(found: usize, limit: i64, last: Option<i64>) -> Option<String> {
+    last.filter(|_| found as i64 == limit)
+        .map(|v| v.to_string())
+}
+
+/// Actor documents found by a search, each actor once.
+#[derive(Default)]
+struct ActorResults {
+    items: Vec<String>,
+    seen: std::collections::HashSet<String>,
+}
+
+impl ActorResults {
+    /// Gives the document back when it has no actor id.
+    fn add(&mut self, actor_json: String) -> std::result::Result<(), String> {
+        let id = serde_json::from_str::<serde_json::Value>(&actor_json)
+            .ok()
+            .and_then(|v| Some(v.get("id")?.as_str()?.to_string()));
+        let Some(id) = id else {
+            return Err(actor_json);
+        };
+        if self.seen.insert(id) {
+            self.items.push(actor_json);
+        }
+        Ok(())
+    }
+}
+
 impl Db {
     pub(super) fn open_sqlite_conn(&self) -> Result<Connection> {
         let conn = Connection::open(&self.path)?;
@@ -400,19 +438,7 @@ CREATE INDEX IF NOT EXISTS forward_receipts_created ON forward_receipts(created_
     }
 
     pub(super) fn health_check(&self) -> Result<()> {
-        match self.driver {
-            DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                conn.query_row("SELECT 1", [], |_| Ok(()))?;
-                Ok(())
-            }
-            DbDriver::Postgres => {
-                let mut conn = self.open_pg_conn()?;
-                let row = conn.query_one("SELECT 1", &[])?;
-                let _: i32 = row.get(0);
-                Ok(())
-            }
-        }
+        self.query_one("SELECT 1", &[], |_| Ok(()))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -427,46 +453,22 @@ CREATE INDEX IF NOT EXISTS forward_receipts_created ON forward_receipts(created_
         meta: &AuditMeta,
     ) -> Result<()> {
         let ts = now_ms();
-        match self.driver {
-            DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                conn.execute(
-                    "INSERT INTO admin_audit(action, username, actor, ip, ok, detail, created_at_ms, request_id, correlation_id, user_agent) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
-                    params![
-                        action,
-                        username,
-                        actor,
-                        ip,
-                        if ok { 1 } else { 0 },
-                        detail,
-                        ts,
-                        meta.request_id,
-                        meta.correlation_id,
-                        meta.user_agent
-                    ],
-                )?;
-                Ok(())
-            }
-            DbDriver::Postgres => {
-                let mut conn = self.open_pg_conn()?;
-                conn.execute(
-                    "INSERT INTO admin_audit(action, username, actor, ip, ok, detail, created_at_ms, request_id, correlation_id, user_agent) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
-                    &[
-                        &action,
-                        &username,
-                        &actor,
-                        &ip,
-                        &ok,
-                        &detail,
-                        &ts,
-                        &meta.request_id,
-                        &meta.correlation_id,
-                        &meta.user_agent,
-                    ],
-                )?;
-                Ok(())
-            }
-        }
+        self.execute(
+            "INSERT INTO admin_audit(action, username, actor, ip, ok, detail, created_at_ms, request_id, correlation_id, user_agent) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+            &[
+                &action,
+                &username,
+                &actor,
+                &ip,
+                &ok,
+                &detail,
+                &ts,
+                &meta.request_id,
+                &meta.correlation_id,
+                &meta.user_agent,
+            ],
+        )?;
+        Ok(())
     }
 
     #[allow(clippy::type_complexity)]
@@ -491,57 +493,25 @@ CREATE INDEX IF NOT EXISTS forward_receipts_created ON forward_receipts(created_
     > {
         let limit = limit.clamp(1, 500) as i64;
         let offset = offset as i64;
-        match self.driver {
-            DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                let mut stmt = conn.prepare(
-                    "SELECT id, action, username, actor, ip, ok, detail, created_at_ms, request_id, correlation_id, user_agent FROM admin_audit ORDER BY created_at_ms DESC LIMIT ?1 OFFSET ?2",
-                )?;
-                let mut rows = stmt.query(params![limit, offset])?;
-                let mut out = Vec::new();
-                while let Some(r) = rows.next()? {
-                    let ok_int: i64 = r.get(5)?;
-                    out.push((
-                        r.get(0)?,
-                        r.get(1)?,
-                        r.get(2)?,
-                        r.get(3)?,
-                        r.get(4)?,
-                        ok_int != 0,
-                        r.get(6)?,
-                        r.get(7)?,
-                        r.get(8)?,
-                        r.get(9)?,
-                        r.get(10)?,
-                    ));
-                }
-                Ok(out)
-            }
-            DbDriver::Postgres => {
-                let mut conn = self.open_pg_conn()?;
-                let rows = conn.query(
-                    "SELECT id, action, username, actor, ip, ok, detail, created_at_ms, request_id, correlation_id, user_agent FROM admin_audit ORDER BY created_at_ms DESC LIMIT $1 OFFSET $2",
-                    &[&limit, &offset],
-                )?;
-                let mut out = Vec::new();
-                for r in rows {
-                    out.push((
-                        r.get(0),
-                        r.get(1),
-                        r.get(2),
-                        r.get(3),
-                        r.get(4),
-                        r.get(5),
-                        r.get(6),
-                        r.get(7),
-                        r.get(8),
-                        r.get(9),
-                        r.get(10),
-                    ));
-                }
-                Ok(out)
-            }
-        }
+        self.query(
+            "SELECT id, action, username, actor, ip, ok, detail, created_at_ms, request_id, correlation_id, user_agent FROM admin_audit ORDER BY created_at_ms DESC LIMIT ?1 OFFSET ?2",
+            &[&limit, &offset],
+            |r| {
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get(2)?,
+                    r.get(3)?,
+                    r.get(4)?,
+                    r.get(5)?,
+                    r.get(6)?,
+                    r.get(7)?,
+                    r.get(8)?,
+                    r.get(9)?,
+                    r.get(10)?,
+                ))
+            },
+        )
     }
 
     pub(super) fn upsert_relay(
@@ -553,40 +523,19 @@ CREATE INDEX IF NOT EXISTS forward_receipts_created ON forward_receipts(created_
     ) -> Result<()> {
         let relay_url = relay_url.trim_end_matches('/');
         let now = now_ms();
-        match self.driver {
-            DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                conn.execute(
-                    r#"
+        self.execute(
+            r#"
             INSERT INTO relay_registry(relay_url, base_domain, last_seen_ms, last_telemetry_json, sign_pubkey_b64)
             VALUES (?1, ?2, ?3, ?4, ?5)
-            ON CONFLICT(relay_url) DO UPDATE SET
-              base_domain=COALESCE(excluded.base_domain, relay_registry.base_domain),
-              last_seen_ms=excluded.last_seen_ms,
-              last_telemetry_json=COALESCE(excluded.last_telemetry_json, relay_registry.last_telemetry_json),
-              sign_pubkey_b64=COALESCE(relay_registry.sign_pubkey_b64, excluded.sign_pubkey_b64)
-            "#,
-                    params![relay_url, base_domain, now, telemetry_json, sign_pubkey_b64],
-                )?;
-                Ok(())
-            }
-            DbDriver::Postgres => {
-                let mut conn = self.open_pg_conn()?;
-                conn.execute(
-                    r#"
-            INSERT INTO relay_registry(relay_url, base_domain, last_seen_ms, last_telemetry_json, sign_pubkey_b64)
-            VALUES ($1, $2, $3, $4, $5)
             ON CONFLICT(relay_url) DO UPDATE SET
               base_domain=COALESCE(EXCLUDED.base_domain, relay_registry.base_domain),
               last_seen_ms=EXCLUDED.last_seen_ms,
               last_telemetry_json=COALESCE(EXCLUDED.last_telemetry_json, relay_registry.last_telemetry_json),
               sign_pubkey_b64=COALESCE(relay_registry.sign_pubkey_b64, EXCLUDED.sign_pubkey_b64)
             "#,
-                    &[&relay_url, &base_domain, &now, &telemetry_json, &sign_pubkey_b64],
-                )?;
-                Ok(())
-            }
-        }
+            &[&relay_url, &base_domain, &now, &telemetry_json, &sign_pubkey_b64],
+        )?;
+        Ok(())
     }
 
     #[allow(clippy::type_complexity)]
@@ -595,57 +544,22 @@ CREATE INDEX IF NOT EXISTS forward_receipts_created ON forward_receipts(created_
         limit: u32,
     ) -> Result<Vec<(String, Option<String>, i64, Option<String>, Option<String>)>> {
         let limit = limit.min(500) as i64;
-        match self.driver {
-            DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                let mut stmt = conn.prepare(
-                    "SELECT relay_url, base_domain, last_seen_ms, last_telemetry_json, sign_pubkey_b64 FROM relay_registry ORDER BY last_seen_ms DESC LIMIT ?1",
-                )?;
-                let mut rows = stmt.query(params![limit])?;
-                let mut out = Vec::new();
-                while let Some(r) = rows.next()? {
-                    out.push((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?));
-                }
-                Ok(out)
-            }
-            DbDriver::Postgres => {
-                let mut conn = self.open_pg_conn()?;
-                let rows = conn.query(
-                    "SELECT relay_url, base_domain, last_seen_ms, last_telemetry_json, sign_pubkey_b64 FROM relay_registry ORDER BY last_seen_ms DESC LIMIT $1",
-                    &[&limit],
-                )?;
-                let mut out = Vec::new();
-                for r in rows {
-                    out.push((r.get(0), r.get(1), r.get(2), r.get(3), r.get(4)));
-                }
-                Ok(out)
-            }
-        }
+        self.query(
+            "SELECT relay_url, base_domain, last_seen_ms, last_telemetry_json, sign_pubkey_b64 FROM relay_registry ORDER BY last_seen_ms DESC LIMIT ?1",
+            &[&limit],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+        )
     }
 
     pub(super) fn get_relay_pubkey_b64(&self, relay_url: &str) -> Result<Option<String>> {
         let relay_url = relay_url.trim_end_matches('/');
-        match self.driver {
-            DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                conn.query_row(
-                    "SELECT sign_pubkey_b64 FROM relay_registry WHERE relay_url=?1",
-                    params![relay_url],
-                    |r| r.get::<_, Option<String>>(0),
-                )
-                .optional()
-                .map(|v| v.flatten())
-                .map_err(Into::into)
-            }
-            DbDriver::Postgres => {
-                let mut conn = self.open_pg_conn()?;
-                let row = conn.query_opt(
-                    "SELECT sign_pubkey_b64 FROM relay_registry WHERE relay_url=$1",
-                    &[&relay_url],
-                )?;
-                Ok(row.and_then(|r| r.get::<_, Option<String>>(0)))
-            }
-        }
+        Ok(self
+            .query_opt(
+                "SELECT sign_pubkey_b64 FROM relay_registry WHERE relay_url=?1",
+                &[&relay_url],
+                |r| r.get::<Option<String>>(0),
+            )?
+            .flatten())
     }
 
     /// Atomic per-installation map; legacy clients own only the legacy slot.
@@ -753,79 +667,31 @@ CREATE INDEX IF NOT EXISTS forward_receipts_created ON forward_receipts(created_
     }
 
     pub(super) fn relay_meta_get(&self, key: &str) -> Result<Option<String>> {
-        match self.driver {
-            DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                conn.query_row(
-                    "SELECT value FROM relay_meta WHERE key=?1",
-                    params![key],
-                    |r| r.get(0),
-                )
-                .optional()
-                .map_err(Into::into)
-            }
-            DbDriver::Postgres => {
-                let mut conn = self.open_pg_conn()?;
-                let row = conn.query_opt("SELECT value FROM relay_meta WHERE key=$1", &[&key])?;
-                Ok(row.map(|r| r.get(0)))
-            }
-        }
+        self.query_opt("SELECT value FROM relay_meta WHERE key=?1", &[&key], |r| {
+            r.get(0)
+        })
     }
 
     pub(super) fn relay_meta_set(&self, key: &str, value: &str) -> Result<()> {
-        match self.driver {
-            DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                conn.execute(
-                    "INSERT OR REPLACE INTO relay_meta(key,value) VALUES (?1,?2)",
-                    params![key, value],
-                )?;
-                Ok(())
-            }
-            DbDriver::Postgres => {
-                let mut conn = self.open_pg_conn()?;
-                conn.execute(
-                    "INSERT INTO relay_meta(key, value) VALUES ($1, $2) ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value",
-                    &[&key, &value],
-                )?;
-                Ok(())
-            }
-        }
+        self.execute(
+            "INSERT INTO relay_meta(key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+            &[&key, &value],
+        )?;
+        Ok(())
     }
 
     pub(super) fn list_relay_sync_state(&self) -> Result<Vec<(String, i64)>> {
-        match self.driver {
-            DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                let mut stmt = conn.prepare("SELECT key, value FROM relay_meta WHERE key LIKE 'relay_sync_last_ms:%' ESCAPE '\\'")?;
-                let mut rows = stmt.query([])?;
-                let mut out = Vec::new();
-                while let Some(row) = rows.next()? {
-                    let key: String = row.get(0)?;
-                    let value: String = row.get(1)?;
-                    let relay_url = key.trim_start_matches("relay_sync_last_ms:").to_string();
-                    let last_ms = value.parse::<i64>().unwrap_or(0);
-                    out.push((relay_url, last_ms));
-                }
-                Ok(out)
-            }
-            DbDriver::Postgres => {
-                let mut conn = self.open_pg_conn()?;
-                let rows = conn.query(
-                    "SELECT key, value FROM relay_meta WHERE key LIKE 'relay_sync_last_ms:%' ESCAPE '\\'",
-                    &[],
-                )?;
-                let mut out = Vec::new();
-                for row in rows {
-                    let key: String = row.get(0);
-                    let value: String = row.get(1);
-                    let relay_url = key.trim_start_matches("relay_sync_last_ms:").to_string();
-                    let last_ms = value.parse::<i64>().unwrap_or(0);
-                    out.push((relay_url, last_ms));
-                }
-                Ok(out)
-            }
-        }
+        self.query(
+            "SELECT key, value FROM relay_meta WHERE key LIKE 'relay_sync_last_ms:%' ESCAPE '\\'",
+            &[],
+            |row| {
+                let key: String = row.get(0)?;
+                let value: String = row.get(1)?;
+                let relay_url = key.trim_start_matches("relay_sync_last_ms:").to_string();
+                let last_ms = value.parse::<i64>().unwrap_or(0);
+                Ok((relay_url, last_ms))
+            },
+        )
     }
 
     pub(super) fn load_or_create_signing_keypair_b64(&self) -> Result<(String, String)> {
@@ -924,200 +790,50 @@ CREATE INDEX IF NOT EXISTS forward_receipts_created ON forward_receipts(created_
 
     pub(super) fn upsert_peer_seen(&self, peer_id: &str) -> Result<()> {
         let now = now_ms();
-        match self.driver {
-            DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                conn.execute(
-                    r#"
+        self.execute(
+            r#"
             INSERT INTO peer_registry(peer_id, last_seen_ms) VALUES (?1, ?2)
-            ON CONFLICT(peer_id) DO UPDATE SET last_seen_ms=excluded.last_seen_ms
-            "#,
-                    params![peer_id, now],
-                )?;
-                Ok(())
-            }
-            DbDriver::Postgres => {
-                let mut conn = self.open_pg_conn()?;
-                conn.execute(
-                    r#"
-            INSERT INTO peer_registry(peer_id, last_seen_ms) VALUES ($1, $2)
             ON CONFLICT(peer_id) DO UPDATE SET last_seen_ms=EXCLUDED.last_seen_ms
             "#,
-                    &[&peer_id, &now],
-                )?;
-                Ok(())
-            }
-        }
+            &[&peer_id, &now],
+        )?;
+        Ok(())
     }
 
     pub(super) fn count_peers_seen_since(&self, cutoff_ms: i64) -> Result<u64> {
-        match self.driver {
-            DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                let n: i64 = conn.query_row(
-                    "SELECT COUNT(*) FROM peer_registry WHERE last_seen_ms >= ?1",
-                    params![cutoff_ms],
-                    |r| r.get(0),
-                )?;
-                Ok(n as u64)
-            }
-            DbDriver::Postgres => {
-                let mut conn = self.open_pg_conn()?;
-                let row = conn.query_one(
-                    "SELECT COUNT(*) FROM peer_registry WHERE last_seen_ms >= $1",
-                    &[&cutoff_ms],
-                )?;
-                let n: i64 = row.get(0);
-                Ok(n.max(0) as u64)
-            }
-        }
+        self.count(
+            "SELECT COUNT(*) FROM peer_registry WHERE last_seen_ms >= ?1",
+            &[&cutoff_ms],
+        )
     }
 
     pub(super) fn count_users_total(&self) -> Result<u64> {
-        match self.driver {
-            DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                let n: i64 =
-                    conn.query_row("SELECT COUNT(*) FROM users WHERE disabled=0", [], |r| {
-                        r.get(0)
-                    })?;
-                Ok(n as u64)
-            }
-            DbDriver::Postgres => {
-                let mut conn = self.open_pg_conn()?;
-                let row = conn.query_one("SELECT COUNT(*) FROM users WHERE disabled=false", &[])?;
-                let n: i64 = row.get(0);
-                Ok(n.max(0) as u64)
-            }
-        }
+        self.count("SELECT COUNT(*) FROM users WHERE disabled=false", &[])
     }
 
     pub(super) fn create_user(&self, username: &str, token: &str) -> Result<bool> {
-        let hash = token_hash_hex(token);
-        let now = now_ms();
-        match self.driver {
-            DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                let exists: Option<String> = conn
-                    .query_row(
-                        "SELECT username FROM users WHERE username = ?1",
-                        params![username],
-                        |r| r.get(0),
-                    )
-                    .optional()?;
-                if exists.is_some() {
-                    return Ok(false);
-                }
-                conn.execute(
-                    "INSERT INTO users(username, token_sha256, created_at_ms) VALUES (?1, ?2, ?3)",
-                    params![username, hash, now],
-                )?;
-                Ok(true)
-            }
-            DbDriver::Postgres => {
-                let mut conn = self.open_pg_conn()?;
-                let exists = conn.query_opt(
-                    "SELECT username FROM users WHERE username = $1",
-                    &[&username],
-                )?;
-                if exists.is_some() {
-                    return Ok(false);
-                }
-                conn.execute(
-                    "INSERT INTO users(username, token_sha256, created_at_ms) VALUES ($1, $2, $3)",
-                    &[&username, &hash, &now],
-                )?;
-                Ok(true)
-            }
-        }
+        // Nothing is inserted when the name is taken.
+        let added = self.execute(
+            "INSERT INTO users(username, token_sha256, created_at_ms) VALUES (?1, ?2, ?3) ON CONFLICT(username) DO NOTHING",
+            &[&username, &token_hash_hex(token), &now_ms()],
+        )?;
+        Ok(added > 0)
     }
 
     pub(super) fn update_user_token(&self, username: &str, token: &str) -> Result<()> {
         let hash = token_hash_hex(token);
-        match self.driver {
-            DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                conn.execute(
-                    "UPDATE users SET token_sha256=?2 WHERE username=?1",
-                    params![username, hash],
-                )?;
-                Ok(())
-            }
-            DbDriver::Postgres => {
-                let mut conn = self.open_pg_conn()?;
-                conn.execute(
-                    "UPDATE users SET token_sha256=$2 WHERE username=$1",
-                    &[&username, &hash],
-                )?;
-                Ok(())
-            }
-        }
-    }
-
-    pub(super) fn verify_user_token(&self, username: &str, token: &str) -> Result<bool> {
-        match self.driver {
-            DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                let row: Option<(String, i64)> = conn
-                    .query_row(
-                        "SELECT token_sha256, disabled FROM users WHERE username = ?1",
-                        params![username],
-                        |r| Ok((r.get(0)?, r.get(1)?)),
-                    )
-                    .optional()?;
-                match row {
-                    Some((stored, disabled)) => {
-                        if disabled != 0 {
-                            return Ok(false);
-                        }
-                        Ok(ct_eq_str(&stored, &token_hash_hex(token)))
-                    }
-                    None => Ok(false),
-                }
-            }
-            DbDriver::Postgres => {
-                let mut conn = self.open_pg_conn()?;
-                let row = conn.query_opt(
-                    "SELECT token_sha256, disabled FROM users WHERE username = $1",
-                    &[&username],
-                )?;
-                match row {
-                    Some(r) => {
-                        let stored: String = r.get(0);
-                        let disabled: bool = r.get(1);
-                        if disabled {
-                            return Ok(false);
-                        }
-                        Ok(ct_eq_str(&stored, &token_hash_hex(token)))
-                    }
-                    None => Ok(false),
-                }
-            }
-        }
+        self.execute(
+            "UPDATE users SET token_sha256=?2 WHERE username=?1",
+            &[&username, &hash],
+        )?;
+        Ok(())
     }
 
     pub(super) fn user_exists(&self, username: &str) -> Result<bool> {
-        match self.driver {
-            DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                let exists: Option<String> = conn
-                    .query_row(
-                        "SELECT username FROM users WHERE username = ?1",
-                        params![username],
-                        |r| r.get(0),
-                    )
-                    .optional()?;
-                Ok(exists.is_some())
-            }
-            DbDriver::Postgres => {
-                let mut conn = self.open_pg_conn()?;
-                let exists = conn.query_opt(
-                    "SELECT username FROM users WHERE username = $1",
-                    &[&username],
-                )?;
-                Ok(exists.is_some())
-            }
-        }
+        self.exists(
+            "SELECT username FROM users WHERE username = ?1",
+            &[&username],
+        )
     }
 
     pub(super) fn upsert_user_token(
@@ -1144,7 +860,7 @@ CREATE INDEX IF NOT EXISTS forward_receipts_created ON forward_receipts(created_
         }
         if cfg.allow_self_register {
             if let Some(old) = bearer_token(headers) {
-                if self.verify_user_token(username, &old)? {
+                if self.verify_token(username, &old)? {
                     self.update_user_token(username, new_token)?;
                     return Ok(UpsertUserResult::Updated);
                 }
@@ -1162,113 +878,35 @@ CREATE INDEX IF NOT EXISTS forward_receipts_created ON forward_receipts(created_
         username: &str,
         token: &str,
     ) -> Result<()> {
-        match self.driver {
-            DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                let row: Option<(String, i64)> = conn
-                    .query_row(
-                        "SELECT token_sha256, disabled FROM users WHERE username = ?1",
-                        params![username],
-                        |r| Ok((r.get(0)?, r.get(1)?)),
-                    )
-                    .optional()?;
-                match row {
-                    Some((stored, disabled)) => {
-                        if disabled != 0 {
-                            return Err(anyhow::anyhow!("user disabled"));
-                        }
-                        let got = token_hash_hex(token);
-                        if ct_eq_str(&stored, &got) {
-                            Ok(())
-                        } else {
-                            Err(anyhow::anyhow!("invalid token"))
-                        }
-                    }
-                    None => {
-                        if !cfg.allow_self_register {
-                            return Err(anyhow::anyhow!("unknown user (registration disabled)"));
-                        }
-                        drop(conn);
-                        let created = self.create_user(username, token)?;
-                        if created {
-                            Ok(())
-                        } else {
-                            Err(anyhow::anyhow!("user exists"))
-                        }
-                    }
-                }
-            }
-            DbDriver::Postgres => {
-                let mut conn = self.open_pg_conn()?;
-                let row = conn.query_opt(
-                    "SELECT token_sha256, disabled FROM users WHERE username = $1",
-                    &[&username],
-                )?;
-                match row {
-                    Some(r) => {
-                        let stored: String = r.get(0);
-                        let disabled: bool = r.get(1);
-                        if disabled {
-                            return Err(anyhow::anyhow!("user disabled"));
-                        }
-                        let got = token_hash_hex(token);
-                        if ct_eq_str(&stored, &got) {
-                            Ok(())
-                        } else {
-                            Err(anyhow::anyhow!("invalid token"))
-                        }
-                    }
-                    None => {
-                        if !cfg.allow_self_register {
-                            return Err(anyhow::anyhow!("unknown user (registration disabled)"));
-                        }
-                        drop(conn);
-                        let created = self.create_user(username, token)?;
-                        if created {
-                            Ok(())
-                        } else {
-                            Err(anyhow::anyhow!("user exists"))
-                        }
-                    }
-                }
+        match self.check_token(username, token)? {
+            Some((_, true)) => anyhow::bail!("user disabled"),
+            Some((true, false)) => Ok(()),
+            Some((false, false)) => anyhow::bail!("invalid token"),
+            None => {
+                anyhow::ensure!(
+                    cfg.allow_self_register,
+                    "unknown user (registration disabled)"
+                );
+                anyhow::ensure!(self.create_user(username, token)?, "user exists");
+                Ok(())
             }
         }
     }
 
+    /// Whether the token is the one of the account and whether the account is disabled.
+    fn check_token(&self, username: &str, token: &str) -> Result<Option<(bool, bool)>> {
+        self.query_opt(
+            "SELECT token_sha256, disabled FROM users WHERE username=?1",
+            &[&username],
+            |r| {
+                let matches = ct_eq_str(&r.get::<String>(0)?, &token_hash_hex(token));
+                Ok((matches, r.get(1)?))
+            },
+        )
+    }
+
     pub(super) fn verify_token(&self, username: &str, token: &str) -> Result<bool> {
-        match self.driver {
-            DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                let row: Option<(String, i64)> = conn
-                    .query_row(
-                        "SELECT token_sha256, disabled FROM users WHERE username = ?1",
-                        params![username],
-                        |r| Ok((r.get(0)?, r.get(1)?)),
-                    )
-                    .optional()?;
-                let Some((stored, disabled)) = row else {
-                    return Ok(false);
-                };
-                if disabled != 0 {
-                    return Ok(false);
-                }
-                Ok(ct_eq_str(&stored, &token_hash_hex(token)))
-            }
-            DbDriver::Postgres => {
-                let mut conn = self.open_pg_conn()?;
-                let row = conn.query_opt(
-                    "SELECT token_sha256, disabled FROM users WHERE username = $1",
-                    &[&username],
-                )?;
-                let Some(r) = row else { return Ok(false) };
-                let stored: String = r.get(0);
-                let disabled: bool = r.get(1);
-                if disabled {
-                    return Ok(false);
-                }
-                Ok(ct_eq_str(&stored, &token_hash_hex(token)))
-            }
-        }
+        Ok(self.check_token(username, token)? == Some((true, false)))
     }
 
     /// Store or replace the sealed account identity envelope.
@@ -1317,27 +955,11 @@ CREATE INDEX IF NOT EXISTS forward_receipts_created ON forward_receipts(created_
     }
 
     pub(super) fn get_user_identity(&self, username: &str) -> Result<Option<String>> {
-        match self.driver {
-            DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                let row: Option<String> = conn
-                    .query_row(
-                        "SELECT envelope FROM user_identity WHERE username = ?1",
-                        params![username],
-                        |r| r.get(0),
-                    )
-                    .optional()?;
-                Ok(row)
-            }
-            DbDriver::Postgres => {
-                let mut conn = self.open_pg_conn()?;
-                let row = conn.query_opt(
-                    "SELECT envelope FROM user_identity WHERE username = $1",
-                    &[&username],
-                )?;
-                Ok(row.map(|r| r.get(0)))
-            }
-        }
+        self.query_opt(
+            "SELECT envelope FROM user_identity WHERE username = ?1",
+            &[&username],
+            |r| r.get(0),
+        )
     }
 
     pub(super) fn put_pair_session(
@@ -1401,27 +1023,11 @@ CREATE INDEX IF NOT EXISTS forward_receipts_created ON forward_receipts(created_
     }
 
     pub(super) fn get_pair_session(&self, code: &str, now: i64) -> Result<Option<String>> {
-        match self.driver {
-            DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                let row: Option<String> = conn
-                    .query_row(
-                        "SELECT envelope FROM pair_sessions WHERE code = ?1 AND expires_at_ms > ?2",
-                        params![code, now],
-                        |r| r.get(0),
-                    )
-                    .optional()?;
-                Ok(row)
-            }
-            DbDriver::Postgres => {
-                let mut conn = self.open_pg_conn()?;
-                let row = conn.query_opt(
-                    "SELECT envelope FROM pair_sessions WHERE code = $1 AND expires_at_ms > $2",
-                    &[&code, &now],
-                )?;
-                Ok(row.map(|r| r.get(0)))
-            }
-        }
+        self.query_opt(
+            "SELECT envelope FROM pair_sessions WHERE code = ?1 AND expires_at_ms > ?2",
+            &[&code, &now],
+            |r| r.get(0),
+        )
     }
 
     /// How long a pairing session that is still valid lives in all.
@@ -1447,42 +1053,18 @@ CREATE INDEX IF NOT EXISTS forward_receipts_created ON forward_receipts(created_
 
     /// Brings a pairing session's expiry forward to at most `until`.
     pub(super) fn shorten_pair_session(&self, code: &str, until: i64) -> Result<()> {
-        match self.driver {
-            DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                conn.execute(
-                    "UPDATE pair_sessions SET expires_at_ms = ?2 WHERE code = ?1 AND expires_at_ms > ?2",
-                    params![code, until],
-                )?;
-            }
-            DbDriver::Postgres => {
-                let mut conn = self.open_pg_conn()?;
-                conn.execute(
-                    "UPDATE pair_sessions SET expires_at_ms = $2 WHERE code = $1 AND expires_at_ms > $2",
-                    &[&code, &until],
-                )?;
-            }
-        }
+        self.execute(
+            "UPDATE pair_sessions SET expires_at_ms = ?2 WHERE code = ?1 AND expires_at_ms > ?2",
+            &[&code, &until],
+        )?;
         Ok(())
     }
 
     pub(super) fn prune_pair_sessions(&self, now: i64) -> Result<()> {
-        match self.driver {
-            DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                conn.execute(
-                    "DELETE FROM pair_sessions WHERE expires_at_ms <= ?1",
-                    params![now],
-                )?;
-            }
-            DbDriver::Postgres => {
-                let mut conn = self.open_pg_conn()?;
-                conn.execute(
-                    "DELETE FROM pair_sessions WHERE expires_at_ms <= $1",
-                    &[&now],
-                )?;
-            }
-        }
+        self.execute(
+            "DELETE FROM pair_sessions WHERE expires_at_ms <= ?1",
+            &[&now],
+        )?;
         Ok(())
     }
 
@@ -1585,48 +1167,19 @@ CREATE INDEX IF NOT EXISTS forward_receipts_created ON forward_receipts(created_
         limit: i64,
     ) -> Result<Vec<(i64, String)>> {
         let limit = limit.clamp(1, 500);
-        match self.driver {
-            DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                let mut stmt = conn.prepare(
-                    "SELECT id, envelope FROM chat_spool WHERE username = ?1 AND id > ?2 ORDER BY id ASC LIMIT ?3",
-                )?;
-                let rows = stmt
-                    .query_map(params![username, after_id, limit], |r| {
-                        Ok((r.get(0)?, r.get(1)?))
-                    })?
-                    .collect::<rusqlite::Result<Vec<_>>>()?;
-                Ok(rows)
-            }
-            DbDriver::Postgres => {
-                let mut conn = self.open_pg_conn()?;
-                let rows = conn.query(
-                    "SELECT id, envelope FROM chat_spool WHERE username = $1 AND id > $2 ORDER BY id ASC LIMIT $3",
-                    &[&username, &after_id, &limit],
-                )?;
-                Ok(rows.iter().map(|r| (r.get(0), r.get(1))).collect())
-            }
-        }
+        self.query(
+            "SELECT id, envelope FROM chat_spool WHERE username = ?1 AND id > ?2 ORDER BY id ASC LIMIT ?3",
+            &[&username, &after_id, &limit],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
     }
 
     /// Drop spool rows older than the retention window.
     pub(super) fn prune_chat_spool(&self, cutoff_ms: i64) -> Result<()> {
-        match self.driver {
-            DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                conn.execute(
-                    "DELETE FROM chat_spool WHERE created_at_ms < ?1",
-                    params![cutoff_ms],
-                )?;
-            }
-            DbDriver::Postgres => {
-                let mut conn = self.open_pg_conn()?;
-                conn.execute(
-                    "DELETE FROM chat_spool WHERE created_at_ms < $1",
-                    &[&cutoff_ms],
-                )?;
-            }
-        }
+        self.execute(
+            "DELETE FROM chat_spool WHERE created_at_ms < ?1",
+            &[&cutoff_ms],
+        )?;
         Ok(())
     }
 
@@ -1634,16 +1187,7 @@ CREATE INDEX IF NOT EXISTS forward_receipts_created ON forward_receipts(created_
     /// strings are escaped, so the pattern can only match the envelope's own field.
     pub(super) fn purge_spooled_presence(&self) -> Result<u64> {
         let pattern = format!("%\"thread_id\":\"{PRESENCE_THREAD_PREFIX}%");
-        let removed = match self.driver {
-            DbDriver::Sqlite => self.open_sqlite_conn()?.execute(
-                "DELETE FROM chat_spool WHERE envelope LIKE ?1",
-                params![pattern],
-            )? as u64,
-            DbDriver::Postgres => self
-                .open_pg_conn()?
-                .execute("DELETE FROM chat_spool WHERE envelope LIKE $1", &[&pattern])?,
-        };
-        Ok(removed)
+        self.execute("DELETE FROM chat_spool WHERE envelope LIKE ?1", &[&pattern])
     }
 
     /// Keep only the newest `keep` spool rows of one account.
@@ -1671,111 +1215,40 @@ CREATE INDEX IF NOT EXISTS forward_receipts_created ON forward_receipts(created_
 
     pub(super) fn set_user_move(&self, username: &str, moved_to_actor: &str) -> Result<()> {
         let now = now_ms();
-        match self.driver {
-            DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                conn.execute(
-                    "INSERT INTO user_moves(username, moved_to_actor, moved_at_ms) VALUES (?1, ?2, ?3)\n             ON CONFLICT(username) DO UPDATE SET moved_to_actor=excluded.moved_to_actor, moved_at_ms=excluded.moved_at_ms",
-                    params![username, moved_to_actor, now],
-                )?;
-                Ok(())
-            }
-            DbDriver::Postgres => {
-                let mut conn = self.open_pg_conn()?;
-                conn.execute(
-                    "INSERT INTO user_moves(username, moved_to_actor, moved_at_ms) VALUES ($1, $2, $3)\n             ON CONFLICT(username) DO UPDATE SET moved_to_actor=EXCLUDED.moved_to_actor, moved_at_ms=EXCLUDED.moved_at_ms",
-                    &[&username, &moved_to_actor, &now],
-                )?;
-                Ok(())
-            }
-        }
+        self.execute(
+            "INSERT INTO user_moves(username, moved_to_actor, moved_at_ms) VALUES (?1, ?2, ?3)\n             ON CONFLICT(username) DO UPDATE SET moved_to_actor=EXCLUDED.moved_to_actor, moved_at_ms=EXCLUDED.moved_at_ms",
+            &[&username, &moved_to_actor, &now],
+        )?;
+        Ok(())
     }
 
     pub(super) fn clear_user_move(&self, username: &str) -> Result<()> {
-        match self.driver {
-            DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                let _ = conn.execute(
-                    "DELETE FROM user_moves WHERE username=?1",
-                    params![username],
-                )?;
-                Ok(())
-            }
-            DbDriver::Postgres => {
-                let mut conn = self.open_pg_conn()?;
-                let _ = conn.execute("DELETE FROM user_moves WHERE username=$1", &[&username])?;
-                Ok(())
-            }
-        }
+        let _ = self.execute("DELETE FROM user_moves WHERE username=?1", &[&username])?;
+        Ok(())
     }
 
     pub(super) fn get_user_move(&self, username: &str) -> Result<Option<(String, i64)>> {
-        match self.driver {
-            DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                conn.query_row(
-                    "SELECT moved_to_actor, moved_at_ms FROM user_moves WHERE username=?1",
-                    params![username],
-                    |r| Ok((r.get(0)?, r.get(1)?)),
-                )
-                .optional()
-                .map_err(Into::into)
-            }
-            DbDriver::Postgres => {
-                let mut conn = self.open_pg_conn()?;
-                let row = conn.query_opt(
-                    "SELECT moved_to_actor, moved_at_ms FROM user_moves WHERE username=$1",
-                    &[&username],
-                )?;
-                Ok(row.map(|r| (r.get(0), r.get(1))))
-            }
-        }
+        self.query_opt(
+            "SELECT moved_to_actor, moved_at_ms FROM user_moves WHERE username=?1",
+            &[&username],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
     }
 
     pub(super) fn has_move_notice(&self, notice_id: &str) -> Result<bool> {
-        match self.driver {
-            DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                let v: Option<String> = conn
-                    .query_row(
-                        "SELECT notice_id FROM move_notices WHERE notice_id=?1",
-                        params![notice_id],
-                        |r| r.get(0),
-                    )
-                    .optional()?;
-                Ok(v.is_some())
-            }
-            DbDriver::Postgres => {
-                let mut conn = self.open_pg_conn()?;
-                let row = conn.query_opt(
-                    "SELECT notice_id FROM move_notices WHERE notice_id=$1",
-                    &[&notice_id],
-                )?;
-                Ok(row.is_some())
-            }
-        }
+        self.exists(
+            "SELECT notice_id FROM move_notices WHERE notice_id=?1",
+            &[&notice_id],
+        )
     }
 
     pub(super) fn upsert_move_notice(&self, notice_id: &str, notice_json: &str) -> Result<()> {
         let now = now_ms();
-        match self.driver {
-            DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                conn.execute(
-                    "INSERT INTO move_notices(notice_id, notice_json, created_at_ms) VALUES (?1, ?2, ?3)\n             ON CONFLICT(notice_id) DO UPDATE SET notice_json=excluded.notice_json, created_at_ms=excluded.created_at_ms",
-                    params![notice_id, notice_json, now],
-                )?;
-                Ok(())
-            }
-            DbDriver::Postgres => {
-                let mut conn = self.open_pg_conn()?;
-                conn.execute(
-                    "INSERT INTO move_notices(notice_id, notice_json, created_at_ms) VALUES ($1, $2, $3)\n             ON CONFLICT(notice_id) DO UPDATE SET notice_json=EXCLUDED.notice_json, created_at_ms=EXCLUDED.created_at_ms",
-                    &[&notice_id, &notice_json, &now],
-                )?;
-                Ok(())
-            }
-        }
+        self.execute(
+            "INSERT INTO move_notices(notice_id, notice_json, created_at_ms) VALUES (?1, ?2, ?3)\n             ON CONFLICT(notice_id) DO UPDATE SET notice_json=EXCLUDED.notice_json, created_at_ms=EXCLUDED.created_at_ms",
+            &[&notice_id, &notice_json, &now],
+        )?;
+        Ok(())
     }
 
     pub(super) fn list_recent_move_notices(
@@ -1784,32 +1257,11 @@ CREATE INDEX IF NOT EXISTS forward_receipts_created ON forward_receipts(created_
         limit: u32,
     ) -> Result<Vec<(String, String, i64)>> {
         let limit = limit.clamp(1, 1000) as i64;
-        match self.driver {
-            DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                let mut stmt = conn.prepare(
-                    "SELECT notice_id, notice_json, created_at_ms FROM move_notices WHERE created_at_ms >= ?1 ORDER BY created_at_ms DESC LIMIT ?2",
-                )?;
-                let mut rows = stmt.query(params![cutoff_ms, limit])?;
-                let mut out = Vec::new();
-                while let Some(r) = rows.next()? {
-                    out.push((r.get(0)?, r.get(1)?, r.get(2)?));
-                }
-                Ok(out)
-            }
-            DbDriver::Postgres => {
-                let mut conn = self.open_pg_conn()?;
-                let rows = conn.query(
-                    "SELECT notice_id, notice_json, created_at_ms FROM move_notices WHERE created_at_ms >= $1 ORDER BY created_at_ms DESC LIMIT $2",
-                    &[&cutoff_ms, &limit],
-                )?;
-                let mut out = Vec::new();
-                for r in rows {
-                    out.push((r.get(0), r.get(1), r.get(2)));
-                }
-                Ok(out)
-            }
-        }
+        self.query(
+            "SELECT notice_id, notice_json, created_at_ms FROM move_notices WHERE created_at_ms >= ?1 ORDER BY created_at_ms DESC LIMIT ?2",
+            &[&cutoff_ms, &limit],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
     }
 
     pub(super) fn get_fanout_status(
@@ -1818,26 +1270,11 @@ CREATE INDEX IF NOT EXISTS forward_receipts_created ON forward_receipts(created_
         relay_url: &str,
     ) -> Result<Option<(i64, i64, i64)>> {
         // returns (tries, last_try_ms, sent_ok)
-        match self.driver {
-            DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                conn.query_row(
-                    "SELECT tries, last_try_ms, sent_ok FROM move_notice_fanout WHERE notice_id=?1 AND relay_url=?2",
-                    params![notice_id, relay_url],
-                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-                )
-                .optional()
-                .map_err(Into::into)
-            }
-            DbDriver::Postgres => {
-                let mut conn = self.open_pg_conn()?;
-                let row = conn.query_opt(
-                    "SELECT tries, last_try_ms, CASE WHEN sent_ok THEN 1 ELSE 0 END::bigint FROM move_notice_fanout WHERE notice_id=$1 AND relay_url=$2",
-                    &[&notice_id, &relay_url],
-                )?;
-                Ok(row.map(|r| (r.get(0), r.get(1), r.get(2))))
-            }
-        }
+        self.query_opt(
+            "SELECT tries, last_try_ms, sent_ok FROM move_notice_fanout WHERE notice_id=?1 AND relay_url=?2",
+            &[&notice_id, &relay_url],
+            |r| Ok((r.get(0)?, r.get(1)?, i64::from(r.get::<bool>(2)?))),
+        )
     }
 
     pub(super) fn record_fanout_attempt(
@@ -1848,141 +1285,55 @@ CREATE INDEX IF NOT EXISTS forward_receipts_created ON forward_receipts(created_
     ) -> Result<()> {
         let relay_url = relay_url.trim_end_matches('/');
         let now = now_ms();
-        match self.driver {
-            DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                conn.execute(
-                    "INSERT INTO move_notice_fanout(notice_id, relay_url, tries, last_try_ms, sent_ok) VALUES (?1, ?2, 1, ?3, ?4)\n             ON CONFLICT(notice_id, relay_url) DO UPDATE SET tries=move_notice_fanout.tries+1, last_try_ms=excluded.last_try_ms, sent_ok=excluded.sent_ok",
-                    params![notice_id, relay_url, now, if sent_ok { 1 } else { 0 }],
-                )?;
-                Ok(())
-            }
-            DbDriver::Postgres => {
-                let mut conn = self.open_pg_conn()?;
-                conn.execute(
-                    "INSERT INTO move_notice_fanout(notice_id, relay_url, tries, last_try_ms, sent_ok) VALUES ($1, $2, 1, $3, $4)\n             ON CONFLICT(notice_id, relay_url) DO UPDATE SET tries=move_notice_fanout.tries+1, last_try_ms=EXCLUDED.last_try_ms, sent_ok=EXCLUDED.sent_ok",
-                    &[&notice_id, &relay_url, &now, &sent_ok],
-                )?;
-                Ok(())
-            }
-        }
+        self.execute(
+            "INSERT INTO move_notice_fanout(notice_id, relay_url, tries, last_try_ms, sent_ok) VALUES (?1, ?2, 1, ?3, ?4)\n             ON CONFLICT(notice_id, relay_url) DO UPDATE SET tries=move_notice_fanout.tries+1, last_try_ms=EXCLUDED.last_try_ms, sent_ok=EXCLUDED.sent_ok",
+            &[&notice_id, &relay_url, &now, &sent_ok],
+        )?;
+        Ok(())
     }
 
     pub(super) fn count_users(&self) -> Result<u64> {
-        match self.driver {
-            DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                let n: i64 = conn.query_row("SELECT COUNT(*) FROM users", [], |r| r.get(0))?;
-                Ok(n as u64)
-            }
-            DbDriver::Postgres => {
-                let mut conn = self.open_pg_conn()?;
-                let row = conn.query_one("SELECT COUNT(*) FROM users", &[])?;
-                let n: i64 = row.get(0);
-                Ok(n.max(0) as u64)
-            }
-        }
+        self.count("SELECT COUNT(*) FROM users", &[])
     }
 
     pub(super) fn list_users(&self, limit: u32, offset: u32) -> Result<Vec<(String, i64, i64)>> {
         let limit = limit.clamp(1, 500) as i64;
         let offset = offset as i64;
-        match self.driver {
-            DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                let mut stmt = conn.prepare(
-                    "SELECT username, created_at_ms, disabled FROM users ORDER BY created_at_ms DESC LIMIT ?1 OFFSET ?2",
-                )?;
-                let mut rows = stmt.query(params![limit, offset])?;
-                let mut out = Vec::new();
-                while let Some(row) = rows.next()? {
-                    out.push((row.get(0)?, row.get(1)?, row.get(2)?));
-                }
-                Ok(out)
-            }
-            DbDriver::Postgres => {
-                let mut conn = self.open_pg_conn()?;
-                let rows = conn.query(
-                    "SELECT username, created_at_ms, disabled FROM users ORDER BY created_at_ms DESC LIMIT $1 OFFSET $2",
-                    &[&limit, &offset],
-                )?;
-                let mut out = Vec::new();
-                for row in rows {
-                    let disabled: bool = row.get(2);
-                    out.push((row.get(0), row.get(1), if disabled { 1 } else { 0 }));
-                }
-                Ok(out)
-            }
-        }
+        self.query(
+            "SELECT username, created_at_ms, disabled FROM users ORDER BY created_at_ms DESC LIMIT ?1 OFFSET ?2",
+            &[&limit, &offset],
+            |row| { let disabled: bool = row.get(2)?;  Ok((row.get(0)?, row.get(1)?, if disabled { 1 } else { 0 })) },
+        )
     }
 
     pub(super) fn set_disabled(&self, username: &str, disabled: bool) -> Result<()> {
-        match self.driver {
-            DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                conn.execute(
-                    "UPDATE users SET disabled=?2 WHERE username=?1",
-                    params![username, if disabled { 1 } else { 0 }],
-                )?;
-                Ok(())
-            }
-            DbDriver::Postgres => {
-                let mut conn = self.open_pg_conn()?;
-                conn.execute(
-                    "UPDATE users SET disabled=$2 WHERE username=$1",
-                    &[&username, &disabled],
-                )?;
-                Ok(())
-            }
-        }
+        self.execute(
+            "UPDATE users SET disabled=?2 WHERE username=?1",
+            &[&username, &disabled],
+        )?;
+        Ok(())
     }
 
     pub(super) fn rotate_token(&self, username: &str, new_token: &str) -> Result<()> {
         let hash = token_hash_hex(new_token);
-        match self.driver {
-            DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                conn.execute(
-                    "UPDATE users SET token_sha256=?2 WHERE username=?1",
-                    params![username, hash],
-                )?;
-                Ok(())
-            }
-            DbDriver::Postgres => {
-                let mut conn = self.open_pg_conn()?;
-                conn.execute(
-                    "UPDATE users SET token_sha256=$2 WHERE username=$1",
-                    &[&username, &hash],
-                )?;
-                Ok(())
-            }
-        }
+        self.execute(
+            "UPDATE users SET token_sha256=?2 WHERE username=?1",
+            &[&username, &hash],
+        )?;
+        Ok(())
     }
 
     pub(super) fn get_user(&self, username: &str) -> Result<Option<(i64, i64)>> {
-        match self.driver {
-            DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                conn.query_row(
-                    "SELECT created_at_ms, disabled FROM users WHERE username=?1",
-                    params![username],
-                    |r| Ok((r.get(0)?, r.get(1)?)),
-                )
-                .optional()
-                .map_err(Into::into)
-            }
-            DbDriver::Postgres => {
-                let mut conn = self.open_pg_conn()?;
-                let row = conn.query_opt(
-                    "SELECT created_at_ms, disabled FROM users WHERE username=$1",
-                    &[&username],
-                )?;
-                Ok(row.map(|r| {
-                    let disabled: bool = r.get(1);
-                    (r.get(0), if disabled { 1 } else { 0 })
-                }))
-            }
-        }
+        self.query_opt(
+            "SELECT created_at_ms, disabled FROM users WHERE username=?1",
+            &[&username],
+            |r| {
+                Ok({
+                    let disabled: bool = r.get(1)?;
+                    (r.get(0)?, if disabled { 1 } else { 0 })
+                })
+            },
+        )
     }
 
     pub(super) fn delete_user(&self, username: &str) -> Result<bool> {
@@ -2059,28 +1410,11 @@ CREATE INDEX IF NOT EXISTS forward_receipts_created ON forward_receipts(created_
     }
 
     pub(super) fn list_user_media(&self, username: &str) -> Result<Vec<MediaItem>> {
-        match self.driver {
-            DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                let mut stmt = conn.prepare("SELECT id,username,backend,storage_key,media_type,size,created_at_ms FROM media_items WHERE username=?1 ORDER BY id LIMIT 500")?;
-                let rows = stmt.query_map([username], |r| {
-                    Ok(MediaItem {
-                        id: r.get(0)?,
-                        username: r.get(1)?,
-                        backend: r.get(2)?,
-                        storage_key: r.get(3)?,
-                        media_type: r.get(4)?,
-                        size: r.get(5)?,
-                        created_at_ms: r.get(6)?,
-                    })
-                })?;
-                Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
-            }
-            DbDriver::Postgres => {
-                let mut conn = self.open_pg_conn()?;
-                Ok(conn.query("SELECT id,username,backend,storage_key,media_type,size,created_at_ms FROM media_items WHERE username=$1 ORDER BY id LIMIT 500", &[&username])?.into_iter().map(|r| MediaItem{id:r.get(0),username:r.get(1),backend:r.get(2),storage_key:r.get(3),media_type:r.get(4),size:r.get(5),created_at_ms:r.get(6)}).collect())
-            }
-        }
+        self.query(
+            "SELECT id,username,backend,storage_key,media_type,size,created_at_ms FROM media_items WHERE username=?1 ORDER BY id LIMIT 500",
+            &[&username],
+            |r| Ok(MediaItem{id:r.get(0)?,username:r.get(1)?,backend:r.get(2)?,storage_key:r.get(3)?,media_type:r.get(4)?,size:r.get(5)?,created_at_ms:r.get(6)?}),
+        )
     }
 
     pub(super) fn expired_media_reservations(
@@ -2089,28 +1423,11 @@ CREATE INDEX IF NOT EXISTS forward_receipts_created ON forward_receipts(created_
         cutoff: i64,
     ) -> Result<Vec<MediaItem>> {
         let pending = format!("pending:{backend}");
-        match self.driver {
-            DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                let mut stmt=conn.prepare("SELECT id,username,backend,storage_key,media_type,size,created_at_ms FROM media_items WHERE backend=?1 AND created_at_ms<?2 LIMIT 500")?;
-                let rows = stmt.query_map(params![pending, cutoff], |r| {
-                    Ok(MediaItem {
-                        id: r.get(0)?,
-                        username: r.get(1)?,
-                        backend: r.get(2)?,
-                        storage_key: r.get(3)?,
-                        media_type: r.get(4)?,
-                        size: r.get(5)?,
-                        created_at_ms: r.get(6)?,
-                    })
-                })?;
-                Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
-            }
-            DbDriver::Postgres => {
-                let mut conn = self.open_pg_conn()?;
-                Ok(conn.query("SELECT id,username,backend,storage_key,media_type,size,created_at_ms FROM media_items WHERE backend=$1 AND created_at_ms<$2 LIMIT 500",&[&pending,&cutoff])?.into_iter().map(|r| MediaItem{id:r.get(0),username:r.get(1),backend:r.get(2),storage_key:r.get(3),media_type:r.get(4),size:r.get(5),created_at_ms:r.get(6)}).collect())
-            }
-        }
+        self.query(
+            "SELECT id,username,backend,storage_key,media_type,size,created_at_ms FROM media_items WHERE backend=?1 AND created_at_ms<?2 LIMIT 500",
+            &[&pending,&cutoff],
+            |r| Ok(MediaItem{id:r.get(0)?,username:r.get(1)?,backend:r.get(2)?,storage_key:r.get(3)?,media_type:r.get(4)?,size:r.get(5)?,created_at_ms:r.get(6)?}),
+        )
     }
 
     pub(super) fn reserve_media_item(
@@ -2192,264 +1509,91 @@ CREATE INDEX IF NOT EXISTS forward_receipts_created ON forward_receipts(created_
     }
 
     pub(super) fn is_user_enabled(&self, username: &str) -> Result<bool> {
-        match self.driver {
-            DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                let row: Option<i64> = conn
-                    .query_row(
-                        "SELECT disabled FROM users WHERE username=?1",
-                        params![username],
-                        |r| r.get(0),
-                    )
-                    .optional()?;
-                Ok(matches!(row, Some(v) if v == 0))
-            }
-            DbDriver::Postgres => {
-                let mut conn = self.open_pg_conn()?;
-                let row =
-                    conn.query_opt("SELECT disabled FROM users WHERE username=$1", &[&username])?;
-                Ok(row.map(|r| !r.get::<_, bool>(0)).unwrap_or(false))
-            }
-        }
+        self.query_opt(
+            "SELECT disabled FROM users WHERE username=?1",
+            &[&username],
+            |r| Ok(!r.get::<bool>(0)?),
+        )
+        .map(|enabled| enabled.unwrap_or(false))
     }
 
     pub(super) fn cleanup_move_notices(&self, ttl_secs: u64) -> Result<u64> {
         let cutoff = now_ms().saturating_sub((ttl_secs.min(30 * 86400) as i64) * 1000);
-        match self.driver {
-            DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                let deleted = conn.execute(
-                    "DELETE FROM move_notices WHERE created_at_ms < ?1",
-                    params![cutoff],
-                )?;
-                let _ = conn.execute(
-                    "DELETE FROM move_notice_fanout WHERE notice_id NOT IN (SELECT notice_id FROM move_notices)",
-                    [],
-                )?;
-                Ok(deleted as u64)
-            }
-            DbDriver::Postgres => {
-                let mut conn = self.open_pg_conn()?;
-                let deleted = conn.execute(
-                    "DELETE FROM move_notices WHERE created_at_ms < $1",
-                    &[&cutoff],
-                )?;
-                let _ = conn.execute(
-                    "DELETE FROM move_notice_fanout WHERE notice_id NOT IN (SELECT notice_id FROM move_notices)",
-                    &[],
-                )?;
-                Ok(deleted)
-            }
-        }
+        let deleted = self.execute(
+            "DELETE FROM move_notices WHERE created_at_ms < ?1",
+            &[&cutoff],
+        )?;
+        self.execute(
+            "DELETE FROM move_notice_fanout WHERE notice_id NOT IN (SELECT notice_id FROM move_notices)",
+            &[],
+        )?;
+        Ok(deleted)
     }
 
     pub(super) fn upsert_peer(&self, relay_url: &str) -> Result<()> {
         let now = now_ms();
-        match self.driver {
-            DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                conn.execute(
-                    "INSERT INTO relay_peers(relay_url, added_at_ms, last_seen_ms) VALUES (?1, ?2, NULL) ON CONFLICT(relay_url) DO NOTHING",
-                    params![relay_url, now],
-                )?;
-                Ok(())
-            }
-            DbDriver::Postgres => {
-                let mut conn = self.open_pg_conn()?;
-                conn.execute(
-                    "INSERT INTO relay_peers(relay_url, added_at_ms, last_seen_ms) VALUES ($1, $2, NULL) ON CONFLICT(relay_url) DO NOTHING",
-                    &[&relay_url, &now],
-                )?;
-                Ok(())
-            }
-        }
+        self.execute(
+            "INSERT INTO relay_peers(relay_url, added_at_ms, last_seen_ms) VALUES (?1, ?2, NULL) ON CONFLICT(relay_url) DO NOTHING",
+            &[&relay_url, &now],
+        )?;
+        Ok(())
     }
 
     pub(super) fn list_peers(&self) -> Result<Vec<(String, Option<i64>)>> {
-        match self.driver {
-            DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                let mut stmt = conn.prepare(
-                    "SELECT relay_url, last_seen_ms FROM relay_peers ORDER BY added_at_ms ASC",
-                )?;
-                let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
-                Ok(rows.flatten().collect())
-            }
-            DbDriver::Postgres => {
-                let mut conn = self.open_pg_conn()?;
-                let rows = conn.query(
-                    "SELECT relay_url, last_seen_ms FROM relay_peers ORDER BY added_at_ms ASC",
-                    &[],
-                )?;
-                Ok(rows
-                    .iter()
-                    .map(|r| (r.get::<_, String>(0), r.get::<_, Option<i64>>(1)))
-                    .collect())
-            }
-        }
+        self.query(
+            "SELECT relay_url, last_seen_ms FROM relay_peers ORDER BY added_at_ms ASC",
+            &[],
+            |r| Ok((r.get::<String>(0)?, r.get::<Option<i64>>(1)?)),
+        )
     }
 
     pub(super) fn mark_peer_seen(&self, relay_url: &str) -> Result<()> {
         let now = now_ms();
-        match self.driver {
-            DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                conn.execute(
-                    "UPDATE relay_peers SET last_seen_ms=?2 WHERE relay_url=?1",
-                    params![relay_url, now],
-                )?;
-                Ok(())
-            }
-            DbDriver::Postgres => {
-                let mut conn = self.open_pg_conn()?;
-                conn.execute(
-                    "UPDATE relay_peers SET last_seen_ms=$2 WHERE relay_url=$1",
-                    &[&relay_url, &now],
-                )?;
-                Ok(())
-            }
-        }
+        self.execute(
+            "UPDATE relay_peers SET last_seen_ms=?2 WHERE relay_url=?1",
+            &[&relay_url, &now],
+        )?;
+        Ok(())
     }
 
     pub(super) fn delete_peer(&self, relay_url: &str) -> Result<()> {
-        match self.driver {
-            DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                conn.execute(
-                    "DELETE FROM relay_peers WHERE relay_url=?1",
-                    params![relay_url],
-                )?;
-                conn.execute(
-                    "DELETE FROM remote_users WHERE relay_url=?1",
-                    params![relay_url],
-                )?;
-                Ok(())
-            }
-            DbDriver::Postgres => {
-                let mut conn = self.open_pg_conn()?;
-                conn.execute("DELETE FROM relay_peers WHERE relay_url=$1", &[&relay_url])?;
-                conn.execute("DELETE FROM remote_users WHERE relay_url=$1", &[&relay_url])?;
-                Ok(())
-            }
-        }
+        self.execute("DELETE FROM relay_peers WHERE relay_url=?1", &[&relay_url])?;
+        self.execute("DELETE FROM remote_users WHERE relay_url=?1", &[&relay_url])?;
+        Ok(())
     }
 
     pub(super) fn upsert_remote_user(&self, username: &str, relay_url: &str) -> Result<()> {
         let now = now_ms();
-        match self.driver {
-            DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                conn.execute(
-                    "INSERT INTO remote_users(username, relay_url, updated_at_ms) VALUES (?1, ?2, ?3)
-                     ON CONFLICT(username) DO UPDATE SET relay_url=excluded.relay_url, updated_at_ms=excluded.updated_at_ms",
-                    params![username, relay_url, now],
-                )?;
-                Ok(())
-            }
-            DbDriver::Postgres => {
-                let mut conn = self.open_pg_conn()?;
-                conn.execute(
-                    "INSERT INTO remote_users(username, relay_url, updated_at_ms) VALUES ($1, $2, $3)
+        self.execute(
+            "INSERT INTO remote_users(username, relay_url, updated_at_ms) VALUES (?1, ?2, ?3)
                      ON CONFLICT(username) DO UPDATE SET relay_url=EXCLUDED.relay_url, updated_at_ms=EXCLUDED.updated_at_ms",
-                    &[&username, &relay_url, &now],
-                )?;
-                Ok(())
-            }
-        }
+            &[&username, &relay_url, &now],
+        )?;
+        Ok(())
     }
 
     pub(super) fn get_remote_user_relay(&self, username: &str) -> Result<Option<String>> {
-        match self.driver {
-            DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                conn.query_row(
-                    "SELECT relay_url FROM remote_users WHERE username=?1",
-                    params![username],
-                    |r| r.get(0),
-                )
-                .optional()
-                .map_err(Into::into)
-            }
-            DbDriver::Postgres => {
-                let mut conn = self.open_pg_conn()?;
-                let row = conn.query_opt(
-                    "SELECT relay_url FROM remote_users WHERE username=$1",
-                    &[&username],
-                )?;
-                Ok(row.map(|r| r.get(0)))
-            }
-        }
+        self.query_opt(
+            "SELECT relay_url FROM remote_users WHERE username=?1",
+            &[&username],
+            |r| r.get(0),
+        )
     }
 
     pub(super) fn prune_remote_users(&self, older_than_ms: i64) -> Result<()> {
-        match self.driver {
-            DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                conn.execute(
-                    "DELETE FROM remote_users WHERE updated_at_ms < ?1",
-                    params![older_than_ms],
-                )?;
-                Ok(())
-            }
-            DbDriver::Postgres => {
-                let mut conn = self.open_pg_conn()?;
-                conn.execute(
-                    "DELETE FROM remote_users WHERE updated_at_ms < $1",
-                    &[&older_than_ms],
-                )?;
-                Ok(())
-            }
-        }
+        self.execute(
+            "DELETE FROM remote_users WHERE updated_at_ms < ?1",
+            &[&older_than_ms],
+        )?;
+        Ok(())
     }
 
     pub(super) fn list_local_usernames(&self) -> Result<Vec<String>> {
-        match self.driver {
-            DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                let mut stmt = conn.prepare(
-                    "SELECT username FROM users WHERE disabled=0 ORDER BY username ASC LIMIT 5000",
-                )?;
-                let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
-                Ok(rows.flatten().collect())
-            }
-            DbDriver::Postgres => {
-                let mut conn = self.open_pg_conn()?;
-                let rows = conn.query(
-                    "SELECT username FROM users WHERE disabled=FALSE ORDER BY username ASC LIMIT 5000",
-                    &[],
-                )?;
-                Ok(rows.iter().map(|r| r.get::<_, String>(0)).collect())
-            }
-        }
-    }
-
-    pub(super) fn user_token_matches(&self, username: &str, token: &str) -> Result<bool> {
-        let hash = token_hash_hex(token);
-        match self.driver {
-            DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                let row: Option<(String, i64)> = conn
-                    .query_row(
-                        "SELECT token_sha256, disabled FROM users WHERE username=?1",
-                        params![username],
-                        |r| Ok((r.get(0)?, r.get(1)?)),
-                    )
-                    .optional()?;
-                Ok(row
-                    .map(|(h, d)| ct_eq_str(&h, &hash) && d == 0)
-                    .unwrap_or(false))
-            }
-            DbDriver::Postgres => {
-                let mut conn = self.open_pg_conn()?;
-                let row = conn.query_opt(
-                    "SELECT token_sha256, disabled FROM users WHERE username=$1",
-                    &[&username],
-                )?;
-                Ok(row
-                    .map(|r| ct_eq_str(&r.get::<_, String>(0), &hash) && !r.get::<_, bool>(1))
-                    .unwrap_or(false))
-            }
-        }
+        self.query(
+            "SELECT username FROM users WHERE disabled=FALSE ORDER BY username ASC LIMIT 5000",
+            &[],
+            |r| r.get::<String>(0),
+        )
     }
 
     pub(super) fn upsert_relay_block(
@@ -2461,87 +1605,30 @@ CREATE INDEX IF NOT EXISTS forward_receipts_created ON forward_receipts(created_
         expires_at_ms: Option<i64>,
     ) -> Result<()> {
         let now = now_ms();
-        match self.driver {
-            DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                conn.execute(
-                    "INSERT INTO relay_blocks(kind, value, reason, created_at_ms, created_by, expires_at_ms)
+        self.execute(
+            "INSERT INTO relay_blocks(kind, value, reason, created_at_ms, created_by, expires_at_ms)
                      VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-                     ON CONFLICT(kind, value) DO UPDATE SET reason=excluded.reason, created_at_ms=excluded.created_at_ms,
-                       created_by=excluded.created_by, expires_at_ms=excluded.expires_at_ms",
-                    params![kind, value, reason, now, created_by, expires_at_ms],
-                )?;
-                Ok(())
-            }
-            DbDriver::Postgres => {
-                let mut conn = self.open_pg_conn()?;
-                conn.execute(
-                    "INSERT INTO relay_blocks(kind, value, reason, created_at_ms, created_by, expires_at_ms)
-                     VALUES ($1, $2, $3, $4, $5, $6)
                      ON CONFLICT(kind, value) DO UPDATE SET reason=EXCLUDED.reason, created_at_ms=EXCLUDED.created_at_ms,
                        created_by=EXCLUDED.created_by, expires_at_ms=EXCLUDED.expires_at_ms",
-                    &[&kind, &value, &reason, &now, &created_by, &expires_at_ms],
-                )?;
-                Ok(())
-            }
-        }
+            &[&kind, &value, &reason, &now, &created_by, &expires_at_ms],
+        )?;
+        Ok(())
     }
 
     pub(super) fn delete_relay_block(&self, kind: &str, value: &str) -> Result<()> {
-        match self.driver {
-            DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                conn.execute(
-                    "DELETE FROM relay_blocks WHERE kind=?1 AND value=?2",
-                    params![kind, value],
-                )?;
-                Ok(())
-            }
-            DbDriver::Postgres => {
-                let mut conn = self.open_pg_conn()?;
-                conn.execute(
-                    "DELETE FROM relay_blocks WHERE kind=$1 AND value=$2",
-                    &[&kind, &value],
-                )?;
-                Ok(())
-            }
-        }
+        self.execute(
+            "DELETE FROM relay_blocks WHERE kind=?1 AND value=?2",
+            &[&kind, &value],
+        )?;
+        Ok(())
     }
 
     pub(super) fn list_relay_blocks(&self) -> Result<Vec<RelayBlockRow>> {
-        match self.driver {
-            DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                let mut stmt = conn.prepare(
-                    "SELECT kind, value, reason, expires_at_ms FROM relay_blocks ORDER BY created_at_ms DESC LIMIT 5000",
-                )?;
-                let rows = stmt.query_map([], |r| {
-                    Ok(RelayBlockRow {
-                        kind: r.get(0)?,
-                        value: r.get(1)?,
-                        reason: r.get(2)?,
-                        expires_at_ms: r.get(3)?,
-                    })
-                })?;
-                Ok(rows.flatten().collect())
-            }
-            DbDriver::Postgres => {
-                let mut conn = self.open_pg_conn()?;
-                let rows = conn.query(
-                    "SELECT kind, value, reason, expires_at_ms FROM relay_blocks ORDER BY created_at_ms DESC LIMIT 5000",
-                    &[],
-                )?;
-                Ok(rows
-                    .iter()
-                    .map(|r| RelayBlockRow {
-                        kind: r.get::<_, String>(0),
-                        value: r.get::<_, String>(1),
-                        reason: r.get::<_, Option<String>>(2),
-                        expires_at_ms: r.get::<_, Option<i64>>(3),
-                    })
-                    .collect())
-            }
-        }
+        self.query(
+            "SELECT kind, value, reason, expires_at_ms FROM relay_blocks ORDER BY created_at_ms DESC LIMIT 5000",
+            &[],
+            |r| Ok(RelayBlockRow { kind: r.get::<String>(0)?, value: r.get::<String>(1)?, reason: r.get::<Option<String>>(2)?, expires_at_ms: r.get::<Option<i64>>(3)?, }),
+        )
     }
 
     pub(super) fn replace_user_blocks(
@@ -2597,26 +1684,11 @@ CREATE INDEX IF NOT EXISTS forward_receipts_created ON forward_receipts(created_
     }
 
     pub(super) fn list_user_blocks(&self, username: &str) -> Result<Vec<(String, String)>> {
-        match self.driver {
-            DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                let mut stmt =
-                    conn.prepare("SELECT kind, value FROM user_blocks WHERE username=?1")?;
-                let rows = stmt.query_map(params![username], |r| Ok((r.get(0)?, r.get(1)?)))?;
-                Ok(rows.flatten().collect())
-            }
-            DbDriver::Postgres => {
-                let mut conn = self.open_pg_conn()?;
-                let rows = conn.query(
-                    "SELECT kind, value FROM user_blocks WHERE username=$1",
-                    &[&username],
-                )?;
-                Ok(rows
-                    .iter()
-                    .map(|r| (r.get::<_, String>(0), r.get::<_, String>(1)))
-                    .collect())
-            }
-        }
+        self.query(
+            "SELECT kind, value FROM user_blocks WHERE username=?1",
+            &[&username],
+            |r| Ok((r.get::<String>(0)?, r.get::<String>(1)?)),
+        )
     }
 
     /// Relay-wide or per-user block match (actor exact, domain exact/suffix), honoring expiry.
@@ -2674,49 +1746,20 @@ CREATE INDEX IF NOT EXISTS forward_receipts_created ON forward_receipts(created_
         }
         let now = now_ms();
         let (actor_id, actor_url) = extract_actor_ids_from_json(actor_json);
-        match self.driver {
-            DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                conn.execute(
-                    "INSERT INTO user_cache(username, actor_json, updated_at_ms, actor_id, actor_url) VALUES (?1, ?2, ?3, ?4, ?5)
-             ON CONFLICT(username) DO UPDATE SET actor_json=excluded.actor_json, updated_at_ms=excluded.updated_at_ms, actor_id=excluded.actor_id, actor_url=excluded.actor_url",
-                    params![username, actor_json, now, actor_id, actor_url],
-                )?;
-                Ok(())
-            }
-            DbDriver::Postgres => {
-                let mut conn = self.open_pg_conn()?;
-                conn.execute(
-                    "INSERT INTO user_cache(username, actor_json, updated_at_ms, actor_id, actor_url) VALUES ($1, $2, $3, $4, $5)
+        self.execute(
+            "INSERT INTO user_cache(username, actor_json, updated_at_ms, actor_id, actor_url) VALUES (?1, ?2, ?3, ?4, ?5)
              ON CONFLICT(username) DO UPDATE SET actor_json=EXCLUDED.actor_json, updated_at_ms=EXCLUDED.updated_at_ms, actor_id=EXCLUDED.actor_id, actor_url=EXCLUDED.actor_url",
-                    &[&username, &actor_json, &now, &actor_id, &actor_url],
-                )?;
-                Ok(())
-            }
-        }
+            &[&username, &actor_json, &now, &actor_id, &actor_url],
+        )?;
+        Ok(())
     }
 
     pub(super) fn get_actor_cache(&self, username: &str) -> Result<Option<String>> {
-        match self.driver {
-            DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                conn.query_row(
-                    "SELECT actor_json FROM user_cache WHERE username=?1",
-                    params![username],
-                    |r| r.get(0),
-                )
-                .optional()
-                .map_err(Into::into)
-            }
-            DbDriver::Postgres => {
-                let mut conn = self.open_pg_conn()?;
-                let row = conn.query_opt(
-                    "SELECT actor_json FROM user_cache WHERE username=$1",
-                    &[&username],
-                )?;
-                Ok(row.map(|r| r.get(0)))
-            }
-        }
+        self.query_opt(
+            "SELECT actor_json FROM user_cache WHERE username=?1",
+            &[&username],
+            |r| r.get(0),
+        )
     }
 
     pub(super) fn upsert_collection_cache(
@@ -2726,26 +1769,12 @@ CREATE INDEX IF NOT EXISTS forward_receipts_created ON forward_receipts(created_
         json: &str,
     ) -> Result<()> {
         let now = now_ms();
-        match self.driver {
-            DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                conn.execute(
-                    "INSERT INTO user_collection_cache(username, kind, json, updated_at_ms) VALUES (?1, ?2, ?3, ?4)
-             ON CONFLICT(username, kind) DO UPDATE SET json=excluded.json, updated_at_ms=excluded.updated_at_ms",
-                    params![username, kind, json, now],
-                )?;
-                Ok(())
-            }
-            DbDriver::Postgres => {
-                let mut conn = self.open_pg_conn()?;
-                conn.execute(
-                    "INSERT INTO user_collection_cache(username, kind, json, updated_at_ms) VALUES ($1, $2, $3, $4)
+        self.execute(
+            "INSERT INTO user_collection_cache(username, kind, json, updated_at_ms) VALUES (?1, ?2, ?3, ?4)
              ON CONFLICT(username, kind) DO UPDATE SET json=EXCLUDED.json, updated_at_ms=EXCLUDED.updated_at_ms",
-                    &[&username, &kind, &json, &now],
-                )?;
-                Ok(())
-            }
-        }
+            &[&username, &kind, &json, &now],
+        )?;
+        Ok(())
     }
 
     pub(super) fn get_collection_cache(
@@ -2753,26 +1782,11 @@ CREATE INDEX IF NOT EXISTS forward_receipts_created ON forward_receipts(created_
         username: &str,
         kind: &str,
     ) -> Result<Option<String>> {
-        match self.driver {
-            DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                conn.query_row(
-                    "SELECT json FROM user_collection_cache WHERE username=?1 AND kind=?2",
-                    params![username, kind],
-                    |r| r.get(0),
-                )
-                .optional()
-                .map_err(Into::into)
-            }
-            DbDriver::Postgres => {
-                let mut conn = self.open_pg_conn()?;
-                let row = conn.query_opt(
-                    "SELECT json FROM user_collection_cache WHERE username=$1 AND kind=$2",
-                    &[&username, &kind],
-                )?;
-                Ok(row.map(|r| r.get(0)))
-            }
-        }
+        self.query_opt(
+            "SELECT json FROM user_collection_cache WHERE username=?1 AND kind=?2",
+            &[&username, &kind],
+            |r| r.get(0),
+        )
     }
 
     pub(super) fn cleanup_peer_directory(&self, ttl_days: u32) -> Result<u64> {
@@ -2780,304 +1794,112 @@ CREATE INDEX IF NOT EXISTS forward_receipts_created ON forward_receipts(created_
             return Ok(0);
         }
         let cutoff = now_ms().saturating_sub((ttl_days as i64) * 24 * 60 * 60 * 1000);
-        match self.driver {
-            DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                let deleted = conn.execute(
-                    "DELETE FROM peer_directory WHERE updated_at_ms < ?1",
-                    params![cutoff],
-                )?;
-                Ok(deleted as u64)
-            }
-            DbDriver::Postgres => {
-                let mut conn = self.open_pg_conn()?;
-                let deleted = conn.execute(
-                    "DELETE FROM peer_directory WHERE updated_at_ms < $1",
-                    &[&cutoff],
-                )?;
-                Ok(deleted)
-            }
-        }
+        self.execute(
+            "DELETE FROM peer_directory WHERE updated_at_ms < ?1",
+            &[&cutoff],
+        )
     }
 
     pub(super) fn cleanup_webrtc_signals(&self, ttl_secs: u64) -> Result<u64> {
         let cutoff = now_ms().saturating_sub((ttl_secs as i64) * 1000);
-        match self.driver {
-            DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                Ok(conn.execute(
-                    "DELETE FROM webrtc_signals WHERE created_at_ms < ?1",
-                    params![cutoff],
-                )? as u64)
-            }
-            DbDriver::Postgres => {
-                let mut conn = self.open_pg_conn()?;
-                let deleted = conn.execute(
-                    "DELETE FROM webrtc_signals WHERE created_at_ms < $1",
-                    &[&cutoff],
-                )?;
-                Ok(deleted)
-            }
-        }
+        self.execute(
+            "DELETE FROM webrtc_signals WHERE created_at_ms < ?1",
+            &[&cutoff],
+        )
     }
 
     /// Retention for append-only tables that used to grow forever (M-02 / RD-05).
     pub(super) fn cleanup_admin_audit(&self, ttl_secs: u64) -> Result<u64> {
         let cutoff = now_ms().saturating_sub((ttl_secs as i64) * 1000);
-        match self.driver {
-            DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                Ok(conn.execute(
-                    "DELETE FROM admin_audit WHERE created_at_ms < ?1",
-                    params![cutoff],
-                )? as u64)
-            }
-            DbDriver::Postgres => {
-                let mut conn = self.open_pg_conn()?;
-                Ok(conn.execute(
-                    "DELETE FROM admin_audit WHERE created_at_ms < $1",
-                    &[&cutoff],
-                )?)
-            }
-        }
+        self.execute(
+            "DELETE FROM admin_audit WHERE created_at_ms < ?1",
+            &[&cutoff],
+        )
     }
 
     pub(super) fn cleanup_relay_notes(&self, ttl_secs: u64) -> Result<u64> {
         let cutoff = now_ms().saturating_sub((ttl_secs as i64) * 1000);
-        match self.driver {
-            DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                conn.execute(
-                    "DELETE FROM relay_note_tags WHERE note_id IN (SELECT note_id FROM relay_notes WHERE created_at_ms < ?1)",
-                    params![cutoff],
-                )?;
-                Ok(conn.execute(
-                    "DELETE FROM relay_notes WHERE created_at_ms < ?1",
-                    params![cutoff],
-                )? as u64)
-            }
-            DbDriver::Postgres => {
-                let mut conn = self.open_pg_conn()?;
-                conn.execute(
-                    "DELETE FROM relay_note_tags WHERE note_id IN (SELECT note_id FROM relay_notes WHERE created_at_ms < $1)",
-                    &[&cutoff],
-                )?;
-                Ok(conn.execute(
-                    "DELETE FROM relay_notes WHERE created_at_ms < $1",
-                    &[&cutoff],
-                )?)
-            }
-        }
+        self.execute(
+            "DELETE FROM relay_note_tags WHERE note_id IN (SELECT note_id FROM relay_notes WHERE created_at_ms < ?1)",
+            &[&cutoff],
+        )?;
+        self.execute(
+            "DELETE FROM relay_notes WHERE created_at_ms < ?1",
+            &[&cutoff],
+        )
     }
 
     pub(super) fn cleanup_peer_registry(&self, ttl_secs: u64) -> Result<u64> {
         let cutoff = now_ms().saturating_sub((ttl_secs as i64) * 1000);
-        match self.driver {
-            DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                Ok(conn.execute(
-                    "DELETE FROM peer_registry WHERE last_seen_ms < ?1",
-                    params![cutoff],
-                )? as u64)
-            }
-            DbDriver::Postgres => {
-                let mut conn = self.open_pg_conn()?;
-                Ok(conn.execute(
-                    "DELETE FROM peer_registry WHERE last_seen_ms < $1",
-                    &[&cutoff],
-                )?)
-            }
-        }
+        self.execute(
+            "DELETE FROM peer_registry WHERE last_seen_ms < ?1",
+            &[&cutoff],
+        )
     }
 
     pub(super) fn cleanup_relay_registry(&self, ttl_secs: u64) -> Result<u64> {
         let cutoff = now_ms().saturating_sub((ttl_secs as i64) * 1000);
-        match self.driver {
-            DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                Ok(conn.execute(
-                    "DELETE FROM relay_registry WHERE last_seen_ms < ?1",
-                    params![cutoff],
-                )? as u64)
-            }
-            DbDriver::Postgres => {
-                let mut conn = self.open_pg_conn()?;
-                Ok(conn.execute(
-                    "DELETE FROM relay_registry WHERE last_seen_ms < $1",
-                    &[&cutoff],
-                )?)
-            }
-        }
+        self.execute(
+            "DELETE FROM relay_registry WHERE last_seen_ms < ?1",
+            &[&cutoff],
+        )
     }
 
     pub(super) fn cleanup_relay_user_directory(&self, ttl_secs: u64) -> Result<u64> {
         let cutoff = now_ms().saturating_sub((ttl_secs as i64) * 1000);
-        match self.driver {
-            DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                Ok(conn.execute(
-                    "DELETE FROM relay_user_directory WHERE updated_at_ms < ?1",
-                    params![cutoff],
-                )? as u64)
-            }
-            DbDriver::Postgres => {
-                let mut conn = self.open_pg_conn()?;
-                Ok(conn.execute(
-                    "DELETE FROM relay_user_directory WHERE updated_at_ms < $1",
-                    &[&cutoff],
-                )?)
-            }
-        }
+        self.execute(
+            "DELETE FROM relay_user_directory WHERE updated_at_ms < ?1",
+            &[&cutoff],
+        )
     }
 
     /// Dedupe activities per (activity_id, recipient) with a short TTL (H-20 / RI-06).
     pub(super) fn insert_inbox_dedupe(&self, activity_id: &str, recipient: &str) -> Result<bool> {
-        let now = now_ms();
-        match self.driver {
-            DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                let changed = conn.execute(
-                    "INSERT OR IGNORE INTO inbox_dedupe(activity_id, recipient, created_at_ms) VALUES (?1, ?2, ?3)",
-                    params![activity_id, recipient, now],
-                )?;
-                Ok(changed > 0)
-            }
-            DbDriver::Postgres => {
-                let mut conn = self.open_pg_conn()?;
-                let changed = conn.execute(
-                    "INSERT INTO inbox_dedupe(activity_id, recipient, created_at_ms) VALUES ($1, $2, $3) ON CONFLICT (activity_id, recipient) DO NOTHING",
-                    &[&activity_id, &recipient, &now],
-                )?;
-                Ok(changed > 0)
-            }
-        }
+        let changed = self.execute(
+            "INSERT INTO inbox_dedupe(activity_id, recipient, created_at_ms) VALUES (?1, ?2, ?3) ON CONFLICT(activity_id, recipient) DO NOTHING",
+            &[&activity_id, &recipient, &now_ms()],
+        )?;
+        Ok(changed > 0)
     }
 
     pub(super) fn delete_inbox_dedupe(&self, activity_id: &str, recipient: &str) -> Result<()> {
-        match self.driver {
-            DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                conn.execute(
-                    "DELETE FROM inbox_dedupe WHERE activity_id = ?1 AND recipient = ?2",
-                    params![activity_id, recipient],
-                )?;
-                Ok(())
-            }
-            DbDriver::Postgres => {
-                let mut conn = self.open_pg_conn()?;
-                conn.execute(
-                    "DELETE FROM inbox_dedupe WHERE activity_id = $1 AND recipient = $2",
-                    &[&activity_id, &recipient],
-                )?;
-                Ok(())
-            }
-        }
+        self.execute(
+            "DELETE FROM inbox_dedupe WHERE activity_id = ?1 AND recipient = ?2",
+            &[&activity_id, &recipient],
+        )?;
+        Ok(())
     }
 
     pub(super) fn cleanup_inbox_dedupe(&self, ttl_secs: u64) -> Result<u64> {
         let cutoff = now_ms().saturating_sub((ttl_secs as i64) * 1000);
-        match self.driver {
-            DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                Ok(conn.execute(
-                    "DELETE FROM inbox_dedupe WHERE created_at_ms < ?1",
-                    params![cutoff],
-                )? as u64)
-            }
-            DbDriver::Postgres => {
-                let mut conn = self.open_pg_conn()?;
-                Ok(conn.execute(
-                    "DELETE FROM inbox_dedupe WHERE created_at_ms < $1",
-                    &[&cutoff],
-                )?)
-            }
-        }
+        self.execute(
+            "DELETE FROM inbox_dedupe WHERE created_at_ms < ?1",
+            &[&cutoff],
+        )
     }
 
     #[cfg(test)]
     pub(super) fn user_media_bytes(&self, username: &str) -> Result<u64> {
-        match self.driver {
-            DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                let used: i64 = conn.query_row(
-                    "SELECT COALESCE(SUM(size), 0) FROM media_items WHERE username=?1",
-                    params![username],
-                    |r| r.get(0),
-                )?;
-                Ok(used.max(0) as u64)
-            }
-            DbDriver::Postgres => {
-                let mut conn = self.open_pg_conn()?;
-                let row = conn.query_one(
-                    "SELECT COALESCE(SUM(size)::bigint, 0) FROM media_items WHERE username=$1",
-                    &[&username],
-                )?;
-                let used: i64 = row.get(0);
-                Ok(used.max(0) as u64)
-            }
-        }
+        self.count(
+            "SELECT CAST(COALESCE(SUM(size), 0) AS BIGINT) FROM media_items WHERE username=?1",
+            &[&username],
+        )
     }
 
     pub(super) fn delete_media_item(&self, username: &str, id: &str) -> Result<bool> {
-        match self.driver {
-            DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                let changed = conn.execute(
-                    "DELETE FROM media_items WHERE username=?1 AND id=?2",
-                    params![username, id],
-                )?;
-                Ok(changed > 0)
-            }
-            DbDriver::Postgres => {
-                let mut conn = self.open_pg_conn()?;
-                let changed = conn.execute(
-                    "DELETE FROM media_items WHERE username=$1 AND id=$2",
-                    &[&username, &id],
-                )?;
-                Ok(changed > 0)
-            }
-        }
+        let changed = self.execute(
+            "DELETE FROM media_items WHERE username=?1 AND id=?2",
+            &[&username, &id],
+        )?;
+        Ok(changed > 0)
     }
 
     pub(super) fn get_media_item(&self, username: &str, id: &str) -> Result<Option<MediaItem>> {
-        match self.driver {
-            DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                conn.query_row(
-                    "SELECT id, username, backend, storage_key, media_type, size, created_at_ms FROM media_items WHERE username=?1 AND id=?2",
-                    params![username, id],
-                    |r| {
-                        Ok(MediaItem {
-                            id: r.get(0)?,
-                            username: r.get(1)?,
-                            backend: r.get(2)?,
-                            storage_key: r.get(3)?,
-                            media_type: r.get(4)?,
-                            size: r.get(5)?,
-                            created_at_ms: r.get(6)?,
-                        })
-                    },
-                )
-                .optional()
-                .map_err(Into::into)
-            }
-            DbDriver::Postgres => {
-                let mut conn = self.open_pg_conn()?;
-                let row = conn.query_opt(
-                    "SELECT id, username, backend, storage_key, media_type, size, created_at_ms FROM media_items WHERE username=$1 AND id=$2",
-                    &[&username, &id],
-                )?;
-                Ok(row.map(|r| MediaItem {
-                    id: r.get(0),
-                    username: r.get(1),
-                    backend: r.get(2),
-                    storage_key: r.get(3),
-                    media_type: r.get(4),
-                    size: r.get(5),
-                    created_at_ms: r.get(6),
-                }))
-            }
-        }
+        self.query_opt(
+            "SELECT id, username, backend, storage_key, media_type, size, created_at_ms FROM media_items WHERE username=?1 AND id=?2",
+            &[&username, &id],
+            |r| Ok(MediaItem { id: r.get(0)?, username: r.get(1)?, backend: r.get(2)?, storage_key: r.get(3)?, media_type: r.get(4)?, size: r.get(5)?, created_at_ms: r.get(6)?, }),
+        )
     }
 
     /// Stores a public note unless it was deleted. `from_author` is true when the note
@@ -3190,285 +2012,75 @@ CREATE INDEX IF NOT EXISTS forward_receipts_created ON forward_receipts(created_
         let limit = limit.clamp(1, 200) as i64;
         let q_norm = q.trim().to_lowercase();
         let tag_norm = tag.trim().trim_start_matches('#').to_lowercase();
-        let q_like = if q_norm.is_empty() {
-            "%".to_string()
-        } else {
-            format!("%{}%", escape_like(&q_norm))
+        let by_tag = !tag_norm.is_empty();
+        let words = if by_tag { &tag_norm } else { &q_norm };
+        let words_like = like_pattern(words);
+
+        // Only the text search itself differs between the two databases.
+        let postgres = self.driver == DbDriver::Postgres;
+        let text_condition = match (by_tag, postgres) {
+            (true, true) => "t.tag_tsv @@ plainto_tsquery('simple', ?1)",
+            (true, false) => "lower(t.tag) LIKE ?1 ESCAPE '\\'",
+            (false, true) => "n.search_tsv @@ plainto_tsquery('simple', ?1)",
+            (false, false) => "lower(n.content_text) LIKE ?1 ESCAPE '\\'",
         };
-        let tag_like = if tag_norm.is_empty() {
-            "%".to_string()
+        let from = if by_tag {
+            "relay_note_tags t JOIN relay_notes n ON n.note_id = t.note_id"
         } else {
-            format!("%{}%", escape_like(&tag_norm))
+            "relay_notes n"
         };
-
-        match self.driver {
-            DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                let total_exact: u64 = if total_mode == SearchTotalMode::Exact {
-                    if !tag_norm.is_empty() {
-                        conn.query_row(
-                            r#"
-                SELECT COUNT(*)
-                FROM relay_note_tags t
-                JOIN relay_notes n ON n.note_id = t.note_id
-                WHERE lower(t.tag) LIKE ?1 ESCAPE '\'
-                "#,
-                            params![tag_like],
-                            |r| r.get(0),
-                        )
-                        .map(|v: i64| v as u64)
-                        .unwrap_or(0)
-                    } else {
-                        conn.query_row(
-                            "SELECT COUNT(*) FROM relay_notes WHERE lower(content_text) LIKE ?1 ESCAPE '\\'",
-                            params![q_like],
-                            |r| r.get::<_, i64>(0),
-                        )
-                        .map(|v: i64| v as u64)
-                        .unwrap_or(0)
-                    }
-                } else {
-                    0
-                };
-
-                let mut stmt;
-                let mut rows;
-                if !tag_norm.is_empty() {
-                    if let Some(since) = since {
-                        stmt = conn.prepare(
-                            r#"
-                    SELECT n.note_json, n.created_at_ms
-                    FROM relay_note_tags t
-                    JOIN relay_notes n ON n.note_id = t.note_id
-                    WHERE lower(t.tag) LIKE ?1 ESCAPE '\' AND n.created_at_ms > ?2
-                    ORDER BY n.created_at_ms DESC
-                    LIMIT ?3
-                    "#,
-                        )?;
-                        rows = stmt.query(params![tag_like, since, limit])?;
-                    } else if let Some(cur) = cursor {
-                        stmt = conn.prepare(
-                            r#"
-                    SELECT n.note_json, n.created_at_ms
-                    FROM relay_note_tags t
-                    JOIN relay_notes n ON n.note_id = t.note_id
-                    WHERE lower(t.tag) LIKE ?1 ESCAPE '\' AND n.created_at_ms < ?2
-                    ORDER BY n.created_at_ms DESC
-                    LIMIT ?3
-                    "#,
-                        )?;
-                        rows = stmt.query(params![tag_like, cur, limit])?;
-                    } else {
-                        stmt = conn.prepare(
-                            r#"
-                    SELECT n.note_json, n.created_at_ms
-                    FROM relay_note_tags t
-                    JOIN relay_notes n ON n.note_id = t.note_id
-                    WHERE lower(t.tag) LIKE ?1 ESCAPE '\'
-                    ORDER BY n.created_at_ms DESC
-                    LIMIT ?2
-                    "#,
-                        )?;
-                        rows = stmt.query(params![tag_like, limit])?;
-                    }
-                } else if let Some(since) = since {
-                    stmt = conn.prepare(
-                        "SELECT note_json, created_at_ms FROM relay_notes WHERE (lower(content_text) LIKE ?1 ESCAPE '\\') AND created_at_ms > ?2 ORDER BY created_at_ms DESC LIMIT ?3",
-                    )?;
-                    rows = stmt.query(params![q_like, since, limit])?;
-                } else if let Some(cur) = cursor {
-                    stmt = conn.prepare(
-                        "SELECT note_json, created_at_ms FROM relay_notes WHERE (lower(content_text) LIKE ?1 ESCAPE '\\') AND created_at_ms < ?2 ORDER BY created_at_ms DESC LIMIT ?3",
-                    )?;
-                    rows = stmt.query(params![q_like, cur, limit])?;
-                } else {
-                    stmt = conn.prepare(
-                        "SELECT note_json, created_at_ms FROM relay_notes WHERE lower(content_text) LIKE ?1 ESCAPE '\\' ORDER BY created_at_ms DESC LIMIT ?2",
-                    )?;
-                    rows = stmt.query(params![q_like, limit])?;
-                }
-                let mut items = Vec::<String>::new();
-                let mut last_created = None;
-                while let Some(row) = rows.next()? {
-                    let note_json: String = row.get(0)?;
-                    let created_at_ms: i64 = row.get(1)?;
-                    last_created = Some(created_at_ms);
-                    items.push(note_json);
-                }
-                let next = if items.len() as i64 == limit {
-                    last_created.map(|v| v.to_string())
-                } else {
-                    None
-                };
-                let total = match total_mode {
-                    SearchTotalMode::Exact => total_exact,
-                    SearchTotalMode::Approx => {
-                        if !tag_norm.is_empty() {
-                            let n: i64 = conn
-                                .query_row(
-                                    "SELECT COALESCE(SUM(count), 0) FROM relay_tag_counts WHERE lower(tag) LIKE ?1 ESCAPE '\\'",
-                                    params![tag_like],
-                                    |r| r.get(0),
-                                )
-                                .unwrap_or(0);
-                            n.max(0) as u64
-                        } else if q_norm.is_empty() {
-                            let n: i64 = conn
-                                .query_row(
-                                    "SELECT count FROM relay_notes_count WHERE id = 1",
-                                    [],
-                                    |r| r.get(0),
-                                )
-                                .unwrap_or(0);
-                            n.max(0) as u64
-                        } else {
-                            items.len() as u64
-                        }
-                    }
-                    SearchTotalMode::None => 0,
-                };
-                Ok(CollectionPage { total, items, next })
-            }
-            DbDriver::Postgres => {
-                let mut conn = self.open_pg_conn()?;
-                let total_exact: u64 = if total_mode == SearchTotalMode::Exact {
-                    if !tag_norm.is_empty() {
-                        let row = conn.query_one(
-                            r#"
-                SELECT COUNT(*)
-                FROM relay_note_tags t
-                JOIN relay_notes n ON n.note_id = t.note_id
-                WHERE t.tag_tsv @@ plainto_tsquery('simple', $1)
-                "#,
-                            &[&tag_norm],
-                        )?;
-                        let n: i64 = row.get(0);
-                        n.max(0) as u64
-                    } else if !q_norm.is_empty() {
-                        let row = conn.query_one(
-                            "SELECT COUNT(*) FROM relay_notes WHERE search_tsv @@ plainto_tsquery('simple', $1)",
-                            &[&q_norm],
-                        )?;
-                        let n: i64 = row.get(0);
-                        n.max(0) as u64
-                    } else {
-                        let row = conn.query_one("SELECT COUNT(*) FROM relay_notes", &[])?;
-                        let n: i64 = row.get(0);
-                        n.max(0) as u64
-                    }
-                } else {
-                    0
-                };
-
-                let rows = if !tag_norm.is_empty() {
-                    if let Some(since) = since {
-                        conn.query(
-                            r#"
-                    SELECT n.note_json, n.created_at_ms
-                    FROM relay_note_tags t
-                    JOIN relay_notes n ON n.note_id = t.note_id
-                    WHERE t.tag_tsv @@ plainto_tsquery('simple', $1) AND n.created_at_ms > $2
-                    ORDER BY n.created_at_ms DESC
-                    LIMIT $3
-                    "#,
-                            &[&tag_norm, &since, &limit],
-                        )?
-                    } else if let Some(cur) = cursor {
-                        conn.query(
-                            r#"
-                    SELECT n.note_json, n.created_at_ms
-                    FROM relay_note_tags t
-                    JOIN relay_notes n ON n.note_id = t.note_id
-                    WHERE t.tag_tsv @@ plainto_tsquery('simple', $1) AND n.created_at_ms < $2
-                    ORDER BY n.created_at_ms DESC
-                    LIMIT $3
-                    "#,
-                            &[&tag_norm, &cur, &limit],
-                        )?
-                    } else {
-                        conn.query(
-                            r#"
-                    SELECT n.note_json, n.created_at_ms
-                    FROM relay_note_tags t
-                    JOIN relay_notes n ON n.note_id = t.note_id
-                    WHERE t.tag_tsv @@ plainto_tsquery('simple', $1)
-                    ORDER BY n.created_at_ms DESC
-                    LIMIT $2
-                    "#,
-                            &[&tag_norm, &limit],
-                        )?
-                    }
-                } else if let (false, Some(since_val)) = (q_norm.is_empty(), since) {
-                    conn.query(
-                        "SELECT note_json, created_at_ms FROM relay_notes WHERE search_tsv @@ plainto_tsquery('simple', $1) AND created_at_ms > $2 ORDER BY created_at_ms DESC LIMIT $3",
-                        &[&q_norm, &since_val, &limit],
-                    )?
-                } else if let (false, Some(cur)) = (q_norm.is_empty(), cursor) {
-                    conn.query(
-                        "SELECT note_json, created_at_ms FROM relay_notes WHERE search_tsv @@ plainto_tsquery('simple', $1) AND created_at_ms < $2 ORDER BY created_at_ms DESC LIMIT $3",
-                        &[&q_norm, &cur, &limit],
-                    )?
-                } else if !q_norm.is_empty() {
-                    conn.query(
-                        "SELECT note_json, created_at_ms FROM relay_notes WHERE search_tsv @@ plainto_tsquery('simple', $1) ORDER BY created_at_ms DESC LIMIT $2",
-                        &[&q_norm, &limit],
-                    )?
-                } else if let Some(since) = since {
-                    conn.query(
-                        "SELECT note_json, created_at_ms FROM relay_notes WHERE created_at_ms > $1 ORDER BY created_at_ms DESC LIMIT $2",
-                        &[&since, &limit],
-                    )?
-                } else if let Some(cur) = cursor {
-                    conn.query(
-                        "SELECT note_json, created_at_ms FROM relay_notes WHERE created_at_ms < $1 ORDER BY created_at_ms DESC LIMIT $2",
-                        &[&cur, &limit],
-                    )?
-                } else {
-                    conn.query(
-                        "SELECT note_json, created_at_ms FROM relay_notes ORDER BY created_at_ms DESC LIMIT $1",
-                        &[&limit],
-                    )?
-                };
-
-                let mut items = Vec::<String>::new();
-                let mut last_created = None;
-                for row in rows {
-                    let note_json: String = row.get(0);
-                    let created_at_ms: i64 = row.get(1);
-                    last_created = Some(created_at_ms);
-                    items.push(note_json);
-                }
-                let next = if items.len() as i64 == limit {
-                    last_created.map(|v| v.to_string())
-                } else {
-                    None
-                };
-                let total = match total_mode {
-                    SearchTotalMode::Exact => total_exact,
-                    SearchTotalMode::Approx => {
-                        if !tag_norm.is_empty() {
-                            let row = conn.query_one(
-                                "SELECT COALESCE(SUM(count)::bigint, 0) FROM relay_tag_counts WHERE lower(tag) LIKE $1 ESCAPE '\\'",
-                                &[&tag_like],
-                            )?;
-                            let n: i64 = row.get(0);
-                            n.max(0) as u64
-                        } else if q_norm.is_empty() {
-                            let row = conn.query_one(
-                                "SELECT count FROM relay_notes_count WHERE id = 1",
-                                &[],
-                            )?;
-                            let n: i64 = row.get(0);
-                            n.max(0) as u64
-                        } else {
-                            items.len() as u64
-                        }
-                    }
-                    SearchTotalMode::None => 0,
-                };
-                Ok(CollectionPage { total, items, next })
-            }
+        let mut conditions = Vec::new();
+        let mut args: Vec<&dyn sql::SqlValue> = Vec::new();
+        if !words.is_empty() {
+            conditions.push(text_condition.to_string());
+            args.push(if postgres { words } else { &words_like });
         }
+        let filter = |conditions: &[String]| {
+            if conditions.is_empty() {
+                String::new()
+            } else {
+                format!("WHERE {}", conditions.join(" AND "))
+            }
+        };
+        let total_exact = if total_mode == SearchTotalMode::Exact {
+            let sql = format!("SELECT COUNT(*) FROM {from} {}", filter(&conditions));
+            self.count(&sql, &args)?
+        } else {
+            0
+        };
+
+        if let Some(since) = since.as_ref() {
+            args.push(since);
+            conditions.push(format!("n.created_at_ms > ?{}", args.len()));
+        } else if let Some(cursor) = cursor.as_ref() {
+            args.push(cursor);
+            conditions.push(format!("n.created_at_ms < ?{}", args.len()));
+        }
+        args.push(&limit);
+        let sql = format!(
+            "SELECT n.note_json, n.created_at_ms FROM {from} {} ORDER BY n.created_at_ms DESC LIMIT ?{}",
+            filter(&conditions),
+            args.len()
+        );
+        let rows: Vec<(String, i64)> = self.query(&sql, &args, |r| Ok((r.get(0)?, r.get(1)?)))?;
+        let next = next_cursor(rows.len(), limit, rows.last().map(|row| row.1));
+        let items: Vec<String> = rows.into_iter().map(|row| row.0).collect();
+
+        let total = match total_mode {
+            SearchTotalMode::Exact => total_exact,
+            SearchTotalMode::Approx if by_tag => self.count(
+                "SELECT CAST(COALESCE(SUM(count), 0) AS BIGINT) FROM relay_tag_counts WHERE lower(tag) LIKE ?1 ESCAPE '\\'",
+                &[&words_like],
+            )?,
+            SearchTotalMode::Approx if q_norm.is_empty() => self
+                .query_opt("SELECT count FROM relay_notes_count WHERE id = 1", &[], |r| {
+                    r.get::<i64>(0)
+                })?
+                .map_or(0, |n| n.max(0) as u64),
+            SearchTotalMode::Approx => items.len() as u64,
+            SearchTotalMode::None => 0,
+        };
+        Ok(CollectionPage { total, items, next })
     }
 
     pub(super) fn list_relay_notes_sync(
@@ -3478,83 +2090,38 @@ CREATE INDEX IF NOT EXISTS forward_receipts_created ON forward_receipts(created_
         cursor: Option<i64>,
     ) -> Result<CollectionPage<(String, i64)>> {
         let limit = limit.clamp(1, 200) as i64;
-        match self.driver {
-            DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                let mut stmt;
-                let mut rows;
-                if let Some(since) = since {
-                    stmt = conn.prepare(
-                        "SELECT note_json, created_at_ms FROM relay_notes WHERE created_at_ms > ?1 ORDER BY created_at_ms DESC LIMIT ?2",
-                    )?;
-                    rows = stmt.query(params![since, limit])?;
-                } else if let Some(cur) = cursor {
-                    stmt = conn.prepare(
-                        "SELECT note_json, created_at_ms FROM relay_notes WHERE created_at_ms < ?1 ORDER BY created_at_ms DESC LIMIT ?2",
-                    )?;
-                    rows = stmt.query(params![cur, limit])?;
-                } else {
-                    stmt = conn.prepare(
-                        "SELECT note_json, created_at_ms FROM relay_notes ORDER BY created_at_ms DESC LIMIT ?1",
-                    )?;
-                    rows = stmt.query(params![limit])?;
-                }
-                let mut items = Vec::<(String, i64)>::new();
-                let mut last_created = None;
-                while let Some(row) = rows.next()? {
-                    let note_json: String = row.get(0)?;
-                    let created_at_ms: i64 = row.get(1)?;
-                    last_created = Some(created_at_ms);
-                    items.push((note_json, created_at_ms));
-                }
-                let next = if items.len() as i64 == limit {
-                    last_created.map(|v| v.to_string())
-                } else {
-                    None
-                };
-                Ok(CollectionPage {
-                    total: items.len() as u64,
-                    items,
-                    next,
-                })
-            }
-            DbDriver::Postgres => {
-                let mut conn = self.open_pg_conn()?;
-                let rows = if let Some(since) = since {
-                    conn.query(
-                        "SELECT note_json, created_at_ms FROM relay_notes WHERE created_at_ms > $1 ORDER BY created_at_ms DESC LIMIT $2",
-                        &[&since, &limit],
-                    )?
-                } else if let Some(cur) = cursor {
-                    conn.query(
-                        "SELECT note_json, created_at_ms FROM relay_notes WHERE created_at_ms < $1 ORDER BY created_at_ms DESC LIMIT $2",
-                        &[&cur, &limit],
-                    )?
-                } else {
-                    conn.query(
-                        "SELECT note_json, created_at_ms FROM relay_notes ORDER BY created_at_ms DESC LIMIT $1",
-                        &[&limit],
-                    )?
-                };
-                let mut items = Vec::<(String, i64)>::new();
-                let mut last_created = None;
-                for row in rows {
-                    let note_json: String = row.get(0);
-                    let created_at_ms: i64 = row.get(1);
-                    last_created = Some(created_at_ms);
-                    items.push((note_json, created_at_ms));
-                }
-                let next = if items.len() as i64 == limit {
-                    last_created.map(|v| v.to_string())
-                } else {
-                    None
-                };
-                Ok(CollectionPage {
-                    total: items.len() as u64,
-                    items,
-                    next,
-                })
-            }
+        let read = |r: sql::SqlRow<'_>| Ok((r.get(0)?, r.get(1)?));
+        let items: Vec<(String, i64)> = if let Some(since) = since {
+            self.query(
+                "SELECT note_json, created_at_ms FROM relay_notes WHERE created_at_ms > ?1 ORDER BY created_at_ms DESC LIMIT ?2",
+                &[&since, &limit],
+                read,
+            )?
+        } else if let Some(cursor) = cursor {
+            self.query(
+                "SELECT note_json, created_at_ms FROM relay_notes WHERE created_at_ms < ?1 ORDER BY created_at_ms DESC LIMIT ?2",
+                &[&cursor, &limit],
+                read,
+            )?
+        } else {
+            self.query(
+                "SELECT note_json, created_at_ms FROM relay_notes ORDER BY created_at_ms DESC LIMIT ?1",
+                &[&limit],
+                read,
+            )?
+        };
+        Ok(CollectionPage {
+            total: items.len() as u64,
+            next: next_cursor(items.len(), limit, items.last().map(|item| item.1)),
+            items,
+        })
+    }
+
+    fn add_actor(&self, found: &mut ActorResults, username: &str, stub: serde_json::Value) {
+        let cached = self.get_actor_cache(username).unwrap_or(None);
+        if cached.is_none_or(|actor_json| found.add(actor_json).is_err()) {
+            // A stub always has an id.
+            let _ = found.add(stub.to_string());
         }
     }
 
@@ -3567,339 +2134,81 @@ CREATE INDEX IF NOT EXISTS forward_receipts_created ON forward_receipts(created_
         total_mode: SearchTotalMode,
     ) -> Result<CollectionPage<String>> {
         let limit = limit.clamp(1, 200) as i64;
-        let q_norm = q.trim().to_lowercase();
-        let q_like = if q_norm.is_empty() {
-            "%".to_string()
-        } else {
-            format!("%{}%", escape_like(&q_norm))
-        };
-        match self.driver {
-            DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                let total_exact: u64 = if total_mode == SearchTotalMode::Exact {
-                    let total_cache: u64 = conn
-                        .query_row(
-                            "SELECT COUNT(*) FROM user_cache WHERE lower(username) LIKE ?1 ESCAPE '\\' OR lower(actor_id) LIKE ?1 ESCAPE '\\' OR lower(actor_url) LIKE ?1 ESCAPE '\\'",
-                            params![q_like],
-                            |r| r.get(0),
-                        )
-                        .map(|v: i64| v as u64)
-                        .unwrap_or(0);
-                    let total_users: u64 = conn
-                        .query_row(
-                            "SELECT COUNT(*) FROM users WHERE disabled=0 AND lower(username) LIKE ?1 ESCAPE '\\'",
-                            params![q_like],
-                            |r| r.get(0),
-                        )
-                        .map(|v: i64| v as u64)
-                        .unwrap_or(0);
-                    let total_peers: u64 = conn
-                        .query_row(
-                            "SELECT COUNT(*) FROM peer_directory WHERE lower(username) LIKE ?1 ESCAPE '\\' OR lower(actor_url) LIKE ?1 ESCAPE '\\'",
-                            params![q_like],
-                            |r| r.get(0),
-                        )
-                        .map(|v: i64| v as u64)
-                        .unwrap_or(0);
-                    let total_relay_users: u64 = conn
-                        .query_row(
-                            "SELECT COUNT(*) FROM relay_user_directory WHERE lower(username) LIKE ?1 ESCAPE '\\' OR lower(actor_url) LIKE ?1 ESCAPE '\\'",
-                            params![q_like],
-                            |r| r.get(0),
-                        )
-                        .map(|v: i64| v as u64)
-                        .unwrap_or(0);
-                    total_cache
-                        .saturating_add(total_users)
-                        .saturating_add(total_peers)
-                        .saturating_add(total_relay_users)
-                } else {
-                    0
-                };
+        let q_like = like_pattern(&q.trim().to_lowercase());
+        const IN_CACHE: &str = "(lower(username) LIKE ?1 ESCAPE '\\' OR lower(actor_id) LIKE ?1 ESCAPE '\\' OR lower(actor_url) LIKE ?1 ESCAPE '\\')";
+        const IN_USERS: &str = "disabled=FALSE AND lower(username) LIKE ?1 ESCAPE '\\'";
+        const IN_DIRECTORY: &str =
+            "lower(username) LIKE ?1 ESCAPE '\\' OR lower(actor_url) LIKE ?1 ESCAPE '\\'";
 
-                let mut stmt = if cursor.is_some() {
-                    conn.prepare(
-                        "SELECT actor_json, updated_at_ms FROM user_cache WHERE (lower(username) LIKE ?1 ESCAPE '\\' OR lower(actor_id) LIKE ?1 ESCAPE '\\' OR lower(actor_url) LIKE ?1 ESCAPE '\\') AND updated_at_ms < ?2 ORDER BY updated_at_ms DESC LIMIT ?3",
-                    )?
-                } else {
-                    conn.prepare(
-                        "SELECT actor_json, updated_at_ms FROM user_cache WHERE lower(username) LIKE ?1 ESCAPE '\\' OR lower(actor_id) LIKE ?1 ESCAPE '\\' OR lower(actor_url) LIKE ?1 ESCAPE '\\' ORDER BY updated_at_ms DESC LIMIT ?2",
-                    )?
-                };
-                let mut rows = if let Some(cur) = cursor {
-                    stmt.query(params![q_like, cur, limit])?
-                } else {
-                    stmt.query(params![q_like, limit])?
-                };
-                let mut items = Vec::<String>::new();
-                let mut seen_ids = std::collections::HashSet::new();
-                let mut last_updated = None;
-                while let Some(row) = rows.next()? {
-                    let actor_json: String = row.get(0)?;
-                    let updated_at_ms: i64 = row.get(1)?;
-                    last_updated = Some(updated_at_ms);
-                    if let Ok(v) = serde_json::from_str::<serde_json::Value>(&actor_json) {
-                        if let Some(id) = v.get("id").and_then(|i| i.as_str()) {
-                            if seen_ids.insert(id.to_string()) {
-                                items.push(actor_json);
-                            }
-                        } else {
-                            items.push(actor_json);
-                        }
-                    }
-                }
-
-                let mut stmt_users = conn.prepare(
-                    "SELECT username, created_at_ms FROM users WHERE disabled=0 AND lower(username) LIKE ?1 ESCAPE '\\' ORDER BY created_at_ms DESC LIMIT ?2",
-                )?;
-                let mut user_rows = stmt_users.query(params![q_like, limit])?;
-                while let Some(row) = user_rows.next()? {
-                    let username: String = row.get(0)?;
-                    if let Some(actor_json) = self.get_actor_cache(&username).unwrap_or(None) {
-                        if let Ok(v) = serde_json::from_str::<serde_json::Value>(&actor_json) {
-                            if let Some(id) = v.get("id").and_then(|i| i.as_str()) {
-                                if seen_ids.insert(id.to_string()) {
-                                    items.push(actor_json);
-                                }
-                                continue;
-                            }
-                        }
-                    }
-                    let stub = actor_stub_json(&username, base_template);
-                    let actor_json = serde_json::to_string(&stub).unwrap_or_default();
-                    if let Some(id) = stub.get("id").and_then(|i| i.as_str()) {
-                        if seen_ids.insert(id.to_string()) {
-                            items.push(actor_json);
-                        }
-                    }
-                }
-
-                let mut stmt_peers = conn.prepare(
-                    "SELECT username, actor_url FROM peer_directory WHERE lower(username) LIKE ?1 ESCAPE '\\' OR lower(actor_url) LIKE ?1 ESCAPE '\\' ORDER BY updated_at_ms DESC LIMIT ?2",
-                )?;
-                let mut peer_rows = stmt_peers.query(params![q_like, limit])?;
-                while let Some(row) = peer_rows.next()? {
-                    let username: String = row.get(0)?;
-                    let actor_url: String = row.get(1)?;
-                    if let Some(actor_json) = self.get_actor_cache(&username).unwrap_or(None) {
-                        if let Ok(v) = serde_json::from_str::<serde_json::Value>(&actor_json) {
-                            if let Some(id) = v.get("id").and_then(|i| i.as_str()) {
-                                if seen_ids.insert(id.to_string()) {
-                                    items.push(actor_json);
-                                }
-                                continue;
-                            }
-                        }
-                    }
-                    let stub = actor_stub_from_actor_url(&username, &actor_url, base_template);
-                    let actor_json = serde_json::to_string(&stub).unwrap_or_default();
-                    if let Some(id) = stub.get("id").and_then(|i| i.as_str()) {
-                        if seen_ids.insert(id.to_string()) {
-                            items.push(actor_json);
-                        }
-                    }
-                }
-
-                let mut stmt_remote = conn.prepare(
-                    "SELECT username, actor_url FROM relay_user_directory WHERE lower(username) LIKE ?1 ESCAPE '\\' OR lower(actor_url) LIKE ?1 ESCAPE '\\' ORDER BY updated_at_ms DESC LIMIT ?2",
-                )?;
-                let mut remote_rows = stmt_remote.query(params![q_like, limit])?;
-                while let Some(row) = remote_rows.next()? {
-                    let username: String = row.get(0)?;
-                    let actor_url: String = row.get(1)?;
-                    if let Some(actor_json) = self.get_actor_cache(&username).unwrap_or(None) {
-                        if let Ok(v) = serde_json::from_str::<serde_json::Value>(&actor_json) {
-                            if let Some(id) = v.get("id").and_then(|i| i.as_str()) {
-                                if seen_ids.insert(id.to_string()) {
-                                    items.push(actor_json);
-                                }
-                                continue;
-                            }
-                        }
-                    }
-                    let stub = actor_stub_from_actor_url(&username, &actor_url, base_template);
-                    let actor_json = serde_json::to_string(&stub).unwrap_or_default();
-                    if let Some(id) = stub.get("id").and_then(|i| i.as_str()) {
-                        if seen_ids.insert(id.to_string()) {
-                            items.push(actor_json);
-                        }
-                    }
-                }
-
-                let next = if items.len() as i64 == limit {
-                    last_updated.map(|v| v.to_string())
-                } else {
-                    None
-                };
-                let total = match total_mode {
-                    SearchTotalMode::Exact => total_exact,
-                    SearchTotalMode::Approx => items.len() as u64,
-                    SearchTotalMode::None => 0,
-                };
-                Ok(CollectionPage { total, items, next })
-            }
-            DbDriver::Postgres => {
-                let mut conn = self.open_pg_conn()?;
-                let total_exact: u64 = if total_mode == SearchTotalMode::Exact {
-                    let total_cache: u64 = {
-                        let row = conn.query_one(
-                            "SELECT COUNT(*) FROM user_cache WHERE lower(username) LIKE $1 ESCAPE '\\' OR lower(actor_id) LIKE $1 ESCAPE '\\' OR lower(actor_url) LIKE $1 ESCAPE '\\'",
-                            &[&q_like],
-                        )?;
-                        let n: i64 = row.get(0);
-                        n.max(0) as u64
-                    };
-                    let total_users: u64 = {
-                        let row = conn.query_one(
-                            "SELECT COUNT(*) FROM users WHERE disabled=false AND lower(username) LIKE $1 ESCAPE '\\'",
-                            &[&q_like],
-                        )?;
-                        let n: i64 = row.get(0);
-                        n.max(0) as u64
-                    };
-                    let total_peers: u64 = {
-                        let row = conn.query_one(
-                            "SELECT COUNT(*) FROM peer_directory WHERE lower(username) LIKE $1 ESCAPE '\\' OR lower(actor_url) LIKE $1 ESCAPE '\\'",
-                            &[&q_like],
-                        )?;
-                        let n: i64 = row.get(0);
-                        n.max(0) as u64
-                    };
-                    let total_relay_users: u64 = {
-                        let row = conn.query_one(
-                            "SELECT COUNT(*) FROM relay_user_directory WHERE lower(username) LIKE $1 ESCAPE '\\' OR lower(actor_url) LIKE $1 ESCAPE '\\'",
-                            &[&q_like],
-                        )?;
-                        let n: i64 = row.get(0);
-                        n.max(0) as u64
-                    };
-                    total_cache
-                        .saturating_add(total_users)
-                        .saturating_add(total_peers)
-                        .saturating_add(total_relay_users)
-                } else {
-                    0
-                };
-
-                let rows = if let Some(cur) = cursor {
-                    conn.query(
-                        "SELECT actor_json, updated_at_ms FROM user_cache WHERE (lower(username) LIKE $1 ESCAPE '\\' OR lower(actor_id) LIKE $1 ESCAPE '\\' OR lower(actor_url) LIKE $1 ESCAPE '\\') AND updated_at_ms < $2 ORDER BY updated_at_ms DESC LIMIT $3",
-                        &[&q_like, &cur, &limit],
-                    )?
-                } else {
-                    conn.query(
-                        "SELECT actor_json, updated_at_ms FROM user_cache WHERE lower(username) LIKE $1 ESCAPE '\\' OR lower(actor_id) LIKE $1 ESCAPE '\\' OR lower(actor_url) LIKE $1 ESCAPE '\\' ORDER BY updated_at_ms DESC LIMIT $2",
-                        &[&q_like, &limit],
-                    )?
-                };
-                let mut items = Vec::<String>::new();
-                let mut seen_ids = std::collections::HashSet::new();
-                let mut last_updated = None;
-                for row in rows {
-                    let actor_json: String = row.get(0);
-                    let updated_at_ms: i64 = row.get(1);
-                    last_updated = Some(updated_at_ms);
-                    if let Ok(v) = serde_json::from_str::<serde_json::Value>(&actor_json) {
-                        if let Some(id) = v.get("id").and_then(|i| i.as_str()) {
-                            if seen_ids.insert(id.to_string()) {
-                                items.push(actor_json);
-                            }
-                        } else {
-                            items.push(actor_json);
-                        }
-                    }
-                }
-
-                let user_rows = conn.query(
-                    "SELECT username, created_at_ms FROM users WHERE disabled=false AND lower(username) LIKE $1 ESCAPE '\\' ORDER BY created_at_ms DESC LIMIT $2",
-                    &[&q_like, &limit],
-                )?;
-                for row in user_rows {
-                    let username: String = row.get(0);
-                    if let Some(actor_json) = self.get_actor_cache(&username).unwrap_or(None) {
-                        if let Ok(v) = serde_json::from_str::<serde_json::Value>(&actor_json) {
-                            if let Some(id) = v.get("id").and_then(|i| i.as_str()) {
-                                if seen_ids.insert(id.to_string()) {
-                                    items.push(actor_json);
-                                }
-                                continue;
-                            }
-                        }
-                    }
-                    let stub = actor_stub_json(&username, base_template);
-                    let actor_json = serde_json::to_string(&stub).unwrap_or_default();
-                    if let Some(id) = stub.get("id").and_then(|i| i.as_str()) {
-                        if seen_ids.insert(id.to_string()) {
-                            items.push(actor_json);
-                        }
-                    }
-                }
-
-                let peer_rows = conn.query(
-                    "SELECT username, actor_url FROM peer_directory WHERE lower(username) LIKE $1 ESCAPE '\\' OR lower(actor_url) LIKE $1 ESCAPE '\\' ORDER BY updated_at_ms DESC LIMIT $2",
-                    &[&q_like, &limit],
-                )?;
-                for row in peer_rows {
-                    let username: String = row.get(0);
-                    let actor_url: String = row.get(1);
-                    if let Some(actor_json) = self.get_actor_cache(&username).unwrap_or(None) {
-                        if let Ok(v) = serde_json::from_str::<serde_json::Value>(&actor_json) {
-                            if let Some(id) = v.get("id").and_then(|i| i.as_str()) {
-                                if seen_ids.insert(id.to_string()) {
-                                    items.push(actor_json);
-                                }
-                                continue;
-                            }
-                        }
-                    }
-                    let stub = actor_stub_from_actor_url(&username, &actor_url, base_template);
-                    let actor_json = serde_json::to_string(&stub).unwrap_or_default();
-                    if let Some(id) = stub.get("id").and_then(|i| i.as_str()) {
-                        if seen_ids.insert(id.to_string()) {
-                            items.push(actor_json);
-                        }
-                    }
-                }
-
-                let remote_rows = conn.query(
-                    "SELECT username, actor_url FROM relay_user_directory WHERE lower(username) LIKE $1 ESCAPE '\\' OR lower(actor_url) LIKE $1 ESCAPE '\\' ORDER BY updated_at_ms DESC LIMIT $2",
-                    &[&q_like, &limit],
-                )?;
-                for row in remote_rows {
-                    let username: String = row.get(0);
-                    let actor_url: String = row.get(1);
-                    if let Some(actor_json) = self.get_actor_cache(&username).unwrap_or(None) {
-                        if let Ok(v) = serde_json::from_str::<serde_json::Value>(&actor_json) {
-                            if let Some(id) = v.get("id").and_then(|i| i.as_str()) {
-                                if seen_ids.insert(id.to_string()) {
-                                    items.push(actor_json);
-                                }
-                                continue;
-                            }
-                        }
-                    }
-                    let stub = actor_stub_from_actor_url(&username, &actor_url, base_template);
-                    let actor_json = serde_json::to_string(&stub).unwrap_or_default();
-                    if let Some(id) = stub.get("id").and_then(|i| i.as_str()) {
-                        if seen_ids.insert(id.to_string()) {
-                            items.push(actor_json);
-                        }
-                    }
-                }
-
-                let next = if items.len() as i64 == limit {
-                    last_updated.map(|v| v.to_string())
-                } else {
-                    None
-                };
-                let total = match total_mode {
-                    SearchTotalMode::Exact => total_exact,
-                    SearchTotalMode::Approx => items.len() as u64,
-                    SearchTotalMode::None => 0,
-                };
-                Ok(CollectionPage { total, items, next })
+        let mut total_exact = 0u64;
+        if total_mode == SearchTotalMode::Exact {
+            for (table, condition) in [
+                ("user_cache", IN_CACHE),
+                ("users", IN_USERS),
+                ("peer_directory", IN_DIRECTORY),
+                ("relay_user_directory", IN_DIRECTORY),
+            ] {
+                let sql = format!("SELECT COUNT(*) FROM {table} WHERE {condition}");
+                total_exact = total_exact.saturating_add(self.count(&sql, &[&q_like])?);
             }
         }
+
+        let mut found = ActorResults::default();
+        let read = |r: sql::SqlRow<'_>| Ok((r.get(0)?, r.get(1)?));
+        let cached: Vec<(String, i64)> = if let Some(cursor) = cursor {
+            self.query(
+                &format!("SELECT actor_json, updated_at_ms FROM user_cache WHERE {IN_CACHE} AND updated_at_ms < ?2 ORDER BY updated_at_ms DESC LIMIT ?3"),
+                &[&q_like, &cursor, &limit],
+                read,
+            )?
+        } else {
+            self.query(
+                &format!("SELECT actor_json, updated_at_ms FROM user_cache WHERE {IN_CACHE} ORDER BY updated_at_ms DESC LIMIT ?2"),
+                &[&q_like, &limit],
+                read,
+            )?
+        };
+        let last_updated = cached.last().map(|row| row.1);
+        for (actor_json, _) in cached {
+            if let Err(without_id) = found.add(actor_json) {
+                if serde_json::from_str::<serde_json::Value>(&without_id).is_ok() {
+                    found.items.push(without_id);
+                }
+            }
+        }
+
+        // Accounts known only by name or address: the cached profile, or a stub.
+        let users = self.query(
+            &format!(
+                "SELECT username FROM users WHERE {IN_USERS} ORDER BY created_at_ms DESC LIMIT ?2"
+            ),
+            &[&q_like, &limit],
+            |r| r.get::<String>(0),
+        )?;
+        for username in users {
+            let stub = actor_stub_json(&username, base_template);
+            self.add_actor(&mut found, &username, stub);
+        }
+        for table in ["peer_directory", "relay_user_directory"] {
+            let accounts: Vec<(String, String)> = self.query(
+                &format!("SELECT username, actor_url FROM {table} WHERE {IN_DIRECTORY} ORDER BY updated_at_ms DESC LIMIT ?2"),
+                &[&q_like, &limit],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )?;
+            for (username, actor_url) in accounts {
+                let stub = actor_stub_from_actor_url(&username, &actor_url, base_template);
+                self.add_actor(&mut found, &username, stub);
+            }
+        }
+
+        let items = found.items;
+        let total = match total_mode {
+            SearchTotalMode::Exact => total_exact,
+            SearchTotalMode::Approx => items.len() as u64,
+            SearchTotalMode::None => 0,
+        };
+        let next = next_cursor(items.len(), limit, last_updated);
+        Ok(CollectionPage { total, items, next })
     }
 
     pub(super) fn search_relay_tags(&self, q: &str, limit: u32) -> Result<Vec<(String, u64)>> {
@@ -3910,49 +2219,21 @@ CREATE INDEX IF NOT EXISTS forward_receipts_created ON forward_receipts(created_
         } else {
             format!("%{}%", escape_like(&q_norm))
         };
-        match self.driver {
-            DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                let mut stmt = conn.prepare(
-                    r#"
+        self.query(
+            r#"
             SELECT tag, count
             FROM relay_tag_counts
             WHERE lower(tag) LIKE ?1 ESCAPE '\'
             ORDER BY count DESC
             LIMIT ?2
             "#,
-                )?;
-                let mut rows = stmt.query(params![q_like, limit])?;
-                let mut out = Vec::new();
-                while let Some(row) = rows.next()? {
-                    let tag: String = row.get(0)?;
-                    let count: i64 = row.get(1)?;
-                    let count = count as u64;
-                    out.push((tag, count));
-                }
-                Ok(out)
-            }
-            DbDriver::Postgres => {
-                let mut conn = self.open_pg_conn()?;
-                let rows = conn.query(
-                    r#"
-            SELECT tag, count
-            FROM relay_tag_counts
-            WHERE lower(tag) LIKE $1 ESCAPE '\'
-            ORDER BY count DESC
-            LIMIT $2
-            "#,
-                    &[&q_like, &limit],
-                )?;
-                let mut out = Vec::new();
-                for row in rows {
-                    let tag: String = row.get(0);
-                    let count: i64 = row.get(1);
-                    out.push((tag, count.max(0) as u64));
-                }
-                Ok(out)
-            }
-        }
+            &[&q_like, &limit],
+            |row| {
+                let tag: String = row.get(0)?;
+                let count: i64 = row.get(1)?;
+                Ok((tag, count.max(0) as u64))
+            },
+        )
     }
 
     pub(super) fn upsert_peer_directory(
@@ -3962,24 +2243,11 @@ CREATE INDEX IF NOT EXISTS forward_receipts_created ON forward_receipts(created_
         actor_url: &str,
     ) -> Result<()> {
         let now = now_ms();
-        match self.driver {
-            DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                conn.execute(
-                    "INSERT INTO peer_directory(peer_id, username, actor_url, updated_at_ms) VALUES (?1, ?2, ?3, ?4)\n             ON CONFLICT(peer_id) DO UPDATE SET username=excluded.username, actor_url=excluded.actor_url, updated_at_ms=excluded.updated_at_ms",
-                    params![peer_id, username, actor_url, now],
-                )?;
-                Ok(())
-            }
-            DbDriver::Postgres => {
-                let mut conn = self.open_pg_conn()?;
-                conn.execute(
-                    "INSERT INTO peer_directory(peer_id, username, actor_url, updated_at_ms) VALUES ($1, $2, $3, $4)\n             ON CONFLICT(peer_id) DO UPDATE SET username=EXCLUDED.username, actor_url=EXCLUDED.actor_url, updated_at_ms=EXCLUDED.updated_at_ms",
-                    &[&peer_id, &username, &actor_url, &now],
-                )?;
-                Ok(())
-            }
-        }
+        self.execute(
+            "INSERT INTO peer_directory(peer_id, username, actor_url, updated_at_ms) VALUES (?1, ?2, ?3, ?4)\n             ON CONFLICT(peer_id) DO UPDATE SET username=EXCLUDED.username, actor_url=EXCLUDED.actor_url, updated_at_ms=EXCLUDED.updated_at_ms",
+            &[&peer_id, &username, &actor_url, &now],
+        )?;
+        Ok(())
     }
 
     pub(super) fn list_peer_directory(
@@ -3994,32 +2262,11 @@ CREATE INDEX IF NOT EXISTS forward_receipts_created ON forward_receipts(created_
         } else {
             format!("%{}%", escape_like(&q_norm))
         };
-        match self.driver {
-            DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                let mut stmt = conn.prepare(
-                    "SELECT peer_id, username, actor_url FROM peer_directory WHERE lower(username) LIKE ?1 ESCAPE '\\' OR lower(actor_url) LIKE ?1 ESCAPE '\\' ORDER BY updated_at_ms DESC LIMIT ?2",
-                )?;
-                let mut rows = stmt.query(params![q_like, limit])?;
-                let mut out = Vec::new();
-                while let Some(row) = rows.next()? {
-                    out.push((row.get(0)?, row.get(1)?, row.get(2)?));
-                }
-                Ok(out)
-            }
-            DbDriver::Postgres => {
-                let mut conn = self.open_pg_conn()?;
-                let rows = conn.query(
-                    "SELECT peer_id, username, actor_url FROM peer_directory WHERE lower(username) LIKE $1 ESCAPE '\\' OR lower(actor_url) LIKE $1 ESCAPE '\\' ORDER BY updated_at_ms DESC LIMIT $2",
-                    &[&q_like, &limit],
-                )?;
-                let mut out = Vec::new();
-                for row in rows {
-                    out.push((row.get(0), row.get(1), row.get(2)));
-                }
-                Ok(out)
-            }
-        }
+        self.query(
+            "SELECT peer_id, username, actor_url FROM peer_directory WHERE lower(username) LIKE ?1 ESCAPE '\\' OR lower(actor_url) LIKE ?1 ESCAPE '\\' ORDER BY updated_at_ms DESC LIMIT ?2",
+            &[&q_like, &limit],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
     }
 
     pub(super) fn upsert_relay_user_directory(
@@ -4029,24 +2276,11 @@ CREATE INDEX IF NOT EXISTS forward_receipts_created ON forward_receipts(created_
         relay_url: &str,
     ) -> Result<()> {
         let now = now_ms();
-        match self.driver {
-            DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                conn.execute(
-                    "INSERT INTO relay_user_directory(actor_url, username, relay_url, updated_at_ms) VALUES (?1, ?2, ?3, ?4)\n             ON CONFLICT(actor_url) DO UPDATE SET username=excluded.username, relay_url=excluded.relay_url, updated_at_ms=excluded.updated_at_ms",
-                    params![actor_url, username, relay_url, now],
-                )?;
-                Ok(())
-            }
-            DbDriver::Postgres => {
-                let mut conn = self.open_pg_conn()?;
-                conn.execute(
-                    "INSERT INTO relay_user_directory(actor_url, username, relay_url, updated_at_ms) VALUES ($1, $2, $3, $4)\n             ON CONFLICT(actor_url) DO UPDATE SET username=EXCLUDED.username, relay_url=EXCLUDED.relay_url, updated_at_ms=EXCLUDED.updated_at_ms",
-                    &[&actor_url, &username, &relay_url, &now],
-                )?;
-                Ok(())
-            }
-        }
+        self.execute(
+            "INSERT INTO relay_user_directory(actor_url, username, relay_url, updated_at_ms) VALUES (?1, ?2, ?3, ?4)\n             ON CONFLICT(actor_url) DO UPDATE SET username=EXCLUDED.username, relay_url=EXCLUDED.relay_url, updated_at_ms=EXCLUDED.updated_at_ms",
+            &[&actor_url, &username, &relay_url, &now],
+        )?;
+        Ok(())
     }
 
     #[allow(dead_code)]
@@ -4062,124 +2296,42 @@ CREATE INDEX IF NOT EXISTS forward_receipts_created ON forward_receipts(created_
         } else {
             format!("%{}%", escape_like(&q_norm))
         };
-        match self.driver {
-            DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                let mut stmt = conn.prepare(
-                    "SELECT username, actor_url, relay_url FROM relay_user_directory WHERE lower(username) LIKE ?1 ESCAPE '\\' OR lower(actor_url) LIKE ?1 ESCAPE '\\' ORDER BY updated_at_ms DESC LIMIT ?2",
-                )?;
-                let mut rows = stmt.query(params![q_like, limit])?;
-                let mut out = Vec::new();
-                while let Some(row) = rows.next()? {
-                    out.push((row.get(0)?, row.get(1)?, row.get(2)?));
-                }
-                Ok(out)
-            }
-            DbDriver::Postgres => {
-                let mut conn = self.open_pg_conn()?;
-                let rows = conn.query(
-                    "SELECT username, actor_url, relay_url FROM relay_user_directory WHERE lower(username) LIKE $1 ESCAPE '\\' OR lower(actor_url) LIKE $1 ESCAPE '\\' ORDER BY updated_at_ms DESC LIMIT $2",
-                    &[&q_like, &limit],
-                )?;
-                let mut out = Vec::new();
-                for row in rows {
-                    out.push((row.get(0), row.get(1), row.get(2)));
-                }
-                Ok(out)
-            }
-        }
+        self.query(
+            "SELECT username, actor_url, relay_url FROM relay_user_directory WHERE lower(username) LIKE ?1 ESCAPE '\\' OR lower(actor_url) LIKE ?1 ESCAPE '\\' ORDER BY updated_at_ms DESC LIMIT ?2",
+            &[&q_like, &limit],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
     }
 
     pub(super) fn upsert_outbox_index_state(&self, username: &str, ok: bool) -> Result<()> {
         let now = now_ms();
-        match self.driver {
-            DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                conn.execute(
-                    "INSERT INTO relay_outbox_index(username, last_index_ms, last_ok) VALUES (?1, ?2, ?3)\n             ON CONFLICT(username) DO UPDATE SET last_index_ms=excluded.last_index_ms, last_ok=excluded.last_ok",
-                    params![username, now, if ok { 1 } else { 0 }],
-                )?;
-                Ok(())
-            }
-            DbDriver::Postgres => {
-                let mut conn = self.open_pg_conn()?;
-                conn.execute(
-                    "INSERT INTO relay_outbox_index(username, last_index_ms, last_ok) VALUES ($1, $2, $3)\n             ON CONFLICT(username) DO UPDATE SET last_index_ms=EXCLUDED.last_index_ms, last_ok=EXCLUDED.last_ok",
-                    &[&username, &now, &ok],
-                )?;
-                Ok(())
-            }
-        }
+        self.execute(
+            "INSERT INTO relay_outbox_index(username, last_index_ms, last_ok) VALUES (?1, ?2, ?3)\n             ON CONFLICT(username) DO UPDATE SET last_index_ms=EXCLUDED.last_index_ms, last_ok=EXCLUDED.last_ok",
+            &[&username, &now, &ok],
+        )?;
+        Ok(())
     }
 
     pub(super) fn count_outbox_indexed_since(&self, cutoff_ms: i64) -> Result<u64> {
-        match self.driver {
-            DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                conn.query_row(
-                    "SELECT COUNT(*) FROM relay_outbox_index WHERE last_index_ms >= ?1 AND last_ok=1",
-                    params![cutoff_ms],
-                    |r| r.get(0),
-                )
-                .map(|v: i64| v as u64)
-                .map_err(Into::into)
-            }
-            DbDriver::Postgres => {
-                let mut conn = self.open_pg_conn()?;
-                let row = conn.query_one(
-                    "SELECT COUNT(*) FROM relay_outbox_index WHERE last_index_ms >= $1 AND last_ok=true",
-                    &[&cutoff_ms],
-                )?;
-                let n: i64 = row.get(0);
-                Ok(n.max(0) as u64)
-            }
-        }
+        self.count(
+            "SELECT COUNT(*) FROM relay_outbox_index WHERE last_index_ms >= ?1 AND last_ok=true",
+            &[&cutoff_ms],
+        )
     }
 
     pub(super) fn get_outbox_index_state(&self, username: &str) -> Result<Option<(i64, bool)>> {
-        match self.driver {
-            DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                conn.query_row(
-                    "SELECT last_index_ms, last_ok FROM relay_outbox_index WHERE username=?1",
-                    params![username],
-                    |r| Ok((r.get(0)?, r.get::<_, i64>(1)? != 0)),
-                )
-                .optional()
-                .map_err(Into::into)
-            }
-            DbDriver::Postgres => {
-                let mut conn = self.open_pg_conn()?;
-                let row = conn.query_opt(
-                    "SELECT last_index_ms, last_ok FROM relay_outbox_index WHERE username=$1",
-                    &[&username],
-                )?;
-                Ok(row.map(|r| (r.get(0), r.get(1))))
-            }
-        }
+        self.query_opt(
+            "SELECT last_index_ms, last_ok FROM relay_outbox_index WHERE username=?1",
+            &[&username],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
     }
 
     pub(super) fn count_webrtc_signals_for_peer(&self, to_peer_id: &str) -> Result<u64> {
-        match self.driver {
-            DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                let n: i64 = conn.query_row(
-                    "SELECT COUNT(*) FROM webrtc_signals WHERE to_peer_id=?1",
-                    params![to_peer_id],
-                    |r| r.get(0),
-                )?;
-                Ok(n as u64)
-            }
-            DbDriver::Postgres => {
-                let mut conn = self.open_pg_conn()?;
-                let row = conn.query_one(
-                    "SELECT COUNT(*) FROM webrtc_signals WHERE to_peer_id=$1",
-                    &[&to_peer_id],
-                )?;
-                let n: i64 = row.get(0);
-                Ok(n.max(0) as u64)
-            }
-        }
+        self.count(
+            "SELECT COUNT(*) FROM webrtc_signals WHERE to_peer_id=?1",
+            &[&to_peer_id],
+        )
     }
 
     pub(super) fn insert_webrtc_signal(
@@ -4191,56 +2343,30 @@ CREATE INDEX IF NOT EXISTS forward_receipts_created ON forward_receipts(created_
         kind: &str,
         payload_json: &str,
     ) -> Result<()> {
-        let now = now_ms();
-        match self.driver {
-            DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                conn.execute(
-                    r#"
-            INSERT OR REPLACE INTO webrtc_signals(
-              signal_id, to_peer_id, from_actor, session_id, kind, payload_json, created_at_ms
-            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
-            "#,
-                    params![
-                        signal_id,
-                        to_peer_id,
-                        from_actor,
-                        session_id,
-                        kind,
-                        payload_json,
-                        now
-                    ],
-                )?;
-                Ok(())
-            }
-            DbDriver::Postgres => {
-                let mut conn = self.open_pg_conn()?;
-                conn.execute(
-                    r#"
+        self.execute(
+            r#"
             INSERT INTO webrtc_signals(
               signal_id, to_peer_id, from_actor, session_id, kind, payload_json, created_at_ms
-            ) VALUES ($1, $2, $3, $4, $5, $6, $7)
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
             ON CONFLICT(signal_id) DO UPDATE SET
-              to_peer_id=EXCLUDED.to_peer_id,
-              from_actor=EXCLUDED.from_actor,
-              session_id=EXCLUDED.session_id,
-              kind=EXCLUDED.kind,
-              payload_json=EXCLUDED.payload_json,
-              created_at_ms=EXCLUDED.created_at_ms
+              to_peer_id=excluded.to_peer_id,
+              from_actor=excluded.from_actor,
+              session_id=excluded.session_id,
+              kind=excluded.kind,
+              payload_json=excluded.payload_json,
+              created_at_ms=excluded.created_at_ms
             "#,
-                    &[
-                        &signal_id,
-                        &to_peer_id,
-                        &from_actor,
-                        &session_id,
-                        &kind,
-                        &payload_json,
-                        &now,
-                    ],
-                )?;
-                Ok(())
-            }
-        }
+            &[
+                &signal_id,
+                &to_peer_id,
+                &from_actor,
+                &session_id,
+                &kind,
+                &payload_json,
+                &now_ms(),
+            ],
+        )?;
+        Ok(())
     }
 
     #[allow(clippy::type_complexity)]
@@ -4250,44 +2376,17 @@ CREATE INDEX IF NOT EXISTS forward_receipts_created ON forward_receipts(created_
         limit: u32,
     ) -> Result<Vec<(String, String, String, String, String)>> {
         let limit = limit.clamp(1, 200) as i64;
-        match self.driver {
-            DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                let mut stmt = conn.prepare(
-                    r#"
+        self.query(
+            r#"
             SELECT signal_id, from_actor, session_id, kind, payload_json
             FROM webrtc_signals
             WHERE to_peer_id=?1
             ORDER BY created_at_ms ASC
             LIMIT ?2
             "#,
-                )?;
-                let mut rows = stmt.query(params![to_peer_id, limit])?;
-                let mut out = Vec::new();
-                while let Some(r) = rows.next()? {
-                    out.push((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?));
-                }
-                Ok(out)
-            }
-            DbDriver::Postgres => {
-                let mut conn = self.open_pg_conn()?;
-                let rows = conn.query(
-                    r#"
-            SELECT signal_id, from_actor, session_id, kind, payload_json
-            FROM webrtc_signals
-            WHERE to_peer_id=$1
-            ORDER BY created_at_ms ASC
-            LIMIT $2
-            "#,
-                    &[&to_peer_id, &limit],
-                )?;
-                let mut out = Vec::new();
-                for r in rows {
-                    out.push((r.get(0), r.get(1), r.get(2), r.get(3), r.get(4)));
-                }
-                Ok(out)
-            }
-        }
+            &[&to_peer_id, &limit],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+        )
     }
 
     pub(super) fn delete_webrtc_signals(&self, to_peer_id: &str, ids: &[String]) -> Result<u64> {

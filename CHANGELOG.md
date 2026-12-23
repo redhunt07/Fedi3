@@ -5,13 +5,24 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+- Chat: a message edited while the chat is open shows its new text at once, and the reactions no longer disappear from the other messages when a new one arrives.
+- Documents sent in chat are compressed before encryption when that makes them smaller. Contacts need version 0.12.12 or later to open them.
 - Captions: every photo, video or file attached to a post or a reply can have its own caption. It appears with the media in the feed and in full in the viewer, and reaches the other platforms as the media description (alt text on Mastodon). Descriptions written on other platforms are shown in the same way.
+- Fix photos and videos of your own posts being deleted from your device: the automatic cleanup kept only the 50 most recent ones, or 200 MB. Your files are now never deleted, and the space limit applies only to what is kept of other people.
 - Relay: search, synchronization between relays and the profile copy shown while you are offline contain only public and unlisted posts. Anything else stored by earlier versions is removed when the updated relay starts.
+- Timelines, stories and reels open faster, above all after weeks of use: the app reads only the posts it shows instead of everything it stored.
+- Notifications: scrolling back no longer skips some of them.
 - Relay: deleted posts also disappear from relay search and from the other relays, instead of staying up to 30 days.
+- Fix empty previews in the timeline, seen above all on computers: a picture that fails to load is asked for again instead of staying empty until you scroll away, pictures with a signed address load at the first attempt, and videos from other servers show their color and are recognized as videos.
 - Relay: fix hashtag suggestions, hashtag search on SQLite and the paging of profiles read through another relay. The profile of an offline user shows the newest posts.
+- Less data and battery: when nothing changed, the app no longer compares all of your posts every few seconds to keep your devices aligned, and it does not send the relay the same posts again at every check. Both the app and the relay need the update for the second one.
+- Relay: `FEDI3_RELAY_SPOOL_DELIVERED_KEEP_DAYS` deletes inbox messages that were already delivered after the given number of days. It is off by default, and messages still waiting are never deleted.
 - Relay: the online status of contacts is delivered only to connected apps and no longer stored with the messages. It woke a phone in the background every minute, which connected and disconnected each time, and slowly filled the space reserved for its messages. Stored status is removed when the updated relay starts.
+- Posts: editing one of your posts keeps its line breaks, a link written as plain text gets its preview, and a new search no longer shows a post under the name and picture of the author of a previous result.
 - Status: with **Online** chosen, you are shown away when the app is in the background or after 5 minutes without doing anything, unless a video or audio is playing, and offline when it is closed. With several devices, busy on any of them wins, then online, then away. Contacts need this version to see it; for phones in the background, update the relay too.
 - Privacy: knowing the exact address of a followers-only post, a direct post or a message received from another server is no longer enough to read it. The app now shows it only to its audience, and a deleted post is no longer served to others.
+- Chat: group notices, reactions and edits reach members who were offline when they were made, and accounts without a direct connection. Messages keep being tried for a whole day, no longer about 40 minutes, and somebody offline no longer slows down the messages for the others.
+- Chat: editing a message with a photo or a file no longer removes it.
 
 ## [0.12.12] - 2026-12-22
 
