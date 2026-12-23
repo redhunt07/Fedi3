@@ -1340,6 +1340,12 @@ abstract class AppLocalizations {
   /// **'The group will remain available to the other members.'**
   String get chatLeaveGroupHint;
 
+  /// No description provided for @chatLatest.
+  ///
+  /// In en, this message translates to:
+  /// **'Go to the latest message'**
+  String get chatLatest;
+
   /// No description provided for @chatMoreActions.
   ///
   /// In en, this message translates to:

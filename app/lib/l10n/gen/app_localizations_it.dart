@@ -662,6 +662,9 @@ class AppLocalizationsIt extends AppLocalizations {
       'Il gruppo resterà disponibile per gli altri membri.';
 
   @override
+  String get chatLatest => 'Vai all’ultimo messaggio';
+
+  @override
   String get chatMoreActions => 'Altre azioni';
 
   @override

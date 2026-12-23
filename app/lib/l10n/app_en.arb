@@ -243,6 +243,7 @@
   "chatDeleteGroupHint": "The group will be deleted for every member.",
   "chatLeaveGroup": "Leave group",
   "chatLeaveGroupHint": "The group will remain available to the other members.",
+  "chatLatest": "Go to the latest message",
   "chatMoreActions": "More actions",
   "chatPin": "Pin chat",
   "chatUnpin": "Unpin chat",
