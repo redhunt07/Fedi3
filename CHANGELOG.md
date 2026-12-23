@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 - Documents sent in chat are compressed before encryption when that makes them smaller. Contacts need version 0.12.12 or later to open them.
 - Captions: every photo, video or file attached to a post or a reply can have its own caption. It appears with the media in the feed and in full in the viewer, and reaches the other platforms as the media description (alt text on Mastodon). Descriptions written on other platforms are shown in the same way.
+- Fix photos and videos of your own posts being deleted from your device: the automatic cleanup kept only the 50 most recent ones, or 200 MB. Your files are now never deleted, and the space limit applies only to what is kept of other people.
 - Relay: search, synchronization between relays and the profile copy shown while you are offline contain only public and unlisted posts. Anything else stored by earlier versions is removed when the updated relay starts.
 - Relay: deleted posts also disappear from relay search and from the other relays, instead of staying up to 30 days.
 - Relay: fix hashtag suggestions, hashtag search on SQLite and the paging of profiles read through another relay. The profile of an offline user shows the newest posts.
