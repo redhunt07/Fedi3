@@ -195,6 +195,7 @@ La configurazione viene salvata in modo atomico nella directory dati dell'app, c
 - La creazione di un gruppo lo annuncia ai membri scelti con un payload di sistema (elenco membri e titolo), così ogni partecipante riceve la conversazione prima del primo messaggio. Gli eventi di gruppo (creato, rinominato, membro aggiunto/rimosso, uscita, eliminazione) compaiono come avvisi centrati nella conversazione.
 - Solo i gruppi si possono rinominare; le chat dirette mostrano sempre l'handle dell'altra persona. I ruoli sono owner/admin/member e le azioni sui messaggi (reagisci, rispondi, inoltra, copia, fissa, modifica, elimina) sono disponibili con una pressione prolungata o con il tasto destro. Trascina un messaggio di lato per rispondere; con il mouse, rispondi e reagisci appaiono accanto al messaggio. In un gruppo tutti possono aggiungere persone, solo owner e admin possono rimuoverle.
 - Nell'elenco, trascina una conversazione di lato per fissarla in alto o per toglierla.
+- Durante una videochiamata i pulsanti si spostano dopo pochi secondi: tocca il video per riaverli. La tua immagine si trascina in qualsiasi angolo. In una chiamata di gruppo tocca una persona per ingrandirla; uno schermo condiviso è grande da solo.
 - Limite noto: non c'è *forward secrecy*. Se una chiave privata viene compromessa, i messaggi passati diventano leggibili.
 
 ## Notifiche

@@ -590,6 +590,9 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
           title: _title,
           mediaType: mediaType,
           isGroup: widget.isGroup,
+          peerActor: !widget.isGroup && _recipients.length == 1
+              ? _recipients.first
+              : '',
         ),
       );
 

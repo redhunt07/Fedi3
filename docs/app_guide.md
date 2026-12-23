@@ -187,6 +187,7 @@ The configuration is saved atomically in the app data directory, with `600` perm
 - Creating a group announces it to the selected members with a system payload (member list and title), so every participant gets the thread before the first message. Group events (created, renamed, member added/removed, left, deleted) appear as centered notices in the conversation.
 - Only groups can be renamed; direct chats always show the other person's handle. Roles are owner/admin/member, and message actions (react, reply, forward, copy, pin, edit, delete) are available from a long press or a right click. Drag a message to the side to answer it; with a mouse, reply and react appear beside the message. Anyone in a group can add people, only owners and admins can remove them.
 - In the list, drag a conversation to the side to pin it at the top or to unpin it.
+- During a video call the buttons move away after a few seconds: tap the video to have them back. Your own picture can be dragged to any corner. In a group call tap somebody to make them large; a shared screen is large by itself.
 - Known limit: there is no *forward secrecy*. If a private key is compromised, past messages become readable.
 
 ## Notifications
