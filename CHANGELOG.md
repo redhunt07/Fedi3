@@ -12,6 +12,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - Notifications: follows, replies and mentions no longer stay hidden behind the posts of a busy feed. Older ones are looked for by themselves when a page has none for you, and **Load more** no longer stays under an empty list.
 - Link previews: an article is no longer shown as a video that never starts because of its subtitles, its web player or the logo of the site: a tap opens it in the browser.
 - Videos: one that cannot be played says so and offers to try again or to open it in the browser, instead of staying on its picture.
+- Links to videos: PeerTube and Dailymotion videos play in the app with their sound, like the YouTube and Vimeo ones that allow it. The others say that they can only be watched on their site and offer to open it.
 - Profiles: posts no longer show through the name and the followers after you turn the phone.
 - Settings: the search ignores accents.
 - Profiles: a picture without a small preview is shown in the gallery instead of a gray square.

@@ -1252,6 +1252,7 @@
   "mediaSoundOn": "Sound on",
   "mediaOpenInBrowser": "Open in browser",
   "mediaCannotPlay": "This file cannot be played here.",
+  "mediaOnlyOnSite": "This video can only be watched on its site.",
   "mediaDownloaded": "Downloaded",
   "mediaDownloadFailed": "Download failed: {error}",
   "@mediaDownloadFailed": {

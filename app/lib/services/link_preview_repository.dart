@@ -13,6 +13,7 @@ import '../core/core_http.dart';
 import '../utils/html_entities.dart';
 import '../utils/page_video.dart';
 import 'public_web_address.dart';
+import 'web_video_service.dart';
 
 class LinkPreview {
   LinkPreview({
@@ -21,8 +22,7 @@ class LinkPreview {
     required this.description,
     required this.imageUrl,
     required this.siteName,
-    this.playerUrl,
-    this.youtubeVideoId,
+    this.webVideo,
     this.videoUrl,
   });
 
@@ -31,11 +31,12 @@ class LinkPreview {
   final String description;
   final String imageUrl;
   final String siteName;
-  final String? playerUrl;
-  final String? youtubeVideoId;
 
-  /// Direct stream URL scraped from the page (or the URL itself when it points
-  /// at a video file). YouTube links resolve it lazily in the player card.
+  /// Video of a known site: its stream is looked for when somebody plays it.
+  final WebVideo? webVideo;
+
+  /// Direct address of the video of the page, or of [url] itself when it is a
+  /// video file.
   final String? videoUrl;
 }
 
@@ -80,10 +81,10 @@ class LinkPreviewRepository {
     final uri = Uri.tryParse(url);
     if (uri == null || !isPublicWebAddress(uri)) return null;
 
-    final ytId = _extractYoutubeId(uri);
-    if (ytId != null && ytId.isNotEmpty) {
-      final summary = await _fetchYouTubeOEmbed(url, ytId);
-      return summary ?? _youtubeFallback(url, ytId);
+    final known = WebVideo.of(uri);
+    if (known?.host == WebVideoHost.youtube) {
+      return await _fetchYouTubeOEmbed(url, known!) ??
+          _youtubeFallback(url, known);
     }
 
     // A direct video URL needs no page download; media_kit can open it.
@@ -110,6 +111,9 @@ class LinkPreviewRepository {
     final description = _text(meta['og:description'] ?? meta['description']);
     final imageUrl = _publicUrl(meta['og:image'], pageUri) ?? '';
     final siteName = _text(meta['og:site_name']);
+    final webVideo = known ??
+        WebVideo.of(pageUri,
+            peertube: meta['og:platform']?.toLowerCase() == 'peertube');
     final videoUrl =
         videoInPage(html, resolve: (raw) => _publicUrl(raw, pageUri)) ?? '';
 
@@ -125,6 +129,7 @@ class LinkPreviewRepository {
       description: description,
       imageUrl: imageUrl,
       siteName: siteName,
+      webVideo: webVideo,
       videoUrl: videoUrl.isEmpty ? null : videoUrl,
     );
   }
@@ -181,7 +186,7 @@ class LinkPreviewRepository {
     return null;
   }
 
-  Future<LinkPreview?> _fetchYouTubeOEmbed(String url, String videoId) async {
+  Future<LinkPreview?> _fetchYouTubeOEmbed(String url, WebVideo video) async {
     final apiUrl = Uri.parse(
       'https://www.youtube.com/oembed?url=${Uri.encodeComponent(url)}&format=json',
     );
@@ -206,65 +211,23 @@ class LinkPreviewRepository {
         description: author,
         imageUrl: thumb,
         siteName: 'YouTube',
-        playerUrl: 'https://www.youtube.com/embed/$videoId',
-        youtubeVideoId: videoId,
+        webVideo: video,
       );
     } catch (_) {
       return null;
     }
   }
 
-  LinkPreview _youtubeFallback(String url, String videoId) {
-    final img = 'https://i.ytimg.com/vi/$videoId/hqdefault.jpg';
+  LinkPreview _youtubeFallback(String url, WebVideo video) {
+    final img = 'https://i.ytimg.com/vi/${video.id}/hqdefault.jpg';
     return LinkPreview(
       url: url,
       title: '',
       description: '',
       imageUrl: img,
       siteName: 'YouTube',
-      playerUrl: 'https://www.youtube.com/embed/$videoId',
-      youtubeVideoId: videoId,
+      webVideo: video,
     );
-  }
-
-  String? _extractYoutubeId(Uri uri) {
-    final host = uri.host.toLowerCase();
-    if (host == 'youtu.be' || host.endsWith('.youtu.be')) {
-      final seg = uri.pathSegments;
-      if (seg.isEmpty) return null;
-      final id = seg.first.trim();
-      return id.isEmpty ? null : id;
-    }
-    if (host.contains('youtube.com')) {
-      final v = uri.queryParameters['v']?.trim();
-      if (v != null && v.isNotEmpty) return v;
-      // /shorts/<id>
-      final seg = uri.pathSegments;
-      final i = seg.indexOf('shorts');
-      if (i >= 0 && i + 1 < seg.length) {
-        final id = seg[i + 1].trim();
-        if (id.isNotEmpty) return id;
-      }
-      // /v/<id>
-      final vi = seg.indexOf('v');
-      if (vi >= 0 && vi + 1 < seg.length) {
-        final id = seg[vi + 1].trim();
-        if (id.isNotEmpty) return id;
-      }
-      // /e/<id>
-      final ei = seg.indexOf('e');
-      if (ei >= 0 && ei + 1 < seg.length) {
-        final id = seg[ei + 1].trim();
-        if (id.isNotEmpty) return id;
-      }
-      // /embed/<id>
-      final e = seg.indexOf('embed');
-      if (e >= 0 && e + 1 < seg.length) {
-        final id = seg[e + 1].trim();
-        if (id.isNotEmpty) return id;
-      }
-    }
-    return null;
   }
 
   static String? _publicUrl(String? raw, Uri base) {

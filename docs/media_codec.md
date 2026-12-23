@@ -143,19 +143,24 @@ servers would stream the whole video; the paused player provides the poster.
 Link previews play web videos inside Fedi3 with the project player instead of
 opening a browser or a third-party embed. The resolver reverse-scrapes:
 
-- YouTube: `youtube_explode_dart` for signature/JS-challenge handling, with an
-  InnerTube `player` (`ANDROID_VR`) fallback, preferring a muxed H.264/AAC
-  stream (usually 360p) so audio and video play together; poster and title come
-  from oEmbed.
-- Vimeo: the public `player.vimeo.com/video/{id}/config` payload, highest
-  progressive rendition.
+- YouTube: the InnerTube `player` answer. A file with picture and sound is
+  preferred, then the live playlist, then an H.264 and an AAC track joined in an
+  `edl://` address. Each file is asked once before it is used: YouTube refuses
+  many of them to players that are not its own.
+- PeerTube (pages with `og:platform`): the `/api/v1/videos/{id}` answer of the
+  server. The best file with a picture, up to 1080p, is preferred to the HLS
+  playlist, which is used for lives.
+- Dailymotion: the HLS playlist of the public player metadata.
+- Vimeo: the public `player.vimeo.com/video/{id}/config` answer, except for
+  encrypted videos.
 - Other pages: `og:video`/`twitter:player:stream`, `<video>`/`<source>` tags and
   JSON-LD `contentUrl`; relative URLs are resolved against the page.
 - Direct files and HLS/DASH manifests (`mp4`, `webm`, `mov`, `m3u8`, `mpd`) are
   played as-is.
 
-The resolved stream URL is cached for the session (YouTube URLs expire), and the
-card falls back to "open in browser" when a site exposes no playable stream.
+Stream addresses expire, so they are looked for at every play. A video that is
+encrypted, or whose site asks for a sign-in or a check, is not worked around: the
+card says that it can only be watched on its site and offers to open it.
 
 ### Player controls
 

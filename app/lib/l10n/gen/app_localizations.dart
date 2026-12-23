@@ -5072,6 +5072,12 @@ abstract class AppLocalizations {
   /// **'This file cannot be played here.'**
   String get mediaCannotPlay;
 
+  /// No description provided for @mediaOnlyOnSite.
+  ///
+  /// In en, this message translates to:
+  /// **'This video can only be watched on its site.'**
+  String get mediaOnlyOnSite;
+
   /// No description provided for @mediaDownloaded.
   ///
   /// In en, this message translates to:

@@ -1243,6 +1243,7 @@
   "mediaSoundOn": "Audio attivo",
   "mediaOpenInBrowser": "Apri nel browser",
   "mediaCannotPlay": "Questo file non può essere riprodotto qui.",
+  "mediaOnlyOnSite": "Questo video si può guardare solo sul suo sito.",
   "mediaDownloaded": "Scaricato",
   "mediaDownloadFailed": "Download fallito: {error}",
   "@mediaDownloadFailed": {

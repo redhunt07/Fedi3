@@ -31,7 +31,7 @@ class LinkPreviewCard extends StatelessWidget {
           return _skeleton(context, host: host, url: u);
         }
         if (p == null) return _fallback(host: host, url: u);
-        if (p.youtubeVideoId != null || (p.videoUrl ?? '').trim().isNotEmpty) {
+        if (p.webVideo != null || (p.videoUrl ?? '').trim().isNotEmpty) {
           return _VideoPreviewCard(preview: p);
         }
 
@@ -213,7 +213,7 @@ class _VideoPreviewCard extends StatefulWidget {
 }
 
 class _VideoPreviewCardState extends State<_VideoPreviewCard> {
-  WebVideoSource? _source;
+  String? _source;
   bool _loading = false;
   bool _failed = false;
 
@@ -223,20 +223,10 @@ class _VideoPreviewCardState extends State<_VideoPreviewCard> {
       _loading = true;
       _failed = false;
     });
-    WebVideoSource? source;
-    if (widget.preview.youtubeVideoId != null) {
-      source = await WebVideoService.instance.resolve(widget.preview.url);
-    } else {
-      final stream = (widget.preview.videoUrl ?? '').trim();
-      if (stream.isNotEmpty) {
-        source = WebVideoSource(
-          streamUrl: stream,
-          posterUrl: widget.preview.imageUrl,
-          title: widget.preview.title,
-          provider: widget.preview.siteName,
-        );
-      }
-    }
+    final web = widget.preview.webVideo;
+    final source =
+        (web == null ? null : await WebVideoService.instance.resolve(web)) ??
+            widget.preview.videoUrl;
     if (!mounted) return;
     setState(() {
       _source = source;
@@ -265,15 +255,13 @@ class _VideoPreviewCardState extends State<_VideoPreviewCard> {
             aspectRatio: 16 / 9,
             child: _source != null
                 ? FediMediaPlayer(
-                    url: _source!.streamUrl,
+                    url: _source!,
                     pageUrl: widget.preview.url,
                     autoplay: true,
                     loop: false,
                     fit: BoxFit.contain,
                     showControls: true,
-                    posterUrl: _source!.posterUrl.isNotEmpty
-                        ? _source!.posterUrl
-                        : poster,
+                    posterUrl: poster,
                   )
                 : Stack(
                     fit: StackFit.expand,
@@ -347,7 +335,11 @@ class _VideoPreviewCardState extends State<_VideoPreviewCard> {
                                     fontSize: 12,
                                   ),
                                 ),
-                              if (_failed)
+                              if (_failed) ...[
+                                Text(
+                                  context.l10n.mediaOnlyOnSite,
+                                  style: const TextStyle(color: Colors.white),
+                                ),
                                 TextButton(
                                   onPressed: () => openUrlExternal(preview.url),
                                   style: TextButton.styleFrom(
@@ -359,6 +351,7 @@ class _VideoPreviewCardState extends State<_VideoPreviewCard> {
                                   ),
                                   child: Text(context.l10n.mediaOpenInBrowser),
                                 ),
+                              ],
                             ],
                           ),
                         ),

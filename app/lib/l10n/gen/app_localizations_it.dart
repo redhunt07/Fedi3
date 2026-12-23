@@ -2749,6 +2749,10 @@ class AppLocalizationsIt extends AppLocalizations {
   String get mediaCannotPlay => 'Questo file non può essere riprodotto qui.';
 
   @override
+  String get mediaOnlyOnSite =>
+      'Questo video si può guardare solo sul suo sito.';
+
+  @override
   String get mediaDownloaded => 'Scaricato';
 
   @override
