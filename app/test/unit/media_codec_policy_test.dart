@@ -26,6 +26,11 @@ void main() {
     test('leaves non-http URLs untouched', () {
       expect(thumbUrl('file:///tmp/a.png'), 'file:///tmp/a.png');
       expect(thumbUrl(''), '');
+      const signed = 'https://files.example/a.webp?X-Signature=ab&a=1&a=2';
+      expect(thumbUrl(signed), signed);
+      expect(videoPosterUrl('https://files.example/a.mp4'), isNull);
+      expect(videoPosterUrl('https://relay.example/users/bob/media/a.mp4'),
+          'https://relay.example/users/bob/media/a.mp4?thumb=1');
     });
   });
 
