@@ -4698,12 +4698,33 @@ impl SocialDb {
         })
     }
 
+    /// Stores an edited message. An edit carries only the new text: the files of the
+    /// message and the message it answers stay as they were.
     pub fn update_chat_message_edit(&self, message_id: &str, body_json: &str) -> Result<()> {
-        let conn = self.connect()?;
-        conn.execute(
+        let mut conn = self.connect()?;
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let old: Option<String> = tx
+            .query_row(
+                "SELECT body_json FROM chat_messages WHERE message_id=?1",
+                params![message_id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let mut body: serde_json::Value = serde_json::from_str(body_json)?;
+        let old = old.and_then(|old| serde_json::from_str::<serde_json::Value>(&old).ok());
+        if let (Some(body), Some(old)) = (body.as_object_mut(), old) {
+            for key in ["attachments", "reply_to"] {
+                let missing = body.get(key).is_none_or(serde_json::Value::is_null);
+                if let Some(kept) = old.get(key).filter(|_| missing) {
+                    body.insert(key.to_string(), kept.clone());
+                }
+            }
+        }
+        tx.execute(
             "UPDATE chat_messages SET body_json=?2, edited_at_ms=?3 WHERE message_id=?1",
-            params![message_id, body_json, now_ms()],
+            params![message_id, body.to_string(), now_ms()],
         )?;
+        tx.commit()?;
         Ok(())
     }
 
@@ -4995,6 +5016,7 @@ impl SocialDb {
         actor_id: &str,
         message_id: &str,
         payload_json: &[u8],
+        now_ms: i64,
         next_at_ms: i64,
     ) -> Result<()> {
         let conn = self.connect()?;
@@ -5002,29 +5024,53 @@ impl SocialDb {
             r#"
             INSERT INTO chat_pending_deliveries
               (thread_id, actor_id, message_id, payload_json, attempts, next_at_ms, created_at_ms)
-            VALUES (?1, ?2, ?3, ?4, 0, ?5, ?5)
+            VALUES (?1, ?2, ?3, ?4, 0, ?5, ?6)
             ON CONFLICT(actor_id, message_id) DO UPDATE SET
               payload_json=excluded.payload_json,
               next_at_ms=MIN(next_at_ms, excluded.next_at_ms)
             "#,
-            params![thread_id, actor_id, message_id, payload_json, next_at_ms],
+            params![
+                thread_id,
+                actor_id,
+                message_id,
+                payload_json,
+                next_at_ms,
+                now_ms
+            ],
         )?;
+        self.chat_notify.notify_one();
         Ok(())
     }
 
-    /// Envelopes whose retry time has come, oldest first.
-    pub fn due_chat_deliveries(&self, now_ms: i64, limit: u32) -> Result<Vec<ChatPendingDelivery>> {
+    /// Recipients with something queued, each with the time of its next attempt; the
+    /// most urgent first.
+    pub fn pending_chat_actors(&self) -> Result<Vec<(String, i64)>> {
+        let conn = self.connect()?;
+        let mut stmt = conn.prepare(
+            "SELECT actor_id, MIN(next_at_ms) FROM chat_pending_deliveries
+             GROUP BY actor_id ORDER BY MIN(next_at_ms)",
+        )?;
+        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        rows.collect::<rusqlite::Result<_>>().map_err(Into::into)
+    }
+
+    /// What is queued for `actor_id`, in the order it was said.
+    pub fn pending_chat_deliveries(
+        &self,
+        actor_id: &str,
+        limit: u32,
+    ) -> Result<Vec<ChatPendingDelivery>> {
         let conn = self.connect()?;
         let mut stmt = conn.prepare(
             r#"
             SELECT id, thread_id, actor_id, message_id, payload_json, attempts, created_at_ms
             FROM chat_pending_deliveries
-            WHERE next_at_ms <= ?1
-            ORDER BY next_at_ms ASC
+            WHERE actor_id = ?1
+            ORDER BY id
             LIMIT ?2
             "#,
         )?;
-        let rows = stmt.query_map(params![now_ms, limit.max(1)], |r| {
+        let rows = stmt.query_map(params![actor_id, limit.max(1)], |r| {
             Ok(ChatPendingDelivery {
                 id: r.get(0)?,
                 thread_id: r.get(1)?,

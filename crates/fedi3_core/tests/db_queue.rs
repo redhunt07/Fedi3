@@ -541,6 +541,7 @@ fn d90_chat_pending_delivery_queue_round_trip() {
         "urn:fedi3:chat:msg:1",
         payload,
         1_000,
+        1_000,
     )
     .unwrap();
     // Duplicate enqueue must not create a second row.
@@ -550,24 +551,36 @@ fn d90_chat_pending_delivery_queue_round_trip() {
         "urn:fedi3:chat:msg:1",
         payload,
         1_000,
+        1_000,
     )
     .unwrap();
     assert_eq!(db.count_chat_deliveries().unwrap(), 1);
 
-    let due = db.due_chat_deliveries(1_000, 10).unwrap();
-    assert_eq!(due.len(), 1);
-    assert_eq!(due[0].actor_id, "https://relay/users/alice");
-    assert_eq!(due[0].message_id, "urn:fedi3:chat:msg:1");
-    assert_eq!(due[0].attempts, 0);
+    let alice = "https://relay/users/alice";
+    assert_eq!(
+        db.pending_chat_actors().unwrap(),
+        [(alice.to_string(), 1_000)]
+    );
+    let pending = db.pending_chat_deliveries(alice, 10).unwrap();
+    assert_eq!(pending.len(), 1);
+    assert_eq!(pending[0].actor_id, alice);
+    assert_eq!(pending[0].message_id, "urn:fedi3:chat:msg:1");
+    assert_eq!(pending[0].attempts, 0);
+    assert!(db
+        .pending_chat_deliveries("https://relay/users/bob", 10)
+        .unwrap()
+        .is_empty());
 
-    // Not due before its retry time.
-    assert!(db.due_chat_deliveries(999, 10).unwrap().is_empty());
+    db.reschedule_chat_delivery(pending[0].id, 1, 5_000)
+        .unwrap();
+    assert_eq!(
+        db.pending_chat_actors().unwrap(),
+        [(alice.to_string(), 5_000)]
+    );
+    let pending = db.pending_chat_deliveries(alice, 10).unwrap();
+    assert_eq!(pending[0].attempts, 1);
 
-    db.reschedule_chat_delivery(due[0].id, 1, 5_000).unwrap();
-    let due = db.due_chat_deliveries(5_000, 10).unwrap();
-    assert_eq!(due[0].attempts, 1);
-
-    db.finish_chat_delivery(due[0].id).unwrap();
+    db.finish_chat_delivery(pending[0].id).unwrap();
     assert_eq!(db.count_chat_deliveries().unwrap(), 0);
 }
 

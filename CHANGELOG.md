@@ -10,6 +10,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - Relay: deleted posts also disappear from relay search and from the other relays, instead of staying up to 30 days.
 - Relay: fix hashtag suggestions, hashtag search on SQLite and the paging of profiles read through another relay. The profile of an offline user shows the newest posts.
 - Privacy: knowing the exact address of a followers-only post, a direct post or a message received from another server is no longer enough to read it. The app now shows it only to its audience, and a deleted post is no longer served to others.
+- Chat: group notices, reactions and edits reach members who were offline when they were made, and accounts without a direct connection. Messages keep being tried for a whole day, no longer about 40 minutes, and somebody offline no longer slows down the messages for the others.
+- Chat: editing a message with a photo or a file no longer removes it.
 
 ## [0.12.12] - 2026-12-22
 

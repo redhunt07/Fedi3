@@ -347,3 +347,123 @@ async fn group_thread_is_announced_and_messages_reach_members() {
     .await
     .expect("group message missing on the member core");
 }
+
+/// Everything said while a member cannot be reached arrives when it is back, in order:
+/// also the notices of the group and the reactions, not only the messages.
+#[tokio::test]
+async fn notices_and_reactions_reach_a_member_that_was_unreachable() {
+    use std::sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, OnceLock,
+    };
+    // The member is reachable only through this address, which can be switched off.
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let public_base = format!("http://{}", listener.local_addr().unwrap());
+    let online = Arc::new(AtomicBool::new(false));
+    let target = Arc::new(OnceLock::<String>::new());
+    let proxy = {
+        let (online, target) = (online.clone(), target.clone());
+        axum::Router::new().fallback(move |request: axum::extract::Request| {
+            let (online, target) = (online.clone(), target.clone());
+            async move {
+                if !online.load(Ordering::Relaxed) {
+                    return (axum::http::StatusCode::SERVICE_UNAVAILABLE, Vec::new());
+                }
+                let (parts, body) = request.into_parts();
+                let body = axum::body::to_bytes(body, usize::MAX).await.unwrap();
+                // Like a relay, hand what is for the user to the core itself.
+                let path = match parts.uri.path().split_once("/_fedi3/") {
+                    Some((_user, rest)) => format!("/_fedi3/{rest}"),
+                    None => parts.uri.path().to_string(),
+                };
+                let response = reqwest::Client::new()
+                    .request(parts.method, format!("{}{path}", target.get().unwrap()))
+                    .body(body)
+                    .send()
+                    .await
+                    .unwrap();
+                (response.status(), response.bytes().await.unwrap().to_vec())
+            }
+        })
+    };
+    let server = tokio::spawn(async move {
+        axum::serve(listener, proxy).await.unwrap();
+    });
+    let a = core();
+    let b = TestCore::with_config(|cfg| {
+        cfg.public_base_url = public_base.clone();
+        cfg.p2p = Some(P2pConfig {
+            enable: true,
+            public_discovery_enable: Some(false),
+            mdns_enable: Some(false),
+            discovery_enable: Some(false),
+            gossip_enable: Some(false),
+            sync_enable: Some(false),
+            device_sync_enable: Some(false),
+            ..Default::default()
+        });
+    })
+    .unwrap();
+    target.set(b.base_url.clone()).unwrap();
+    let member = format!("{public_base}/users/{}", b.username);
+
+    let created = post(
+        &a,
+        "/_fedi3/chat/thread/create",
+        json!({ "recipients": [member], "kind": "group", "title": "First name" }),
+    )
+    .await;
+    let thread = created["thread_id"].as_str().unwrap().to_string();
+    let renamed = a
+        .post_internal(
+            "/_fedi3/chat/thread/update",
+            &serde_json::to_vec(&json!({ "thread_id": thread, "title": "Second name" })).unwrap(),
+        )
+        .await;
+    assert!(renamed.status().is_success());
+    let sent = post(
+        &a,
+        "/_fedi3/chat/send",
+        json!({ "thread_id": thread, "recipients": [], "text": "hello" }),
+    )
+    .await;
+    assert_eq!((&sent["sent"], &sent["queued"]), (&json!(0), &json!(1)));
+    let message = sent["message_id"].as_str().unwrap();
+    post(
+        &a,
+        "/_fedi3/chat/react",
+        json!({ "message_id": message, "reaction": "👍" }),
+    )
+    .await;
+
+    online.store(true, Ordering::Relaxed);
+    tokio::time::timeout(Duration::from_secs(40), async {
+        loop {
+            let threads: Value = b
+                .get("/_fedi3/chat/threads?limit=20")
+                .await
+                .json()
+                .await
+                .unwrap();
+            let reactions = post(
+                &b,
+                "/_fedi3/chat/reactions",
+                json!({ "message_ids": [message] }),
+            )
+            .await;
+            let known = threads["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|t| t["thread_id"] == thread.as_str() && t["title"] == "Second name");
+            if known && reactions.to_string().contains("👍") {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    })
+    .await
+    .expect("the member did not catch up");
+    server.abort();
+}
