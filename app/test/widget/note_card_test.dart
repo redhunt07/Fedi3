@@ -8,6 +8,7 @@ import 'dart:convert';
 import 'package:fedi3/core/core_http.dart';
 import 'package:fedi3/model/note_models.dart';
 import 'package:fedi3/state/app_state.dart';
+import 'package:fedi3/ui/screens/compose_screen.dart';
 import 'package:fedi3/ui/screens/media_viewer_screen.dart';
 import 'package:fedi3/ui/widgets/note_card.dart';
 import 'package:fedi3/ui/widgets/reply_composer.dart';
@@ -255,6 +256,91 @@ void main() {
         jsonDecode(client.requestBodies[announceIndex]) as Map<String, dynamic>;
     expect(payload['type'], 'Announce');
     expect(payload['object'], 'https://other.test/notes/1');
+  });
+
+  testWidgets('a post is edited on the page that writes new ones',
+      (tester) async {
+    await setUpPumpEnv(tester);
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(900, 1400);
+    addTearDown(tester.view.reset);
+    final app = await _runningApp();
+    final cfg = app.config!;
+    final me = '${cfg.publicBaseUrl}/users/${cfg.username}';
+    final post = {
+      'id': '$me/objects/1',
+      'type': 'Note',
+      'attributedTo': me,
+      'content': '<p>hello <strong>world</strong></p>',
+      'summary': 'careful',
+      'sensitive': true,
+      'published': '2026-10-31T10:00:00Z',
+      'to': ['$me/followers'],
+      'attachment': [
+        for (final name in ['one', 'two'])
+          {
+            'type': 'Document',
+            'mediaType': 'application/pdf',
+            'url': 'https://a.test/$name.pdf',
+            'name': 'About $name',
+          },
+      ],
+    };
+    final client = FakeHttpClient();
+    client.handler = (request) => FakeHttpResponse(
+        body: request.url.path == '/_fedi3/object' ? jsonEncode(post) : '{}');
+    CoreHttp.useTestClient(client);
+    addTearDown(CoreHttp.reset);
+    final item = TimelineItem(
+      activityId: '$me/activities/1',
+      activityType: 'Create',
+      actor: me,
+      note: Note.tryParse(post)!,
+      boostedBy: '',
+      inReplyToPreview: null,
+      quotePreview: null,
+    );
+    await pumpScreen(tester,
+        SingleChildScrollView(child: NoteCard(appState: app, item: item)));
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.tap(find.byIcon(Icons.more_horiz_rounded));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Edit'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ComposeScreen), findsOneWidget);
+    expect(find.text('Edit post'), findsOneWidget);
+    expect(find.text('Followers only'), findsOneWidget);
+    final text = find.byWidgetPredicate(
+        (w) => w is TextField && w.controller?.text == 'hello **world**');
+    expect(text, findsOneWidget);
+
+    await tester.enterText(text, 'hello *again*');
+    await tester.tap(find.byTooltip('Content warning'));
+    await tester.tap(find.byType(Switch));
+    await tester.tap(find.byTooltip('Remove attachment').first);
+    await tester.pump();
+    // Leaving asks before it loses the changes.
+    await tester.tap(find.byType(CloseButton));
+    await tester.pumpAndSettle();
+    expect(find.text('Discard the changes?'), findsOneWidget);
+    await tester.tap(find.text('Keep editing'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+    await tester.pumpAndSettle();
+    expect(find.byType(ComposeScreen), findsNothing);
+    final sent = [
+      for (final body in client.requestBodies)
+        if (body.contains('"Update"')) jsonDecode(body) as Map
+    ].single;
+    expect(sent['to'], ['$me/followers']);
+    final object = sent['object'] as Map;
+    expect(object['id'], '$me/objects/1');
+    expect(object['content'], '<p>hello <em>again</em></p>');
+    expect(object['summary'], '');
+    expect(object['sensitive'], isFalse);
+    expect(object['attachment'], [(post['attachment'] as List).last]);
   });
 
   testWidgets('AW-14 avatar exposes a semantic label', (tester) async {

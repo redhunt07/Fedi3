@@ -37,7 +37,10 @@ class NoteEdits {
 
   static Note latest(Note note) {
     final edit = _edits[note.id];
-    return edit != null && edit.old.contains(note.contentHtml)
+    // The text is the same when only the media or the warning changed.
+    return edit != null &&
+            (edit.old.contains(note.contentHtml) ||
+                edit.latest.contentHtml == note.contentHtml)
         ? edit.latest
         : note;
   }

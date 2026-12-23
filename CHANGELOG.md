@@ -36,6 +36,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - Relay backups can be read only by the user who makes them.
 - Self-hosted push: the gateway receives only its own settings instead of the whole `.env`, and the version of ntfy is fixed.
 - Calls: the sound starts sooner after the answer. A phone or computer of the other person that is switched off no longer delays the call, and messages reach the other devices without waiting for it.
+- Posts: a published post is edited on the same page that writes a new one, with formatting, emoji, preview, captions, and media to add, remove or put in order. The formatting is no longer lost, and a content warning or a file can really be taken away.
 - Android with the screen off: calls and messages arrive at once instead of waiting for the next check, and whoever has the app in the background is shown as away more reliably. When Android limits Fedi3 to save battery or keeps calls from the locked screen, **Settings → Security** shows it and opens the page to change it.
 - Video messages: recording works on phones again. It ended with "nothing was recorded" or never ended when the keyboard closed as the camera opened, and the camera and microphone stayed on.
 - Calls: an answer given while the phone is still getting its network back is no longer lost.

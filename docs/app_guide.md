@@ -140,6 +140,7 @@ The configuration is saved atomically in the app data directory, with `600` perm
 ## Publishing
 
 - The composer accepts text, media and visibility (public, unlisted, followers, direct). Who can read the post is under your name; the bar above the keyboard holds photos, emoji, formatting, the content warning and the preview.
+- **Edit** in the **…** menu of your post opens the same page with its text, warning and media. Who can read it does not change, because the edit goes to those who received the post.
 - Replies from the timeline and activity view accept up to eight media attachments, including replies without text. Remove unwanted files before sending; failed sends keep the draft and reuse completed uploads.
 - Each attached media can have a caption of up to 1500 characters. It is published as the ActivityPub `name` of the attachment, so other platforms receive it as the media description (alt text on Mastodon). Received descriptions are shown as captions, except those that only repeat the file name.
 - The text is always converted to HTML with escaping: the characters `<`, `>`, `&`, `"` and `'` do not break rendering nor open injection.

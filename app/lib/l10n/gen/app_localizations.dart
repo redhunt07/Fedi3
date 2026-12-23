@@ -1721,26 +1721,8 @@ abstract class AppLocalizations {
   /// No description provided for @noteEditTitle.
   ///
   /// In en, this message translates to:
-  /// **'Edit note'**
+  /// **'Edit post'**
   String get noteEditTitle;
-
-  /// No description provided for @noteEditContentHint.
-  ///
-  /// In en, this message translates to:
-  /// **'Edit content'**
-  String get noteEditContentHint;
-
-  /// No description provided for @noteEditSummaryHint.
-  ///
-  /// In en, this message translates to:
-  /// **'Content warning (optional)'**
-  String get noteEditSummaryHint;
-
-  /// No description provided for @noteSensitiveLabel.
-  ///
-  /// In en, this message translates to:
-  /// **'Sensitive content'**
-  String get noteSensitiveLabel;
 
   /// No description provided for @noteEditSave.
   ///

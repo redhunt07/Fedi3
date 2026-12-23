@@ -4,6 +4,7 @@
  */
 
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -14,9 +15,13 @@ import '../../core/core_api.dart';
 import '../../services/media_upload_service.dart';
 import '../../l10n/l10n_ext.dart';
 import '../../model/core_config.dart';
+import '../../model/note_models.dart';
 import '../../state/app_state.dart';
 import '../../state/draft_store.dart';
+import '../../state/note_edits.dart';
 import '../utils/app_sheet.dart';
+import '../utils/media_url.dart';
+import '../utils/note_text.dart';
 import '../widgets/chat/chat_avatar.dart';
 import '../widgets/emoji_picker.dart';
 import '../widgets/rich_composer.dart';
@@ -26,10 +31,39 @@ import '../../utils/mfm_codec.dart';
 import '../widgets/media_caption_field.dart';
 import '../widgets/video_progress.dart';
 
+/// A published post to change, as its server has it now.
+class PostToEdit {
+  const PostToEdit({
+    required this.note,
+    required this.to,
+    required this.cc,
+    required this.attachments,
+  });
+
+  final Note note;
+  final List<String> to;
+  final List<String> cc;
+
+  /// As in the ActivityPub object.
+  final List<dynamic> attachments;
+
+  /// Everybody who received the post gets the change: the audience is fixed.
+  String get visibility {
+    const public = 'https://www.w3.org/ns/activitystreams#Public';
+    if (to.contains(public)) return 'public';
+    if (cc.contains(public)) return 'home';
+    return [...to, ...cc].any((id) => id.endsWith('/followers'))
+        ? 'followers'
+        : 'direct';
+  }
+}
+
+/// Page to write a post, or to change [editing].
 class ComposeScreen extends StatefulWidget {
-  const ComposeScreen({super.key, required this.appState});
+  const ComposeScreen({super.key, required this.appState, this.editing});
 
   final AppState appState;
+  final PostToEdit? editing;
 
   @override
   State<ComposeScreen> createState() => _ComposeScreenState();
@@ -52,13 +86,72 @@ class _ComposeScreenState extends State<ComposeScreen> {
   bool _hasText = false;
   Timer? _draftDebounce;
 
+  PostToEdit? get _editing => widget.editing;
+
+  /// A story or a reel is its one video or photo.
+  bool get _mediaFixed => _editing?.note.isVisual ?? false;
+
+  bool get _canSend =>
+      widget.appState.isRunning &&
+      !_posting &&
+      // AW-06: an empty post cannot be submitted.
+      (_hasText || (_editing != null && _media.isNotEmpty));
+
   @override
   void initState() {
     super.initState();
-    _loadDraft();
-    _loadDirectRecent();
+    if (_editing case final post?) {
+      _loadPost(post);
+    } else {
+      _loadDraft();
+      _loadDirectRecent();
+      _text.addListener(_scheduleDraftSave);
+    }
     _text.addListener(_onTextChanged);
-    _text.addListener(_scheduleDraftSave);
+  }
+
+  void _loadPost(PostToEdit post) {
+    final text = MfmCodec.fromHtml(post.note.contentHtml);
+    _text.value = TextEditingValue(
+        text: text, selection: TextSelection.collapsed(offset: text.length));
+    _hasText = text.isNotEmpty;
+    _cw.text = noteHtmlToPlainText(post.note.summary);
+    _cwEnabled = _cw.text.isNotEmpty;
+    _sensitive = post.note.sensitive;
+    _visibility = post.visibility;
+    _media.addAll(post.attachments.map(_PickedMedia.ofPost).nonNulls);
+    _unchanged = _contents;
+  }
+
+  /// All that can be changed, to compare.
+  String get _contents => jsonEncode([
+        _text.text,
+        if (_cwEnabled) _cw.text,
+        _sensitive,
+        for (final media in _media) [identityHashCode(media), media.caption],
+      ]);
+  String? _unchanged;
+
+  /// A new post stays as a draft, the changes to a published one do not.
+  Future<void> _leaveEdit() async {
+    if (_posting) return;
+    if (_contents == _unchanged) return Navigator.of(context).pop();
+    final l10n = context.l10n;
+    final leave = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(l10n.profileDiscardTitle),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: Text(l10n.profileKeepEditing)),
+          FilledButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              child: Text(l10n.profileDiscard)),
+        ],
+      ),
+    );
+    if (leave == true && mounted) Navigator.of(context).pop();
   }
 
   @override
@@ -101,96 +194,104 @@ class _ComposeScreenState extends State<ComposeScreen> {
         actions: {
           _SubmitComposeIntent: CallbackAction<_SubmitComposeIntent>(
             onInvoke: (_) {
-              if (!widget.appState.isRunning || _posting) return null;
-              _post(api);
+              if (_canSend) _submit(api);
               return null;
             },
           ),
         },
-        child: Scaffold(
-          appBar: AppBar(
-            leading: const CloseButton(),
-            title: _draftStatus == null
-                ? null
-                : Text(
-                    _draftStatus!,
-                    style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w400,
-                        color: Theme.of(context).colorScheme.onSurfaceVariant),
+        child: PopScope(
+          canPop: _editing == null,
+          onPopInvokedWithResult: (didPop, _) {
+            if (!didPop) _leaveEdit();
+          },
+          child: Scaffold(
+            appBar: AppBar(
+              leading: const CloseButton(),
+              title: _editing != null
+                  ? Text(context.l10n.noteEditTitle)
+                  : _draftStatus == null
+                      ? null
+                      : Text(
+                          _draftStatus!,
+                          style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w400,
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .onSurfaceVariant),
+                        ),
+              actions: [
+                if (_editing == null && (_hasText || _media.isNotEmpty))
+                  IconButton(
+                    tooltip: context.l10n.composeClearDraft,
+                    onPressed: _posting ? null : _clearDraft,
+                    icon: const Icon(Icons.delete_outline_rounded),
                   ),
-            actions: [
-              if (_hasText || _media.isNotEmpty)
-                IconButton(
-                  tooltip: context.l10n.composeClearDraft,
-                  onPressed: _posting ? null : _clearDraft,
-                  icon: const Icon(Icons.delete_outline_rounded),
-                ),
-              // The primary action sits where people look for it, always
-              // visible above the keyboard instead of below the toolbar.
-              Padding(
-                padding: const EdgeInsets.only(left: 4, right: 12),
-                child: Tooltip(
-                  message: 'Ctrl+Enter',
-                  child: FilledButton(
-                    // AW-06: an empty post cannot be submitted.
-                    onPressed:
-                        widget.appState.isRunning && !_posting && _hasText
-                            ? () => _post(api)
-                            : null,
-                    style: FilledButton.styleFrom(
-                        minimumSize: const Size(0, 40),
-                        padding: const EdgeInsets.symmetric(horizontal: 22)),
-                    child: Text(context.l10n.composePost),
-                  ),
-                ),
-              ),
-            ],
-            bottom: PreferredSize(
-              preferredSize: const Size.fromHeight(2),
-              child: _posting
-                  ? const LinearProgressIndicator(minHeight: 2)
-                  : const SizedBox(height: 2),
-            ),
-          ),
-          body: DropTarget(
-            onDragEntered: (_) => setState(() => _dragging = true),
-            onDragExited: (_) => setState(() => _dragging = false),
-            onDragDone: (detail) async {
-              setState(() => _dragging = false);
-              await _addFiles(detail.files);
-            },
-            child: Stack(
-              children: [
-                RichComposer(
-                  controller: _text,
-                  hintText: context.l10n.composeWhatsHappening,
-                  enabled: widget.appState.isRunning && !_posting,
-                  onEmoji: () async {
-                    final picked = await EmojiPicker.show(context,
-                        prefs: widget.appState.prefs);
-                    if (picked != null) await EmojiRecentStore.add(picked);
-                    return picked;
-                  },
-                  onMedia: _pickFiles,
-                  tools: [
-                    ComposerTool(
-                      icon: Icons.warning_amber_rounded,
-                      tooltip: context.l10n.composeContentWarningTitle,
-                      active: _cwEnabled,
-                      onPressed: _posting
-                          ? null
-                          : () {
-                              setState(() => _cwEnabled = !_cwEnabled);
-                              _scheduleDraftSave();
-                            },
+                // The primary action sits where people look for it, always
+                // visible above the keyboard instead of below the toolbar.
+                Padding(
+                  padding: const EdgeInsets.only(left: 4, right: 12),
+                  child: Tooltip(
+                    message: 'Ctrl+Enter',
+                    child: FilledButton(
+                      onPressed: _canSend ? () => _submit(api) : null,
+                      style: FilledButton.styleFrom(
+                          minimumSize: const Size(0, 40),
+                          padding: const EdgeInsets.symmetric(horizontal: 22)),
+                      child: Text(_editing == null
+                          ? context.l10n.composePost
+                          : context.l10n.noteEditSave),
                     ),
-                  ],
-                  header: _header(context, cfg),
-                  footer: _footer(context),
+                  ),
                 ),
-                if (_dragging) _dropOverlay(context),
               ],
+              bottom: PreferredSize(
+                preferredSize: const Size.fromHeight(2),
+                child: _posting
+                    ? const LinearProgressIndicator(minHeight: 2)
+                    : const SizedBox(height: 2),
+              ),
+            ),
+            body: DropTarget(
+              enable: !_mediaFixed,
+              onDragEntered: (_) => setState(() => _dragging = true),
+              onDragExited: (_) => setState(() => _dragging = false),
+              onDragDone: (detail) async {
+                setState(() => _dragging = false);
+                await _addFiles(detail.files);
+              },
+              child: Stack(
+                children: [
+                  RichComposer(
+                    controller: _text,
+                    hintText: context.l10n.composeWhatsHappening,
+                    enabled: widget.appState.isRunning && !_posting,
+                    onEmoji: () async {
+                      final picked = await EmojiPicker.show(context,
+                          prefs: widget.appState.prefs);
+                      if (picked != null) await EmojiRecentStore.add(picked);
+                      return picked;
+                    },
+                    onMedia: _mediaFixed ? null : _pickFiles,
+                    tools: [
+                      ComposerTool(
+                        icon: Icons.warning_amber_rounded,
+                        tooltip: context.l10n.composeContentWarningTitle,
+                        active: _cwEnabled,
+                        onPressed: _posting
+                            ? null
+                            : () {
+                                setState(() => _cwEnabled = !_cwEnabled);
+                                _scheduleDraftSave();
+                              },
+                      ),
+                    ],
+                    header: _header(context, cfg),
+                    footer: _footer(context),
+                  ),
+                  if (_dragging) _dropOverlay(context),
+                ],
+              ),
             ),
           ),
         ),
@@ -234,7 +335,8 @@ class _ComposeScreenState extends State<ComposeScreen> {
                     shape: const StadiumBorder(),
                     clipBehavior: Clip.antiAlias,
                     child: InkWell(
-                      onTap: _posting ? null : _pickAudience,
+                      onTap:
+                          _posting || _editing != null ? null : _pickAudience,
                       child: Padding(
                         padding: const EdgeInsets.symmetric(
                             horizontal: 10, vertical: 6),
@@ -252,8 +354,9 @@ class _ComposeScreenState extends State<ComposeScreen> {
                                       fontWeight: FontWeight.w600,
                                       color: scheme.primary)),
                             ),
-                            Icon(Icons.expand_more_rounded,
-                                size: 17, color: scheme.primary),
+                            if (_editing == null)
+                              Icon(Icons.expand_more_rounded,
+                                  size: 17, color: scheme.primary),
                           ],
                         ),
                       ),
@@ -265,7 +368,7 @@ class _ComposeScreenState extends State<ComposeScreen> {
           ),
         ],
       ),
-      if (_visibility == 'direct') ...[
+      if (_visibility == 'direct' && _editing == null) ...[
         const SizedBox(height: 14),
         _DirectRecipientField(
           controller: _directTo,
@@ -346,7 +449,11 @@ class _ComposeScreenState extends State<ComposeScreen> {
               color: scheme.surfaceContainerHighest,
               borderRadius: BorderRadius.circular(8),
             ),
-            child: MediaThumb(bytes: media.bytes, name: media.name, size: 88),
+            child: MediaThumb(
+                bytes: media.bytes,
+                name: media.name,
+                url: _pictureOf(media),
+                size: 88),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -376,8 +483,9 @@ class _ComposeScreenState extends State<ComposeScreen> {
                               ? null
                               : () => setState(() => _swapMedia(i, i + 1))),
                     ],
-                    button(Icons.close_rounded, l10n.composeRemoveMedia,
-                        () => setState(() => _media.removeAt(i))),
+                    if (!_mediaFixed)
+                      button(Icons.close_rounded, l10n.composeRemoveMedia,
+                          () => setState(() => _media.removeAt(i))),
                   ],
                 ),
                 MediaCaptionField(
@@ -391,6 +499,19 @@ class _ComposeScreenState extends State<ComposeScreen> {
         ],
       ),
     );
+  }
+
+  String? _pictureOf(_PickedMedia media) {
+    final published = media.published;
+    if (published == null) return null;
+    final picture = published.isPlayable
+        ? published.previewUrl ?? videoPosterUrl(published.url)
+        : published.mediaType.startsWith('image/')
+            ? thumbUrl(published.url)
+            : null;
+    return picture == null
+        ? null
+        : resolveLocalMediaUrl(widget.appState.config, picture);
   }
 
   Widget _dropOverlay(BuildContext context) {
@@ -517,7 +638,7 @@ class _ComposeScreenState extends State<ComposeScreen> {
   }
 
   void _scheduleDraftSave() {
-    if (!mounted) return;
+    if (!mounted || _editing != null) return;
     if (_posting) return;
     final cfg = widget.appState.config;
     if (cfg == null) return;
@@ -603,13 +724,15 @@ class _ComposeScreenState extends State<ComposeScreen> {
     }
   }
 
-  Future<void> _post(CoreApi api) async {
-    final text = _text.text.trim();
-    if (text.isEmpty) {
+  Future<void> _submit(CoreApi api) async {
+    final editing = _editing;
+    if (_text.text.trim().isEmpty && editing == null) {
       setState(() => _status = context.l10n.composeErrEmptyContent);
       return;
     }
-    if (_visibility == 'direct' && _directTo.text.trim().isEmpty) {
+    if (editing == null &&
+        _visibility == 'direct' &&
+        _directTo.text.trim().isEmpty) {
       setState(() => _status = context.l10n.composeVisibilityDirectMissing);
       return;
     }
@@ -618,55 +741,20 @@ class _ComposeScreenState extends State<ComposeScreen> {
       _status = null;
     });
     try {
-      final mediaIds = <String>[];
-      final captions = <String>[];
-      for (final m in _media) {
-        if (m.coreMediaId != null) {
-          mediaIds.add(m.coreMediaId!);
-          captions.add(m.caption);
-          continue;
-        }
+      for (final media in _media) {
+        if (media.bytes == null || media.coreMediaId != null) continue;
         final resp = await MediaUploadService.upload(api,
-            bytes: m.bytes, filename: m.name);
-        final id = (resp['id'] as String?)?.trim();
-        if (id != null && id.isNotEmpty) {
-          m.coreMediaId = id;
-          mediaIds.add(id);
-          captions.add(m.caption);
-        }
+            bytes: media.bytes!, filename: media.name);
+        final id = (resp['id'] as String?)?.trim() ?? '';
+        if (id.isNotEmpty) media.coreMediaId = id;
       }
-      // D4/H-62: the outbox content is text/html, so plain text must be
-      // escaped and wrapped in HTML even when no MFM marker is present.
-      final content = MfmCodec.toHtml(text);
-      await api.postNote(
-        content: content,
-        public: _visibility == 'public',
-        mediaIds: mediaIds,
-        mediaCaptions: captions,
-        summary: _cwEnabled ? _cw.text : null,
-        sensitive: _sensitive,
-        visibility: _visibility,
-        directTo: _directTo.text.trim().isEmpty ? null : _directTo.text.trim(),
-      );
-      if (_visibility == 'direct') {
-        await DirectRecipientStore.add(_directTo.text.trim());
-        final recent = await DirectRecipientStore.read();
-        if (mounted) setState(() => _directRecent = recent);
+      if (editing == null) {
+        await _publish(api);
+        if (mounted) Navigator.of(context).maybePop();
+      } else {
+        await _saveEdit(api, editing);
+        if (mounted) Navigator.of(context).pop();
       }
-      final cfg = widget.appState.config;
-      if (cfg != null) {
-        await DraftStore.clear(username: cfg.username, domain: cfg.domain);
-      }
-      setState(() {
-        _status = context.l10n.composeQueuedOk;
-        _text.clear();
-        _cw.clear();
-        _directTo.clear();
-        _media.clear();
-        _draftStatus = null;
-        _restoredDraft = false;
-      });
-      if (mounted) Navigator.of(context).maybePop();
     } on MediaTooLargeException {
       if (mounted) setState(() => _status = context.l10n.visualFileTooLarge);
     } catch (e) {
@@ -678,6 +766,91 @@ class _ComposeScreenState extends State<ComposeScreen> {
     } finally {
       if (mounted) setState(() => _posting = false);
     }
+  }
+
+  Future<void> _publish(CoreApi api) async {
+    final uploaded = _media.where((m) => m.coreMediaId != null);
+    await api.postNote(
+      // D4/H-62: the outbox content is text/html, so plain text must be
+      // escaped and wrapped in HTML even when no MFM marker is present.
+      content: MfmCodec.toHtml(_text.text),
+      public: _visibility == 'public',
+      mediaIds: [for (final m in uploaded) m.coreMediaId!],
+      mediaCaptions: [for (final m in uploaded) m.caption],
+      summary: _cwEnabled ? _cw.text : null,
+      sensitive: _sensitive,
+      visibility: _visibility,
+      directTo: _directTo.text.trim().isEmpty ? null : _directTo.text.trim(),
+    );
+    if (_visibility == 'direct') {
+      await DirectRecipientStore.add(_directTo.text.trim());
+      final recent = await DirectRecipientStore.read();
+      if (mounted) setState(() => _directRecent = recent);
+    }
+    final cfg = widget.appState.config;
+    if (cfg != null) {
+      await DraftStore.clear(username: cfg.username, domain: cfg.domain);
+    }
+    if (!mounted) return;
+    setState(() {
+      _status = context.l10n.composeQueuedOk;
+      _text.clear();
+      _cw.clear();
+      _directTo.clear();
+      _media.clear();
+      _draftStatus = null;
+      _restoredDraft = false;
+    });
+  }
+
+  Future<void> _saveEdit(CoreApi api, PostToEdit post) async {
+    final note = post.note;
+    final content = MfmCodec.toHtml(_text.text);
+    final summary = _cwEnabled ? _cw.text.trim() : '';
+    final sensitive = _sensitive || summary.isNotEmpty;
+    final attachments = [
+      for (final media in _media)
+        if (media.toAttachment() case final attachment?) attachment,
+      // What is not a file, such as the page a post links.
+      ...post.attachments.where((a) => _PickedMedia.ofPost(a) == null),
+    ];
+    await api.editNote(
+      objectId: note.id,
+      content: content,
+      to: post.to,
+      cc: post.cc,
+      summary: summary,
+      sensitive: sensitive,
+      inReplyTo: note.inReplyTo,
+      attachments: attachments,
+    );
+    // The core knows the addresses of the new files.
+    Note? saved;
+    try {
+      final object = await api.fetchCachedObject(note.id);
+      if (object != null) saved = Note.tryParse(object);
+    } on CoreApiException catch (error) {
+      debugPrint('Edited post not read again: $error');
+    }
+    NoteEdits.add(
+      note,
+      saved ??
+          Note(
+            id: note.id,
+            attributedTo: note.attributedTo,
+            contentHtml: content,
+            summary: summary,
+            sensitive: sensitive,
+            published: note.published,
+            inReplyTo: note.inReplyTo,
+            attachments: NoteAttachment.parseList(attachments),
+            emojis: note.emojis,
+            hashtags: note.hashtags,
+            visualKind: note.visualKind,
+            expiresAt: note.expiresAt,
+            liveReplay: note.liveReplay,
+          ),
+    );
   }
 
   void _swapMedia(int a, int b) {
@@ -733,12 +906,46 @@ class _DirectRecipientField extends StatelessWidget {
 }
 
 class _PickedMedia {
-  _PickedMedia({required this.name, required this.bytes});
+  _PickedMedia({required this.name, required Uint8List this.bytes})
+      : published = null,
+        _raw = null;
+
+  _PickedMedia._published(NoteAttachment this.published, this._raw)
+      : name = Uri.tryParse(published.url)?.pathSegments.lastOrNull ?? '',
+        bytes = null,
+        caption = published.caption ?? '';
+
+  /// A file of a published post. Null when [raw] is something else.
+  static _PickedMedia? ofPost(dynamic raw) {
+    final attachment = NoteAttachment.parseList(raw).firstOrNull;
+    return attachment == null ? null : _PickedMedia._published(attachment, raw);
+  }
 
   final String name;
-  final Uint8List bytes;
+
+  /// Null when the file is already [published].
+  final Uint8List? bytes;
+  final NoteAttachment? published;
+  final dynamic _raw;
   String? coreMediaId;
   String caption = '';
+
+  /// For the changed post. Null when the upload gave no id.
+  dynamic toAttachment() {
+    final text = caption.trim();
+    final published = this.published;
+    if (published == null) {
+      return coreMediaId == null
+          ? null
+          : {'fedi3MediaId': coreMediaId, if (text.isNotEmpty) 'name': text};
+    }
+    if (text == (published.caption ?? '')) return _raw;
+    final raw = _raw;
+    return {
+      ...raw is Map ? raw.cast<String, dynamic>() : published.toJson(),
+      'name': text,
+    };
+  }
 }
 
 class _SubmitComposeIntent extends Intent {

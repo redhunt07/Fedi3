@@ -147,6 +147,7 @@ La configurazione viene salvata in modo atomico nella directory dati dell'app, c
 ## Pubblicare
 
 - Il composer accetta testo, media e visibilità (pubblico, non in elenco, follower, diretto). Chi può leggere il post è indicato sotto il tuo nome; la barra sopra la tastiera contiene foto, emoji, formato del testo, avviso sul contenuto e anteprima.
+- **Modifica** nel menu **…** di un tuo post apre la stessa pagina con testo, avviso e media. Chi può leggerlo non cambia, perché la modifica va a chi ha ricevuto il post.
 - Ogni media allegato può avere una didascalia fino a 1500 caratteri. Viene pubblicata come `name` ActivityPub dell'allegato, quindi le altre piattaforme la ricevono come descrizione del media (testo alternativo su Mastodon). Le descrizioni ricevute compaiono come didascalie, tranne quelle che ripetono solo il nome del file.
 - Il testo viene sempre convertito in HTML con escaping: i caratteri `<`, `>`, `&`, `"` e `'` non rompono il rendering né aprono injection.
 - La sintassi MFM (`**grassetto**`, `:emoji:`) è supportata.

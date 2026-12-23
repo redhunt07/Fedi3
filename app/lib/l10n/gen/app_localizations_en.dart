@@ -865,16 +865,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get noteDeleted => 'Note deleted';
 
   @override
-  String get noteEditTitle => 'Edit note';
-
-  @override
-  String get noteEditContentHint => 'Edit content';
-
-  @override
-  String get noteEditSummaryHint => 'Content warning (optional)';
-
-  @override
-  String get noteSensitiveLabel => 'Sensitive content';
+  String get noteEditTitle => 'Edit post';
 
   @override
   String get noteEditSave => 'Save';
