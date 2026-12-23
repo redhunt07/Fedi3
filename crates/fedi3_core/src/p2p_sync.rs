@@ -175,8 +175,9 @@ async fn sync_actor(
 
     let mut stored: u32 = 0;
     for activity in page.items {
+        let activity = crate::ap::without_boosted_content(&activity);
         if !is_public_activity(&activity)
-            || !crate::ap::p2p_activity_allowed(state, &activity, actor_url)
+            || !crate::ap::p2p_activity_allowed(state, &activity, actor_url).await
         {
             continue;
         }

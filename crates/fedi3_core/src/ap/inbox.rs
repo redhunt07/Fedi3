@@ -393,7 +393,7 @@ pub(super) async fn inbox(state: &ApState, req: Request<Body>) -> Response<Body>
 }
 
 /// Extract the declared actor from an activity, accepting both a string and an object with `id`.
-pub(super) fn activity_actor(activity: &serde_json::Value) -> Option<&str> {
+pub(crate) fn activity_actor(activity: &serde_json::Value) -> Option<&str> {
     match activity.get("actor") {
         Some(serde_json::Value::String(v)) => Some(v.as_str()),
         Some(serde_json::Value::Object(o)) => o.get("id").and_then(|v| v.as_str()),
@@ -433,12 +433,14 @@ pub(super) fn actor_binding_matches(activity: &serde_json::Value, signed_actor: 
     true
 }
 
-pub(crate) fn p2p_activity_allowed(
+pub(crate) async fn p2p_activity_allowed(
     state: &ApState,
     activity: &serde_json::Value,
     actor: &str,
 ) -> bool {
-    !is_blocked_actor(state, actor) && p2p_activity_identity_allowed(activity, actor)
+    !is_blocked_actor(state, actor)
+        && p2p_activity_identity_allowed(activity, actor)
+        && writes_own_objects(state, activity, actor).await
 }
 
 pub(super) fn p2p_activity_identity_allowed(activity: &serde_json::Value, actor: &str) -> bool {
@@ -454,12 +456,12 @@ pub(super) fn p2p_activity_identity_allowed(activity: &serde_json::Value, actor:
         activity.get("type").and_then(|v| v.as_str()),
         Some("Create" | "Update" | "Delete")
     ) {
-        if let Some(id) = activity_object_id(activity) {
-            if !object_owned_by(
-                actor,
-                &id,
-                activity_object_attributed_to(activity).as_deref(),
-            ) {
+        for (id, author) in written_objects(activity) {
+            let claimed = match author.as_deref() {
+                Some(author) => same_actor(author, actor),
+                None => object_origin_matches(actor, &id),
+            };
+            if !claimed {
                 return false;
             }
         }
@@ -467,31 +469,87 @@ pub(super) fn p2p_activity_identity_allowed(activity: &serde_json::Value, actor:
     true
 }
 
-/// Origin check used for P2P/gossip/legacy ingest: the object id must belong to the actor's origin.
-pub(super) fn object_origin_matches(actor: &str, object_id: &str) -> bool {
-    if object_id.starts_with(actor.trim_end_matches('/')) {
+pub(crate) fn same_actor(a: &str, b: &str) -> bool {
+    a.trim_end_matches('/') == b.trim_end_matches('/')
+}
+
+/// Every object a Create, Update or Delete writes, with the author it names. The
+/// `Create{object:{object:Note}}` wrapper form counts twice.
+fn written_objects(activity: &serde_json::Value) -> Vec<(String, Option<String>)> {
+    let author = |object: &serde_json::Value| {
+        object
+            .get("attributedTo")
+            .and_then(|v| v.as_str())
+            .map(str::to_owned)
+    };
+    let mut objects = Vec::new();
+    if let Some(id) = extract_object_id(activity) {
+        objects.push((id, author(&activity["object"])));
+    }
+    if let Some((id, json)) = extract_object_deep(activity) {
+        let object = serde_json::from_slice(&json).unwrap_or_default();
+        objects.push((id, author(&object)));
+    }
+    objects.dedup();
+    objects
+}
+
+/// Whether `actor` is the author of everything the activity writes.
+///
+/// The author named in the activity proves nothing: anyone can put their own name on
+/// the address of somebody else's post.
+pub(super) async fn writes_own_objects(
+    state: &ApState,
+    activity: &serde_json::Value,
+    actor: &str,
+) -> bool {
+    if !matches!(
+        activity.get("type").and_then(|v| v.as_str()),
+        Some("Create" | "Update" | "Delete")
+    ) {
         return true;
     }
-    same_origin(actor, object_id)
-}
-
-pub(super) fn activity_object_attributed_to(activity: &serde_json::Value) -> Option<String> {
-    let obj = activity.get("object")?;
-    let map = obj.as_object()?;
-    map.get("attributedTo")
-        .and_then(|v| v.as_str())
-        .map(|s| s.to_string())
-}
-
-pub(super) fn activity_object_id(activity: &serde_json::Value) -> Option<String> {
-    extract_object_id(activity)
-}
-
-pub(super) fn object_owned_by(actor: &str, object_id: &str, attributed_to: Option<&str>) -> bool {
-    if let Some(att) = attributed_to {
-        return att.trim_end_matches('/') == actor.trim_end_matches('/');
+    for (id, author) in written_objects(activity) {
+        if author.is_some_and(|author| !same_actor(&author, actor))
+            || !is_object_author(state, actor, id.trim()).await
+        {
+            return false;
+        }
     }
-    object_origin_matches(actor, object_id)
+    true
+}
+
+async fn is_object_author(state: &ApState, actor: &str, object_id: &str) -> bool {
+    let known = || state.social.get_object_actor(object_id).ok().flatten();
+    match known() {
+        Some(author) if same_actor(&author, actor) => return true,
+        None if object_origin_matches(actor, object_id) => return true,
+        _ => {}
+    }
+    // The post lives on another host than its author (an identity on a static site, or an
+    // account that moved): only the host of the post can say who wrote it.
+    if let Err(e) = fetch_remote_object(state, object_id).await {
+        debug!(object = %object_id, "author not confirmed: {e:#}");
+    }
+    known().is_some_and(|author| same_actor(&author, actor))
+}
+
+/// The object id must belong to the actor's origin and, when the address names an account
+/// (`/users/<name>/...`), to that account: neighbours on a server are different people.
+pub(super) fn object_origin_matches(actor: &str, object_id: &str) -> bool {
+    fn account(url: &str) -> Option<(&str, &str)> {
+        let (prefix, rest) = url.split_once("/users/")?;
+        Some((prefix, rest.split(['/', '?', '#']).next().unwrap_or("")))
+    }
+    if !same_origin(actor, object_id) {
+        return false;
+    }
+    match (account(actor), account(object_id)) {
+        (Some((actor_prefix, name)), Some((prefix, owner))) => {
+            actor_prefix != prefix || name == owner
+        }
+        _ => true,
+    }
 }
 
 pub(crate) fn activity_dedup_id(activity: &serde_json::Value) -> String {
@@ -540,6 +598,7 @@ pub(crate) async fn process_inbox_activity(
     state: &ApState,
     activity: &serde_json::Value,
 ) -> anyhow::Result<()> {
+    let activity = &without_boosted_content(activity);
     process_inbox_activity_inner(state, activity).await?;
     let me = canonical_actor_url(&state.cfg);
     let handle = format!("@{}@{}", state.cfg.username, state.cfg.domain);
@@ -572,6 +631,20 @@ pub(crate) async fn process_inbox_activity(
     Ok(())
 }
 
+/// Keeps only the address of a boosted post: its content comes from its own server, not
+/// from the account that boosts it.
+pub(crate) fn without_boosted_content(activity: &serde_json::Value) -> serde_json::Value {
+    let mut activity = activity.clone();
+    if activity.get("type").and_then(|v| v.as_str()) == Some("Announce")
+        && activity.get("object").is_some_and(|v| v.is_object())
+    {
+        if let Some(id) = extract_object_id(&activity) {
+            activity["object"] = id.into();
+        }
+    }
+    activity
+}
+
 pub(super) async fn process_inbox_activity_inner(
     state: &ApState,
     activity: &serde_json::Value,
@@ -586,34 +659,11 @@ pub(super) async fn process_inbox_activity_inner(
             if declared_actor.is_empty() {
                 return Ok(());
             }
-            match ty {
-                "Create" | "Update" => {
-                    let Some(obj_id) = activity_object_id(activity) else {
-                        return Ok(());
-                    };
-                    let attributed = activity_object_attributed_to(activity);
-                    if !object_owned_by(declared_actor, &obj_id, attributed.as_deref()) {
-                        return Ok(());
-                    }
-                }
-                "Delete" => {
-                    let obj_id = extract_object_id(activity)
-                        .or_else(|| extract_object_or_tombstone(activity).map(|(id, _, _)| id));
-                    let Some(obj_id) = obj_id else {
-                        return Ok(());
-                    };
-                    let stored_owner = state.social.get_object_actor(&obj_id).ok().flatten();
-                    let owned = match stored_owner {
-                        Some(owner) => {
-                            owner.trim_end_matches('/') == declared_actor.trim_end_matches('/')
-                        }
-                        None => object_origin_matches(declared_actor, &obj_id),
-                    };
-                    if !owned {
-                        return Ok(());
-                    }
-                }
-                _ => {}
+            if matches!(ty, "Create" | "Update" | "Delete")
+                && (extract_object_id(activity).is_none()
+                    || !writes_own_objects(state, activity, declared_actor).await)
+            {
+                return Ok(());
             }
 
             store_generic_activity(state, activity)?;
@@ -877,7 +927,11 @@ pub(super) async fn process_inbox_activity_inner(
                 .get("object")
                 .and_then(|v| v.as_str())
                 .unwrap_or("");
-            if obj_actor != me || obj_object.is_empty() {
+            // As for an Accept: only the followed account, or another address of it.
+            if obj_actor != me
+                || obj_object.is_empty()
+                || (!same_actor(reject_actor, obj_object) && !same_origin(reject_actor, obj_object))
+            {
                 return Ok(());
             }
             let _ = state.social.remove_following(obj_object);
@@ -911,7 +965,7 @@ pub(super) async fn process_inbox_activity_inner(
 
             // If we still only have an id string, try to treat it as reaction/follow activity id.
             if let serde_json::Value::String(id) = &obj_val {
-                let _ = state.social.remove_reaction(id);
+                let _ = state.social.remove_reaction_of(id, actor);
                 // If this was an Undo(Follow) with object=id only, use our inbox follow index.
                 if !actor.is_empty() {
                     if let Ok(Some(follow_actor)) = state.social.get_inbox_follow_actor(id) {
@@ -942,7 +996,7 @@ pub(super) async fn process_inbox_activity_inner(
                     // Many servers use object.id for the reaction activity id; fallback to embedded id.
                     let reaction_id = obj_val.get("id").and_then(|v| v.as_str()).unwrap_or("");
                     if !reaction_id.is_empty() {
-                        let _ = state.social.remove_reaction(reaction_id);
+                        let _ = state.social.remove_reaction_of(reaction_id, actor);
                     }
                     Ok(())
                 }

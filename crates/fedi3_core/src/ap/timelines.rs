@@ -81,7 +81,7 @@ pub(super) async fn global_ingest(state: &ApState, req: Request<Body>) -> Respon
     if !activity_id.is_empty() && !object_origin_matches(actor_id, activity_id) {
         return simple(StatusCode::ACCEPTED, "ignored (activity id origin)");
     }
-    if let Some(obj_id) = activity_object_id(&activity) {
+    if let Some(obj_id) = extract_object_id(&activity) {
         if !object_origin_matches(actor_id, &obj_id) {
             return simple(StatusCode::ACCEPTED, "ignored (object id origin)");
         }

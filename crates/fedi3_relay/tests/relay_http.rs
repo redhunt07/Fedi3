@@ -934,6 +934,88 @@ async fn signed_move_notice_fanout_is_accepted_by_peer_relay() {
 }
 
 #[tokio::test]
+async fn another_relay_cannot_move_a_local_account() {
+    let relay_a = TestRelay::start().await;
+    let relay_b = TestRelay::start().await;
+    let stats = |relay: &TestRelay| {
+        let admin = relay.admin_bearer();
+        let url = format!("{}/_fedi3/relay/stats", relay.base_url());
+        async move {
+            reqwest::Client::new()
+                .get(url)
+                .header("Authorization", admin)
+                .send()
+                .await
+                .unwrap()
+                .json::<Value>()
+                .await
+                .unwrap()
+        }
+    };
+    let (a_stats, b_stats) = (stats(&relay_a).await, stats(&relay_b).await);
+    relay_b.post_json("/_fedi3/relay/telemetry", &a_stats).await;
+    relay_a.post_json("/_fedi3/relay/telemetry", &b_stats).await;
+    let account = json!({"username": "alice", "token": "alice-token-123456789"});
+    assert!(relay_b
+        .post_json("/register", &account)
+        .await
+        .status()
+        .is_success());
+
+    let notice = |user: &str, nonce: &str| {
+        json!({
+            "username": user,
+            "moved_to_actor": format!("https://evil.example/users/{user}"),
+            "ts_ms": chrono::Utc::now().timestamp_millis(),
+            "nonce": nonce
+        })
+    };
+    let moved = |user: &str| -> Option<String> {
+        relay_b
+            .db()
+            .query_row(
+                "SELECT moved_to_actor FROM user_moves WHERE username=?1",
+                [user],
+                |r| r.get(0),
+            )
+            .ok()
+    };
+    // Relay A passes both on; the second shows when B has received them.
+    for (user, nonce) in [("alice", "n-1"), ("carol", "n-2")] {
+        let resp = relay_a
+            .post_json_with(
+                "/_fedi3/relay/move_notice",
+                &notice(user, nonce),
+                &[("Authorization", &relay_a.admin_bearer())],
+            )
+            .await;
+        assert_eq!(resp.status(), 200);
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while moved("carol").is_none() && Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(moved("carol").is_some(), "the fan-out did not arrive");
+    assert_eq!(moved("alice"), None);
+
+    // The account itself still moves, and a new account starts without an old move.
+    let bearer = "Bearer alice-token-123456789";
+    let resp = relay_b
+        .post_json_with(
+            "/_fedi3/relay/move_notice",
+            &notice("alice", "n-3"),
+            &[("Authorization", bearer)],
+        )
+        .await;
+    assert_eq!(resp.status(), 200);
+    assert!(moved("alice").is_some());
+    let account = json!({"username": "carol", "token": "carol-token-123456789"});
+    relay_b.post_json("/register", &account).await;
+    assert_eq!(moved("carol"), None);
+}
+
+#[tokio::test]
 async fn loopback_relay_url_is_skipped_without_private_fetch_escape_hatch() {
     let mock = common::spawn_counting_server().await;
     let relay = TestRelay::start_with_env(&[

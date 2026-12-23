@@ -114,6 +114,52 @@ impl SocialDb {
         Ok(())
     }
 
+    /// Makes a thread the direct chat of `local` and `peer`, and of nobody else.
+    pub fn set_direct_chat(&self, thread_id: &str, local: &str, peer: &str) -> Result<()> {
+        let mut conn = self.connect()?;
+        let tx = conn.transaction()?;
+        let now = now_ms();
+        tx.execute(
+            "INSERT INTO chat_threads (thread_id, kind, created_at_ms, updated_at_ms) VALUES (?1, 'dm', ?2, ?2)
+             ON CONFLICT(thread_id) DO UPDATE SET kind='dm', updated_at_ms=excluded.updated_at_ms",
+            params![thread_id, now],
+        )?;
+        tx.execute(
+            "DELETE FROM chat_members WHERE thread_id=?1 AND actor_id NOT IN (?2, ?3)",
+            params![thread_id, local, peer],
+        )?;
+        for (actor, role) in [(peer, "member"), (local, "owner")] {
+            tx.execute(
+                "INSERT INTO chat_members (thread_id, actor_id, role, added_at_ms) VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT(thread_id, actor_id) DO UPDATE SET role=excluded.role",
+                params![thread_id, actor, role, now],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Who created a group: the sender of the first announcement stored here, while still
+    /// a member. `None` for a group joined later or whose creator left.
+    pub fn chat_group_creator(&self, thread_id: &str) -> Result<Option<String>> {
+        self.connect()?
+            .query_row(
+                r#"
+                SELECT actor_id FROM chat_members
+                WHERE thread_id=?1 AND actor_id=(
+                  SELECT sender_actor FROM chat_messages
+                  WHERE thread_id=?1 AND json_extract(body_json, '$.op')='system'
+                    AND json_extract(body_json, '$.action')='create_group'
+                  ORDER BY rowid LIMIT 1
+                )
+                "#,
+                params![thread_id],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(Into::into)
+    }
+
     pub fn list_chat_members(&self, thread_id: &str) -> Result<Vec<(String, String)>> {
         let conn = self.connect()?;
         let mut stmt = conn.prepare(

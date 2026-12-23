@@ -17,6 +17,7 @@ use tracing::{debug, warn};
 
 #[derive(Debug, Deserialize)]
 struct ActorDoc {
+    id: Option<String>,
     outbox: Option<String>,
 }
 
@@ -225,7 +226,12 @@ async fn poll_actor_outbox(
             if ingested >= max_items_per_actor {
                 break;
             }
-            if !activity.is_object() {
+            // The page is not signed: its server speaks only for this account.
+            let own = ap::activity_actor(&activity).is_some_and(|actor| {
+                ap::same_actor(actor, actor_url)
+                    || (ap::same_origin(actor, actor_url) && actor_doc.id.as_deref() == Some(actor))
+            });
+            if !own {
                 continue;
             }
             let dedup_id = ap::activity_dedup_id_public(&activity);
