@@ -641,3 +641,76 @@ async fn spool_pull_bounds_batch_and_coalesces_repeated_requests_without_losing_
     assert!(rx.try_recv().is_err());
     state.shutdown.cancel();
 }
+
+/// Three requests: one delivered 40 days ago, one delivered now, one waiting since 1970.
+fn check_delivered_spool_expiry(db: &Db) {
+    const USER: &str = "expiry-test";
+    db.create_user(USER, "expiry-test-token").unwrap();
+    for query in ["old", "recent", "waiting"] {
+        db.enqueue_spool(&test_cfg(), USER, "POST", "/inbox", query, &[], "e30=", 2)
+            .unwrap();
+    }
+    let ids: Vec<i64> = db
+        .list_spool(USER, 10)
+        .unwrap()
+        .iter()
+        .map(|item| item.id)
+        .collect();
+    for id in &ids[..2] {
+        db.record_spool_attempt(*id, Some(202), None, 0, true)
+            .unwrap();
+    }
+    let forty_days_ago = now_ms() - 40 * 86_400_000;
+    db.execute(
+        "UPDATE inbox_spool_delivery SET delivered_at_ms=?1 WHERE id=?2",
+        &[&forty_days_ago, &ids[0]],
+    )
+    .unwrap();
+    db.execute(
+        "UPDATE inbox_spool SET created_at_ms=0 WHERE id=?1",
+        &[&ids[2]],
+    )
+    .unwrap();
+    let counts = || {
+        // A restart must not bring an expired request back.
+        db.init_spool_delivery().unwrap();
+        let stats = db.spool_delivery_stats(USER).unwrap();
+        let copies = ["inbox_spool", "inbox_spool_ledger", "inbox_spool_delivery"].map(|table| {
+            db.count(
+                &format!("SELECT COUNT(*) FROM {table} WHERE id BETWEEN ?1 AND ?2"),
+                &[&ids[0], &ids[2]],
+            )
+            .unwrap()
+        });
+        (stats.pending, stats.delivered, copies)
+    };
+
+    assert_eq!(db.cleanup_spool(0).unwrap(), 0);
+    assert_eq!(db.cleanup_spool(41).unwrap(), 0);
+    assert_eq!(counts(), (1, 2, [3, 3, 3]));
+    assert_eq!(db.cleanup_spool(30).unwrap(), 1);
+    assert_eq!(counts(), (1, 1, [2, 2, 2]));
+    assert_eq!(db.cleanup_spool(u64::MAX).unwrap(), 0);
+    assert_eq!(db.list_spool(USER, 10).unwrap()[0].query, "waiting");
+}
+
+#[test]
+fn only_old_delivered_requests_expire() {
+    let (db, _dir) = test_db();
+    check_delivered_spool_expiry(&db);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires an isolated FEDI3_TEST_POSTGRES_URL database"]
+async fn postgres_only_old_delivered_requests_expire() {
+    tokio::task::spawn_blocking(|| {
+        let (mut db, _dir) = test_db();
+        db.driver = DbDriver::Postgres;
+        db.db_url = Some(std::env::var("FEDI3_TEST_POSTGRES_URL").unwrap());
+        db.pg_pool = OnceLock::new();
+        db.init().unwrap();
+        check_delivered_spool_expiry(&db);
+    })
+    .await
+    .unwrap();
+}

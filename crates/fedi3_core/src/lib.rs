@@ -34,9 +34,11 @@
 
 use std::ffi::{c_char, CString};
 
+mod account_changes;
 pub mod account_sync;
 pub mod ap;
 pub mod chat;
+mod chat_delivery;
 pub mod chat_history;
 pub mod chat_media;
 pub mod client_auth;
@@ -47,6 +49,7 @@ pub mod delivery;
 pub mod delivery_queue;
 pub mod device_activity;
 pub mod device_sync;
+mod feeds;
 pub mod ffi;
 pub mod http_retry;
 pub mod http_sig;

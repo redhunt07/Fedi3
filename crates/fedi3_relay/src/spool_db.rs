@@ -1,4 +1,5 @@
-//! Durable opaque queue storage. Delivery bookkeeping never deletes message bytes.
+//! Durable opaque queue storage. Delivery bookkeeping never deletes message bytes;
+//! only the optional expiry of delivered requests does.
 use super::*;
 
 #[derive(Serialize)]
@@ -91,46 +92,25 @@ impl Db {
 
     pub(super) fn list_spool(&self, username: &str, limit: usize) -> Result<Vec<SpoolItem>> {
         let limit = limit.clamp(1, 1000) as i64;
-        let now = now_ms();
-        let sql="SELECT s.id,s.method,s.path,s.query,s.headers_json,s.body_b64,s.created_at_ms,COALESCE(d.attempts,0) FROM inbox_spool s LEFT JOIN inbox_spool_delivery d ON d.id=s.id WHERE s.username=?1 AND d.delivered_at_ms IS NULL AND COALESCE(d.next_attempt_ms,0)<=?2 ORDER BY COALESCE(d.next_attempt_ms,0),s.id LIMIT ?3";
-        match self.driver {
-            DbDriver::Sqlite => {
-                let db = self.open_sqlite_conn()?;
-                let mut stmt = db.prepare(sql)?;
-                let rows = stmt.query_map(params![username, now, limit], |r| {
-                    Ok(SpoolItem {
-                        id: r.get(0)?,
-                        method: r.get(1)?,
-                        path: r.get(2)?,
-                        query: r.get(3)?,
-                        headers_json: r.get(4)?,
-                        body_b64: r.get(5)?,
-                        created_at_ms: r.get(6)?,
-                        attempts: r.get(7)?,
-                    })
-                })?;
-                rows.collect::<rusqlite::Result<Vec<_>>>()
-                    .map_err(Into::into)
-            }
-            DbDriver::Postgres => {
-                let sql = sql.replace('?', "$");
-                Ok(self
-                    .open_pg_conn()?
-                    .query(&sql, &[&username, &now, &limit])?
-                    .into_iter()
-                    .map(|r| SpoolItem {
-                        id: r.get(0),
-                        method: r.get(1),
-                        path: r.get(2),
-                        query: r.get(3),
-                        headers_json: r.get(4),
-                        body_b64: r.get(5),
-                        created_at_ms: r.get(6),
-                        attempts: r.get(7),
-                    })
-                    .collect())
-            }
-        }
+        self.query(
+            "SELECT s.id,s.method,s.path,s.query,s.headers_json,s.body_b64,s.created_at_ms,COALESCE(d.attempts,0)
+             FROM inbox_spool s LEFT JOIN inbox_spool_delivery d ON d.id=s.id
+             WHERE s.username=?1 AND d.delivered_at_ms IS NULL AND COALESCE(d.next_attempt_ms,0)<=?2
+             ORDER BY COALESCE(d.next_attempt_ms,0),s.id LIMIT ?3",
+            &[&username, &now_ms(), &limit],
+            |r| {
+                Ok(SpoolItem {
+                    id: r.get(0)?,
+                    method: r.get(1)?,
+                    path: r.get(2)?,
+                    query: r.get(3)?,
+                    headers_json: r.get(4)?,
+                    body_b64: r.get(5)?,
+                    created_at_ms: r.get(6)?,
+                    attempts: r.get(7)?,
+                })
+            },
+        )
     }
 
     pub(super) fn record_spool_attempt(
@@ -143,101 +123,125 @@ impl Db {
     ) -> Result<()> {
         let now = now_ms();
         let delivered_at = delivered.then_some(now);
-        let sql="INSERT INTO inbox_spool_delivery(id,attempts,next_attempt_ms,last_attempt_ms,last_status,last_error,delivered_at_ms) VALUES(?1,1,?2,?3,?4,?5,?6) ON CONFLICT(id) DO UPDATE SET attempts=inbox_spool_delivery.attempts+1,next_attempt_ms=excluded.next_attempt_ms,last_attempt_ms=excluded.last_attempt_ms,last_status=excluded.last_status,last_error=excluded.last_error,delivered_at_ms=excluded.delivered_at_ms WHERE inbox_spool_delivery.delivered_at_ms IS NULL";
+        self.execute(
+            "INSERT INTO inbox_spool_delivery(id,attempts,next_attempt_ms,last_attempt_ms,last_status,last_error,delivered_at_ms)
+             VALUES(?1,1,?2,?3,?4,?5,?6)
+             ON CONFLICT(id) DO UPDATE SET attempts=inbox_spool_delivery.attempts+1,
+               next_attempt_ms=excluded.next_attempt_ms,last_attempt_ms=excluded.last_attempt_ms,
+               last_status=excluded.last_status,last_error=excluded.last_error,
+               delivered_at_ms=excluded.delivered_at_ms
+             WHERE inbox_spool_delivery.delivered_at_ms IS NULL",
+            &[&id, &next, &now, &status, &error, &delivered_at],
+        )?;
+        Ok(())
+    }
+
+    /// Deletes the requests delivered more than `keep_days` ago, with their preserved
+    /// copy. Zero keeps everything. A request that is still waiting is never deleted,
+    /// whatever its age.
+    pub(super) fn cleanup_spool(&self, keep_days: u64) -> Result<u64> {
+        if keep_days == 0 {
+            return Ok(0);
+        }
+        let keep_ms = i64::try_from(keep_days)
+            .unwrap_or(i64::MAX)
+            .saturating_mul(86_400_000);
+        let cutoff = now_ms().saturating_sub(keep_ms);
+        let mut deleted = 0;
+        loop {
+            let ids: Vec<i64> = self.query(
+                "SELECT id FROM inbox_spool_delivery
+                 WHERE delivered_at_ms IS NOT NULL AND delivered_at_ms<?1
+                 ORDER BY delivered_at_ms LIMIT ?2",
+                &[&cutoff, &(DB_BATCH_DELETE_MAX as i64)],
+                |r| r.get(0),
+            )?;
+            if ids.is_empty() {
+                return Ok(deleted);
+            }
+            self.delete_spool_requests(&ids)?;
+            deleted += ids.len() as u64;
+        }
+    }
+
+    /// Both copies and the bookkeeping go together: the start-up restores a request that
+    /// is in the ledger only, and would queue it again without its delivery row. The
+    /// queue goes first, because its trigger writes the ledger.
+    fn delete_spool_requests(&self, ids: &[i64]) -> Result<()> {
+        let ids: Vec<String> = ids.iter().map(i64::to_string).collect();
+        let statements = ["inbox_spool", "inbox_spool_ledger", "inbox_spool_delivery"]
+            .map(|table| format!("DELETE FROM {table} WHERE id IN ({})", ids.join(",")));
         match self.driver {
             DbDriver::Sqlite => {
-                self.open_sqlite_conn()?
-                    .execute(sql, params![id, next, now, status, error, delivered_at])?;
+                let mut db = self.open_sqlite_conn()?;
+                let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+                for statement in &statements {
+                    tx.execute(statement, [])?;
+                }
+                tx.commit()?;
             }
             DbDriver::Postgres => {
-                self.open_pg_conn()?.execute(
-                    &sql.replace('?', "$"),
-                    &[&id, &next, &now, &status, &error, &delivered_at],
-                )?;
+                let mut db = self.open_pg_conn()?;
+                let mut tx = db.transaction()?;
+                for statement in &statements {
+                    tx.execute(statement, &[])?;
+                }
+                tx.commit()?;
             }
         }
         Ok(())
     }
 
-    /// Legacy TTL is intentionally non-destructive for accepted queue entries.
-    pub(super) fn cleanup_spool(&self, _ttl_secs: u64) -> Result<u64> {
-        Ok(0)
-    }
-
     pub(super) fn spool_stats(&self, username: &str) -> Result<(u64, u64)> {
-        let sql="SELECT COUNT(*),COALESCE(SUM(s.body_len),0) FROM inbox_spool s LEFT JOIN inbox_spool_delivery d ON d.id=s.id WHERE s.username=?1 AND d.delivered_at_ms IS NULL";
-        let (rows, bytes): (i64, i64) = match self.driver {
-            DbDriver::Sqlite => self
-                .open_sqlite_conn()?
-                .query_row(sql, [username], |r| Ok((r.get(0)?, r.get(1)?)))?,
-            DbDriver::Postgres => {
-                let row = self.open_pg_conn()?.query_one(
-                    &sql.replace('?', "$")
-                        .replace("SUM(s.body_len),0)", "SUM(s.body_len),0)::bigint"),
-                    &[&username],
-                )?;
-                (row.get(0), row.get(1))
-            }
-        };
-        Ok((rows.max(0) as u64, bytes.max(0) as u64))
+        self.query_one(
+            "SELECT COUNT(*),CAST(COALESCE(SUM(s.body_len),0) AS BIGINT)
+             FROM inbox_spool s LEFT JOIN inbox_spool_delivery d ON d.id=s.id
+             WHERE s.username=?1 AND d.delivered_at_ms IS NULL",
+            &[&username],
+            |r| {
+                let (rows, bytes): (i64, i64) = (r.get(0)?, r.get(1)?);
+                Ok((rows.max(0) as u64, bytes.max(0) as u64))
+            },
+        )
     }
 
     pub(super) fn spool_delivery_stats(&self, username: &str) -> Result<SpoolDeliveryStats> {
-        let sql="SELECT COUNT(*),COALESCE(SUM(CASE WHEN d.delivered_at_ms IS NULL THEN 1 ELSE 0 END),0),COALESCE(SUM(CASE WHEN d.delivered_at_ms IS NOT NULL THEN 1 ELSE 0 END),0),COALESCE(SUM(CASE WHEN d.delivered_at_ms IS NULL AND COALESCE(d.next_attempt_ms,0)<=?2 THEN 1 ELSE 0 END),0) FROM inbox_spool s LEFT JOIN inbox_spool_delivery d ON d.id=s.id WHERE s.username=?1";
-        match self.driver {
-            DbDriver::Sqlite => {
-                Ok(self
-                    .open_sqlite_conn()?
-                    .query_row(sql, params![username, now_ms()], |r| {
-                        Ok(SpoolDeliveryStats {
-                            retained: r.get(0)?,
-                            pending: r.get(1)?,
-                            delivered: r.get(2)?,
-                            due: r.get(3)?,
-                        })
-                    })?)
-            }
-            DbDriver::Postgres => {
-                let row = self
-                    .open_pg_conn()?
-                    .query_one(&sql.replace('?', "$"), &[&username, &now_ms()])?;
+        self.query_one(
+            "SELECT COUNT(*),
+               COALESCE(SUM(CASE WHEN d.delivered_at_ms IS NULL THEN 1 ELSE 0 END),0),
+               COALESCE(SUM(CASE WHEN d.delivered_at_ms IS NOT NULL THEN 1 ELSE 0 END),0),
+               COALESCE(SUM(CASE WHEN d.delivered_at_ms IS NULL AND COALESCE(d.next_attempt_ms,0)<=?2 THEN 1 ELSE 0 END),0)
+             FROM inbox_spool s LEFT JOIN inbox_spool_delivery d ON d.id=s.id WHERE s.username=?1",
+            &[&username, &now_ms()],
+            |r| {
                 Ok(SpoolDeliveryStats {
-                    retained: row.get(0),
-                    pending: row.get(1),
-                    delivered: row.get(2),
-                    due: row.get(3),
+                    retained: r.get(0)?,
+                    pending: r.get(1)?,
+                    delivered: r.get(2)?,
+                    due: r.get(3)?,
                 })
-            }
-        }
+            },
+        )
     }
 }
 
 impl Db {
     pub(super) fn defer_spool_dispatch(&self, id: i64) -> Result<()> {
         let next = now_ms().saturating_add(3_600_000);
-        let sql="UPDATE inbox_spool_delivery SET next_attempt_ms=?2,last_error='recipient_requires_spool_dispatch_v2' WHERE id=?1 AND delivered_at_ms IS NULL";
-        match self.driver {
-            DbDriver::Sqlite => {
-                self.open_sqlite_conn()?.execute(sql, params![id, next])?;
-            }
-            DbDriver::Postgres => {
-                self.open_pg_conn()?
-                    .execute(&sql.replace('?', "$"), &[&id, &next])?;
-            }
-        }
+        self.execute(
+            "UPDATE inbox_spool_delivery SET next_attempt_ms=?2,last_error='recipient_requires_spool_dispatch_v2'
+             WHERE id=?1 AND delivered_at_ms IS NULL",
+            &[&id, &next],
+        )?;
         Ok(())
     }
     pub(super) fn rearm_spool_dispatch(&self, user: &str) -> Result<()> {
-        let sql="UPDATE inbox_spool_delivery SET next_attempt_ms=0 WHERE id IN (SELECT id FROM inbox_spool WHERE username=?1 AND path IN ('/_fedi3/chat/inbox','/_fedi3/spool/envelope')) AND delivered_at_ms IS NULL AND (last_error='recipient_requires_spool_dispatch_v2' OR last_status=401)";
-        match self.driver {
-            DbDriver::Sqlite => {
-                self.open_sqlite_conn()?.execute(sql, [user])?;
-            }
-            DbDriver::Postgres => {
-                self.open_pg_conn()?
-                    .execute(&sql.replace('?', "$"), &[&user])?;
-            }
-        }
+        self.execute(
+            "UPDATE inbox_spool_delivery SET next_attempt_ms=0
+             WHERE id IN (SELECT id FROM inbox_spool WHERE username=?1 AND path IN ('/_fedi3/chat/inbox','/_fedi3/spool/envelope'))
+               AND delivered_at_ms IS NULL AND (last_error='recipient_requires_spool_dispatch_v2' OR last_status=401)",
+            &[&user],
+        )?;
         Ok(())
     }
 }

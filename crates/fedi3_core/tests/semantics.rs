@@ -1140,3 +1140,39 @@ fn call_signaling_requires_existing_thread_and_member_and_unwraps_data() {
     let data: Value = serde_json::from_str(&signals[0].5).unwrap();
     assert_eq!(data["sdp"], "test-sdp");
 }
+
+/// More is read than fits in a page, because not everything received is a notification:
+/// what did not fit must open the next page.
+#[tokio::test]
+async fn notifications_are_all_there_when_scrolling_back() {
+    let core = TestCore::new().unwrap();
+    let db = SocialDb::open(core.db_path()).unwrap();
+    for i in 1..=10 {
+        let follow = serde_json::json!({
+            "id": format!("https://remote.example/follow/{i}"), "type": "Follow",
+            "actor": format!("https://remote.example/users/{i}"), "object": core.actor_url(),
+        });
+        db.store_inbox_activity_at(
+            follow["id"].as_str().unwrap(),
+            i,
+            follow["actor"].as_str(),
+            Some("Follow"),
+            json_body(&follow),
+        )
+        .unwrap();
+    }
+    let (mut seen, mut cursor) = (Vec::new(), String::new());
+    while seen.len() < 10 {
+        let page: serde_json::Value = core
+            .get(&format!("/_fedi3/notifications?limit=2{cursor}"))
+            .await
+            .json()
+            .await
+            .unwrap();
+        let items = page["items"].as_array().unwrap();
+        assert!(!items.is_empty(), "stopped after {seen:?}");
+        seen.extend(items.iter().map(|item| item["ts"].as_i64().unwrap()));
+        cursor = format!("&cursor={}", page["next"].as_str().unwrap_or_default());
+    }
+    assert_eq!(seen, (1..=10).rev().collect::<Vec<_>>());
+}
