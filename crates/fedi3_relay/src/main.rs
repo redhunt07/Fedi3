@@ -93,6 +93,8 @@ const SCHEMA_VERSION: i64 = 2;
 const CHAT_SPOOL_RETENTION_MS: i64 = 90 * 24 * 60 * 60 * 1000;
 /// Hard cap per account: the oldest envelopes are trimmed first.
 const CHAT_SPOOL_MAX_PER_USER: i64 = 20_000;
+/// Thread id prefix of the envelopes that carry the online status of a contact.
+const PRESENCE_THREAD_PREFIX: &str = "presence:";
 /// After the first successful read a pairing package stays for one minute.
 const PAIR_SESSION_AFTER_READ_MS: i64 = 60_000;
 /// A QR pairing package is valid for ten minutes.
@@ -1444,6 +1446,12 @@ async fn main() {
     let webrtc_ttl_secs = cleanup_state.cfg.webrtc_signal_ttl_secs;
     let peer_directory_ttl_days = cleanup_state.cfg.peer_directory_ttl_days;
     tokio::spawn(async move {
+        // Earlier versions stored the online status of contacts among the messages.
+        match cleanup_state.db.purge_spooled_presence().await {
+            Ok(0) => {}
+            Ok(removed) => info!(removed, "removed stored presence from the chat spool"),
+            Err(e) => error!("stored presence cleanup failed: {e}"),
+        }
         let mut interval = tokio::time::interval(Duration::from_secs(
             cleanup_state
                 .cfg
@@ -4264,6 +4272,14 @@ async fn validate_chat_spool_envelope(state: &AppState, body: &Bytes) -> Result<
     Ok(String::from_utf8(body.to_vec())?)
 }
 
+/// Online status travels as a chat envelope, but it means nothing later: a client
+/// only applies it when it arrives live. Stored, it woke a sleeping phone every
+/// minute and filled the space reserved for messages.
+fn is_presence_envelope(envelope: &str) -> bool {
+    serde_json::from_str::<fedi3_protocol::chat::ChatEnvelope>(envelope)
+        .is_ok_and(|env| env.thread_id.starts_with(PRESENCE_THREAD_PREFIX))
+}
+
 async fn spool_chat_envelope(
     state: AppState,
     user: String,
@@ -4285,6 +4301,15 @@ async fn spool_chat_envelope(
         Ok(Ok(envelope)) => envelope,
         _ => return (StatusCode::BAD_REQUEST, "invalid signed chat envelope").into_response(),
     };
+    if is_presence_envelope(&envelope) {
+        // Accepted also when nobody is connected, or the sender would fall back
+        // to the P2P mailboxes.
+        let _ = receipts::forward(
+            state, user, method, &path, query, headers, body, false, None,
+        )
+        .await;
+        return (StatusCode::ACCEPTED, "accepted").into_response();
+    }
     if let Err(e) = state
         .db
         .insert_chat_spool_bounded(
@@ -10843,6 +10868,10 @@ mod tests {
             db.insert_chat_spool("chat-other", "other").await.unwrap();
         }
         db.insert_chat_spool("chat-trim", "second").await.unwrap();
+        db.insert_chat_spool("chat-other", r#"{"v":1,"thread_id":"presence:x"}"#)
+            .await
+            .unwrap();
+        assert_eq!(db.purge_spooled_presence().await.unwrap(), 1);
         db.trim_chat_spool("chat-trim", 2).await.unwrap();
         assert_eq!(
             db.chat_spool_after("chat-trim", 0, 100)
@@ -12304,7 +12333,85 @@ mod tests {
         assert_eq!(rows.len(), 1);
         assert!(rows[0].1.contains("message-1"));
     }
+
+    #[tokio::test]
+    async fn presence_reaches_a_connected_client_and_is_never_stored() {
+        let (state, _dir) = test_state(test_cfg()).await;
+        state
+            .db
+            .verify_or_register(&state.cfg, "alice", "fixture-token-0123456789")
+            .await
+            .unwrap();
+        let body = signed_chat_fixture_in(&state, "presence:https://relay.example/users/bob").await;
+        let send = |state: AppState, body: Bytes| {
+            spool_chat_envelope(
+                state,
+                "alice".into(),
+                Method::POST,
+                "/_fedi3/chat/inbox".into(),
+                String::new(),
+                HeaderMap::new(),
+                body,
+            )
+        };
+
+        let response = send(state.clone(), body.clone()).await;
+        assert_eq!(response.status(), StatusCode::ACCEPTED);
+
+        let (tx, mut rx) = mpsc::channel::<TunnelRequest>(4);
+        let tunnel = TunnelHandle {
+            tx,
+            conn_id: 1,
+            inflight: Arc::new(RwLock::new(HashMap::new())),
+        };
+        assert!(install_tunnel(&state, "alice".into(), tunnel).await);
+        let client = tokio::spawn(async move {
+            let msg = rx.recv().await.unwrap();
+            let _ = msg.resp_tx.send(RelayHttpResponse {
+                id: msg.id,
+                status: 200,
+                headers: Vec::new(),
+                body_b64: String::new(),
+            });
+            msg.req
+        });
+        let response = send(state.clone(), body.clone()).await;
+        assert_eq!(response.status(), StatusCode::ACCEPTED);
+        assert_eq!(client.await.unwrap().body_b64, B64.encode(&body));
+
+        assert!(state
+            .db
+            .chat_spool_after("alice", 0, 10)
+            .await
+            .unwrap()
+            .is_empty());
+        assert_eq!(state.db.spool_stats("alice").await.unwrap().0, 0);
+    }
+
+    #[tokio::test]
+    async fn stored_presence_is_removed_and_messages_stay() {
+        let (state, _dir) = test_state(test_cfg()).await;
+        let message = signed_chat_fixture(&state).await;
+        let presence =
+            signed_chat_fixture_in(&state, "presence:https://relay.example/users/bob").await;
+        for body in [&presence, &message, &presence] {
+            let envelope = std::str::from_utf8(body).unwrap();
+            state.db.insert_chat_spool("alice", envelope).await.unwrap();
+        }
+        assert_eq!(state.db.purge_spooled_presence().await.unwrap(), 2);
+        let rows = state.db.chat_spool_after("alice", 0, 10).await.unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].1.as_bytes(), &message[..]);
+        // Ids are not reused: clients keep a cursor on the last one they read.
+        let next = state.db.insert_chat_spool("alice", "{}").await.unwrap();
+        assert!(next > 3);
+    }
+
     async fn signed_chat_fixture(state: &AppState) -> Bytes {
+        signed_chat_fixture_in(state, "thread-1").await
+    }
+
+    async fn signed_chat_fixture_in(state: &AppState, thread_id: &str) -> Bytes {
         use fedi3_protocol::chat::ChatEnvelope;
         let private = include_str!("../../fedi3_protocol/tests/fixtures/legacy_rsa/private.pem");
         let public = fedi3_protocol::crypto::rsa_public_pem(private).unwrap();
@@ -12320,7 +12427,7 @@ mod tests {
             .unwrap();
         let mut env = ChatEnvelope {
             v: 1,
-            thread_id: "thread-1".into(),
+            thread_id: thread_id.into(),
             message_id: "message-1".into(),
             sender_actor: actor.into(),
             sender_device: "dev-1".into(),

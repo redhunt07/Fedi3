@@ -321,6 +321,10 @@ impl DbDispatch {
         self.run(move |db| db.chat_spool_after(&username, after_id, limit))
             .await
     }
+    pub(super) async fn purge_spooled_presence(&self) -> Result<u64> {
+        self.run(|db| db.purge_spooled_presence()).await
+    }
+
     pub(super) async fn prune_chat_spool(&self, cutoff_ms: i64) -> Result<()> {
         self.run(move |db| db.prune_chat_spool(cutoff_ms)).await
     }
