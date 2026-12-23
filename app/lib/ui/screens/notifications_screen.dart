@@ -1318,7 +1318,7 @@ String _normalizeNotificationType(Map<String, dynamic> activity) {
   final inner = _extractNestedType(activity['object']);
   if (inner.isEmpty) return type;
   if (type == 'Create') {
-    if (inner == 'Note') return 'Create';
+    if (isPostType(inner)) return 'Create';
     return inner;
   }
   if (type == 'Announce') {

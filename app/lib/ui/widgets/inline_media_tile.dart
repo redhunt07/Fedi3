@@ -31,7 +31,15 @@ class InlineMediaTile extends StatefulWidget {
     this.description,
     this.caption,
     this.heroTag,
+    this.previewUrl,
+    this.pageUrl,
   });
+
+  /// Picture of a video or a sound given by its server.
+  final String? previewUrl;
+
+  /// Web page of the media, opened instead of the file by a browser.
+  final String? pageUrl;
 
   /// Shared with the viewer, which then opens from this place.
   final Object? heroTag;
@@ -198,7 +206,7 @@ class _InlineMediaTileState extends State<InlineMediaTile> {
   }
 
   Widget _poster(String url) {
-    final poster = videoPosterUrl(url);
+    final poster = widget.previewUrl ?? videoPosterUrl(url);
     if (poster == null) return _posterFallback();
     return NetworkPreview(
       url: poster,
@@ -291,7 +299,8 @@ class _InlineMediaTileState extends State<InlineMediaTile> {
                 fit: BoxFit.cover,
                 showControls: true,
                 muted: widget.muted,
-                posterUrl: videoPosterUrl(url),
+                posterUrl: widget.previewUrl ?? videoPosterUrl(url),
+                pageUrl: widget.pageUrl,
               )
             else
               _closedPlayer(url, isAudio),
@@ -313,7 +322,7 @@ class _InlineMediaTileState extends State<InlineMediaTile> {
                   padding: const EdgeInsets.all(6),
                   child: IconButton(
                     tooltip: context.l10n.mediaOpenInBrowser,
-                    onPressed: () => openUrlExternal(url),
+                    onPressed: () => openUrlExternal(widget.pageUrl ?? url),
                     icon: const Icon(Icons.open_in_new, color: Colors.white),
                   ),
                 ),
@@ -327,7 +336,7 @@ class _InlineMediaTileState extends State<InlineMediaTile> {
   /// What a video or a sound shows until it is asked to play.
   Widget _closedPlayer(String url, bool isAudio) {
     void play() => setState(() => _showPlayer = true);
-    final picture = widget.poster && !isAudio;
+    final picture = widget.poster && (!isAudio || widget.previewUrl != null);
     final cover = ColoredBox(
       color: Colors.black.withAlpha(picture ? 60 : 210),
       child: Center(
@@ -341,7 +350,7 @@ class _InlineMediaTileState extends State<InlineMediaTile> {
     );
     // The button to play goes away with the poster when the video starts by
     // itself.
-    if (picture && widget.autoplay && FeedVideoStage.supported) {
+    if (picture && !isAudio && widget.autoplay && FeedVideoStage.supported) {
       return FeedVideo(url: url, poster: still, onTap: play);
     }
     return InkWell(onTap: play, child: still);

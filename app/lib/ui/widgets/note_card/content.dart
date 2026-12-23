@@ -51,6 +51,8 @@ class _AttachmentsGrid extends StatelessWidget {
         aspectRatio: a.aspectRatio,
         blurhash: a.blurhash,
         description: a.description,
+        previewUrl: a.previewUrl,
+        pageUrl: a.pageUrl,
         cacheWidth: cacheWidth,
         borderRadius: radius,
         heroTag: (heroScope, attachments.indexOf(a)),
@@ -92,6 +94,8 @@ class _AttachmentsGrid extends StatelessWidget {
               mediaType: display[i].mediaType,
               blurhash: display[i].blurhash,
               description: display[i].description,
+              previewUrl: display[i].previewUrl,
+              pageUrl: display[i].pageUrl,
               // The last tile may carry the "+N" of the hidden media.
               caption: i == display.length - 1 && items.length > display.length
                   ? null

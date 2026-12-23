@@ -8,6 +8,7 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import '../model/note_models.dart';
 import '../core/core_http.dart';
 import '../model/core_config.dart';
 
@@ -282,11 +283,11 @@ class ActorRepository {
       if (it is Map) {
         final item = it.cast<String, dynamic>();
         // Some servers expose bare objects rather than Create activities.
-        if (item['type'] == 'Note' || item['type'] == 'Article') {
+        if (isPostType(item['type'])) {
           out.add({
             'id': item['id'],
             'type': 'Create',
-            'actor': item['attributedTo'],
+            'actor': postAuthor(item['attributedTo']),
             'published': item['published'],
             'object': item,
           });

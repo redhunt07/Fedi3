@@ -11,6 +11,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - Feed: the play button goes away when a video starts by itself, and older posts that arrive late are no longer counted as new.
 - Notifications: follows, replies and mentions no longer stay hidden behind the posts of a busy feed. Older ones are looked for by themselves when a page has none for you, and **Load more** no longer stays under an empty list.
 - Link previews: an article is no longer shown as a video that never starts because of its subtitles, its web player or the logo of the site: a tap opens it in the browser.
+- Feed and profiles: videos of PeerTube, tracks of Funkwhale, threads of Lemmy, events of Mobilizon, articles and polls are shown, with their title and picture. Videos and tracks play in the app.
 - Videos: one that cannot be played says so and offers to try again or to open it in the browser, instead of staying on its picture.
 - Links to videos: PeerTube and Dailymotion videos play in the app with their sound, like the YouTube and Vimeo ones that allow it. The others say that they can only be watched on their site and offer to open it.
 - Profiles: posts no longer show through the name and the followers after you turn the phone.
@@ -20,6 +21,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - Write a post: the text takes the whole page, with who can read it under your name and a single bar of tools above the keyboard. Formatting opens only when you ask for it, and photos are larger, with their caption beside them.
 - Live: the name and picture of who broadcasts are always in sight, commands are on the side, and two taps on the video send a heart.
 - Relays, relay administration, backup, account and server, and audio have the look of the other settings. Tokens and passwords are covered until you ask to see them, and the relay administration asks for its token only once.
+- Updates: on Linux and Windows the app installs a new version only if it carries the signature of the project, besides matching its checksum.
+- App lock: on Android 13 and later the system keeps no picture of the app in the list of recent apps while a PIN is on.
 - TURN: it works on a server behind a home router (`TURN_PRIVATE_IP`), also when the public address changes (`TURN_EXTERNAL_HOST`), and relays only the UDP traffic that calls use.
 - Link previews: the app reads only the start of a page and never asks an address of the home network for one.
 - P2P mailbox: when a mailbox is full, the oldest message of the sender who fills it is dropped, not the messages of the others.

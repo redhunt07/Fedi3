@@ -7,7 +7,9 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
+import 'package:cryptography/cryptography.dart' show Ed25519, SimpleKeyPair;
 import 'package:fedi3/services/client_update_service.dart';
+import 'package:fedi3/services/release_keys.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/fake_http.dart';
@@ -26,15 +28,16 @@ Map<String, dynamic> _asset(String name, int size, {String? digest}) => {
       if (digest != null) 'digest': 'sha256:$digest',
     };
 
-Map<String, dynamic> _release({bool checksums = false}) => {
+Map<String, dynamic> _release({bool digest = true, bool signature = true}) => {
       'draft': false,
       'prerelease': false,
       'tag_name': _tag,
       'html_url': '$_base/releases/tag/$_tag',
       'body': 'Release notes',
       'assets': [
-        _asset(_name, _bytes.length, digest: checksums ? null : _digest),
-        if (checksums) _asset('checksums.txt', 100),
+        _asset(_name, _bytes.length, digest: digest ? _digest : null),
+        _asset('checksums.txt', 100),
+        if (signature) _asset('checksums.txt.sig', 89),
       ],
     };
 
@@ -42,10 +45,32 @@ void main() {
   late FakeHttpClient client;
   late ClientUpdateService service;
   late Directory temp;
+  late SimpleKeyPair key;
 
-  setUp(() {
+  Future<void> publish(String checksums,
+      {String version = _tag, SimpleKeyPair? by, String? signature}) async {
+    final signed = await Ed25519().sign(
+        utf8.encode('fedi3-release $version\n$checksums'),
+        keyPair: by ?? key);
+    client.route(
+        'GET',
+        '/redhunt07/Fedi3/releases/download/$_tag/checksums.txt',
+        FakeHttpResponse(body: checksums));
+    client.route(
+        'GET',
+        '/redhunt07/Fedi3/releases/download/$_tag/checksums.txt.sig',
+        FakeHttpResponse(body: signature ?? '${base64Encode(signed.bytes)}\n'));
+  }
+
+  setUp(() async {
     client = FakeHttpClient();
-    service = ClientUpdateService(client: client);
+    key = await Ed25519().newKeyPair();
+    final backup = await (await Ed25519().newKeyPair()).extractPublicKey();
+    final main = await key.extractPublicKey();
+    service = ClientUpdateService(
+        client: client,
+        keys: [base64Encode(backup.bytes), base64Encode(main.bytes)]);
+    await publish('$_digest  $_name\n');
     temp = Directory.systemTemp.createTempSync('fedi3-updater-test-');
     client.json('GET', '/repos/redhunt07/Fedi3/releases/latest', _release());
     client.route('GET', '/redhunt07/Fedi3/releases/download/$_tag/$_name',
@@ -138,27 +163,53 @@ void main() {
     expect(package.file.path.endsWith('.part'), isFalse);
   });
 
-  test('older releases can supply a checksums.txt entry', () async {
+  test('refuses a release that no key of the app signed for this version',
+      () async {
+    final update = (await check())!;
+    final checksums = '$_digest  $_name\n';
+    final stranger = await Ed25519().newKeyPair();
+    for (final attempt in [
+      () => publish(checksums, by: stranger),
+      () => publish(checksums, version: 'v0.10.0'),
+      () => publish(checksums, signature: 'not a signature'),
+      () => publish(checksums, signature: ''),
+    ]) {
+      await attempt();
+      await expectLater(service.download(update, temp),
+          throwsA(isA<ClientUpdateException>()));
+    }
     client.json('GET', '/repos/redhunt07/Fedi3/releases/latest',
-        _release(checksums: true));
-    client.route(
-        'GET',
-        '/redhunt07/Fedi3/releases/download/$_tag/checksums.txt',
-        FakeHttpResponse(body: '$_digest  $_name\n'));
-    final package = await service.download((await check())!, temp);
-    expect(await package.file.readAsBytes(), _bytes);
+        _release(signature: false));
+    await expectLater(service.download((await check())!, temp),
+        throwsA(isA<ClientUpdateException>()));
+    expect(
+        client.requestsFor(
+            'GET', '/redhunt07/Fedi3/releases/download/$_tag/$_name'),
+        isEmpty);
+    expect(temp.listSync(), isEmpty);
+  });
+
+  test('refuses a package whose published digest is not the signed one',
+      () async {
+    await publish('${'0' * 64}  $_name\n');
+    await expectLater(service.download((await check())!, temp),
+        throwsA(isA<ClientUpdateException>()));
+  });
+
+  test('the app carries two different release keys', () {
+    expect(releaseKeys.toSet(), hasLength(2));
+    for (final key in releaseKeys) {
+      expect(base64Decode(key), hasLength(32));
+    }
   });
 
   test('refuses missing or ambiguous checksums before downloading a package',
       () async {
     client.json('GET', '/repos/redhunt07/Fedi3/releases/latest',
-        _release(checksums: true));
+        _release(digest: false));
     final update = (await check())!;
     for (final body in ['invalid', '$_digest  $_name\n$_digest  $_name\n']) {
-      client.route(
-          'GET',
-          '/redhunt07/Fedi3/releases/download/$_tag/checksums.txt',
-          FakeHttpResponse(body: body));
+      await publish(body);
       await expectLater(service.download(update, temp),
           throwsA(isA<ClientUpdateException>()));
     }
@@ -173,9 +224,9 @@ void main() {
       () async {
     final target = File('${temp.path}/installed.AppImage')
       ..writeAsStringSync('old version');
-    final raw = _release()
-      ..['assets'] = [_asset(_name, _bytes.length, digest: '0' * 64)];
-    client.json('GET', '/repos/redhunt07/Fedi3/releases/latest', raw);
+    client.json('GET', '/repos/redhunt07/Fedi3/releases/latest',
+        _release(digest: false));
+    await publish('${'0' * 64}  $_name\n');
     await expectLater(service.download((await check())!, temp),
         throwsA(isA<ClientUpdateException>()));
     expect(temp.listSync().map((f) => f.path), [target.path]);

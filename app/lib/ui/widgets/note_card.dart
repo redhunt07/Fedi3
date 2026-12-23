@@ -258,8 +258,12 @@ class _NoteCardState extends State<_NoteCardBody> {
     final content = _injectCustomEmoji(note.contentHtml, note.emojis);
     if (!identical(_previewNote, note)) {
       _previewNote = note;
-      _previewUrl = firstLinkedPage(note.contentHtml,
-          exclude: {for (final a in note.attachments) a.url.trim()});
+      _previewUrl = firstLinkedPage(note.contentHtml, exclude: {
+        for (final a in note.attachments) ...[
+          a.url.trim(),
+          if (a.pageUrl case final page?) page,
+        ],
+      });
     }
     final previewUrl = _previewUrl;
     final display =
@@ -946,14 +950,12 @@ class _NoteCardState extends State<_NoteCardBody> {
     if (obj is Map) {
       final map = obj.cast<String, dynamic>();
       final ty = (map['type'] as String?)?.trim() ?? '';
-      if (ty == 'Note' || ty == 'Article' || ty == 'Question') return map;
+      if (isPostType(ty)) return map;
       final inner = map['object'];
       if (inner is Map) {
         final innerMap = inner.cast<String, dynamic>();
         final innerType = (innerMap['type'] as String?)?.trim() ?? '';
-        if (innerType == 'Note' ||
-            innerType == 'Article' ||
-            innerType == 'Question') {
+        if (isPostType(innerType)) {
           return innerMap;
         }
       }

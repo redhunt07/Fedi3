@@ -83,6 +83,8 @@ class _MediaViewerScreenState extends State<MediaViewerScreen> {
             url: resolveLocalMediaUrl(widget.appState.config, a.url),
             mediaType: a.mediaType,
             description: a.description,
+            previewUrl: a.previewUrl,
+            pageUrl: a.pageUrl,
           ),
         )
         .toList();
@@ -215,7 +217,8 @@ class _MediaViewerScreenState extends State<MediaViewerScreen> {
                     fit: BoxFit.contain,
                     showControls: true,
                     muted: _muted,
-                    posterUrl: videoPosterUrl(item.url),
+                    posterUrl: item.previewUrl ?? videoPosterUrl(item.url),
+                    pageUrl: item.pageUrl,
                   ),
                 ),
               ],

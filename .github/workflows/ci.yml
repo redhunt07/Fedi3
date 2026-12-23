@@ -3,7 +3,6 @@ name: CI
 on:
   push:
     branches: ["main", "master", "codex/release/*", "codex/verify-release/*"]
-    tags: ["v*"]
   pull_request:
   workflow_dispatch:
 
@@ -31,7 +30,9 @@ jobs:
       - name: Validate deployment and OpenAPI contracts
         run: python3 scripts/tests/test_deploy_config.py
       - name: Validate release and update contract
-        run: python3 scripts/tests/test_release_contract.py
+        run: |
+          python3 scripts/tests/test_release_contract.py
+          python3 scripts/tests/test_sign_release.py
       - name: Verify Android native package regression
         run: python3 scripts/tests/test_android_apk.py
       - name: Verify AppImage host ABI regression
@@ -424,7 +425,7 @@ jobs:
         with:
           name: Fedi3-Debian
           path: release-assets
-      - name: Verify packages and publish the requested client release
+      - name: Verify packages and prepare the draft of the client release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -452,6 +453,10 @@ jobs:
               --title "Fedi3 $release_tag" \
               "${packages[@]}" checksums.txt
           fi
-          if [[ "$GITHUB_REF" == refs/heads/codex/release/* ]]; then
-            gh release edit "$release_tag" --draft=false --latest
-          fi
+          # The draft stays private: scripts/sign_release.py signs and publishes
+          # it from the maintainer's computer, the only place with the key.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Fedi3-checksums
+          path: release-assets/checksums.txt
+          if-no-files-found: error
