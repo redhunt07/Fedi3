@@ -196,10 +196,12 @@ The configuration is saved atomically in the app data directory, with `600` perm
 - On Android the `POST_NOTIFICATIONS` permission is needed (requested on startup) and the `INTERNET` permission.
 - Android keeps a foreground service running while the app is in the background. The service hosts a headless Flutter engine that polls the relay chat spool and starts the local core only when there is something to deliver; the core then posts chat, call and activity notifications and stops again after a quiet period, so no core or P2P swarm stays alive while idle. It is controlled in **Settings > Security > Background notifications**; a small persistent notification is shown while it runs.
 - UnifiedPush (when the relay exposes a push provider) covers the case where Android reclaims the process.
-- The notification list updates at the top without clearing those already read.
+- The notification list updates at the top without clearing those already read. It is grouped into today, yesterday, this week and earlier; what arrived since the last visit is highlighted, and notifications about a post show its first photo unless it has a content warning.
 
 ## Settings
 
+- The field at the top searches all the options, also those inside the other pages.
+- **Advanced**: account and server, network, relays and developer tools.
 - **Security > App lock**: a PIN of 4 to 8 digits, and fingerprint or face where the device has them, asked when the app starts and after the time you choose. Notifications do not show the text of messages while it is on. It covers the interface; it does not encrypt the files on the disk, which stay protected by the system. A forgotten PIN cannot be reset: reinstall and sign in with the recovery key or another device.
 - **Security**: relay token, key rotation, profile visibility.
 - **Privacy**: telemetry consent (optional), media cache, per-domain blocking.

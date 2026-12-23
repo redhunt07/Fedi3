@@ -227,13 +227,18 @@ class SettingsChoice<T> extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) => SettingsRow(
-        title: title,
-        subtitle: subtitle,
-        icon: icon,
-        value: options[value],
-        onTap: onChanged == null ? null : () => _pick(context),
-      );
+  Widget build(BuildContext context) {
+    final chosen = options[value];
+    // A long choice goes below the title, where it can be read in full.
+    final below = subtitle == null && (chosen?.length ?? 0) > 16;
+    return SettingsRow(
+      title: title,
+      subtitle: below ? chosen : subtitle,
+      icon: icon,
+      value: below ? null : chosen,
+      onTap: onChanged == null ? null : () => _pick(context),
+    );
+  }
 }
 
 /// Scrolling body of a settings page, in one readable column.
@@ -254,5 +259,82 @@ class SettingsPage extends StatelessWidget {
             children: children,
           );
         },
+      );
+}
+
+/// Something other than a row inside a [SettingsGroup], such as a field.
+class SettingsBody extends StatelessWidget {
+  const SettingsBody({super.key, this.title, required this.child});
+
+  final String? title;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (title != null) ...[
+              Text(title!,
+                  style: const TextStyle(
+                      fontSize: 16, fontWeight: FontWeight.w500)),
+              const SizedBox(height: 10),
+            ],
+            child,
+          ],
+        ),
+      );
+}
+
+/// A value chosen on a line, with the value itself beside the title.
+class SettingsSlider extends StatelessWidget {
+  const SettingsSlider({
+    super.key,
+    required this.title,
+    required this.label,
+    required this.value,
+    required this.min,
+    required this.max,
+    required this.divisions,
+    required this.onChanged,
+  });
+
+  final String title;
+  final String label;
+  final double value;
+  final double min;
+  final double max;
+  final int divisions;
+  final ValueChanged<double> onChanged;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+        child: Column(
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(title,
+                      style: const TextStyle(
+                          fontSize: 16, fontWeight: FontWeight.w500)),
+                ),
+                Text(label,
+                    style: TextStyle(
+                        fontSize: 14,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant)),
+              ],
+            ),
+            Slider(
+              value: value.clamp(min, max),
+              min: min,
+              max: max,
+              divisions: divisions,
+              label: label,
+              onChanged: onChanged,
+            ),
+          ],
+        ),
       );
 }

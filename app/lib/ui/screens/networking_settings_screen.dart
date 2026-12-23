@@ -15,6 +15,7 @@ import '../../state/app_state.dart';
 import '../theme/ui_tokens.dart';
 import '../widgets/fedi3_ui.dart';
 import '../widgets/network_error_card.dart';
+import '../widgets/settings_group.dart';
 import '../widgets/relay_latency_badge.dart';
 import 'relay_admin_screen.dart';
 import 'edit_config_screen.dart';
@@ -284,79 +285,24 @@ class _NetworkingSettingsScreenState extends State<NetworkingSettingsScreen> {
     return '${two(value.hour)}:${two(value.minute)}:${two(value.second)}';
   }
 
-  Widget _section(BuildContext context, String title) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(4, 18, 4, 8),
-      child: Text(
-        title.toUpperCase(),
-        style: Theme.of(context).textTheme.labelSmall?.copyWith(
-              letterSpacing: 1.1,
-              fontWeight: FontWeight.w800,
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
-            ),
-      ),
-    );
-  }
-
-  Widget _infoTile(
-    BuildContext context, {
-    required IconData icon,
-    required String title,
-    required String value,
-  }) {
-    final scheme = Theme.of(context).colorScheme;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: GlassPanel(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-        child: Row(
-          children: [
-            Container(
-              width: 34,
-              height: 34,
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(11),
-                gradient: LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: [
-                    scheme.primary.withAlpha(220),
-                    const Color(UiTokens.brandCyan).withAlpha(190),
-                  ],
-                ),
-              ),
-              child: Icon(icon, size: 18, color: Colors.white),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(title,
-                      style: const TextStyle(
-                          fontWeight: FontWeight.w800, fontSize: 13)),
-                  const SizedBox(height: 2),
-                  Text(value,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                          fontSize: 12, color: scheme.onSurfaceVariant)),
-                ],
-              ),
-            ),
-          ],
+  Widget _section(BuildContext context, String title) => Padding(
+        padding: const EdgeInsets.fromLTRB(16, 22, 16, 8),
+        child: Text(
+          title,
+          style: TextStyle(
+            fontSize: UiTokens.textMeta,
+            fontWeight: FontWeight.w700,
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+          ),
         ),
-      ),
-    );
-  }
+      );
 
   @override
   Widget build(BuildContext context) {
     final cfg = widget.appState.config!;
     return Scaffold(
       appBar: AppBar(title: Text(context.l10n.networkingTitle)),
-      body: ListView(
-        padding: const EdgeInsets.all(UiTokens.padScreen),
+      body: SettingsPage(
         children: [
           ListTile(
             leading: Icon(
@@ -377,30 +323,33 @@ class _NetworkingSettingsScreenState extends State<NetworkingSettingsScreen> {
                         ? 'Profilo, follower, seguiti e post sincronizzati'
                         : 'Profile, followers, following and posts synchronized'))),
           ),
-          _section(context, context.l10n.networkingRelay),
-          _infoTile(
-            context,
-            icon: Icons.public,
+          const SizedBox(height: 12),
+          SettingsGroup(
             title: context.l10n.networkingRelay,
-            value: cfg.publicBaseUrl,
-          ),
-          _infoTile(
-            context,
-            icon: Icons.cable_rounded,
-            title: context.l10n.networkingRelayWs,
-            value: cfg.relayWs,
-          ),
-          _infoTile(
-            context,
-            icon: Icons.settings_ethernet_rounded,
-            title: context.l10n.networkingBind,
-            value: cfg.bind,
-          ),
-          _infoTile(
-            context,
-            icon: Icons.hub_rounded,
-            title: context.l10n.networkingP2p,
-            value: cfg.p2pEnable ? context.l10n.enabled : context.l10n.disabled,
+            children: [
+              SettingsRow(
+                icon: Icons.public_rounded,
+                title: context.l10n.networkingRelay,
+                subtitle: cfg.publicBaseUrl,
+              ),
+              SettingsRow(
+                icon: Icons.cable_rounded,
+                title: context.l10n.networkingRelayWs,
+                subtitle: cfg.relayWs,
+              ),
+              SettingsRow(
+                icon: Icons.settings_ethernet_rounded,
+                title: context.l10n.networkingBind,
+                subtitle: cfg.bind,
+              ),
+              SettingsRow(
+                icon: Icons.hub_outlined,
+                title: context.l10n.networkingP2p,
+                value: cfg.p2pEnable
+                    ? context.l10n.enabled
+                    : context.l10n.disabled,
+              ),
+            ],
           ),
           _section(context, context.l10n.networkingDiscoveryTitle),
           GlassPanel(

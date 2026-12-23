@@ -204,10 +204,12 @@ La configurazione viene salvata in modo atomico nella directory dati dell'app, c
 - Su Android serve il permesso `POST_NOTIFICATIONS` (richiesto all'avvio) e il permesso `INTERNET`.
 - Android mantiene attivo un servizio in primo piano mentre l'app è in background. Il servizio ospita un motore Flutter headless che interroga lo spool chat del relay e avvia il core locale solo quando c'è qualcosa da consegnare; il core pubblica le notifiche di chat, chiamate e attività e si ferma di nuovo dopo un periodo di quiete, quindi nessun core o swarm P2P resta attivo in idle. Si controlla in **Impostazioni > Sicurezza > Notifiche in background**; durante l'esecuzione viene mostrata una piccola notifica persistente.
 - UnifiedPush (quando il relay espone un provider push) copre il caso in cui Android recupera il processo.
-- La lista delle notifiche si aggiorna in testa senza azzerare quelle già lette.
+- La lista delle notifiche si aggiorna in testa senza azzerare quelle già lette. È divisa in oggi, ieri, questa settimana e precedenti; ciò che è arrivato dall'ultima visita è evidenziato, e le notifiche su un post ne mostrano la prima foto, se non ha un avviso sul contenuto.
 
 ## Impostazioni
 
+- Il campo in alto cerca tra tutte le opzioni, anche quelle dentro le altre pagine.
+- **Avanzate**: account e server, rete, relay e strumenti per sviluppatori.
 - **Sicurezza > Blocco dell'app**: un PIN da 4 a 8 cifre, e l'impronta o il volto dove il dispositivo li ha, chiesto all'avvio e dopo il tempo che scegli. Finché è attivo le notifiche non mostrano il testo dei messaggi. Copre l'interfaccia; non cifra i file sul disco, che restano protetti dal sistema. Un PIN dimenticato non si può reimpostare: reinstalla e accedi con la chiave di recupero o da un altro dispositivo.
 - **Sicurezza**: token del relay, rotazione della chiave, visibilità del profilo.
 - **Privacy**: consenso alla telemetria (opzionale), cache dei media, blocco per dominio.

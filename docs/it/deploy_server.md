@@ -244,7 +244,7 @@ registra l'utente prima di aspettarti che il tunnel del relay si colleghi:
    - URL base pubblico: `https://<tuo-dominio>`
    - WebSocket del relay: `wss://<tuo-dominio>`
    - token relay: almeno 16 caratteri (l'app può generarne uno; conservalo).
-2. Dopo che il profilo esiste, apri **Impostazioni → Rete → Relay admin** e
+2. Dopo che il profilo esiste, apri **Impostazioni → Avanzate → Rete → Relay admin** e
    incolla il token admin da `relay-secrets.txt`.
 3. Registra lo stesso nome utente con il token relay usato nel primo avvio. Il
    token admin serve solo per l'amministrazione; il token utente appartiene
@@ -255,7 +255,7 @@ registra l'utente prima di aspettarti che il tunnel del relay si colleghi:
 
 ### Bootstrap P2P (`full` e `p2p`)
 
-Nell'app vai in **Impostazioni → Rete → Nodi bootstrap Fedi3 indipendenti** e
+Nell'app vai in **Impostazioni → Avanzate → Rete → Nodi bootstrap Fedi3 indipendenti** e
 aggiungi i multiaddr stampati dall'installer (sono anche in
 `relay-secrets.txt` come `FEDI3_P2P_MULTIADDRS`), ad esempio:
 

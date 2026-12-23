@@ -7,9 +7,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/foundation.dart';
 
 import '../../l10n/l10n_ext.dart';
+import '../../model/ui_prefs.dart';
 import '../../state/app_state.dart';
-import '../theme/ui_tokens.dart';
-import '../widgets/fedi3_ui.dart';
+import '../widgets/settings_group.dart';
 import 'telemetry_screen.dart';
 
 class PrivacySettingsScreen extends StatefulWidget {
@@ -24,7 +24,6 @@ class PrivacySettingsScreen extends StatefulWidget {
 class _PrivacySettingsScreenState extends State<PrivacySettingsScreen> {
   bool _locked = false;
   bool _saving = false;
-  String? _status;
 
   @override
   void initState() {
@@ -45,106 +44,65 @@ class _PrivacySettingsScreenState extends State<PrivacySettingsScreen> {
           ),
         ],
       ),
-      body: ListView(
-        padding: const EdgeInsets.all(UiTokens.padScreen),
+      body: SettingsPage(
         children: [
-          if (_status != null)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: Text(
-                _status!,
-                style: TextStyle(
-                    color: _status!.startsWith('OK')
-                        ? null
-                        : Theme.of(context).colorScheme.error),
-              ),
-            ),
-          _section(context, context.l10n.privacyTitle),
-          GlassPanel(
-            child: Material(
-              color: Colors.transparent,
-              child: SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(context.l10n.privacyLockedAccount),
-                subtitle: Text(context.l10n.privacyLockedAccountHint),
+          SettingsGroup(
+            children: [
+              SettingsSwitch(
+                icon: Icons.lock_outline_rounded,
+                title: context.l10n.privacyLockedAccount,
+                subtitle: context.l10n.privacyLockedAccountHint,
                 value: _locked,
                 onChanged: (v) => setState(() => _locked = v),
               ),
-            ),
+            ],
           ),
-          _section(context, context.l10n.telemetrySectionTitle),
-          GlassPanel(
-            child: Column(
-              children: [
-                Material(
-                  color: Colors.transparent,
-                  child: SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(context.l10n.telemetryEnabled),
-                    subtitle: Text(context.l10n.telemetryEnabledHint),
-                    value: prefs.telemetryEnabled,
-                    onChanged: (v) => widget.appState.updatePrefs(
-                        (current) => current.copyWith(telemetryEnabled: v)),
-                  ),
+          SettingsGroup(
+            title: context.l10n.telemetrySectionTitle,
+            children: [
+              SettingsSwitch(
+                title: context.l10n.telemetryEnabled,
+                subtitle: context.l10n.telemetryEnabledHint,
+                value: prefs.telemetryEnabled,
+                onChanged: (v) =>
+                    _update((current) => current.copyWith(telemetryEnabled: v)),
+              ),
+              SettingsSwitch(
+                title: context.l10n.telemetryMonitoringEnabled,
+                subtitle: context.l10n.telemetryMonitoringHint,
+                value: prefs.clientMonitoringEnabled,
+                onChanged: (v) => _update(
+                    (current) => current.copyWith(clientMonitoringEnabled: v)),
+              ),
+              if (kDebugMode || prefs.clientMonitoringEnabled)
+                SettingsRow(
+                  title: context.l10n.telemetryOpen,
+                  onTap: () => Navigator.of(context).push(MaterialPageRoute(
+                      builder: (_) => const TelemetryScreen())),
                 ),
-                Material(
-                  color: Colors.transparent,
-                  child: SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(context.l10n.telemetryMonitoringEnabled),
-                    subtitle: Text(context.l10n.telemetryMonitoringHint),
-                    value: prefs.clientMonitoringEnabled,
-                    onChanged: (v) => widget.appState.updatePrefs((current) =>
-                        current.copyWith(clientMonitoringEnabled: v)),
-                  ),
-                ),
-                if (kDebugMode || prefs.clientMonitoringEnabled)
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: OutlinedButton(
-                      onPressed: () {
-                        Navigator.of(context).push(MaterialPageRoute(
-                            builder: (_) => const TelemetryScreen()));
-                      },
-                      child: Text(context.l10n.telemetryOpen),
-                    ),
-                  ),
-              ],
-            ),
+            ],
           ),
         ],
       ),
     );
   }
 
-  Widget _section(BuildContext context, String title) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(4, 18, 4, 8),
-      child: Text(
-        title.toUpperCase(),
-        style: Theme.of(context).textTheme.labelSmall?.copyWith(
-              letterSpacing: 1.1,
-              fontWeight: FontWeight.w800,
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
-            ),
-      ),
-    );
+  Future<void> _update(UiPrefs Function(UiPrefs current) change) async {
+    await widget.appState.updatePrefs(change);
+    if (mounted) setState(() {});
   }
 
   Future<void> _save() async {
-    setState(() {
-      _saving = true;
-      _status = null;
-    });
+    final messenger = ScaffoldMessenger.of(context);
+    final l10n = context.l10n;
+    setState(() => _saving = true);
     try {
       final updated =
           widget.appState.config!.copyWith(manuallyApprovesFollowers: _locked);
       await widget.appState.replaceConfig(updated);
-      if (!mounted) return;
-      setState(() => _status = context.l10n.ok);
+      messenger.showSnackBar(SnackBar(content: Text(l10n.settingsSaved)));
     } catch (e) {
-      if (!mounted) return;
-      setState(() => _status = context.l10n.err(e.toString()));
+      messenger.showSnackBar(SnackBar(content: Text(l10n.err(e.toString()))));
     } finally {
       if (mounted) setState(() => _saving = false);
     }

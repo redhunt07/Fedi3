@@ -203,9 +203,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get searchTabHashtags => 'Hashtags';
 
   @override
-  String get searchEmpty => 'Type to search';
-
-  @override
   String get searchRecent => 'Recent searches';
 
   @override
@@ -216,6 +213,12 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get searchShowingFor => 'Showing results for';
+
+  @override
+  String get searchSourceTitle => 'Where to search';
+
+  @override
+  String get searchClear => 'Clear';
 
   @override
   String get searchSourceAll => 'All';
@@ -1424,6 +1427,34 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get settingsSearchHint => 'Search settings';
+
+  @override
+  String get settingsNothingFound => 'No setting found';
+
+  @override
+  String get settingsPrivacySection => 'Privacy and security';
+
+  @override
+  String get settingsLookSection => 'App';
+
+  @override
+  String get settingsAdvanced => 'Advanced';
+
+  @override
+  String get settingsAdvancedPageHint =>
+      'Server, relays, network and diagnostics';
+
+  @override
+  String get settingsAccentName => 'Color';
+
+  @override
+  String get uiEmojiPickerHint => 'Size, columns and style';
+
+  @override
+  String get settingsSaved => 'Settings saved';
+
+  @override
   String get settingsTitle => 'Settings';
 
   @override
@@ -2125,6 +2156,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get notificationsYesterday => 'Yesterday';
+
+  @override
+  String get notificationsThisWeek => 'This week';
 
   @override
   String get notificationsEarlier => 'Earlier';

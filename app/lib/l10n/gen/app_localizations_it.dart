@@ -204,9 +204,6 @@ class AppLocalizationsIt extends AppLocalizations {
   String get searchTabHashtags => 'Hashtag';
 
   @override
-  String get searchEmpty => 'Scrivi per cercare';
-
-  @override
   String get searchRecent => 'Ricerche recenti';
 
   @override
@@ -217,6 +214,12 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get searchShowingFor => 'Risultati per';
+
+  @override
+  String get searchSourceTitle => 'Dove cercare';
+
+  @override
+  String get searchClear => 'Cancella';
 
   @override
   String get searchSourceAll => 'Tutti';
@@ -1429,6 +1432,33 @@ class AppLocalizationsIt extends AppLocalizations {
   }
 
   @override
+  String get settingsSearchHint => 'Cerca nelle impostazioni';
+
+  @override
+  String get settingsNothingFound => 'Nessuna impostazione trovata';
+
+  @override
+  String get settingsPrivacySection => 'Privacy e sicurezza';
+
+  @override
+  String get settingsLookSection => 'App';
+
+  @override
+  String get settingsAdvanced => 'Avanzate';
+
+  @override
+  String get settingsAdvancedPageHint => 'Server, relay, rete e diagnostica';
+
+  @override
+  String get settingsAccentName => 'Colore';
+
+  @override
+  String get uiEmojiPickerHint => 'Dimensione, colonne e stile';
+
+  @override
+  String get settingsSaved => 'Impostazioni salvate';
+
+  @override
   String get settingsTitle => 'Impostazioni';
 
   @override
@@ -2138,6 +2168,9 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get notificationsYesterday => 'Ieri';
+
+  @override
+  String get notificationsThisWeek => 'Questa settimana';
 
   @override
   String get notificationsEarlier => 'Precedenti';

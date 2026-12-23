@@ -16,8 +16,7 @@ import '../../services/mobile_push_service.dart';
 import '../widgets/app_lock_settings.dart';
 import '../widgets/background_service_settings.dart';
 import '../widgets/mobile_push_settings.dart';
-import '../theme/ui_tokens.dart';
-import '../widgets/fedi3_ui.dart';
+import '../widgets/settings_group.dart';
 
 class SecuritySettingsScreen extends StatefulWidget {
   const SecuritySettingsScreen({super.key, required this.appState});
@@ -31,7 +30,6 @@ class SecuritySettingsScreen extends StatefulWidget {
 class _SecuritySettingsScreenState extends State<SecuritySettingsScreen> {
   late final TextEditingController _internalToken;
   bool _saving = false;
-  String? _status;
 
   @override
   void initState() {
@@ -57,86 +55,76 @@ class _SecuritySettingsScreenState extends State<SecuritySettingsScreen> {
               child: Text(context.l10n.save)),
         ],
       ),
-      body: ListView(
-        padding: const EdgeInsets.all(UiTokens.padScreen),
+      body: SettingsPage(
         children: [
           AppLockSettings(lock: AppLock.instance),
-          const SizedBox(height: 16),
-          if (MobilePushService.supported) const MobilePushSettings(),
-          if (BackgroundService.supported) const BackgroundServiceSettings(),
-          if (_status != null)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: Text(
-                _status!,
-                style: TextStyle(
-                    color: _status!.startsWith('OK')
-                        ? null
-                        : Theme.of(context).colorScheme.error),
-              ),
-            ),
-          OutlinedButton.icon(
-            icon: const Icon(Icons.key),
-            label: Text(Localizations.localeOf(context).languageCode == 'it'
-                ? 'Mostra chiave di recupero identità'
-                : 'Show identity recovery key'),
-            onPressed: _showRecoveryKey,
-          ),
-          _section(context, context.l10n.securityInternalToken),
-          GlassPanel(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+          if (MobilePushService.supported || BackgroundService.supported)
+            SettingsGroup(
               children: [
-                TextField(
-                  controller: _internalToken,
-                  decoration: InputDecoration(
-                      hintText: context.l10n.securityInternalTokenHint),
-                ),
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 10,
-                  runSpacing: 10,
+                if (MobilePushService.supported) const MobilePushSettings(),
+                if (BackgroundService.supported)
+                  const BackgroundServiceSettings(),
+              ],
+            ),
+          SettingsGroup(
+            children: [
+              SettingsRow(
+                icon: Icons.key_rounded,
+                title: _text('Mostra chiave di recupero identità',
+                    'Show identity recovery key'),
+                onTap: _showRecoveryKey,
+              ),
+            ],
+          ),
+          SettingsGroup(
+            title: context.l10n.settingsAdvanced,
+            hint: context.l10n.securityHintInternalEndpoints,
+            children: [
+              SettingsBody(
+                title: context.l10n.securityInternalToken,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    OutlinedButton.icon(
-                      onPressed: _saving
-                          ? null
-                          : () {
-                              setState(() => _internalToken.text =
-                                  CoreConfig.randomToken());
-                            },
-                      icon: const Icon(Icons.autorenew),
-                      label: Text(context.l10n.securityRegenerate),
+                    TextField(
+                      controller: _internalToken,
+                      decoration: InputDecoration(
+                          hintText: context.l10n.securityInternalTokenHint),
                     ),
-                    OutlinedButton.icon(
-                      onPressed: _saving
-                          ? null
-                          : () async {
-                              final messenger = ScaffoldMessenger.of(context);
-                              final msg = context.l10n.copied;
-                              final text = _internalToken.text.trim();
-                              await Clipboard.setData(
-                                  ClipboardData(text: text));
-                              if (!mounted) return;
-                              messenger
-                                  .showSnackBar(SnackBar(content: Text(msg)));
-                            },
-                      icon: const Icon(Icons.copy),
-                      label: Text(context.l10n.copy),
+                    const SizedBox(height: 12),
+                    Wrap(
+                      spacing: 10,
+                      runSpacing: 10,
+                      children: [
+                        OutlinedButton.icon(
+                          onPressed: _saving
+                              ? null
+                              : () => setState(() => _internalToken.text =
+                                  CoreConfig.randomToken()),
+                          icon: const Icon(Icons.autorenew_rounded),
+                          label: Text(context.l10n.securityRegenerate),
+                        ),
+                        OutlinedButton.icon(
+                          onPressed: _saving ? null : _copyToken,
+                          icon: const Icon(Icons.copy_rounded),
+                          label: Text(context.l10n.copy),
+                        ),
+                      ],
                     ),
                   ],
                 ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 16),
-          Text(
-            context.l10n.securityHintInternalEndpoints,
-            style: TextStyle(
-                color: Theme.of(context).colorScheme.onSurface.withAlpha(160)),
+              ),
+            ],
           ),
         ],
       ),
     );
+  }
+
+  Future<void> _copyToken() async {
+    final messenger = ScaffoldMessenger.of(context);
+    final copied = context.l10n.copied;
+    await Clipboard.setData(ClipboardData(text: _internalToken.text.trim()));
+    messenger.showSnackBar(SnackBar(content: Text(copied)));
   }
 
   String _text(String it, String en) =>
@@ -205,35 +193,18 @@ class _SecuritySettingsScreenState extends State<SecuritySettingsScreen> {
     }
   }
 
-  Widget _section(BuildContext context, String title) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(4, 18, 4, 8),
-      child: Text(
-        title.toUpperCase(),
-        style: Theme.of(context).textTheme.labelSmall?.copyWith(
-              letterSpacing: 1.1,
-              fontWeight: FontWeight.w800,
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
-            ),
-      ),
-    );
-  }
-
   Future<void> _save() async {
-    setState(() {
-      _saving = true;
-      _status = null;
-    });
+    final messenger = ScaffoldMessenger.of(context);
+    final l10n = context.l10n;
+    setState(() => _saving = true);
     try {
       final token = _internalToken.text.trim();
       if (token.isEmpty) throw StateError('missing internal token');
       final updated = widget.appState.config!.copyWith(internalToken: token);
       await widget.appState.replaceConfig(updated);
-      if (!mounted) return;
-      setState(() => _status = context.l10n.ok);
+      messenger.showSnackBar(SnackBar(content: Text(l10n.settingsSaved)));
     } catch (e) {
-      if (!mounted) return;
-      setState(() => _status = context.l10n.err(e.toString()));
+      messenger.showSnackBar(SnackBar(content: Text(l10n.err(e.toString()))));
     } finally {
       if (mounted) setState(() => _saving = false);
     }

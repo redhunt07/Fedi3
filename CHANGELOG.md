@@ -15,6 +15,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - Chat: only the owner and the admins of a group see the button that removes somebody, and a direct chat no longer offers to add people.
 - Calls: a video fills the screen and the buttons move away until you touch it. Drag your own picture to the corner you prefer. Without video you see the photo of the person, in a conference the tiles share all the space and whoever speaks is outlined.
 - Calls: an incoming call takes the whole screen of the phone, with the photo of the caller and two large buttons.
+- Settings: a search field finds any option, the groups are clearer and every page has the same look. Account and server, network, relays and developer tools are together under **Settings → Advanced**.
+- Search: before you type you see your recent searches, the hashtags of the moment and who to follow. The choice of where to search is in the field.
+- Notifications: grouped by day and by week, with the photo of the post they are about, the new ones highlighted and the filters always in sight. Older ones load by themselves.
 - Feed: on phones the video in view plays by itself without sound, one at a time and only on networks without a data limit. **Settings → Appearance & language → Play videos by themselves** turns it off.
 - Posts: an edit, a deletion or the withdrawal of a reaction counts only when it comes from its author. A boosted post is always read from its own server.
 - Chat: deleting a direct chat removes it from your devices only, and a direct chat always has the same two people. In a group everybody can invite, rename and leave; only the creator deletes the group, and only the creator or an administrator removes people.

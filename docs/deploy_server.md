@@ -242,7 +242,7 @@ the relay tunnel to connect:
    - public base URL: `https://<your-domain>`
    - relay WebSocket: `wss://<your-domain>`
    - relay token: at least 16 characters (the app can generate one; keep it).
-2. After the profile exists, open **Settings → Network → Relay admin** and paste
+2. After the profile exists, open **Settings → Advanced → Network → Relay admin** and paste
    the admin token from `relay-secrets.txt`.
 3. Register the same username with the relay token used in onboarding. The
    admin token is only used for administration; the user token belongs to the
@@ -252,7 +252,7 @@ the relay tunnel to connect:
 
 ### P2P bootstrap (`full` and `p2p`)
 
-In the app go to **Settings → Network → Independent Fedi3 bootstrap nodes** and
+In the app go to **Settings → Advanced → Network → Independent Fedi3 bootstrap nodes** and
 add the multiaddrs printed by the installer (also stored in
 `relay-secrets.txt` as `FEDI3_P2P_MULTIADDRS`), for example:
 

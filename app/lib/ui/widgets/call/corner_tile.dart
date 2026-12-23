@@ -23,14 +23,20 @@ class _CornerTileState extends State<CornerTile> {
   Offset _drag = Offset.zero;
   bool _dragging = false;
 
+  /// Centre of the tile when the drag began.
+  Offset _start = Offset.zero;
+  final _tile = GlobalKey();
+
+  void _begin() {
+    final tile = _tile.currentContext!.findRenderObject()! as RenderBox;
+    _start = tile.localToGlobal(tile.size.center(Offset.zero),
+        ancestor: context.findRenderObject());
+    setState(() => _dragging = true);
+  }
+
   void _release(DragEndDetails details, Size area) {
-    final box = context.findRenderObject() as RenderBox;
-    final tile = _tile.currentContext?.findRenderObject() as RenderBox?;
-    if (tile == null) return;
     // Where it would stop, a moment later.
-    final centre =
-        tile.localToGlobal(tile.size.center(Offset.zero), ancestor: box) +
-            details.velocity.pixelsPerSecond * 0.12;
+    final centre = _start + _drag + details.velocity.pixelsPerSecond * 0.12;
     setState(() {
       _dragging = false;
       _drag = Offset.zero;
@@ -38,8 +44,6 @@ class _CornerTileState extends State<CornerTile> {
           centre.dy < area.height / 2 ? -1 : 1);
     });
   }
-
-  final _tile = GlobalKey();
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
@@ -59,10 +63,9 @@ class _CornerTileState extends State<CornerTile> {
               child: GestureDetector(
                 key: _tile,
                 behavior: HitTestBehavior.opaque,
-                onPanUpdate: (details) => setState(() {
-                  _dragging = true;
-                  _drag += details.delta;
-                }),
+                onPanStart: (_) => _begin(),
+                onPanUpdate: (details) =>
+                    setState(() => _drag += details.delta),
                 onPanEnd: (details) => _release(details, box.biggest),
                 onPanCancel: () => setState(() {
                   _dragging = false;

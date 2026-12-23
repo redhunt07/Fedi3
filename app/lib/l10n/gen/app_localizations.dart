@@ -464,12 +464,6 @@ abstract class AppLocalizations {
   /// **'Hashtags'**
   String get searchTabHashtags;
 
-  /// No description provided for @searchEmpty.
-  ///
-  /// In en, this message translates to:
-  /// **'Type to search'**
-  String get searchEmpty;
-
   /// No description provided for @searchRecent.
   ///
   /// In en, this message translates to:
@@ -493,6 +487,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Showing results for'**
   String get searchShowingFor;
+
+  /// No description provided for @searchSourceTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Where to search'**
+  String get searchSourceTitle;
+
+  /// No description provided for @searchClear.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear'**
+  String get searchClear;
 
   /// No description provided for @searchSourceAll.
   ///
@@ -2600,6 +2606,60 @@ abstract class AppLocalizations {
   /// **'ERR: {error}'**
   String composeErrGeneric(String error);
 
+  /// No description provided for @settingsSearchHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Search settings'**
+  String get settingsSearchHint;
+
+  /// No description provided for @settingsNothingFound.
+  ///
+  /// In en, this message translates to:
+  /// **'No setting found'**
+  String get settingsNothingFound;
+
+  /// No description provided for @settingsPrivacySection.
+  ///
+  /// In en, this message translates to:
+  /// **'Privacy and security'**
+  String get settingsPrivacySection;
+
+  /// No description provided for @settingsLookSection.
+  ///
+  /// In en, this message translates to:
+  /// **'App'**
+  String get settingsLookSection;
+
+  /// No description provided for @settingsAdvanced.
+  ///
+  /// In en, this message translates to:
+  /// **'Advanced'**
+  String get settingsAdvanced;
+
+  /// No description provided for @settingsAdvancedPageHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Server, relays, network and diagnostics'**
+  String get settingsAdvancedPageHint;
+
+  /// No description provided for @settingsAccentName.
+  ///
+  /// In en, this message translates to:
+  /// **'Color'**
+  String get settingsAccentName;
+
+  /// No description provided for @uiEmojiPickerHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Size, columns and style'**
+  String get uiEmojiPickerHint;
+
+  /// No description provided for @settingsSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'Settings saved'**
+  String get settingsSaved;
+
   /// No description provided for @settingsTitle.
   ///
   /// In en, this message translates to:
@@ -3901,6 +3961,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Yesterday'**
   String get notificationsYesterday;
+
+  /// No description provided for @notificationsThisWeek.
+  ///
+  /// In en, this message translates to:
+  /// **'This week'**
+  String get notificationsThisWeek;
 
   /// No description provided for @notificationsEarlier.
   ///
