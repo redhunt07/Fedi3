@@ -6,6 +6,7 @@ attuale è nelle [guide](../README.md).
 
 ## Prove di rilascio e sicurezza
 
+- [Verifica della release Fedi3 0.12.13 · 2026-12-23](release_0.12.13_2026-12-23.md)
 - [Verifica della release Fedi3 0.12.12 · 2026-12-22](release_0.12.12_2026-12-22.md)
 - [Verifica della release Fedi3 0.12.11 · 2026-12-22](release_0.12.11_2026-12-22.md)
 - [Verifica della release Fedi3 0.12.10 · 2026-12-21](release_0.12.10_2026-12-21.md)
