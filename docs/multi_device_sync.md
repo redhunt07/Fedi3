@@ -126,6 +126,7 @@ starts its core with the transferred identity and chat snapshot.
 - `POST /users/:user/_fedi3/chat/inbox` (the existing chat envelope endpoint):
   the relay appends the envelope to the recipient's spool before forwarding it
   to an online client. The response is `202` even when no client is connected.
+  Presence (`thread_id` starting with `presence:`) is only forwarded, never stored.
 - `GET /_fedi3/chat/spool?user=:user&after=:id&limit=:n`: return the envelopes
   stored for the account after the given spool id, oldest first, as
   `{"items":[{"id":1,"envelope":{...}}],"latest_id":1}`. With `wait=:seconds` (at most
