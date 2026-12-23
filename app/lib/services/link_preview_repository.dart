@@ -1,4 +1,3 @@
-import '../core/core_http.dart';
 /*
  * SPDX-FileCopyrightText: 2026 RedHunt07 - FEDI3 Project
  * SPDX-License-Identifier: AGPL-3.0-only
@@ -8,6 +7,9 @@ import 'dart:collection';
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
+
+import '../core/core_http.dart';
+import 'public_web_address.dart';
 
 class LinkPreview {
   LinkPreview({
@@ -73,7 +75,7 @@ class LinkPreviewRepository {
 
   Future<LinkPreview?> _fetch(String url) async {
     final uri = Uri.tryParse(url);
-    if (uri == null || uri.host.isEmpty) return null;
+    if (uri == null || !isPublicWebAddress(uri)) return null;
 
     final ytId = _extractYoutubeId(uri);
     if (ytId != null && ytId.isNotEmpty) {
@@ -96,39 +98,19 @@ class LinkPreviewRepository {
       );
     }
 
-    http.Response resp;
-    try {
-      resp = await _client.get(
-        uri,
-        headers: const {
-          'Accept': 'text/html,application/xhtml+xml',
-          'User-Agent': 'Fedi3/0.1 (+https://fedi3)',
-        },
-      ).timeout(CoreHttp.totalTimeout);
-    } catch (_) {
-      return null;
-    }
-
-    if (resp.statusCode < 200 || resp.statusCode >= 300) return null;
-    final ct = (resp.headers['content-type'] ?? '').toLowerCase();
-    if (!ct.contains('text/html') && !ct.contains('application/xhtml+xml')) {
-      return null;
-    }
-
-    // Avoid keeping huge documents in memory.
-    final bytes = resp.bodyBytes;
-    const max = 256 * 1024;
-    final clipped = bytes.length > max ? bytes.sublist(0, max) : bytes;
-    final html = _decodeBestEffort(clipped);
+    final page = await _downloadPage(uri);
+    if (page == null) return null;
+    final (html, pageUri) = page;
 
     final title =
         _firstMeta(html, property: 'og:title') ?? _titleTag(html) ?? '';
     final description = _firstMeta(html, property: 'og:description') ??
         _firstMeta(html, name: 'description') ??
         '';
-    final imageUrl = _firstMeta(html, property: 'og:image') ?? '';
+    final imageUrl =
+        _publicUrl(_firstMeta(html, property: 'og:image'), pageUri) ?? '';
     final siteName = _firstMeta(html, property: 'og:site_name') ?? '';
-    final videoUrl = _videoUrlFromHtml(html, uri) ?? '';
+    final videoUrl = _videoUrlFromHtml(html, pageUri) ?? '';
 
     if (title.isEmpty &&
         description.isEmpty &&
@@ -140,10 +122,62 @@ class LinkPreviewRepository {
       url: url,
       title: _decodeHtmlEntities(title).trim(),
       description: _decodeHtmlEntities(description).trim(),
-      imageUrl: imageUrl.trim(),
+      imageUrl: imageUrl,
       siteName: _decodeHtmlEntities(siteName).trim(),
       videoUrl: videoUrl.isEmpty ? null : videoUrl,
     );
+  }
+
+  static const int _maxPageBytes = 256 * 1024;
+  static const int _maxRedirects = 5;
+
+  /// The start of the page at [uri] and the address it was read from. Each
+  /// redirect is checked before it is followed, because the link was written by
+  /// somebody else.
+  Future<(String, Uri)?> _downloadPage(Uri uri) async {
+    final clock = Stopwatch()..start();
+    Duration left() => CoreHttp.totalTimeout - clock.elapsed;
+    var current = uri;
+    try {
+      for (var hop = 0; hop <= _maxRedirects; hop++) {
+        if (!isPublicWebAddress(current)) return null;
+        final request = http.Request('GET', current)
+          ..followRedirects = false
+          ..headers.addAll(const {
+            'Accept': 'text/html,application/xhtml+xml',
+            'User-Agent': 'Fedi3/0.1 (+https://fedi3)',
+          });
+        final resp = await _client.send(request).timeout(left());
+        final location = resp.headers['location'];
+        final redirected =
+            const {301, 302, 303, 307, 308}.contains(resp.statusCode);
+        final type = (resp.headers['content-type'] ?? '').toLowerCase();
+        final isPage = resp.statusCode >= 200 &&
+            resp.statusCode < 300 &&
+            (type.contains('text/html') ||
+                type.contains('application/xhtml+xml'));
+        if (!isPage) {
+          // Nothing of this answer is needed: let the connection go.
+          await resp.stream.listen(null).cancel();
+          if (!redirected || location == null) return null;
+          current = current.resolve(location);
+          continue;
+        }
+        final bytes = <int>[];
+        await for (final chunk in resp.stream.timeout(left())) {
+          bytes.addAll(chunk);
+          if (bytes.length >= _maxPageBytes) break;
+          if (left().isNegative) return null;
+        }
+        final clipped = bytes.length > _maxPageBytes
+            ? bytes.sublist(0, _maxPageBytes)
+            : bytes;
+        return (_decodeBestEffort(clipped), current);
+      }
+    } catch (_) {
+      return null;
+    }
+    return null;
   }
 
   Future<LinkPreview?> _fetchYouTubeOEmbed(String url, String videoId) async {
@@ -244,17 +278,17 @@ class LinkPreviewRepository {
         p.endsWith('.mpd');
   }
 
+  static String? _publicUrl(String? raw, Uri base) {
+    final value = raw?.trim() ?? '';
+    if (value.isEmpty) return null;
+    final parsed = Uri.tryParse(value);
+    if (parsed == null) return null;
+    final resolved = base.resolveUri(parsed);
+    return isPublicWebAddress(resolved) ? resolved.toString() : null;
+  }
+
   static String? _videoUrlFromHtml(String html, Uri base) {
-    String? resolve(String? raw) {
-      final value = raw?.trim() ?? '';
-      if (value.isEmpty) return null;
-      if (value.startsWith('//')) return '${base.scheme}:$value';
-      final parsed = Uri.tryParse(value);
-      if (parsed == null) return null;
-      final resolved = parsed.hasScheme ? parsed : base.resolveUri(parsed);
-      if (resolved.scheme != 'http' && resolved.scheme != 'https') return null;
-      return resolved.toString();
-    }
+    String? resolve(String? raw) => _publicUrl(raw, base);
 
     for (final key in const [
       'og:video:secure_url',
