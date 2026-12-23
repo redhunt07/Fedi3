@@ -240,6 +240,9 @@ class ChatAttachment {
     this.height,
     this.blurhash,
     this.thumb,
+    this.note = false,
+    this.durationMs,
+    this.waveform,
   });
 
   final String id;
@@ -253,6 +256,17 @@ class ChatAttachment {
   /// Encrypted preview of an encrypted file.
   final String? thumb;
 
+  /// Recorded in the chat: a voice or a video message, not a file.
+  final bool note;
+  final int? durationMs;
+
+  /// Shape of a voice message (see `Waveform`).
+  final String? waveform;
+
+  Duration? get duration => durationMs == null || durationMs! <= 0
+      ? null
+      : Duration(milliseconds: durationMs!);
+
   /// Same file in another message: the key and the preview go with it.
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -263,6 +277,9 @@ class ChatAttachment {
         if (height != null) 'height': height,
         if (blurhash != null) 'blurhash': blurhash,
         if (thumb != null) 'thumb': thumb,
+        if (note) 'note': true,
+        if (durationMs != null) 'durationMs': durationMs,
+        if (waveform != null) 'waveform': waveform,
       };
 
   factory ChatAttachment.fromJson(Map<String, dynamic> json) {
@@ -278,6 +295,9 @@ class ChatAttachment {
       height: (json['height'] as num?)?.toInt(),
       blurhash: json['blurhash']?.toString(),
       thumb: json['thumb']?.toString(),
+      note: json['note'] == true,
+      durationMs: (json['durationMs'] as num?)?.toInt(),
+      waveform: json['waveform']?.toString(),
     );
   }
 }

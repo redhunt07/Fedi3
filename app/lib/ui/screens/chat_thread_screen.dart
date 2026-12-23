@@ -10,12 +10,10 @@ import '../../services/media_upload_service.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
-import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:file_selector/file_selector.dart';
-import 'package:audioplayers/audioplayers.dart';
 
 import '../../core/core_api.dart';
 import '../../l10n/l10n_ext.dart';
@@ -42,14 +40,18 @@ import 'profile_screen.dart';
 import 'verify_contact_screen.dart';
 import '../widgets/account_moderation.dart';
 import '../widgets/emoji_picker.dart';
-import '../widgets/audio_note_recorder.dart';
-import '../widgets/media_note_recorder.dart';
 import '../widgets/status_avatar.dart';
 import '../../state/peer_presence_store.dart';
 import '../../state/chat_status_store.dart';
 import '../../state/moderation_store.dart';
 import 'package:http/http.dart' as http;
+import '../../services/voice/note_file.dart';
+import '../../services/voice/voice_player.dart';
 import '../widgets/video_progress.dart';
+import '../widgets/voice/video_note_tile.dart';
+import '../widgets/voice/video_recorder.dart';
+import '../widgets/voice/voice_recorder.dart';
+import '../widgets/voice/voice_tile.dart';
 
 class ChatThreadScreen extends StatefulWidget {
   const ChatThreadScreen({
@@ -103,6 +105,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
   String? _sendClientId;
   String? _sendFingerprint;
   bool _sending = false;
+  int _sendingNotes = 0;
   Map<String, _StatusSummary> _statusMap = const {};
   bool _olderRequested = false;
   final Set<String> _seenMessageIds = <String>{};
@@ -176,6 +179,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
     }
     _composerCtrl.addListener(_onComposerChanged);
     ModerationStore.instance.addListener(_onModeration);
+    VoicePlayer.instance.next = _nextVoice;
     unawaited(_loadModeration());
   }
 
@@ -198,6 +202,11 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
     _messagePoll?.cancel();
     _activity?.cancel();
     ModerationStore.instance.removeListener(_onModeration);
+    // Another chat may have opened in the meantime.
+    if (VoicePlayer.instance.next == _nextVoice) {
+      VoicePlayer.instance.next = null;
+      unawaited(VoicePlayer.instance.stop());
+    }
     _composerFocus.dispose();
     _composerCtrl.dispose();
     _searchCtrl.dispose();
@@ -977,9 +986,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
           jsonEncode([widget.threadId, text, attachments, reply?.messageId]);
       if (_sendFingerprint != fingerprint || _sendClientId == null) {
         _sendFingerprint = fingerprint;
-        _sendClientId = base64UrlEncode(
-                List<int>.generate(18, (_) => Random.secure().nextInt(256)))
-            .replaceAll('=', '');
+        _sendClientId = _newClientId();
       }
       await api.sendChatMessage(
         threadId: widget.threadId,
@@ -1021,58 +1028,85 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
     }
   }
 
-  Future<void> _recordNote(bool video) async {
-    if (video && Platform.isLinux) {
-      await _pickVideoNote();
-      return;
+  /// A series of voice messages plays without a tap on each one.
+  String? _nextVoice(String url) {
+    // Newest first.
+    for (final (index, message) in _messages.indexed) {
+      if (_voiceOf(message) == url) {
+        return index == 0 ? null : _voiceOf(_messages[index - 1]);
+      }
     }
-    final path = await showDialog<String>(
-      context: context,
-      barrierDismissible: false,
-      builder: (context) => video
-          ? const MediaNoteRecorder(video: true)
-          : const AudioNoteRecorder(),
-    );
-    if (path == null || path.trim().isEmpty) {
-      if (mounted) setState(() => _error = context.l10n.chatRecordingEmpty);
-      return;
-    }
+    return null;
+  }
+
+  String? _voiceOf(ChatMessageItem message) {
+    if (message.deleted) return null;
+    final note = message.payload?.attachments
+        ?.where((a) => a.note && _isAudio(a.mediaType, a.url, a.name))
+        .firstOrNull;
+    return note == null ? null : _attachmentUrl(note);
+  }
+
+  Future<void> _recordNote({required bool video}) async {
+    final cfg = widget.appState.config;
+    if (cfg == null) return;
+    final note = await (video
+        ? VideoRecorder.show(
+            context, CoreApi(config: cfg), widget.appState.prefs)
+        : VoiceRecorder.show(context));
+    if (note != null && mounted) await _sendNote(note);
+  }
+
+  /// Sends a voice or video message on its own: a text that is being written
+  /// stays where it is.
+  Future<void> _sendNote(RecordedNote note,
+      {String? clientId, Map<String, dynamic>? uploaded}) async {
+    final cfg = widget.appState.config;
+    if (cfg == null) return;
+    // A retry with the same id is not delivered twice.
+    clientId ??= _newClientId();
+    final reply = _replyTo;
+    setState(() => _sendingNotes++);
     try {
-      final bytes = await File(path).readAsBytes();
+      final api = CoreApi(config: cfg);
+      uploaded ??= await MediaUploadService.uploadChat(api,
+          bytes: note.bytes, filename: note.name);
+      await api.sendChatMessage(
+        threadId: widget.threadId,
+        clientMessageId: clientId,
+        recipients: const [],
+        text: '',
+        attachments: [
+          {...uploaded, ...note.details}
+        ],
+        replyTo: reply?.messageId,
+      );
       if (!mounted) return;
-      setState(() {
-        _media.add(_PickedMedia(
-          name: path.split(Platform.pathSeparator).last,
-          bytes: bytes,
-        ));
-      });
-      await _sendMessage();
+      if (identical(_replyTo, reply)) _replyTo = null;
+      await _loadMessages(reset: true);
     } catch (e) {
-      if (mounted) setState(() => _error = e.toString());
+      if (!mounted) return;
+      final reason = e is MediaTooLargeException
+          ? context.l10n.visualFileTooLarge
+          : e.toString();
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        // The recording exists only here: it must not go away by itself.
+        duration: const Duration(minutes: 5),
+        content: Text(context.l10n.chatSendFailed(reason)),
+        action: SnackBarAction(
+          label: context.l10n.retry,
+          onPressed: () =>
+              _sendNote(note, clientId: clientId, uploaded: uploaded),
+        ),
+      ));
+    } finally {
+      if (mounted) setState(() => _sendingNotes--);
     }
   }
 
-  Future<void> _pickVideoNote() async {
-    try {
-      final file = await openFile(
-        acceptedTypeGroups: const [
-          XTypeGroup(
-            label: 'video',
-            extensions: ['mp4', 'mov', 'webm', 'mkv', 'm4v'],
-          ),
-        ],
-      );
-      if (file == null) return;
-      final bytes = await file.readAsBytes();
-      if (!mounted) return;
-      setState(() {
-        _media.add(_PickedMedia(name: file.name, bytes: bytes));
-      });
-      await _sendMessage();
-    } catch (e) {
-      if (mounted) setState(() => _error = e.toString());
-    }
-  }
+  static String _newClientId() => base64UrlEncode(
+          List<int>.generate(18, (_) => Random.secure().nextInt(256)))
+      .replaceAll('=', '');
 
   Future<void> _pickFiles() async {
     try {
@@ -2552,9 +2586,20 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
                   icon: const Icon(Icons.emoji_emotions_outlined, size: 20),
                 ),
                 const SizedBox(width: 4),
-                _ChatSendButton(
-                  sending: _sending,
-                  onPressed: _sending ? null : _sendMessage,
+                ValueListenableBuilder(
+                  valueListenable: _composerCtrl,
+                  builder: (context, draft, _) {
+                    final empty = draft.text.trim().isEmpty && _media.isEmpty;
+                    return _ChatSendButton(
+                      sending: _sending || (empty && _sendingNotes > 0),
+                      record: empty,
+                      onPressed: _sending
+                          ? null
+                          : empty
+                              ? () => _recordNote(video: false)
+                              : _sendMessage,
+                    );
+                  },
                 ),
               ],
             ),
@@ -2599,9 +2644,9 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
     if (!mounted || action == null) return;
     switch (action) {
       case 'audio':
-        await _recordNote(false);
+        await _recordNote(video: false);
       case 'video':
-        await _recordNote(true);
+        await _recordNote(video: true);
       case 'gif':
         await _openGifPicker();
       default:
@@ -2713,8 +2758,10 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
       {bool isSelf = false}) {
     final audio =
         attachments.where((a) => _isAudio(a.mediaType, a.url, a.name)).toList();
+    final videoNotes = attachments.where(_isVideoNote).toList();
     final media = attachments
         .where((a) =>
+            !_isVideoNote(a) &&
             _isMedia(a.mediaType, a.url, a.name) &&
             !_isAudio(a.mediaType, a.url, a.name))
         .toList();
@@ -2727,11 +2774,19 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
         for (final a in audio)
           Padding(
             padding: const EdgeInsets.only(bottom: 6),
-            child: _ChatAudioTile(
+            child: VoiceTile(
               key: ValueKey(_attachmentUrl(a)),
               url: _attachmentUrl(a),
               isSelf: isSelf,
+              duration: a.duration,
+              waveform: a.waveform,
             ),
+          ),
+        for (final a in videoNotes)
+          VideoNoteTile(
+            key: ValueKey(_attachmentUrl(a)),
+            url: _attachmentUrl(a),
+            duration: a.duration,
           ),
         if (media.isNotEmpty)
           Wrap(
@@ -2848,6 +2903,9 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
         _hasExtension(name, _imageExtensions);
   }
 
+  bool _isVideoNote(ChatAttachment a) =>
+      a.note && _isVideo(a.mediaType, a.url, a.name);
+
   bool _isMedia(String mediaType, String url, [String? name]) =>
       _isAudio(mediaType, url, name) ||
       _isVideo(mediaType, url, name) ||
@@ -2907,9 +2965,16 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
 }
 
 class _ChatSendButton extends StatelessWidget {
-  const _ChatSendButton({required this.sending, required this.onPressed});
+  const _ChatSendButton({
+    required this.sending,
+    required this.record,
+    required this.onPressed,
+  });
 
   final bool sending;
+
+  /// With nothing to send it records a voice message.
+  final bool record;
   final VoidCallback? onPressed;
 
   @override
@@ -2953,7 +3018,7 @@ class _ChatSendButton extends StatelessWidget {
                         color: Colors.white,
                       ),
                     )
-                  : const Icon(Icons.send_rounded,
+                  : Icon(record ? Icons.mic_rounded : Icons.send_rounded,
                       color: Colors.white, size: 20),
             ),
           ),
@@ -3239,191 +3304,6 @@ class _AttachOption extends StatelessWidget {
       leading: Icon(icon),
       title: Text(label),
       onTap: () => Navigator.of(context).pop(value),
-    );
-  }
-}
-
-/// Voice note bubble: play/pause, progress and duration for audio attachments.
-class _ChatAudioTile extends StatefulWidget {
-  const _ChatAudioTile({super.key, required this.url, this.isSelf = false});
-
-  final String url;
-  final bool isSelf;
-
-  @override
-  State<_ChatAudioTile> createState() => _ChatAudioTileState();
-}
-
-class _ChatAudioTileState extends State<_ChatAudioTile> {
-  final AudioPlayer _player = AudioPlayer();
-  Duration _duration = Duration.zero;
-  Duration _position = Duration.zero;
-  bool _playing = false;
-  bool _loading = false;
-  bool _failed = false;
-  bool _completed = false;
-  Future<void>? _preparation;
-
-  @override
-  void initState() {
-    super.initState();
-    _player.onDurationChanged.listen((d) {
-      if (mounted) setState(() => _duration = d);
-    });
-    _player.onPositionChanged.listen((p) {
-      if (mounted) setState(() => _position = p);
-    });
-    _player.onPlayerStateChanged.listen((state) {
-      if (!mounted) return;
-      setState(() => _playing = state == PlayerState.playing);
-    });
-    _player.onPlayerComplete.listen((_) {
-      if (!mounted) return;
-      setState(() {
-        _playing = false;
-        _position = Duration.zero;
-        _completed = true;
-      });
-    });
-    // Keep preparation serialized with play/retry; a failed preload must not
-    // permanently remove the recipient's play button.
-    _preparation = _prepare();
-  }
-
-  @override
-  void dispose() {
-    _player.dispose();
-    super.dispose();
-  }
-
-  Future<void> _prepare() async {
-    try {
-      await _player.setReleaseMode(ReleaseMode.stop);
-      await _player.setSourceUrl(widget.url);
-      final duration = await _player.getDuration();
-      if (mounted) {
-        setState(() {
-          _failed = false;
-          if (duration != null && duration > Duration.zero) {
-            _duration = duration;
-          }
-        });
-      }
-    } catch (_) {
-      if (mounted) setState(() => _failed = true);
-    }
-  }
-
-  Future<void> _toggle() async {
-    if (_loading) return;
-    setState(() => _loading = true);
-    try {
-      await _preparation;
-      if (!mounted) return;
-      if (_failed) {
-        _preparation = _prepare();
-        await _preparation;
-        if (!mounted || _failed) return;
-      }
-      if (_playing) {
-        await _player.pause();
-        return;
-      }
-      if (_completed || (_duration > Duration.zero && _position >= _duration)) {
-        await _player.seek(Duration.zero);
-        _completed = false;
-      }
-      await _player.resume();
-    } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _loading = false;
-        _failed = true;
-      });
-    } finally {
-      if (mounted) setState(() => _loading = false);
-    }
-  }
-
-  String _label(Duration d) {
-    final total = d.inSeconds;
-    final m = (total ~/ 60).toString().padLeft(2, '0');
-    final s = (total % 60).toString().padLeft(2, '0');
-    return '$m:$s';
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final fg = widget.isSelf ? Colors.white : scheme.onSurface;
-    final track =
-        widget.isSelf ? Colors.white.withAlpha(70) : scheme.outlineVariant;
-    final total = _duration.inMilliseconds;
-    final progress =
-        total <= 0 ? 0.0 : (_position.inMilliseconds / total).clamp(0.0, 1.0);
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-      decoration: BoxDecoration(
-        color: widget.isSelf
-            ? Colors.white.withAlpha(28)
-            : scheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(14),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          SizedBox(
-            width: 40,
-            height: 40,
-            child: IconButton(
-              padding: EdgeInsets.zero,
-              tooltip:
-                  _failed ? context.l10n.retry : (_playing ? 'Pause' : 'Play'),
-              onPressed: _loading ? null : _toggle,
-              icon: _loading
-                  ? SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: fg,
-                      ),
-                    )
-                  : Icon(
-                      _playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                      color: fg,
-                      size: 26,
-                    ),
-            ),
-          ),
-          const SizedBox(width: 4),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              SizedBox(
-                width: 150,
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(4),
-                  child: LinearProgressIndicator(
-                    value: progress,
-                    minHeight: 4,
-                    backgroundColor: track,
-                    color: fg,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                _duration == Duration.zero
-                    ? 'Audio'
-                    : '${_label(_position)} / ${_label(_duration)}',
-                style: TextStyle(fontSize: 10, color: fg.withAlpha(190)),
-              ),
-            ],
-          ),
-        ],
-      ),
     );
   }
 }

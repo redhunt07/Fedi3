@@ -58,6 +58,7 @@ pub mod media_backend;
 pub mod moderation;
 pub mod net_metrics;
 pub mod net_policy;
+pub mod note_record;
 mod notifications;
 pub mod object_fetch;
 pub mod p2p;

@@ -19,6 +19,7 @@ import '../call_ice_config.dart';
 import '../core_event_stream.dart';
 import '../relay_capabilities.dart';
 import '../sound_service.dart';
+import '../voice/voice_player.dart';
 import 'call_media.dart';
 import 'call_platform.dart';
 import 'call_quality.dart';
@@ -187,6 +188,7 @@ class CallSession extends ChangeNotifier {
     if (ended) return;
     current.value = this;
     BusyActivity.enter();
+    unawaited(VoicePlayer.instance.stop());
     appState.holdCore();
     unawaited(CallActivityMarker.start());
     // The account's other devices show that it is in a call here.

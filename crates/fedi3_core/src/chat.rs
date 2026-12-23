@@ -122,6 +122,18 @@ pub struct ChatAttachment {
     /// Encrypted preview of an encrypted file (see `chat_media`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thumb: Option<String>,
+    /// Recorded in the chat: a voice or a video message, not a file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<bool>,
+    #[serde(
+        rename = "durationMs",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub duration_ms: Option<u64>,
+    /// Loudness along a voice message, one hexadecimal digit for each bar.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waveform: Option<String>,
 }
 
 pub fn ensure_chat_keys(state: &ApState) -> Result<()> {

@@ -1908,6 +1908,52 @@ class CoreApi {
     );
   }
 
+  /// Prepares the core to record a video message of this computer and returns
+  /// the offer to answer with camera and microphone.
+  Future<String> startVideoNote() async {
+    final resp = await _request(
+      method: 'POST',
+      uri: _internal('/_fedi3/chat/video-note/start'),
+      headers: _internalHeaders,
+    );
+    return _decodeMap(resp, 'video note')['offer']?.toString() ?? '';
+  }
+
+  /// Applies the answer and returns the ICE candidates of the core.
+  Future<List<Map<String, dynamic>>> answerVideoNote(String sdp) async {
+    final resp = await _request(
+      method: 'POST',
+      uri: _internal('/_fedi3/chat/video-note/answer'),
+      headers: _jsonHeaders,
+      body: jsonEncode({'sdp': sdp}),
+    );
+    final raw = _decodeMap(resp, 'video note')['candidates'];
+    return raw is List
+        ? [
+            for (final item in raw.whereType<Map>())
+              item.cast<String, dynamic>()
+          ]
+        : const [];
+  }
+
+  /// Ends the recording and returns the WebM file, or null when no picture
+  /// arrived. The core does not keep it.
+  Future<Uint8List?> finishVideoNote() async {
+    final resp = await _request(
+      method: 'POST',
+      uri: _internal('/_fedi3/chat/video-note/finish'),
+      headers: _internalHeaders,
+      okStatus: const {200, 204},
+    );
+    return resp.statusCode == 204 ? null : resp.bodyBytes;
+  }
+
+  Future<void> cancelVideoNote() => _request(
+        method: 'POST',
+        uri: _internal('/_fedi3/chat/video-note/cancel'),
+        headers: _internalHeaders,
+      );
+
   /// Starts a live broadcast: the core runs the SFU and returns the offer
   /// this client answers with its camera and microphone.
   Future<LiveStart> startLive(

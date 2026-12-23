@@ -445,6 +445,29 @@ class AppLocalizationsIt extends AppLocalizations {
   String get chatSendNote => 'Invia nota';
 
   @override
+  String get voicePlay => 'Riproduci';
+
+  @override
+  String get voicePause => 'Pausa';
+
+  @override
+  String get voiceResume => 'Continua a registrare';
+
+  @override
+  String get voiceListen => 'Ferma e ascolta';
+
+  @override
+  String get voiceDiscard => 'Elimina';
+
+  @override
+  String get voiceRecordFailed =>
+      'Impossibile registrare. Controlla il microfono.';
+
+  @override
+  String get videoRecordFailed =>
+      'Impossibile registrare. Controlla la fotocamera e il microfono.';
+
+  @override
   String get callNoPermission => 'Permesso microfono negato';
 
   @override

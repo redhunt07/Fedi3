@@ -920,6 +920,48 @@ abstract class AppLocalizations {
   /// **'Send note'**
   String get chatSendNote;
 
+  /// No description provided for @voicePlay.
+  ///
+  /// In en, this message translates to:
+  /// **'Play'**
+  String get voicePlay;
+
+  /// No description provided for @voicePause.
+  ///
+  /// In en, this message translates to:
+  /// **'Pause'**
+  String get voicePause;
+
+  /// No description provided for @voiceResume.
+  ///
+  /// In en, this message translates to:
+  /// **'Continue recording'**
+  String get voiceResume;
+
+  /// No description provided for @voiceListen.
+  ///
+  /// In en, this message translates to:
+  /// **'Stop and listen'**
+  String get voiceListen;
+
+  /// No description provided for @voiceDiscard.
+  ///
+  /// In en, this message translates to:
+  /// **'Discard'**
+  String get voiceDiscard;
+
+  /// No description provided for @voiceRecordFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not record. Check the microphone.'**
+  String get voiceRecordFailed;
+
+  /// No description provided for @videoRecordFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not record. Check the camera and the microphone.'**
+  String get videoRecordFailed;
+
   /// No description provided for @callNoPermission.
   ///
   /// In en, this message translates to:

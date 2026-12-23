@@ -443,6 +443,28 @@ class AppLocalizationsEn extends AppLocalizations {
   String get chatSendNote => 'Send note';
 
   @override
+  String get voicePlay => 'Play';
+
+  @override
+  String get voicePause => 'Pause';
+
+  @override
+  String get voiceResume => 'Continue recording';
+
+  @override
+  String get voiceListen => 'Stop and listen';
+
+  @override
+  String get voiceDiscard => 'Discard';
+
+  @override
+  String get voiceRecordFailed => 'Could not record. Check the microphone.';
+
+  @override
+  String get videoRecordFailed =>
+      'Could not record. Check the camera and the microphone.';
+
+  @override
   String get callNoPermission => 'Microphone permission denied';
 
   @override

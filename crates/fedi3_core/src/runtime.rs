@@ -1025,6 +1025,9 @@ fn run_core(
             devices: Arc::default(),
             stories_seen: Arc::default(),
             live,
+            notes: Arc::new(crate::note_record::NoteRecorder::new(
+                data_dir.join("video-note"),
+            )),
             max_body_bytes,
             cfg: {
                 let mut c = ap_cfg;

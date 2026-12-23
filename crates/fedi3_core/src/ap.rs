@@ -111,6 +111,8 @@ pub struct ApState {
     pub conference: Arc<crate::conference::ConferenceManager>,
     /// Live broadcasts: the one this account hosts and the one it watches.
     pub live: Arc<crate::live::LiveManager>,
+    /// Video message that the app of this computer is recording.
+    pub notes: Arc<crate::note_record::NoteRecorder>,
 }
 
 #[derive(Clone, Debug)]
@@ -673,6 +675,10 @@ async fn route_request(state: &ApState, req: Request<Body>) -> Response<Body> {
         ("POST", "/_fedi3/chat/contact_keys") => chat_contact_keys_post(state, req).await,
         ("POST", "/_fedi3/chat/call/signal") => chat_call_signal_post(state, req).await,
         ("GET", "/_fedi3/chat/call/signals") => chat_call_signals_get(state, req).await,
+        ("POST", "/_fedi3/chat/video-note/start") => video_note_start_post(state, req).await,
+        ("POST", "/_fedi3/chat/video-note/answer") => video_note_answer_post(state, req).await,
+        ("POST", "/_fedi3/chat/video-note/finish") => video_note_finish_post(state, req).await,
+        ("POST", "/_fedi3/chat/video-note/cancel") => video_note_cancel_post(state, req).await,
         ("GET", "/_fedi3/conference/state") => conference_state_get(state, req).await,
         ("GET", "/_fedi3/conference/poll") => conference_poll_get(state, req).await,
         ("POST", "/_fedi3/conference/start") => conference_start_post(state, req).await,
@@ -5049,20 +5055,7 @@ struct ChatSendReq {
     text: String,
     reply_to: Option<String>,
     title: Option<String>,
-    attachments: Option<Vec<ChatAttachmentReq>>,
-}
-
-#[derive(Debug, serde::Deserialize)]
-struct ChatAttachmentReq {
-    id: String,
-    url: String,
-    #[serde(rename = "mediaType")]
-    media_type: String,
-    name: Option<String>,
-    width: Option<u32>,
-    height: Option<u32>,
-    blurhash: Option<String>,
-    thumb: Option<String>,
+    attachments: Option<Vec<chat::ChatAttachment>>,
 }
 
 #[derive(Debug, serde::Deserialize)]
@@ -5584,20 +5577,7 @@ async fn chat_send_post(state: &ApState, req: Request<Body>) -> Response<Body> {
         message_id: None,
         status: None,
         thread_id: Some(thread_id.clone()),
-        attachments: input.attachments.as_ref().map(|list| {
-            list.iter()
-                .map(|a| chat::ChatAttachment {
-                    id: a.id.clone(),
-                    url: a.url.clone(),
-                    media_type: a.media_type.clone(),
-                    name: a.name.clone(),
-                    width: a.width,
-                    height: a.height,
-                    blurhash: a.blurhash.clone(),
-                    thumb: a.thumb.clone(),
-                })
-                .collect::<Vec<_>>()
-        }),
+        attachments: input.attachments.clone(),
         action: None,
         targets: None,
         members: None,
@@ -12824,6 +12804,58 @@ async fn conference_candidate_post(state: &ApState, req: Request<Body>) -> Respo
         }
         Err(e) => simple(StatusCode::CONFLICT, &e.to_string()),
     }
+}
+
+/// Prepares the recording of a video message and returns the offer for the app.
+async fn video_note_start_post(state: &ApState, req: Request<Body>) -> Response<Body> {
+    if let Err(resp) = require_internal(state, req.headers()) {
+        return resp;
+    }
+    match state.notes.start().await {
+        Ok(offer) => axum::Json(serde_json::json!({"ok": true, "offer": offer})).into_response(),
+        Err(e) => simple(StatusCode::CONFLICT, &e.to_string()),
+    }
+}
+
+async fn video_note_answer_post(state: &ApState, req: Request<Body>) -> Response<Body> {
+    let (parts, body) = req.into_parts();
+    if let Err(resp) = require_internal(state, &parts.headers) {
+        return resp;
+    }
+    let bytes = match axum::body::to_bytes(body, 1024 * 1024).await {
+        Ok(b) => b,
+        Err(_) => return simple(StatusCode::BAD_REQUEST, "invalid body"),
+    };
+    let input: ConferenceSdpReq = match serde_json::from_slice(&bytes) {
+        Ok(v) => v,
+        Err(_) => return simple(StatusCode::BAD_REQUEST, "invalid json"),
+    };
+    match state.notes.answer(input.sdp).await {
+        Ok(candidates) => {
+            axum::Json(serde_json::json!({"ok": true, "candidates": candidates})).into_response()
+        }
+        Err(e) => simple(StatusCode::CONFLICT, &e.to_string()),
+    }
+}
+
+/// Ends the recording and returns the file, which is kept nowhere else.
+async fn video_note_finish_post(state: &ApState, req: Request<Body>) -> Response<Body> {
+    if let Err(resp) = require_internal(state, req.headers()) {
+        return resp;
+    }
+    match state.notes.finish().await {
+        Ok(Some(video)) => ([(http::header::CONTENT_TYPE, "video/webm")], video).into_response(),
+        Ok(None) => StatusCode::NO_CONTENT.into_response(),
+        Err(e) => simple(StatusCode::CONFLICT, &e.to_string()),
+    }
+}
+
+async fn video_note_cancel_post(state: &ApState, req: Request<Body>) -> Response<Body> {
+    if let Err(resp) = require_internal(state, req.headers()) {
+        return resp;
+    }
+    state.notes.cancel().await;
+    axum::Json(serde_json::json!({"ok": true})).into_response()
 }
 
 async fn conference_leave_post(state: &ApState, req: Request<Body>) -> Response<Body> {

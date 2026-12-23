@@ -70,6 +70,9 @@ pub struct LiveRecorder {
 
 struct RecState {
     dir: PathBuf,
+    /// A new part starts after this length or size.
+    part_ms: u64,
+    part_bytes: usize,
     t0: Instant,
     t0_wall_ms: i64,
     video_clock: TrackClock,
@@ -86,10 +89,21 @@ struct RecState {
 impl LiveRecorder {
     /// Records into `dir`, which is created if needed.
     pub fn new(dir: PathBuf) -> std::io::Result<Self> {
+        Self::with_parts(dir, PART_MS, PART_SOFT_BYTES)
+    }
+
+    /// Records into one file, which ends at [`PART_HARD_BYTES`].
+    pub fn single(dir: PathBuf) -> std::io::Result<Self> {
+        Self::with_parts(dir, u64::MAX, usize::MAX)
+    }
+
+    fn with_parts(dir: PathBuf, part_ms: u64, part_bytes: usize) -> std::io::Result<Self> {
         fs::create_dir_all(&dir)?;
         Ok(Self {
             state: Mutex::new(RecState {
                 dir,
+                part_ms,
+                part_bytes,
                 t0: Instant::now(),
                 t0_wall_ms: now_ms(),
                 video_clock: TrackClock::new(VIDEO_CLOCK),
@@ -157,8 +171,8 @@ impl RecState {
         let rotate = match self.part.as_ref() {
             None => true,
             Some(part) => {
-                key && (pts.saturating_sub(part.start_ms) >= PART_MS
-                    || part.len() >= PART_SOFT_BYTES)
+                key && (pts.saturating_sub(part.start_ms) >= self.part_ms
+                    || part.len() >= self.part_bytes)
             }
         };
         if rotate {
