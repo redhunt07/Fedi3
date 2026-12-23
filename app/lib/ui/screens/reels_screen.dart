@@ -25,8 +25,13 @@ import '../../state/moderation_store.dart';
 import '../../state/story_seen_store.dart';
 import '../utils/app_sheet.dart';
 import '../widgets/account_moderation.dart';
+import '../widgets/comments_panel.dart';
+import '../widgets/double_tap_heart.dart';
 import '../widgets/over_media.dart';
+import '../widgets/reel_progress.dart';
+import '../theme/ui_tokens.dart';
 import '../utils/media_url.dart';
+import '../utils/reselect.dart';
 import 'note_detail_screen.dart';
 import 'profile_screen.dart';
 import 'visual_feed_screen.dart';
@@ -54,7 +59,8 @@ class ReelsScreen extends StatefulWidget {
   State<ReelsScreen> createState() => _ReelsScreenState();
 }
 
-class _ReelsScreenState extends State<ReelsScreen> with WidgetsBindingObserver {
+class _ReelsScreenState extends State<ReelsScreen>
+    with WidgetsBindingObserver, SingleTickerProviderStateMixin, ReselectAware {
   final PageController _pages = PageController();
   final List<Map<String, dynamic>> _items = [];
   final Map<String, String?> _myLike = {};
@@ -70,6 +76,17 @@ class _ReelsScreenState extends State<ReelsScreen> with WidgetsBindingObserver {
   late bool _muted = widget.appState.prefs.mediaMuted;
   bool _foreground = true;
 
+  /// False in the background, where no player stays open.
+  bool _awake = true;
+
+  /// The reel whose comments are open; it keeps playing beside them.
+  Map<String, dynamic>? _comments;
+  late final AnimationController _panel = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 280),
+    reverseDuration: UiTokens.motionBase,
+  );
+
   @override
   void initState() {
     super.initState();
@@ -82,6 +99,11 @@ class _ReelsScreenState extends State<ReelsScreen> with WidgetsBindingObserver {
   @override
   void didUpdateWidget(covariant ReelsScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
+    // A hidden section must not hold the back button.
+    if (!widget.active && _comments != null) {
+      _comments = null;
+      _panel.value = 0;
+    }
     // Opened for the first time from the navigation bar.
     if (widget.active && !oldWidget.active && !_loaded && !_loading) {
       unawaited(_load(reset: true));
@@ -91,14 +113,32 @@ class _ReelsScreenState extends State<ReelsScreen> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final fg = state == AppLifecycleState.resumed;
-    if (fg != _foreground && mounted) setState(() => _foreground = fg);
+    final awake = fg || state == AppLifecycleState.inactive;
+    if ((fg != _foreground || awake != _awake) && mounted) {
+      setState(() {
+        _foreground = fg;
+        _awake = awake;
+      });
+    }
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _pages.dispose();
+    _panel.dispose();
     super.dispose();
+  }
+
+  @override
+  void onReselect() {
+    if (_comments != null) {
+      unawaited(_closeComments());
+    } else if (_index > 0 && _pages.hasClients) {
+      _pages.jumpToPage(0);
+    } else {
+      unawaited(_load(reset: true));
+    }
   }
 
   List<Map<String, dynamic>> get _visible => [
@@ -221,7 +261,7 @@ class _ReelsScreenState extends State<ReelsScreen> with WidgetsBindingObserver {
     final current = _myLike[note.id];
     final liked = current != null;
     if (liked && onlyLike) return;
-    HapticFeedback.lightImpact();
+    if (!onlyLike) HapticFeedback.lightImpact();
     if (liked) {
       setState(() {
         _myLike[note.id] = null;
@@ -270,21 +310,26 @@ class _ReelsScreenState extends State<ReelsScreen> with WidgetsBindingObserver {
         ?.showSnackBar(SnackBar(content: Text(text)));
   }
 
-  Future<void> _openComments(Map<String, dynamic> activity) async {
-    final height = MediaQuery.sizeOf(context).height;
-    await showAppSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (context) => SizedBox(
-        height: height * 0.78,
-        child: ClipRRect(
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
-          child:
-              NoteDetailScreen(appState: widget.appState, activity: activity),
-        ),
-      ),
-    );
+  void _openComments(Map<String, dynamic> activity) {
+    setState(() => _comments = activity);
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _panel.value = 1;
+    } else {
+      _panel.forward();
+    }
+  }
+
+  Future<void> _closeComments() async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    await _panel.reverse();
+    if (mounted) setState(() => _comments = null);
+  }
+
+  void _openThread(Map<String, dynamic> activity) {
+    Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) =>
+          NoteDetailScreen(appState: widget.appState, activity: activity),
+    ));
   }
 
   Future<void> _share(Note note) async {
@@ -349,10 +394,7 @@ class _ReelsScreenState extends State<ReelsScreen> with WidgetsBindingObserver {
         await Clipboard.setData(ClipboardData(text: note.id));
         if (mounted) _snack(l.noteLinkCopied);
       case 'open':
-        await Navigator.of(context).push(MaterialPageRoute<void>(
-          builder: (_) =>
-              NoteDetailScreen(appState: widget.appState, activity: activity),
-        ));
+        _openThread(activity);
       case 'profile':
         _openProfile(note.attributedTo);
       case 'delete':
@@ -476,127 +518,230 @@ class _ReelsScreenState extends State<ReelsScreen> with WidgetsBindingObserver {
     );
   }
 
+  /// The feed with its comments: on a phone it shrinks at the top and they rise
+  /// below, on a wide window they come in on the right. The video is only moved
+  /// and scaled, never laid out again.
+  Widget _withComments(Widget feed) => LayoutBuilder(
+        builder: (context, constraints) {
+          final size = constraints.biggest;
+          final wide = size.width >= 760;
+          const scale = 0.36;
+          const side = 400.0;
+          final top = wide ? 0.0 : MediaQuery.viewPaddingOf(context).top;
+          final activity = _comments;
+          final note = activity == null
+              ? null
+              : TimelineItem.tryFromActivity(activity)?.note;
+          final panel = activity == null || note == null
+              ? null
+              : Positioned(
+                  right: 0,
+                  bottom: 0,
+                  width: wide ? side : size.width,
+                  height: wide
+                      ? size.height
+                      : size.height * (1 - scale) - top - UiTokens.gapSm,
+                  child: SlideTransition(
+                    position: _panel.drive(
+                      Tween(
+                        begin: wide ? const Offset(1, 0) : const Offset(0, 1),
+                        end: Offset.zero,
+                      ).chain(CurveTween(curve: Curves.easeOutCubic)),
+                    ),
+                    child: ClipRRect(
+                      borderRadius: wide
+                          ? BorderRadius.zero
+                          : const BorderRadius.vertical(
+                              top: Radius.circular(UiTokens.radiusCard)),
+                      child: CommentsPanel(
+                        key: ValueKey(note.id),
+                        appState: widget.appState,
+                        note: note,
+                        onClose: _closeComments,
+                        onOpenThread: () => _openThread(activity),
+                      ),
+                    ),
+                  ),
+                );
+          return Stack(
+            fit: StackFit.expand,
+            children: [
+              AnimatedBuilder(
+                animation: _panel,
+                child: IgnorePointer(ignoring: panel != null, child: feed),
+                builder: (context, child) {
+                  final t = Curves.easeOutCubic.transform(_panel.value);
+                  final by = 1 - (1 - scale) * t;
+                  return Transform(
+                    alignment: Alignment.topCenter,
+                    transform: wide
+                        ? Matrix4.translationValues(-side / 2 * t, 0, 0)
+                        : (Matrix4.translationValues(0, top * t, 0)
+                          ..scaleByDouble(by, by, 1, 1)),
+                    child: child,
+                  );
+                },
+              ),
+              if (panel != null) ...[
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  excludeFromSemantics: true,
+                  onTap: _closeComments,
+                ),
+                panel,
+              ],
+            ],
+          );
+        },
+      );
+
   @override
   Widget build(BuildContext context) {
     final l = context.l10n;
     final items = _visible;
-    final playing = widget.active && _foreground;
+    // Another page or a sheet in front stops the sound; the comments do not.
+    final playing = widget.active &&
+        _foreground &&
+        (ModalRoute.isCurrentOf(context) ?? true);
+    final open = widget.active && _awake;
     final topInset = MediaQuery.viewPaddingOf(context).top;
-    return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: SystemUiOverlayStyle.light,
-      child: Scaffold(
-        backgroundColor: Colors.black,
-        body: Stack(
-          fit: StackFit.expand,
-          children: [
-            if (items.isEmpty && !_loading && !_loaded)
-              const SizedBox.shrink()
-            else if (items.isEmpty)
-              _EmptyReels(
-                loading: _loading,
-                error: _error,
-                canCreate: _canPublishReels && widget.appState.isRunning,
-                onCreate: _create,
-                onRetry: () => _load(reset: true),
-              )
-            else
-              _frame(RefreshIndicator(
-                color: Colors.white,
-                backgroundColor: Colors.black87,
-                edgeOffset: topInset + 48,
-                onRefresh: () => _load(reset: true),
-                child: PageView.builder(
-                  controller: _pages,
-                  scrollDirection: Axis.vertical,
-                  // Keeps the next reel built, so its video is already open.
-                  allowImplicitScrolling: true,
-                  itemCount: items.length,
-                  onPageChanged: (index) {
-                    setState(() => _index = index);
-                    if (index >= items.length - 3) unawaited(_load());
-                  },
-                  itemBuilder: (context, index) {
-                    final activity = items[index];
-                    final note = TimelineItem.tryFromActivity(activity)!.note;
-                    unawaited(_loadMyLike(note));
-                    if (playing && index == _index) _markSeen(note);
-                    return _ReelPage(
-                      key: ValueKey(note.id),
-                      appState: widget.appState,
-                      activity: activity,
-                      note: note,
-                      playing: playing && index == _index,
-                      preload: (index - _index).abs() <= 1,
-                      muted: _muted,
-                      liked: _myLike[note.id] != null,
-                      likeCount: math.max(0,
-                          _likeCountOf(activity) + (_likeDelta[note.id] ?? 0)),
-                      self: _owns(note),
-                      onToggleMute: () => setState(() => _muted = !_muted),
-                      onLike: () => _toggleLike(note),
-                      onDoubleTapLike: () => _toggleLike(note, onlyLike: true),
-                      onComments: () => _openComments(activity),
-                      onShare: () => _share(note),
-                      onMore: () => _more(activity, note),
-                      onProfile: () => _openProfile(note.attributedTo),
-                    );
-                  },
-                ),
-              )),
-            // Title bar floating over the video.
-            Positioned(
-              top: 0,
-              left: 0,
-              right: 0,
-              child: IgnorePointer(
-                ignoring: false,
-                child: Padding(
-                  padding: EdgeInsets.fromLTRB(4, topInset + 4, 4, 18),
-                  child: OverMedia(
-                      child: Row(
-                    children: [
-                      if (Navigator.of(context).canPop())
-                        const BackButton(color: Colors.white)
-                      else
-                        const SizedBox(width: 12),
-                      Text(
-                        l.reelsTitle,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 22,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: -0.3,
-                        ),
-                      ),
-                      const Spacer(),
-                      if (_loading && items.isNotEmpty)
-                        const Padding(
-                          padding: EdgeInsets.only(right: 12),
-                          child: SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: CircularProgressIndicator(
-                                strokeWidth: 2, color: Colors.white70),
+    return PopScope(
+        canPop: _comments == null,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop && _comments != null) unawaited(_closeComments());
+        },
+        child: AnnotatedRegion<SystemUiOverlayStyle>(
+          value: SystemUiOverlayStyle.light,
+          child: Scaffold(
+            backgroundColor: Colors.black,
+            body: Stack(
+              fit: StackFit.expand,
+              children: [
+                if (items.isEmpty && !_loading && !_loaded)
+                  const SizedBox.shrink()
+                else if (items.isEmpty)
+                  _EmptyReels(
+                    loading: _loading,
+                    error: _error,
+                    canCreate: _canPublishReels && widget.appState.isRunning,
+                    onCreate: _create,
+                    onRetry: () => _load(reset: true),
+                  )
+                else
+                  _withComments(_frame(RefreshIndicator(
+                    color: Colors.white,
+                    backgroundColor: Colors.black87,
+                    edgeOffset: topInset + 48,
+                    onRefresh: () => _load(reset: true),
+                    child: PageView.builder(
+                      controller: _pages,
+                      scrollDirection: Axis.vertical,
+                      // Keeps the next reel built, so its video is already open.
+                      allowImplicitScrolling: true,
+                      physics: const _ReelPhysics(),
+                      itemCount: items.length,
+                      onPageChanged: (index) {
+                        setState(() => _index = index);
+                        if (index >= items.length - 3) unawaited(_load());
+                      },
+                      itemBuilder: (context, index) {
+                        final activity = items[index];
+                        final note =
+                            TimelineItem.tryFromActivity(activity)!.note;
+                        unawaited(_loadMyLike(note));
+                        if (playing && index == _index) _markSeen(note);
+                        return _ReelPage(
+                          key: ValueKey(note.id),
+                          appState: widget.appState,
+                          activity: activity,
+                          note: note,
+                          playing: playing && index == _index,
+                          preload: open && (index - _index).abs() <= 1,
+                          bare: _comments != null,
+                          muted: _muted,
+                          liked: _myLike[note.id] != null,
+                          likeCount: math.max(
+                              0,
+                              _likeCountOf(activity) +
+                                  (_likeDelta[note.id] ?? 0)),
+                          self: _owns(note),
+                          onToggleMute: () => setState(() => _muted = !_muted),
+                          onLike: () => _toggleLike(note),
+                          onDoubleTapLike: () =>
+                              _toggleLike(note, onlyLike: true),
+                          onComments: () => _openComments(activity),
+                          onShare: () => _share(note),
+                          onMore: () => _more(activity, note),
+                          onProfile: () => _openProfile(note.attributedTo),
+                        );
+                      },
+                    ),
+                  ))),
+                // Title bar floating over the video.
+                if (_comments == null)
+                  Positioned(
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    child: Padding(
+                      padding: EdgeInsets.fromLTRB(4, topInset + 4, 4, 18),
+                      child: OverMedia(
+                          child: Row(
+                        children: [
+                          if (Navigator.of(context).canPop())
+                            const BackButton(color: Colors.white)
+                          else
+                            const SizedBox(width: 12),
+                          Text(
+                            l.reelsTitle,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 22,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: -0.3,
+                            ),
                           ),
-                        ),
-                      if (_canPublishReels && widget.appState.isRunning)
-                        IconButton(
-                          tooltip: l.visualNewReel,
-                          color: Colors.white,
-                          onPressed: _create,
-                          icon:
-                              const Icon(Icons.photo_camera_outlined, size: 26),
-                        ),
-                    ],
-                  )),
-                ),
-              ),
+                          const Spacer(),
+                          if (_loading && items.isNotEmpty)
+                            const Padding(
+                              padding: EdgeInsets.only(right: 12),
+                              child: SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                    strokeWidth: 2, color: Colors.white70),
+                              ),
+                            ),
+                          if (_canPublishReels && widget.appState.isRunning)
+                            IconButton(
+                              tooltip: l.visualNewReel,
+                              color: Colors.white,
+                              onPressed: _create,
+                              icon: const Icon(Icons.photo_camera_outlined,
+                                  size: 26),
+                            ),
+                        ],
+                      )),
+                    ),
+                  ),
+              ],
             ),
-          ],
-        ),
-      ),
-    );
+          ),
+        ));
   }
+}
+
+/// Settles on the next reel sooner than a page of the system, without bouncing.
+class _ReelPhysics extends PageScrollPhysics {
+  const _ReelPhysics({super.parent});
+
+  @override
+  _ReelPhysics applyTo(ScrollPhysics? ancestor) =>
+      _ReelPhysics(parent: buildParent(ancestor));
+
+  @override
+  SpringDescription get spring =>
+      SpringDescription.withDampingRatio(mass: 0.5, stiffness: 220, ratio: 1.1);
 }
 
 int _likeCountOf(Map<String, dynamic> activity) {
@@ -710,6 +855,7 @@ class _ReelPage extends StatefulWidget {
     required this.note,
     required this.playing,
     required this.preload,
+    required this.bare,
     required this.muted,
     required this.liked,
     required this.likeCount,
@@ -727,7 +873,12 @@ class _ReelPage extends StatefulWidget {
   final Map<String, dynamic> activity;
   final Note note;
   final bool playing;
+
+  /// In front or next to it: its player is open.
   final bool preload;
+
+  /// Shrunk above the comments: the video alone.
+  final bool bare;
   final bool muted;
   final bool liked;
   final int likeCount;
@@ -744,7 +895,8 @@ class _ReelPage extends StatefulWidget {
   State<_ReelPage> createState() => _ReelPageState();
 }
 
-class _ReelPageState extends State<_ReelPage> with TickerProviderStateMixin {
+class _ReelPageState extends State<_ReelPage>
+    with SingleTickerProviderStateMixin {
   Player? _player;
   VideoController? _controller;
   final List<StreamSubscription<dynamic>> _subs = [];
@@ -753,9 +905,6 @@ class _ReelPageState extends State<_ReelPage> with TickerProviderStateMixin {
   bool _held = false;
   bool _revealed = false;
   bool _captionOpen = false;
-  Duration _position = Duration.zero;
-  Duration _duration = Duration.zero;
-  final List<_Heart> _hearts = [];
   late final AnimationController _muteBadge = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 900),
@@ -775,7 +924,11 @@ class _ReelPageState extends State<_ReelPage> with TickerProviderStateMixin {
   @override
   void didUpdateWidget(covariant _ReelPage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    _sync();
+    if (oldWidget.playing != widget.playing ||
+        oldWidget.preload != widget.preload ||
+        oldWidget.muted != widget.muted) {
+      _sync();
+    }
     if (oldWidget.playing && !widget.playing) {
       // A reel watched again starts from the beginning.
       unawaited(_player?.seek(Duration.zero));
@@ -786,6 +939,8 @@ class _ReelPageState extends State<_ReelPage> with TickerProviderStateMixin {
   void _sync() {
     if ((widget.preload || widget.playing) && !_blocked) {
       _ensurePlayer();
+    } else {
+      _closePlayer();
     }
     final player = _player;
     if (player == null) return;
@@ -812,12 +967,6 @@ class _ReelPageState extends State<_ReelPage> with TickerProviderStateMixin {
       }))
       ..add(player.stream.buffering.listen((v) {
         if (mounted && v != _buffering) setState(() => _buffering = v);
-      }))
-      ..add(player.stream.position.listen((v) {
-        if (mounted) setState(() => _position = v);
-      }))
-      ..add(player.stream.duration.listen((v) {
-        if (mounted) setState(() => _duration = v);
       }));
     unawaited(() async {
       try {
@@ -830,16 +979,23 @@ class _ReelPageState extends State<_ReelPage> with TickerProviderStateMixin {
     }());
   }
 
-  @override
-  void dispose() {
+  /// Back to the poster; it is always called while the page is being rebuilt.
+  void _closePlayer() {
     for (final s in _subs) {
       unawaited(s.cancel());
     }
+    _subs.clear();
     unawaited(_player?.dispose());
+    _player = null;
+    _controller = null;
+    _hasFrame = false;
+    _buffering = false;
+  }
+
+  @override
+  void dispose() {
+    _closePlayer();
     _muteBadge.dispose();
-    for (final h in _hearts) {
-      h.controller.dispose();
-    }
     super.dispose();
   }
 
@@ -847,27 +1003,6 @@ class _ReelPageState extends State<_ReelPage> with TickerProviderStateMixin {
     if (_blocked) return;
     widget.onToggleMute();
     _muteBadge.forward(from: 0);
-  }
-
-  void _doubleTap(TapDownDetails? details, Size size) {
-    if (_blocked) return;
-    final at = details?.localPosition ?? size.center(Offset.zero);
-    final controller = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 850),
-    );
-    final heart = _Heart(
-      position: at,
-      angle: (math.Random().nextDouble() - 0.5) * 0.6,
-      controller: controller,
-    );
-    setState(() => _hearts.add(heart));
-    controller.forward().whenComplete(() {
-      if (!mounted) return;
-      setState(() => _hearts.remove(heart));
-      controller.dispose();
-    });
-    widget.onDoubleTapLike();
   }
 
   void _hold(bool held) {
@@ -884,8 +1019,6 @@ class _ReelPageState extends State<_ReelPage> with TickerProviderStateMixin {
     final poster = thumbUrl(_url);
     final controller = _controller;
     return LayoutBuilder(builder: (context, constraints) {
-      final size = constraints.biggest;
-      TapDownDetails? lastDown;
       return Stack(
         fit: StackFit.expand,
         children: [
@@ -920,14 +1053,17 @@ class _ReelPageState extends State<_ReelPage> with TickerProviderStateMixin {
             ),
           // Gestures over the whole video.
           if (!_blocked)
-            GestureDetector(
-              behavior: HitTestBehavior.translucent,
-              onTap: _tap,
-              onDoubleTapDown: (d) => lastDown = d,
-              onDoubleTap: () => _doubleTap(lastDown, size),
-              onLongPressStart: (_) => _hold(true),
-              onLongPressEnd: (_) => _hold(false),
-              onLongPressCancel: () => _hold(false),
+            DoubleTapHeart(
+              size: 110,
+              onLike: widget.onDoubleTapLike,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: _tap,
+                onLongPressStart: (_) => _hold(true),
+                onLongPressEnd: (_) => _hold(false),
+                onLongPressCancel: () => _hold(false),
+                child: const SizedBox.expand(),
+              ),
             ),
           // Mute / unmute feedback in the middle.
           Center(
@@ -959,13 +1095,12 @@ class _ReelPageState extends State<_ReelPage> with TickerProviderStateMixin {
               ),
             ),
           ),
-          for (final heart in _hearts) _HeartBurst(heart: heart),
           // Caption and actions hide while the reel is held.
           AnimatedOpacity(
-            opacity: _held ? 0 : 1,
+            opacity: _held || widget.bare ? 0 : 1,
             duration: const Duration(milliseconds: 180),
             child: IgnorePointer(
-              ignoring: _held,
+              ignoring: _held || widget.bare,
               child: OverMedia(
                   child: Stack(
                 fit: StackFit.expand,
@@ -1006,23 +1141,13 @@ class _ReelPageState extends State<_ReelPage> with TickerProviderStateMixin {
               )),
             ),
           ),
-          // Thin progress line along the bottom edge.
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: bottomInset,
-            child: IgnorePointer(
-              child: LinearProgressIndicator(
-                value: _duration.inMilliseconds <= 0
-                    ? 0
-                    : (_position.inMilliseconds / _duration.inMilliseconds)
-                        .clamp(0.0, 1.0),
-                minHeight: _held ? 3 : 1.5,
-                color: Colors.white,
-                backgroundColor: Colors.white24,
-              ),
+          if (_player case final player? when !_blocked && !widget.bare)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: bottomInset,
+              child: ReelProgress(key: ObjectKey(player), player: player),
             ),
-          ),
         ],
       );
     });
@@ -1364,69 +1489,6 @@ class _ActionButton extends StatelessWidget {
           ),
         ),
       ),
-    );
-  }
-}
-
-class _Heart {
-  _Heart({
-    required this.position,
-    required this.angle,
-    required this.controller,
-  });
-
-  final Offset position;
-  final double angle;
-  final AnimationController controller;
-}
-
-/// The big heart of a double tap: pops in with a bounce, rises and fades.
-class _HeartBurst extends StatelessWidget {
-  const _HeartBurst({required this.heart});
-
-  final _Heart heart;
-
-  static final _scale = TweenSequence<double>([
-    TweenSequenceItem(
-        tween: Tween(begin: 0.2, end: 1.25)
-            .chain(CurveTween(curve: Curves.easeOutBack)),
-        weight: 30),
-    TweenSequenceItem(tween: Tween(begin: 1.25, end: 1.0), weight: 15),
-    TweenSequenceItem(tween: ConstantTween(1.0), weight: 30),
-    TweenSequenceItem(tween: Tween(begin: 1.0, end: 1.4), weight: 25),
-  ]);
-
-  @override
-  Widget build(BuildContext context) {
-    const size = 110.0;
-    return AnimatedBuilder(
-      animation: heart.controller,
-      builder: (context, _) {
-        final t = heart.controller.value;
-        final opacity = t < 0.75 ? 1.0 : 1 - (t - 0.75) / 0.25;
-        final lift = t < 0.75 ? 0.0 : (t - 0.75) / 0.25 * 60;
-        return Positioned(
-          left: heart.position.dx - size / 2,
-          top: heart.position.dy - size / 2 - lift,
-          child: IgnorePointer(
-            child: Opacity(
-              opacity: opacity.clamp(0.0, 1.0),
-              child: Transform.rotate(
-                angle: heart.angle,
-                child: Transform.scale(
-                  scale: _scale.transform(t),
-                  child: const Icon(
-                    Icons.favorite_rounded,
-                    size: size,
-                    color: Color(0xFFFF3040),
-                    shadows: [Shadow(blurRadius: 24, color: Color(0x66000000))],
-                  ),
-                ),
-              ),
-            ),
-          ),
-        );
-      },
     );
   }
 }

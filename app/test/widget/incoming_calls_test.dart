@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:fedi3/core/core_http.dart';
+import 'package:fedi3/ui/widgets/call/incoming_call_prompt.dart';
 import 'package:fedi3/ui/shell.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -51,9 +52,9 @@ void main() {
     // tick happened during the route transition.
     for (var i = 0; i < 12; i++) {
       await tester.pump(const Duration(seconds: 1));
-      if (find.byType(AlertDialog).evaluate().isNotEmpty) break;
+      if (find.byType(IncomingCallDialog).evaluate().isNotEmpty) break;
     }
-    expect(find.byType(AlertDialog), findsOneWidget);
+    expect(find.byType(IncomingCallDialog), findsOneWidget);
     expect(find.text('Other caller'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
@@ -107,7 +108,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
     }
     expect(tester.takeException(), isNull);
-    expect(find.byType(AlertDialog), findsOneWidget);
+    expect(find.byType(IncomingCallDialog), findsOneWidget);
     expect(find.text('Incoming'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
@@ -156,7 +157,7 @@ void main() {
         }
       }
 
-      bool ringing() => find.byType(AlertDialog).evaluate().isNotEmpty;
+      bool ringing() => find.byType(IncomingCallDialog).evaluate().isNotEmpty;
       await pumpUntil(ringing);
       expect(ringing(), isTrue);
       // Another member leaving the same call does not stop it.

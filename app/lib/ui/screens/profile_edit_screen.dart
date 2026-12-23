@@ -1,10 +1,10 @@
-import '../../model/profile_content.dart';
 /*
  * SPDX-FileCopyrightText: 2026 RedHunt07 - FEDI3 Project
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
 import 'dart:io';
+
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
@@ -13,11 +13,15 @@ import 'package:mime/mime.dart';
 import '../../core/core_api.dart';
 import '../../l10n/l10n_ext.dart';
 import '../../model/core_config.dart';
+import '../../model/profile_content.dart';
 import '../../services/actor_repository.dart';
 import '../../services/media_upload_service.dart';
 import '../../state/app_state.dart';
 import '../theme/ui_tokens.dart';
-import '../widgets/fedi3_ui.dart';
+import '../utils/app_sheet.dart';
+import '../utils/post_layout.dart';
+import '../widgets/profile_header.dart';
+import '../widgets/settings_group.dart';
 
 class ProfileEditScreen extends StatefulWidget {
   const ProfileEditScreen({super.key, required this.appState});
@@ -34,7 +38,7 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
   late final TextEditingController _summary;
   bool _locked = false;
   bool _saving = false;
-  String? _status;
+  String? _error;
 
   _MediaKind? _uploadingKind;
   bool _draggingAvatar = false;
@@ -59,517 +63,333 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
     super.dispose();
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final busy = _saving || _uploadingKind != null;
+  bool get _dirty {
+    final saved = widget.appState.config;
+    return saved != null &&
+        (_cfg.iconUrl != saved.iconUrl ||
+            _cfg.imageUrl != saved.imageUrl ||
+            !identical(_cfg.profileFields, saved.profileFields) ||
+            _displayName.text.trim() != saved.displayName.trim() ||
+            _summary.text != ProfileContent.toPlainText(saved.summary) ||
+            _locked != saved.manuallyApprovesFollowers);
+  }
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(context.l10n.profileEditTitle),
+  Future<void> _askToLeave() async {
+    final l = context.l10n;
+    final leave = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(l.profileDiscardTitle),
         actions: [
           TextButton(
-            onPressed: busy ? null : _save,
-            child: Text(context.l10n.profileSave),
-          ),
+              onPressed: () => Navigator.of(context).pop(false),
+              child: Text(l.profileKeepEditing)),
+          FilledButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              child: Text(l.profileDiscard)),
         ],
       ),
-      body: ListView(
-        padding: const EdgeInsets.all(UiTokens.padScreen),
-        children: [
-          if (_status != null)
+    );
+    if (leave == true && mounted) Navigator.of(context).pop();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = context.l10n;
+    final busy = _saving || _uploadingKind != null;
+    return PopScope(
+      canPop: !_dirty && !_saving,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && !_saving) _askToLeave();
+      },
+      child: Scaffold(
+        backgroundColor: postBackground(context),
+        appBar: AppBar(
+          title: Text(l.profileEditAction),
+          actions: [
             Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: Text(
-                _status!,
-                style: TextStyle(
-                  color: _status!.startsWith('OK')
-                      ? null
-                      : Theme.of(context).colorScheme.error,
-                ),
+              padding: const EdgeInsets.only(right: 8),
+              child: TextButton(
+                onPressed: busy || !_dirty ? null : _save,
+                child: _saving
+                    ? const SizedBox.square(
+                        dimension: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2))
+                    : Text(l.profileSave),
               ),
             ),
-          _profileHero(context),
-          const SizedBox(height: 18),
-          _section(context, context.l10n.profileDetailsTitle),
-          GlassPanel(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+          ],
+        ),
+        body: Center(
+          child: ConstrainedBox(
+            constraints:
+                const BoxConstraints(maxWidth: UiTokens.contentMaxWidth),
+            child: ListView(
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              padding: const EdgeInsets.only(bottom: 32),
               children: [
-                TextField(
-                  controller: _displayName,
-                  enabled: !busy,
-                  decoration: InputDecoration(
-                    labelText: context.l10n.profileDisplayName,
-                    prefixIcon: const Icon(Icons.badge_outlined),
-                  ),
-                  onChanged: (_) => setState(() {}),
+                // The page as the others see it: a tap changes a picture.
+                MediaQuery.removeViewPadding(
+                  context: context,
+                  removeTop: true,
+                  child: _preview(context),
                 ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: _summary,
-                  enabled: !busy,
-                  maxLines: 6,
-                  decoration: InputDecoration(
-                    labelText: context.l10n.profileBio,
-                    alignLabelWithHint: true,
-                  ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                  child: _form(context, busy: busy),
                 ),
               ],
             ),
           ),
-          const SizedBox(height: 8),
-          _section(context, context.l10n.privacyTitle),
-          GlassPanel(
-            child: Material(
-              color: Colors.transparent,
-              child: SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(context.l10n.privacyLockedAccount),
-                subtitle: Text(context.l10n.privacyLockedAccountHint),
-                value: _locked,
-                onChanged: busy ? null : (v) => setState(() => _locked = v),
-              ),
-            ),
-          ),
-          const SizedBox(height: 8),
-          _section(context, context.l10n.profileFieldsTitle),
-          if (_cfg.profileFields.isEmpty)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(4, 2, 4, 10),
-              child: Text(
-                context.l10n.profileFieldAdd,
-                style: TextStyle(
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  fontSize: 12,
+        ),
+      ),
+    );
+  }
+
+  Widget _preview(BuildContext context) => ListenableBuilder(
+        listenable: _displayName,
+        builder: (context, _) {
+          final name = _displayName.text.trim();
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              ProfileCover(
+                rounded: !postsEdgeToEdge(context),
+                coverUrl: _cfg.imageUrl,
+                cover: _picture(
+                  context,
+                  _MediaKind.banner,
+                  local: _bannerPreviewPath,
+                  child: CoverImage(url: _cfg.imageUrl),
+                ),
+                avatar: SizedBox.square(
+                  dimension: ProfileCover.avatarSize,
+                  child: ClipOval(
+                    child: _picture(
+                      context,
+                      _MediaKind.avatar,
+                      local: _avatarPreviewPath,
+                      child: _avatarImage(context),
+                    ),
+                  ),
                 ),
               ),
-            ),
-          for (final entry in _cfg.profileFields)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: GlassPanel(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                onTap: busy ? null : () => _editField(entry),
-                child: Row(
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _fieldIcon(context),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            entry.name.isEmpty
-                                ? context.l10n.profileFieldNameEmpty
-                                : entry.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                                fontWeight: FontWeight.w800, fontSize: 13),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            entry.value,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: Theme.of(context)
-                                  .colorScheme
-                                  .onSurfaceVariant,
-                            ),
-                          ),
-                        ],
+                    Text(
+                      name.isEmpty ? _cfg.username : name,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context)
+                          .textTheme
+                          .headlineSmall
+                          ?.copyWith(
+                              fontWeight: FontWeight.w800, letterSpacing: -0.3),
+                    ),
+                    Text(
+                      '@${_cfg.username}@${_cfg.domain}',
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        fontSize: UiTokens.textBody,
                       ),
-                    ),
-                    IconButton(
-                      tooltip: context.l10n.profileFieldEdit,
-                      icon: const Icon(Icons.edit_outlined, size: 18),
-                      onPressed: busy ? null : () => _editField(entry),
-                    ),
-                    IconButton(
-                      tooltip: context.l10n.cancel,
-                      icon: const Icon(Icons.delete_outline, size: 18),
-                      onPressed: busy
-                          ? null
-                          : () {
-                              setState(() {
-                                _cfg = _copyCfg(
-                                  profileFields: _cfg.profileFields
-                                      .where((f) => f != entry)
-                                      .toList(),
-                                );
-                              });
-                            },
                     ),
                   ],
                 ),
               ),
+            ],
+          );
+        },
+      );
+
+  Widget _form(BuildContext context, {required bool busy}) {
+    final l = context.l10n;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (_error != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Text(
+              _error!,
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
             ),
-          OutlinedButton.icon(
-            onPressed: busy ? null : _addField,
-            icon: const Icon(Icons.add),
-            label: Text(context.l10n.profileFieldAdd),
+          ),
+        TextField(
+          controller: _displayName,
+          enabled: !busy,
+          textCapitalization: TextCapitalization.words,
+          decoration: InputDecoration(labelText: l.profileDisplayName),
+          onChanged: (_) => setState(() {}),
+        ),
+        const SizedBox(height: 14),
+        TextField(
+          controller: _summary,
+          enabled: !busy,
+          minLines: 3,
+          maxLines: 8,
+          textCapitalization: TextCapitalization.sentences,
+          decoration: InputDecoration(
+              labelText: l.profileBio, alignLabelWithHint: true),
+          onChanged: (_) => setState(() {}),
+        ),
+        const SizedBox(height: 24),
+        SettingsGroup(
+          title: l.profileFieldsTitle,
+          children: [
+            for (final entry in _cfg.profileFields)
+              SettingsRow(
+                title:
+                    entry.name.isEmpty ? l.profileFieldNameEmpty : entry.name,
+                subtitle: ProfileContent.toPlainText(entry.value),
+                onTap: busy ? null : () => _editField(entry),
+                trailing: IconButton(
+                  tooltip: l.profileFieldRemove,
+                  icon: const Icon(Icons.remove_circle_outline_rounded),
+                  onPressed: busy ? null : () => _removeField(entry),
+                ),
+              ),
+            SettingsRow(
+              icon: Icons.add_rounded,
+              title: l.profileFieldAdd,
+              trailing: const SizedBox.shrink(),
+              onTap: busy ? null : _addField,
+            ),
+          ],
+        ),
+        SettingsGroup(
+          title: l.privacyTitle,
+          children: [
+            SettingsSwitch(
+              title: l.privacyLockedAccount,
+              subtitle: l.privacyLockedAccountHint,
+              value: _locked,
+              onChanged: busy ? null : (v) => setState(() => _locked = v),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  void _removeField(ProfileFieldKV entry) => setState(() {
+        _cfg = _copyCfg(
+          profileFields:
+              _cfg.profileFields.where((f) => !identical(f, entry)).toList(),
+        );
+      });
+
+  /// Cover or picture: a tap opens its menu, a file can be dropped on it.
+  Widget _picture(
+    BuildContext context,
+    _MediaKind kind, {
+    required String? local,
+    required Widget child,
+  }) {
+    final avatar = kind == _MediaKind.avatar;
+    final l = context.l10n;
+    return DropTarget(
+      onDragEntered: (_) => _dragging(kind, true),
+      onDragExited: (_) => _dragging(kind, false),
+      onDragDone: (details) => _onDrop(details, kind),
+      child: Semantics(
+        button: true,
+        label: avatar ? l.profileAvatar : l.profileBanner,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            if (local != null)
+              Image.file(File(local), fit: BoxFit.cover, cacheWidth: 1200)
+            else
+              child,
+            ColoredBox(
+              color: (avatar ? _draggingAvatar : _draggingBanner)
+                  ? Theme.of(context).colorScheme.primary.withAlpha(120)
+                  : Colors.black26,
+              child: Center(
+                child: _uploadingKind == kind
+                    ? const SizedBox.square(
+                        dimension: 28,
+                        child: CircularProgressIndicator(
+                            strokeWidth: 2.5, color: Colors.white),
+                      )
+                    : const Icon(Icons.photo_camera_outlined,
+                        color: Colors.white,
+                        size: 30,
+                        shadows: [Shadow(blurRadius: 8)]),
+              ),
+            ),
+            Material(
+              type: MaterialType.transparency,
+              child: InkWell(
+                onTap: _saving || _uploadingKind != null
+                    ? null
+                    : () => _pictureMenu(kind),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _dragging(_MediaKind kind, bool value) => setState(() {
+        if (kind == _MediaKind.avatar) {
+          _draggingAvatar = value;
+        } else {
+          _draggingBanner = value;
+        }
+      });
+
+  Future<void> _pictureMenu(_MediaKind kind) async {
+    final l = context.l10n;
+    final url = kind == _MediaKind.avatar ? _cfg.iconUrl : _cfg.imageUrl;
+    if (url.trim().isEmpty) {
+      await _pickAndUpload(kind);
+      return;
+    }
+    final remove = await showAppSheet<bool>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ListTile(
+            leading: const Icon(Icons.photo_library_outlined),
+            title: Text(l.profileChoosePhoto),
+            onTap: () => Navigator.of(context).pop(false),
+          ),
+          ListTile(
+            leading: Icon(Icons.delete_outline_rounded,
+                color: Theme.of(context).colorScheme.error),
+            title: Text(l.profileRemoveImage),
+            onTap: () => Navigator.of(context).pop(true),
           ),
         ],
       ),
     );
-  }
-
-  Widget _profileHero(BuildContext context) {
-    return GlassPanel(
-      padding: EdgeInsets.zero,
-      child: SizedBox(
-        height: 246,
-        child: Stack(
-          clipBehavior: Clip.none,
-          children: [
-            Positioned(
-              top: 0,
-              left: 0,
-              right: 0,
-              height: 168,
-              child: _bannerField(context),
-            ),
-            Positioned(
-              left: 20,
-              bottom: 16,
-              child: _avatarField(context),
-            ),
-            Positioned(
-              left: 132,
-              right: 20,
-              bottom: 22,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    _displayName.text.trim().isEmpty
-                        ? _cfg.username
-                        : _displayName.text.trim(),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                          fontWeight: FontWeight.w800,
-                        ),
-                  ),
-                  const SizedBox(height: 3),
-                  Text(
-                    '@${_cfg.username}@${_cfg.domain}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
-                      fontSize: 12,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    context.l10n.profileEditHint,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
-                      fontSize: 11,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _bannerField(BuildContext context) {
-    final uploading = _uploadingKind == _MediaKind.banner;
-    return DropTarget(
-      onDragEntered: (_) => setState(() => _draggingBanner = true),
-      onDragExited: (_) => setState(() => _draggingBanner = false),
-      onDragDone: (details) => _onDrop(details, _MediaKind.banner),
-      child: GestureDetector(
-        onTap: _saving || _uploadingKind != null
-            ? null
-            : () => _pickAndUpload(_MediaKind.banner),
-        child: ClipRRect(
-          borderRadius: const BorderRadius.vertical(
-            top: Radius.circular(UiTokens.radiusCard),
-          ),
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              _bannerImage(context),
-              DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [
-                      Colors.transparent,
-                      Theme.of(context).colorScheme.surface.withAlpha(180),
-                    ],
-                  ),
-                ),
-              ),
-              if (_draggingBanner)
-                _dropOverlay(context, context.l10n.profileImageDropHint),
-              if (uploading)
-                const ColoredBox(
-                  color: Colors.black45,
-                  child: Center(
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  ),
-                ),
-              Positioned(
-                top: 12,
-                right: 12,
-                child: _imageActions(context, _MediaKind.banner),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _avatarField(BuildContext context) {
-    final uploading = _uploadingKind == _MediaKind.avatar;
-    return DropTarget(
-      onDragEntered: (_) => setState(() => _draggingAvatar = true),
-      onDragExited: (_) => setState(() => _draggingAvatar = false),
-      onDragDone: (details) => _onDrop(details, _MediaKind.avatar),
-      child: GestureDetector(
-        onTap: _saving || _uploadingKind != null
-            ? null
-            : () => _pickAndUpload(_MediaKind.avatar),
-        child: SizedBox(
-          width: 96,
-          height: 96,
-          child: Stack(
-            clipBehavior: Clip.none,
-            children: [
-              Container(
-                width: 96,
-                height: 96,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                    color: Theme.of(context).colorScheme.primary,
-                    width: 3,
-                  ),
-                  color: Theme.of(context).colorScheme.surfaceContainerHigh,
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withAlpha(80),
-                      blurRadius: 18,
-                      offset: const Offset(0, 8),
-                    ),
-                  ],
-                ),
-                child: ClipOval(child: _avatarImage(context)),
-              ),
-              if (_draggingAvatar)
-                Positioned.fill(
-                  child: ClipOval(
-                    child: _dropOverlay(
-                        context, context.l10n.profileImageDropHint),
-                  ),
-                ),
-              if (uploading)
-                const Positioned.fill(
-                  child: ClipOval(
-                    child: ColoredBox(
-                      color: Colors.black45,
-                      child: Center(
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      ),
-                    ),
-                  ),
-                ),
-              Positioned(
-                right: 0,
-                bottom: 0,
-                child: _imageActions(context, _MediaKind.avatar),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _imageActions(BuildContext context, _MediaKind kind) {
-    final hasImage = kind == _MediaKind.avatar
-        ? _cfg.iconUrl.trim().isNotEmpty
-        : _cfg.imageUrl.trim().isNotEmpty;
-    return _roundAction(
-      context,
-      icon: hasImage ? Icons.close_rounded : Icons.photo_camera_outlined,
-      tooltip: hasImage
-          ? context.l10n.profileRemoveImage
-          : context.l10n.profilePickFile,
-      onPressed: _saving || _uploadingKind != null
-          ? null
-          : hasImage
-              ? () => _removeImage(kind)
-              : () => _pickAndUpload(kind),
-    );
-  }
-
-  Widget _roundAction(
-    BuildContext context, {
-    required IconData icon,
-    required String tooltip,
-    required VoidCallback? onPressed,
-  }) {
-    return Material(
-      color: Theme.of(context).colorScheme.surface.withAlpha(220),
-      shape: const CircleBorder(),
-      child: IconButton(
-        tooltip: tooltip,
-        visualDensity: VisualDensity.compact,
-        iconSize: 18,
-        onPressed: onPressed,
-        icon: Icon(icon),
-      ),
-    );
-  }
-
-  Widget _dropOverlay(BuildContext context, String text) {
-    return ColoredBox(
-      color: Theme.of(context).colorScheme.primary.withAlpha(90),
-      child: Center(
-        child: Padding(
-          padding: const EdgeInsets.all(8),
-          child: Text(
-            text,
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-              color: Colors.white,
-              fontWeight: FontWeight.w800,
-              fontSize: 12,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _bannerImage(BuildContext context) {
-    final local = _bannerPreviewPath;
-    if (local != null) {
-      return Image.file(File(local), fit: BoxFit.cover);
+    if (!mounted || remove == null) return;
+    if (remove) {
+      _removeImage(kind);
+    } else {
+      await _pickAndUpload(kind);
     }
-    final url = _cfg.imageUrl.trim();
-    if (url.isNotEmpty) {
-      return Image.network(
-        url,
-        fit: BoxFit.cover,
-        errorBuilder: (_, __, ___) => _bannerFallback(context),
-      );
-    }
-    return _bannerFallback(context);
-  }
-
-  Widget _bannerFallback(BuildContext context) {
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            Theme.of(context).colorScheme.primary.withAlpha(190),
-            const Color(UiTokens.brandCyan).withAlpha(170),
-          ],
-        ),
-      ),
-      child: Center(
-        child: Icon(
-          Icons.image_outlined,
-          size: 42,
-          color: Colors.white.withAlpha(180),
-        ),
-      ),
-    );
   }
 
   Widget _avatarImage(BuildContext context) {
-    final local = _avatarPreviewPath;
-    if (local != null) {
-      return Image.file(File(local), fit: BoxFit.cover);
-    }
+    final fallback = ColoredBox(
+      color: Theme.of(context).colorScheme.surfaceContainerHighest,
+      child: const SizedBox.expand(),
+    );
     final url = _cfg.iconUrl.trim();
-    if (url.isNotEmpty) {
-      return Image.network(
-        url,
-        fit: BoxFit.cover,
-        errorBuilder: (_, __, ___) => _avatarFallback(context),
-      );
-    }
-    return _avatarFallback(context);
-  }
-
-  Widget _avatarFallback(BuildContext context) {
-    final initial = _cfg.username.isEmpty
-        ? '?'
-        : _cfg.username.substring(0, 1).toUpperCase();
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            Theme.of(context).colorScheme.primary.withAlpha(190),
-            const Color(UiTokens.brandCyan).withAlpha(150),
-          ],
-        ),
-      ),
-      child: Center(
-        child: Text(
-          initial,
-          style: const TextStyle(
-            color: Colors.white,
-            fontSize: 34,
-            fontWeight: FontWeight.w800,
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _fieldIcon(BuildContext context) {
-    return Container(
-      width: 34,
-      height: 34,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(11),
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            Theme.of(context).colorScheme.primary.withAlpha(220),
-            const Color(UiTokens.brandCyan).withAlpha(190),
-          ],
-        ),
-      ),
-      child: const Icon(Icons.link_rounded, size: 18, color: Colors.white),
-    );
-  }
-
-  Widget _section(BuildContext context, String title) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(4, 14, 4, 8),
-      child: Text(
-        title.toUpperCase(),
-        style: Theme.of(context).textTheme.labelSmall?.copyWith(
-              letterSpacing: 1.1,
-              fontWeight: FontWeight.w800,
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
-            ),
-      ),
-    );
+    return url.isEmpty
+        ? fallback
+        : Image.network(url,
+            fit: BoxFit.cover,
+            cacheWidth: 384,
+            errorBuilder: (_, __, ___) => fallback);
   }
 
   Future<void> _onDrop(DropDoneDetails details, _MediaKind kind) async {
@@ -582,7 +402,7 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
     });
     final file = _firstImage(details.files);
     if (file == null) {
-      setState(() => _status = context.l10n.profileErrUpload('image'));
+      setState(() => _error = context.l10n.profileErrUpload('image'));
       return;
     }
     await _uploadImage(File(file.path), kind);
@@ -621,20 +441,20 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
       await _uploadImage(File(file.path), kind);
     } catch (e) {
       if (!mounted) return;
-      setState(() => _status = context.l10n.profileErrUpload(e.toString()));
+      setState(() => _error = context.l10n.profileErrUpload(e.toString()));
     }
   }
 
   Future<void> _uploadImage(File file, _MediaKind kind) async {
     if (!widget.appState.isRunning) {
-      setState(() => _status = context.l10n.profileErrCoreNotRunning);
+      setState(() => _error = context.l10n.profileErrCoreNotRunning);
       return;
     }
     if (_uploadingKind != null) return;
 
     setState(() {
       _uploadingKind = kind;
-      _status = null;
+      _error = null;
       if (kind == _MediaKind.avatar) {
         _avatarPreviewPath = file.path;
       } else {
@@ -664,7 +484,6 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
         } else {
           _cfg = _copyCfg(imageUrl: url, imageMediaType: mediaType);
         }
-        _status = context.l10n.profileUploadOk;
       });
     } catch (e) {
       if (!mounted) return;
@@ -674,7 +493,7 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
         } else {
           _bannerPreviewPath = null;
         }
-        _status = context.l10n.profileErrUpload(e.toString());
+        _error = context.l10n.profileErrUpload(e.toString());
       });
     } finally {
       if (mounted) setState(() => _uploadingKind = null);
@@ -794,7 +613,7 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
   Future<void> _save() async {
     setState(() {
       _saving = true;
-      _status = null;
+      _error = null;
     });
     try {
       final updated = _copyCfg();
@@ -811,10 +630,15 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
         // Best-effort: actor update will be retried later by followers.
       }
       if (!mounted) return;
-      setState(() => _status = context.l10n.profileSavedOk);
+      setState(() => _cfg = updated);
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(context.l10n.profileSavedOk)));
+      if (ModalRoute.of(context)?.isCurrent ?? false) {
+        Navigator.of(context).pop();
+      }
     } catch (e) {
       if (!mounted) return;
-      setState(() => _status = context.l10n.profileErrSave(e.toString()));
+      setState(() => _error = context.l10n.profileErrSave(e.toString()));
     } finally {
       if (mounted) setState(() => _saving = false);
     }

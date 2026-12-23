@@ -88,7 +88,7 @@ void main() {
       ),
     );
     await _settle(tester);
-    await tester.tap(find.byIcon(Icons.more_horiz));
+    await tester.tap(find.byIcon(Icons.more_horiz_rounded));
     await _settle(tester);
     await tester.tap(find.textContaining('Block @bob'));
     await _settle(tester);
@@ -98,7 +98,7 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Block'));
     await _settle(tester);
     expect(_sent(client, '/_fedi3/blocks'), {'actor': bob, 'blocked': true});
-    expect(find.byIcon(Icons.more_horiz), findsNothing);
+    expect(find.byIcon(Icons.more_horiz_rounded), findsNothing);
   });
 
   testWidgets('a mute can be undone from the message', (tester) async {
@@ -113,15 +113,15 @@ void main() {
       ),
     );
     await _settle(tester);
-    await tester.tap(find.byIcon(Icons.more_horiz));
+    await tester.tap(find.byIcon(Icons.more_horiz_rounded));
     await _settle(tester);
     await tester.tap(find.textContaining('Mute @bob'));
     await _settle(tester);
-    expect(find.byIcon(Icons.more_horiz), findsNothing);
+    expect(find.byIcon(Icons.more_horiz_rounded), findsNothing);
     await tester.tap(find.text('Undo'));
     await _settle(tester);
     expect(_sent(client, '/_fedi3/mutes'), {'actor': bob, 'muted': false});
-    expect(find.byIcon(Icons.more_horiz), findsOneWidget);
+    expect(find.byIcon(Icons.more_horiz_rounded), findsOneWidget);
   });
 
   testWidgets('a report needs a reason and names the post', (tester) async {
@@ -139,7 +139,7 @@ void main() {
       ),
     );
     await _settle(tester);
-    await tester.tap(find.byIcon(Icons.more_horiz));
+    await tester.tap(find.byIcon(Icons.more_horiz_rounded));
     await _settle(tester);
     await tester.tap(find.text('Report'));
     await _settle(tester);

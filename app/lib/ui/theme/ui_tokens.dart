@@ -39,6 +39,15 @@ class UiTokens {
   static const Duration motionBase = Duration(milliseconds: 220);
   static const Duration motionSlow = Duration(milliseconds: 420);
 
+  /// Below this width posts run edge to edge, without a card around them.
+  static const double edgeToEdgeBreakpoint = 600;
+
+  /// Reading text and secondary text of posts, messages and lists. Nothing the
+  /// user has to read is smaller than [textCaption].
+  static const double textBody = 15;
+  static const double textMeta = 13;
+  static const double textCaption = 12;
+
   // Brand accents. A user-selected accent overrides the primary color only.
   static const int brandViolet = 0xFF7C6CF6;
   static const int brandCyan = 0xFF22D3EE;

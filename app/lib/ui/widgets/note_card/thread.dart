@@ -292,8 +292,9 @@ class _InlineReplies extends StatelessWidget {
           onPressed: onToggle,
           style: TextButton.styleFrom(
             padding: EdgeInsets.zero,
-            minimumSize: const Size(0, 32),
+            minimumSize: const Size(0, 28),
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            foregroundColor: Theme.of(context).colorScheme.onSurfaceVariant,
             textStyle: Theme.of(context)
                 .textTheme
                 .labelMedium

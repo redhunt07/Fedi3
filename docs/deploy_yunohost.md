@@ -192,13 +192,13 @@ Relay modes:
 
 1. Onboarding: public base `https://relay.example.org`, relay WebSocket
    `wss://relay.example.org`, and a user relay token of at least 16 characters.
-2. **Settings → Network → Relay admin**: paste the admin token from
+2. **Settings → Advanced → Network → Relay admin**: paste the admin token from
    `relay-secrets.txt` and register the same username with the user token.
 3. The tunnel connects after registration.
 
 P2P bootstrap:
 
-- **Settings → Network → Independent Fedi3 bootstrap nodes**: add the
+- **Settings → Advanced → Network → Independent Fedi3 bootstrap nodes**: add the
   multiaddrs from `relay-secrets.txt`.
 
 TURN, if enabled:

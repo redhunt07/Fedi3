@@ -5,6 +5,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+- Feed: posts, photos and videos use the whole width of the phone, with larger text and like, reply, boost, react and save always in sight. Older posts load by themselves before you get to the end, a refresh leaves the posts on screen, and new ones wait behind a button at the top while you read.
+- Feed: tap a photo twice to like it, tap Home again to go back to the top, and drag an open photo down to close it. Media behind a content warning stay hidden until you open the post.
+- Stories: they open from the picture of their author and close back into it, also by dragging them down. The time of a photo starts when it can be seen, and the next story is ready before you tap.
+- Reels: comments open below the video, which keeps playing above them, or beside it on a computer. Drag the line at the bottom to move in the video. Sound stops when another page is in front, and leaving the section closes the videos.
+- Profiles: a full-width cover that closes into a bar with the name while you scroll, a larger picture that opens with a tap, followers and following easy to read, and posts, replies and media side by side: swipe between them. The gallery opens photos and videos in the app instead of the browser, and older posts load by themselves. **Message** opens the chat with a Fedi3 account you follow, and unfollowing asks first.
+- Edit profile: the page shows your profile as the others see it while you change it. A tap on the cover or on the picture changes or removes it, and leaving with unsaved changes asks first.
+- Chat: messages of the same person stay together, with the day above them and the time inside. Drag a message to answer it, hold it to react with one tap, copy or forward it, and drag a conversation to pin it. Photos are larger, and a button brings you back to the latest message.
+- Chat: only the owner and the admins of a group see the button that removes somebody, and a direct chat no longer offers to add people.
+- Calls: a video fills the screen and the buttons move away until you touch it. Drag your own picture to the corner you prefer. Without video you see the photo of the person, in a conference the tiles share all the space and whoever speaks is outlined.
+- Calls: an incoming call takes the whole screen of the phone, with the photo of the caller and two large buttons.
+- Settings: a search field finds any option, the groups are clearer and every page has the same look. Account and server, network, relays and developer tools are together under **Settings → Advanced**.
+- Search: before you type you see your recent searches, the hashtags of the moment and who to follow. The choice of where to search is in the field.
+- Notifications: grouped by day and by week, with the photo of the post they are about, the new ones highlighted and the filters always in sight. Older ones load by themselves.
+- Feed: on phones the video in view plays by itself without sound, one at a time and only on networks without a data limit. **Settings → Appearance & language → Play videos by themselves** turns it off.
 - Posts: an edit, a deletion or the withdrawal of a reaction counts only when it comes from its author. A boosted post is always read from its own server.
 - Chat: deleting a direct chat removes it from your devices only, and a direct chat always has the same two people. In a group everybody can invite, rename and leave; only the creator deletes the group, and only the creator or an administrator removes people.
 - Relay: a notice that an account moved, received from another relay, no longer changes an account with the same name hosted here.

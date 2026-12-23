@@ -6,6 +6,7 @@
 import 'package:fedi3/core/core_http.dart';
 import 'package:fedi3/state/story_seen_store.dart';
 import 'package:fedi3/ui/screens/reels_screen.dart';
+import 'package:fedi3/ui/widgets/comments_panel.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -43,33 +44,34 @@ void main() {
     app.dispose();
   });
 
+  // Sensitive reels stay covered, so no player opens in the test.
+  Map<String, dynamic> reel(String user, int hours) => {
+        'id': 'https://other.test/users/$user/a/1',
+        'type': 'Create',
+        'actor': 'https://other.test/users/$user',
+        'object': {
+          'id': 'https://other.test/users/$user/n/1',
+          'type': 'Note',
+          'attributedTo': 'https://other.test/users/$user',
+          'content': 'caption of $user',
+          'sensitive': true,
+          'published': DateTime.now()
+              .toUtc()
+              .subtract(Duration(hours: hours))
+              .toIso8601String(),
+          'fedi3MediaKind': 'reel',
+          'attachment': [
+            {
+              'type': 'Video',
+              'mediaType': 'video/mp4',
+              'url': 'https://other.test/$user.mp4'
+            }
+          ],
+        },
+      };
+
   testWidgets('the section shows the reels of the last day', (tester) async {
     await setUpPumpEnv(tester);
-    // Sensitive reels stay covered, so no player opens in the test.
-    Map<String, dynamic> reel(String user, int hours) => {
-          'id': 'https://other.test/users/$user/a/1',
-          'type': 'Create',
-          'actor': 'https://other.test/users/$user',
-          'object': {
-            'id': 'https://other.test/users/$user/n/1',
-            'type': 'Note',
-            'attributedTo': 'https://other.test/users/$user',
-            'content': 'caption of $user',
-            'sensitive': true,
-            'published': DateTime.now()
-                .toUtc()
-                .subtract(Duration(hours: hours))
-                .toIso8601String(),
-            'fedi3MediaKind': 'reel',
-            'attachment': [
-              {
-                'type': 'Video',
-                'mediaType': 'video/mp4',
-                'url': 'https://other.test/$user.mp4'
-              }
-            ],
-          },
-        };
     final client = FakeHttpClient()
       ..json('GET', '/_fedi3/timeline/reels', {
         'items': [reel('ann', 25), reel('ben', 23)]
@@ -95,6 +97,69 @@ void main() {
     expect(find.text('caption of ann', skipOffstage: false), findsNothing);
     expect(StorySeenStore.contains('https://other.test/users/ben/n/1'), isTrue);
 
+    await tester.pumpWidget(const SizedBox());
+    app.dispose();
+  });
+
+  testWidgets('comments open beside the reel, take one more and close',
+      (tester) async {
+    await setUpPumpEnv(tester);
+    tester.view.physicalSize = const Size(400, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final comments = [
+      {
+        'id': 'https://other.test/a/c1',
+        'type': 'Create',
+        'actor': 'https://other.test/users/cleo',
+        'object': {
+          'id': 'https://other.test/n/c1',
+          'type': 'Note',
+          'attributedTo': 'https://other.test/users/cleo',
+          'content': '<p>What a <b>night</b></p>',
+          'published': '2026-01-01T00:00:00Z',
+        },
+      }
+    ];
+    final client = FakeHttpClient()
+      ..json('GET', '/_fedi3/timeline/reels', {
+        'items': [reel('ben', 1)]
+      })
+      ..json('GET', '/_fedi3/note/replies', {'items': comments});
+    CoreHttp.useTestClient(client);
+    addTearDown(CoreHttp.reset);
+    final app =
+        buildTestAppState(config: buildTestConfig(), core: FakeCoreRuntime());
+    await app.startCore();
+    await pumpScreen(tester, Scaffold(body: ReelsScreen(appState: app)));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Comments'));
+    await tester.pumpAndSettle();
+    expect(find.text('What a night'), findsOneWidget);
+    // The reel stays in sight above them.
+    final reelBox = tester.getRect(find.byType(PageView));
+    expect(reelBox.height, closeTo(800 * 0.36, 1));
+    expect(reelBox.bottom,
+        lessThanOrEqualTo(tester.getRect(find.byType(CommentsPanel)).top));
+
+    await tester.tap(find.text('Reply'));
+    await tester.pump();
+    await tester.enterText(find.byType(TextField), 'Agreed');
+    await tester.pump();
+    await tester.tap(find.byTooltip('Send'));
+    await tester.pumpAndSettle();
+    expect(
+        client.requestBodies.where((body) =>
+            body.contains('Agreed') &&
+            body.contains('https://other.test/n/c1')),
+        hasLength(1));
+
+    // The back button closes the comments first.
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byType(CommentsPanel), findsNothing);
+    expect(tester.getRect(find.byType(PageView)).height, 800);
     await tester.pumpWidget(const SizedBox());
     app.dispose();
   });

@@ -15,12 +15,16 @@ class StatusAvatar extends StatelessWidget {
     required this.size,
     this.showStatus = false,
     this.statusKey,
+    this.fallback,
   });
 
   final String imageUrl;
   final double size;
   final bool showStatus;
   final String? statusKey;
+
+  /// Shown without a picture, instead of the generic one.
+  final Widget? fallback;
 
   @override
   Widget build(BuildContext context) {
@@ -46,13 +50,13 @@ class StatusAvatar extends StatelessWidget {
   Widget _buildAvatar(BuildContext context) {
     final u = imageUrl.trim();
     final bg = Theme.of(context).colorScheme.surfaceContainerHighest;
-    if (u.isEmpty) {
-      return CircleAvatar(
-        radius: size / 2,
-        backgroundColor: bg,
-        child: Icon(Icons.person, size: (size * 0.55).clamp(16, 28)),
-      );
-    }
+    final empty = fallback ??
+        CircleAvatar(
+          radius: size / 2,
+          backgroundColor: bg,
+          child: Icon(Icons.person, size: (size * 0.55).clamp(16, 28)),
+        );
+    if (u.isEmpty) return empty;
     final dpr = MediaQuery.of(context).devicePixelRatio;
     final cacheW = (size * dpr).round();
     return ClipRRect(
@@ -65,11 +69,7 @@ class StatusAvatar extends StatelessWidget {
         fit: BoxFit.cover,
         cacheWidth: cacheW,
         filterQuality: FilterQuality.low,
-        errorBuilder: (_, __, ___) => CircleAvatar(
-          radius: size / 2,
-          backgroundColor: bg,
-          child: Icon(Icons.person, size: (size * 0.55).clamp(16, 28)),
-        ),
+        errorBuilder: (_, __, ___) => empty,
       ),
     );
   }

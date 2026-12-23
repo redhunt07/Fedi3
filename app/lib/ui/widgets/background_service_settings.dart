@@ -6,6 +6,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/l10n_ext.dart';
+import 'settings_group.dart';
 import '../../services/background_service.dart';
 
 /// Android-only toggle for the foreground keep-alive service that keeps
@@ -57,39 +58,38 @@ class _BackgroundServiceSettingsState extends State<BackgroundServiceSettings> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return Card(
-      child: Column(
-        children: [
-          SwitchListTile(
-            title: Text(context.l10n.backgroundServiceTitle),
-            subtitle: Text(context.l10n.backgroundServiceHint),
-            value: _enabled,
-            onChanged: _busy ? null : _change,
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-            child: Row(
-              children: [
-                Icon(
-                  _running ? Icons.sync_rounded : Icons.pause_circle_outline,
-                  size: 16,
+    return Column(
+      children: [
+        SettingsSwitch(
+          icon: Icons.sync_rounded,
+          title: context.l10n.backgroundServiceTitle,
+          subtitle: context.l10n.backgroundServiceHint,
+          value: _enabled,
+          onChanged: _busy ? null : _change,
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+          child: Row(
+            children: [
+              Icon(
+                _running ? Icons.sync_rounded : Icons.pause_circle_outline,
+                size: 16,
+                color: _running ? scheme.primary : scheme.onSurfaceVariant,
+              ),
+              const SizedBox(width: 6),
+              Text(
+                _running
+                    ? context.l10n.backgroundServiceRunning
+                    : context.l10n.backgroundServiceIdle,
+                style: TextStyle(
+                  fontSize: 12,
                   color: _running ? scheme.primary : scheme.onSurfaceVariant,
                 ),
-                const SizedBox(width: 6),
-                Text(
-                  _running
-                      ? context.l10n.backgroundServiceRunning
-                      : context.l10n.backgroundServiceIdle,
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: _running ? scheme.primary : scheme.onSurfaceVariant,
-                  ),
-                ),
-              ],
-            ),
+              ),
+            ],
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }

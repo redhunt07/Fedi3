@@ -204,9 +204,6 @@ class AppLocalizationsIt extends AppLocalizations {
   String get searchTabHashtags => 'Hashtag';
 
   @override
-  String get searchEmpty => 'Scrivi per cercare';
-
-  @override
   String get searchRecent => 'Ricerche recenti';
 
   @override
@@ -217,6 +214,12 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get searchShowingFor => 'Risultati per';
+
+  @override
+  String get searchSourceTitle => 'Dove cercare';
+
+  @override
+  String get searchClear => 'Cancella';
 
   @override
   String get searchSourceAll => 'Tutti';
@@ -662,6 +665,9 @@ class AppLocalizationsIt extends AppLocalizations {
       'Il gruppo resterà disponibile per gli altri membri.';
 
   @override
+  String get chatLatest => 'Vai all’ultimo messaggio';
+
+  @override
   String get chatMoreActions => 'Altre azioni';
 
   @override
@@ -737,14 +743,14 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String timelineNewPosts(int count) {
-    return '$count nuovi post';
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count nuovi post',
+      one: '1 nuovo post',
+    );
+    return '$_temp0';
   }
-
-  @override
-  String get timelineShowNewPosts => 'Mostra';
-
-  @override
-  String get timelineShowNewPostsHint => 'Clicca per mostrare senza ricaricare';
 
   @override
   String get timelineRefreshTitle => 'Aggiorna';
@@ -931,6 +937,21 @@ class AppLocalizationsIt extends AppLocalizations {
       one: '1 anno fa',
     );
     return '$_temp0';
+  }
+
+  @override
+  String timeShortMinutes(int count) {
+    return '$count min';
+  }
+
+  @override
+  String timeShortHours(int count) {
+    return '$count h';
+  }
+
+  @override
+  String timeShortDays(int count) {
+    return '$count g';
   }
 
   @override
@@ -1411,6 +1432,33 @@ class AppLocalizationsIt extends AppLocalizations {
   }
 
   @override
+  String get settingsSearchHint => 'Cerca nelle impostazioni';
+
+  @override
+  String get settingsNothingFound => 'Nessuna impostazione trovata';
+
+  @override
+  String get settingsPrivacySection => 'Privacy e sicurezza';
+
+  @override
+  String get settingsLookSection => 'App';
+
+  @override
+  String get settingsAdvanced => 'Avanzate';
+
+  @override
+  String get settingsAdvancedPageHint => 'Server, relay, rete e diagnostica';
+
+  @override
+  String get settingsAccentName => 'Colore';
+
+  @override
+  String get uiEmojiPickerHint => 'Dimensione, colonne e stile';
+
+  @override
+  String get settingsSaved => 'Impostazioni salvate';
+
+  @override
   String get settingsTitle => 'Impostazioni';
 
   @override
@@ -1486,13 +1534,48 @@ class AppLocalizationsIt extends AppLocalizations {
   String get profileFollowing => 'Seguiti';
 
   @override
+  String get profileTabReplies => 'Risposte';
+
+  @override
+  String get profileFollowed => 'Segui già';
+
+  @override
+  String get profileRequested => 'Richiesta inviata';
+
+  @override
+  String get profileMessage => 'Messaggio';
+
+  @override
+  String profileUnfollowTitle(String name) {
+    return 'Smettere di seguire $name?';
+  }
+
+  @override
+  String get profileCopyHandle => 'Copia indirizzo';
+
+  @override
+  String get profileHandleCopied => 'Indirizzo copiato';
+
+  @override
+  String get profileDiscardTitle => 'Scartare le modifiche?';
+
+  @override
+  String get profileDiscard => 'Scarta';
+
+  @override
+  String get profileKeepEditing => 'Continua a modificare';
+
+  @override
+  String get profileFieldRemove => 'Rimuovi campo';
+
+  @override
+  String get profileChoosePhoto => 'Scegli una foto';
+
+  @override
   String get profileAvatar => 'Avatar';
 
   @override
   String get profileBanner => 'Banner';
-
-  @override
-  String get profilePickFile => 'Scegli file';
 
   @override
   String get profileFilePathHint => 'Percorso file (desktop)';
@@ -1501,13 +1584,10 @@ class AppLocalizationsIt extends AppLocalizations {
   String get profileUpload => 'Carica';
 
   @override
-  String get profileUploadOk => 'OK: caricato';
-
-  @override
   String get profileSave => 'Salva';
 
   @override
-  String get profileSavedOk => 'OK: salvato (core riavviato)';
+  String get profileSavedOk => 'Profilo salvato';
 
   @override
   String profileErrSave(String error) {
@@ -2090,6 +2170,9 @@ class AppLocalizationsIt extends AppLocalizations {
   String get notificationsYesterday => 'Ieri';
 
   @override
+  String get notificationsThisWeek => 'Questa settimana';
+
+  @override
   String get notificationsEarlier => 'Precedenti';
 
   @override
@@ -2587,6 +2670,12 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get mediaShare => 'Condividi';
+
+  @override
+  String get uiAutoplayTitle => 'Riproduci i video da soli';
+
+  @override
+  String get uiAutoplayHint => 'Nel feed, senza audio e solo con il Wi-Fi';
 
   @override
   String get mediaAutoplayOn => 'Riproduzione automatica attiva';
@@ -3179,6 +3268,15 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get reelsComments => 'Commenti';
+
+  @override
+  String get commentsEmpty => 'Ancora nessun commento';
+
+  @override
+  String get commentsHint => 'Aggiungi un commento…';
+
+  @override
+  String get reelsPosition => 'Posizione nel video';
 
   @override
   String get reelsShare => 'Condividi';

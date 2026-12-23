@@ -8,7 +8,18 @@ import 'package:material_ui/material_ui.dart';
 import '../../../l10n/l10n_ext.dart';
 import '../../../services/call/call_media.dart';
 import '../../../services/call/call_session.dart';
-import '../../theme/ui_tokens.dart';
+
+/// A device that is missing or refused is told, and the call goes on.
+Future<void> tryCallAction(
+    BuildContext context, Future<void> Function() action, String failed) async {
+  final messenger = ScaffoldMessenger.of(context);
+  try {
+    await action();
+  } catch (error) {
+    debugPrint('Call control: $error');
+    messenger.showSnackBar(SnackBar(content: Text(failed)));
+  }
+}
 
 /// The buttons at the bottom of a call.
 class CallControls extends StatelessWidget {
@@ -16,93 +27,95 @@ class CallControls extends StatelessWidget {
 
   final CallSession session;
 
-  /// A device that is missing or refused is told, and the call goes on.
-  Future<void> _try(BuildContext context, Future<void> Function() action,
-      String failed) async {
-    final messenger = ScaffoldMessenger.of(context);
-    try {
-      await action();
-    } catch (error) {
-      debugPrint('Call control: $error');
-      messenger.showSnackBar(SnackBar(content: Text(failed)));
-    }
-  }
+  /// Height of the bar, without the space of the system below it.
+  static const double height = 116;
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final media = session.media;
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
-      decoration: BoxDecoration(
-        color: const Color(UiTokens.darkSurface),
-        borderRadius: const BorderRadius.vertical(
-          top: Radius.circular(UiTokens.radiusCard),
+    return Center(
+      heightFactor: 1,
+      child: Container(
+        constraints: const BoxConstraints(maxWidth: 460),
+        margin: const EdgeInsets.fromLTRB(10, 0, 10, 10),
+        padding: const EdgeInsets.fromLTRB(8, 12, 8, 10),
+        decoration: BoxDecoration(
+          color: const Color(0xF0161A24),
+          borderRadius: BorderRadius.circular(30),
         ),
-        border: Border.all(color: const Color(UiTokens.darkBorder)),
-      ),
-      child: Wrap(
-        alignment: WrapAlignment.center,
-        spacing: 20,
-        runSpacing: 12,
-        children: [
-          _CallButton(
-            icon: media.micOn ? Icons.mic_rounded : Icons.mic_off_rounded,
-            label: media.micOn ? l10n.callMute : l10n.callUnmute,
-            active: media.micOn,
-            onTap: session.toggleMic,
-          ),
-          if (callOnMobile)
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
             _CallButton(
-              icon: media.speakerOn
-                  ? Icons.volume_up_rounded
-                  : Icons.volume_down_rounded,
-              label: l10n.callSpeaker,
-              active: media.speakerOn,
-              onTap: session.toggleSpeaker,
+              icon: media.micOn ? Icons.mic_rounded : Icons.mic_off_rounded,
+              label: media.micOn ? l10n.callMute : l10n.callUnmute,
+              active: !media.micOn,
+              onTap: session.toggleMic,
             ),
-          _CallButton(
-            icon: media.cameraOn
-                ? Icons.videocam_rounded
-                : Icons.videocam_off_rounded,
-            label: l10n.callCamera,
-            active: media.cameraOn,
-            onTap: () =>
-                _try(context, session.toggleCamera, l10n.callCameraFailed),
-          ),
-          if (callOnMobile && media.cameraOn)
+            if (callOnMobile)
+              _CallButton(
+                icon: media.speakerOn
+                    ? Icons.volume_up_rounded
+                    : Icons.volume_down_rounded,
+                label: l10n.callSpeaker,
+                active: media.speakerOn,
+                onTap: session.toggleSpeaker,
+              ),
             _CallButton(
-              icon: Icons.cameraswitch_rounded,
-              label: l10n.callSwitchCamera,
-              onTap: () => _try(
-                  context, session.switchCamera, l10n.callSwitchCameraFailed),
+              icon: media.cameraOn
+                  ? Icons.videocam_rounded
+                  : Icons.videocam_off_rounded,
+              label: l10n.callCamera,
+              active: media.cameraOn,
+              onTap: () => tryCallAction(
+                  context, session.toggleCamera, l10n.callCameraFailed),
             ),
-          _CallButton(
-            icon: Icons.screen_share_rounded,
-            label: l10n.callScreenShare,
-            active: media.sharing,
-            onTap: () =>
-                _try(context, session.toggleScreen, l10n.callScreenShareFailed),
-          ),
-          _CallButton(
-            icon: Icons.call_end_rounded,
-            label: l10n.callEnd,
-            danger: true,
-            onTap: session.hangUp,
-          ),
-        ],
+            _CallButton(
+              icon: Icons.screen_share_rounded,
+              label: l10n.callScreenShare,
+              active: media.sharing,
+              onTap: () => tryCallAction(
+                  context, session.toggleScreen, l10n.callScreenShareFailed),
+            ),
+            _CallButton(
+              icon: Icons.call_end_rounded,
+              label: l10n.callEnd,
+              danger: true,
+              onTap: session.hangUp,
+            ),
+          ],
+        ),
       ),
     );
   }
 }
 
+/// Turns to the other camera of the phone.
+class SwitchCameraButton extends StatelessWidget {
+  const SwitchCameraButton({super.key, required this.session});
+
+  final CallSession session;
+
+  @override
+  Widget build(BuildContext context) => IconButton(
+        tooltip: context.l10n.callSwitchCamera,
+        onPressed: () => tryCallAction(
+            context, session.switchCamera, context.l10n.callSwitchCameraFailed),
+        iconSize: 20,
+        color: Colors.white,
+        style: IconButton.styleFrom(backgroundColor: Colors.black45),
+        icon: const Icon(Icons.cameraswitch_rounded),
+      );
+}
+
+/// A button: light when what it says is on.
 class _CallButton extends StatelessWidget {
   const _CallButton({
     required this.icon,
     required this.label,
     required this.onTap,
-    this.active = true,
+    this.active = false,
     this.danger = false,
   });
 
@@ -113,35 +126,44 @@ class _CallButton extends StatelessWidget {
   final bool danger;
 
   @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final color = danger
-        ? const Color(0xFFFF5A6E)
-        : (active ? colors.primary : colors.onSurfaceVariant);
-    return Semantics(
-      button: true,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(UiTokens.radiusCard),
-        onTap: onTap,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 50,
-              height: 50,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: danger ? color : color.withAlpha(30),
-                border: Border.all(color: color.withAlpha(90)),
-              ),
-              child: Icon(icon, color: danger ? Colors.white : color, size: 24),
+  Widget build(BuildContext context) => Expanded(
+        child: Semantics(
+          button: true,
+          toggled: danger ? null : active,
+          child: InkResponse(
+            radius: 36,
+            onTap: onTap,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                AnimatedContainer(
+                  duration: const Duration(milliseconds: 160),
+                  width: 52,
+                  height: 52,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: danger
+                        ? const Color(0xFFF0384F)
+                        : active
+                            ? Colors.white
+                            : const Color(0x26FFFFFF),
+                  ),
+                  child: Icon(icon,
+                      color: active ? const Color(0xFF12151D) : Colors.white,
+                      size: 25),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textScaler: MediaQuery.textScalerOf(context)
+                      .clamp(maxScaleFactor: 1.3),
+                  style: const TextStyle(fontSize: 11, color: Colors.white70),
+                ),
+              ],
             ),
-            const SizedBox(height: 4),
-            Text(label,
-                style: const TextStyle(fontSize: 11, color: Colors.white70)),
-          ],
+          ),
         ),
-      ),
-    );
-  }
+      );
 }

@@ -464,12 +464,6 @@ abstract class AppLocalizations {
   /// **'Hashtags'**
   String get searchTabHashtags;
 
-  /// No description provided for @searchEmpty.
-  ///
-  /// In en, this message translates to:
-  /// **'Type to search'**
-  String get searchEmpty;
-
   /// No description provided for @searchRecent.
   ///
   /// In en, this message translates to:
@@ -493,6 +487,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Showing results for'**
   String get searchShowingFor;
+
+  /// No description provided for @searchSourceTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Where to search'**
+  String get searchSourceTitle;
+
+  /// No description provided for @searchClear.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear'**
+  String get searchClear;
 
   /// No description provided for @searchSourceAll.
   ///
@@ -1340,6 +1346,12 @@ abstract class AppLocalizations {
   /// **'The group will remain available to the other members.'**
   String get chatLeaveGroupHint;
 
+  /// No description provided for @chatLatest.
+  ///
+  /// In en, this message translates to:
+  /// **'Go to the latest message'**
+  String get chatLatest;
+
   /// No description provided for @chatMoreActions.
   ///
   /// In en, this message translates to:
@@ -1481,20 +1493,8 @@ abstract class AppLocalizations {
   /// No description provided for @timelineNewPosts.
   ///
   /// In en, this message translates to:
-  /// **'{count} new posts'**
+  /// **'{count,plural,=1{1 new post}other{{count} new posts}}'**
   String timelineNewPosts(int count);
-
-  /// No description provided for @timelineShowNewPosts.
-  ///
-  /// In en, this message translates to:
-  /// **'Show'**
-  String get timelineShowNewPosts;
-
-  /// No description provided for @timelineShowNewPostsHint.
-  ///
-  /// In en, this message translates to:
-  /// **'Click to show without reloading'**
-  String get timelineShowNewPostsHint;
 
   /// No description provided for @timelineRefreshTitle.
   ///
@@ -1783,6 +1783,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{count,plural,=1{1 year ago}other{{count} years ago}}'**
   String timeAgoYears(int count);
+
+  /// No description provided for @timeShortMinutes.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} min'**
+  String timeShortMinutes(int count);
+
+  /// No description provided for @timeShortHours.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} h'**
+  String timeShortHours(int count);
+
+  /// No description provided for @timeShortDays.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} d'**
+  String timeShortDays(int count);
 
   /// No description provided for @firstRunTitle.
   ///
@@ -2588,6 +2606,60 @@ abstract class AppLocalizations {
   /// **'ERR: {error}'**
   String composeErrGeneric(String error);
 
+  /// No description provided for @settingsSearchHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Search settings'**
+  String get settingsSearchHint;
+
+  /// No description provided for @settingsNothingFound.
+  ///
+  /// In en, this message translates to:
+  /// **'No setting found'**
+  String get settingsNothingFound;
+
+  /// No description provided for @settingsPrivacySection.
+  ///
+  /// In en, this message translates to:
+  /// **'Privacy and security'**
+  String get settingsPrivacySection;
+
+  /// No description provided for @settingsLookSection.
+  ///
+  /// In en, this message translates to:
+  /// **'App'**
+  String get settingsLookSection;
+
+  /// No description provided for @settingsAdvanced.
+  ///
+  /// In en, this message translates to:
+  /// **'Advanced'**
+  String get settingsAdvanced;
+
+  /// No description provided for @settingsAdvancedPageHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Server, relays, network and diagnostics'**
+  String get settingsAdvancedPageHint;
+
+  /// No description provided for @settingsAccentName.
+  ///
+  /// In en, this message translates to:
+  /// **'Color'**
+  String get settingsAccentName;
+
+  /// No description provided for @uiEmojiPickerHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Size, columns and style'**
+  String get uiEmojiPickerHint;
+
+  /// No description provided for @settingsSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'Settings saved'**
+  String get settingsSaved;
+
   /// No description provided for @settingsTitle.
   ///
   /// In en, this message translates to:
@@ -2732,6 +2804,78 @@ abstract class AppLocalizations {
   /// **'Following'**
   String get profileFollowing;
 
+  /// No description provided for @profileTabReplies.
+  ///
+  /// In en, this message translates to:
+  /// **'Replies'**
+  String get profileTabReplies;
+
+  /// No description provided for @profileFollowed.
+  ///
+  /// In en, this message translates to:
+  /// **'Following'**
+  String get profileFollowed;
+
+  /// No description provided for @profileRequested.
+  ///
+  /// In en, this message translates to:
+  /// **'Requested'**
+  String get profileRequested;
+
+  /// No description provided for @profileMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'Message'**
+  String get profileMessage;
+
+  /// No description provided for @profileUnfollowTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Stop following {name}?'**
+  String profileUnfollowTitle(String name);
+
+  /// No description provided for @profileCopyHandle.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy address'**
+  String get profileCopyHandle;
+
+  /// No description provided for @profileHandleCopied.
+  ///
+  /// In en, this message translates to:
+  /// **'Address copied'**
+  String get profileHandleCopied;
+
+  /// No description provided for @profileDiscardTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Discard the changes?'**
+  String get profileDiscardTitle;
+
+  /// No description provided for @profileDiscard.
+  ///
+  /// In en, this message translates to:
+  /// **'Discard'**
+  String get profileDiscard;
+
+  /// No description provided for @profileKeepEditing.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep editing'**
+  String get profileKeepEditing;
+
+  /// No description provided for @profileFieldRemove.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove field'**
+  String get profileFieldRemove;
+
+  /// No description provided for @profileChoosePhoto.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a photo'**
+  String get profileChoosePhoto;
+
   /// No description provided for @profileAvatar.
   ///
   /// In en, this message translates to:
@@ -2743,12 +2887,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Banner'**
   String get profileBanner;
-
-  /// No description provided for @profilePickFile.
-  ///
-  /// In en, this message translates to:
-  /// **'Choose file'**
-  String get profilePickFile;
 
   /// No description provided for @profileFilePathHint.
   ///
@@ -2762,12 +2900,6 @@ abstract class AppLocalizations {
   /// **'Upload'**
   String get profileUpload;
 
-  /// No description provided for @profileUploadOk.
-  ///
-  /// In en, this message translates to:
-  /// **'OK: uploaded'**
-  String get profileUploadOk;
-
   /// No description provided for @profileSave.
   ///
   /// In en, this message translates to:
@@ -2777,7 +2909,7 @@ abstract class AppLocalizations {
   /// No description provided for @profileSavedOk.
   ///
   /// In en, this message translates to:
-  /// **'OK: saved (core restarted)'**
+  /// **'Profile saved'**
   String get profileSavedOk;
 
   /// No description provided for @profileErrSave.
@@ -3830,6 +3962,12 @@ abstract class AppLocalizations {
   /// **'Yesterday'**
   String get notificationsYesterday;
 
+  /// No description provided for @notificationsThisWeek.
+  ///
+  /// In en, this message translates to:
+  /// **'This week'**
+  String get notificationsThisWeek;
+
   /// No description provided for @notificationsEarlier.
   ///
   /// In en, this message translates to:
@@ -4801,6 +4939,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Share'**
   String get mediaShare;
+
+  /// No description provided for @uiAutoplayTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Play videos by themselves'**
+  String get uiAutoplayTitle;
+
+  /// No description provided for @uiAutoplayHint.
+  ///
+  /// In en, this message translates to:
+  /// **'In the feed, without sound and only on Wi-Fi'**
+  String get uiAutoplayHint;
 
   /// No description provided for @mediaAutoplayOn.
   ///
@@ -5827,6 +5977,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Comments'**
   String get reelsComments;
+
+  /// No description provided for @commentsEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No comments yet'**
+  String get commentsEmpty;
+
+  /// No description provided for @commentsHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Add a comment…'**
+  String get commentsHint;
+
+  /// No description provided for @reelsPosition.
+  ///
+  /// In en, this message translates to:
+  /// **'Position in the video'**
+  String get reelsPosition;
 
   /// No description provided for @reelsShare.
   ///

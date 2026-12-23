@@ -10,7 +10,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../l10n/l10n_ext.dart';
 import '../../services/app_lock.dart';
 import '../../services/biometric_unlock.dart';
-import 'fedi3_ui.dart';
+import 'settings_group.dart';
 import 'pin_pad.dart';
 
 /// Security settings: PIN and fingerprint asked to open the app.
@@ -71,61 +71,45 @@ class _AppLockSettingsState extends State<AppLockSettings> {
     final lock = widget.lock;
     return ListenableBuilder(
       listenable: lock,
-      builder: (context, _) => GlassPanel(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text(context.l10n.appLockTitle),
-              subtitle: Text(context.l10n.appLockHint),
-              value: lock.enabled,
-              onChanged: _toggle,
-            ),
-            Text(
-              context.l10n.appLockForgetWarning,
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: Theme.of(context).colorScheme.onSurfaceVariant),
-            ),
-            if (lock.enabled) ...[
-              const SizedBox(height: 8),
-              if (_biometricAvailable)
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(context.l10n.appLockBiometric),
-                  value: lock.biometric,
-                  onChanged: _toggleBiometric,
-                ),
-              const SizedBox(height: 8),
-              DropdownButtonFormField<int>(
-                initialValue: lock.timeoutMinutes,
-                isExpanded: true,
-                decoration:
-                    InputDecoration(labelText: context.l10n.appLockAfter),
-                items: [
-                  for (final minutes in AppLock.timeoutChoices)
-                    DropdownMenuItem(
-                      value: minutes,
-                      child: Text(minutes == 0
-                          ? context.l10n.appLockNow
-                          : context.l10n.appLockMinutes(minutes)),
-                    ),
-                ],
-                onChanged: (value) {
-                  if (value != null) lock.setTimeoutMinutes(value);
-                },
+      builder: (context, _) => SettingsGroup(
+        hint: context.l10n.appLockForgetWarning,
+        children: [
+          SettingsSwitch(
+            icon: Icons.lock_outline_rounded,
+            title: context.l10n.appLockTitle,
+            subtitle: context.l10n.appLockHint,
+            value: lock.enabled,
+            onChanged: _toggle,
+          ),
+          if (lock.enabled) ...[
+            if (_biometricAvailable)
+              SettingsSwitch(
+                icon: Icons.fingerprint_rounded,
+                title: context.l10n.appLockBiometric,
+                value: lock.biometric,
+                onChanged: _toggleBiometric,
               ),
-              const SizedBox(height: 12),
-              OutlinedButton.icon(
-                onPressed: () async {
-                  if (await _confirmPin() && mounted) await _choosePin();
-                },
-                icon: const Icon(Icons.pin_outlined),
-                label: Text(context.l10n.appLockChange),
-              ),
-            ],
+            SettingsChoice<int>(
+              icon: Icons.timer_outlined,
+              title: context.l10n.appLockAfter,
+              value: lock.timeoutMinutes,
+              options: {
+                for (final minutes in AppLock.timeoutChoices)
+                  minutes: minutes == 0
+                      ? context.l10n.appLockNow
+                      : context.l10n.appLockMinutes(minutes),
+              },
+              onChanged: lock.setTimeoutMinutes,
+            ),
+            SettingsRow(
+              icon: Icons.pin_outlined,
+              title: context.l10n.appLockChange,
+              onTap: () async {
+                if (await _confirmPin() && mounted) await _choosePin();
+              },
+            ),
           ],
-        ),
+        ],
       ),
     );
   }

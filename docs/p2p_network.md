@@ -80,7 +80,7 @@ with the new clients to maintain the Fedi3 network record service.
 
 ## Settings
 
-In **Settings → Network** you can enable/disable IPFS discovery and
+In **Settings → Advanced → Network** you can enable/disable IPFS discovery and
 peer memory/exchange, and enter independent Fedi3 bootstraps. These options
 require P2P active. Creating a new profile proposes P2P active;
 existing profiles keep their own choice.

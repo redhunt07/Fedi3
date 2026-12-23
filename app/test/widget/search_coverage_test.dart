@@ -9,6 +9,30 @@ import '../support/pump_app.dart';
 import '../support/test_config.dart';
 
 void main() {
+  testWidgets('before typing, a hashtag of the moment starts its search',
+      (tester) async {
+    await setUpPumpEnv(tester);
+    final client = FakeHttpClient();
+    client.handler = (request) => FakeHttpResponse(
+        body: request.url.path == '/_fedi3/trending/hashtags'
+            ? '{"items":[{"name":"photography","count":42}]}'
+            : '{"items":[],"next":null}');
+    CoreHttp.useTestClient(client);
+    addTearDown(CoreHttp.reset);
+    final app =
+        buildTestAppState(config: buildTestConfig(), core: FakeCoreRuntime());
+    await app.startCore();
+    await pumpScreen(tester, SearchScreen(appState: app));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('#photography'));
+    await tester.pumpAndSettle();
+    expect(
+        client.requests.any((r) =>
+            r.url.path == '/_fedi3/search/notes' &&
+            r.url.queryParameters['tag'] == 'photography'),
+        isTrue);
+  });
+
   for (final tab in [SearchTab.posts, SearchTab.users]) {
     testWidgets(
         '$tab search shows available results while relay coverage is incomplete',

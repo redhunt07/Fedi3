@@ -26,8 +26,10 @@ import '../utils/open_url.dart';
 import '../utils/time_ago.dart';
 import '../utils/media_url.dart';
 import '../utils/note_text.dart';
+import '../utils/post_layout.dart';
 import 'account_moderation.dart';
 import 'actor_hover_card.dart';
+import 'double_tap_heart.dart';
 import 'inline_media_tile.dart';
 import 'instance_badge.dart';
 import 'link_preview_card.dart';
@@ -41,6 +43,7 @@ import '../../state/note_flags_store.dart';
 import '../../state/saved_notes_store.dart';
 
 part 'note_card/content.dart';
+part 'note_card/frame.dart';
 part 'note_card/reactions.dart';
 part 'note_card/thread.dart';
 
@@ -107,8 +110,10 @@ class _NoteCardBody extends StatefulWidget {
 class _NoteCardState extends State<_NoteCardBody> {
   ActorProfile? _noteActor;
   ActorProfile? _boostActor;
+
+  /// Names the photos of this card, so that each opens from its own place.
+  final Object _heroScope = Object();
   bool _showRaw = false;
-  bool _hovered = false;
   bool _replying = false;
   bool _showThread = false;
   bool _threadLoading = false;
@@ -266,38 +271,38 @@ class _NoteCardState extends State<_NoteCardBody> {
       posts: [if (note.id.isNotEmpty) note.id],
     );
     final scheme = Theme.of(context).colorScheme;
-    final narrow = MediaQuery.sizeOf(context).width < 600;
     final shouldCw = note.sensitive || note.summary.isNotEmpty;
     final cwTitle = note.summary.isNotEmpty
         ? note.summary
         : context.l10n.noteContentWarning;
 
-    return MouseRegion(
-      cursor: widget.rawActivity == null
-          ? SystemMouseCursors.basic
-          : SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: Card(
-        color: _hovered
-            ? Theme.of(context).colorScheme.surfaceContainerHigh
-            : null,
-        elevation: widget.elevated ? 2 : 0,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(UiTokens.radiusCard),
-          onTap: widget.rawActivity == null
-              ? null
-              : () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute(
-                        builder: (_) => NoteDetailScreen(
-                            appState: widget.appState,
-                            activity: widget.rawActivity!)),
-                  );
-                },
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(
-                narrow ? 14 : 18, narrow ? 14 : 16, narrow ? 14 : 18, 8),
+    // Phones: posts run edge to edge, a thin line apart, and photos take the
+    // whole width. Computers keep one card per post.
+    final edge = postsEdgeToEdge(context);
+    final side = edge ? 14.0 : 18.0;
+    final hideMedia = note.sensitive && !_cwOpen;
+    final like = (canAct && !isDeleted && note.attributedTo.isNotEmpty)
+        ? () => _toggleLike(context, api, note.id, note.attributedTo)
+        : null;
+
+    return _PostFrame(
+      edge: edge,
+      elevated: widget.elevated,
+      onTap: widget.rawActivity == null
+          ? null
+          : () {
+              Navigator.of(context).push(
+                MaterialPageRoute(
+                    builder: (_) => NoteDetailScreen(
+                        appState: widget.appState,
+                        activity: widget.rawActivity!)),
+              );
+            },
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: EdgeInsets.fromLTRB(side, edge ? 12 : 16, side, 0),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -328,7 +333,7 @@ class _NoteCardState extends State<_NoteCardBody> {
                   children: [
                     _Avatar(
                       url: _noteActor?.iconUrl ?? '',
-                      size: 44,
+                      size: 40,
                       showStatus: true,
                       statusKey: _noteActor?.statusKey,
                     ),
@@ -373,7 +378,7 @@ class _NoteCardState extends State<_NoteCardBody> {
                           const SizedBox(height: 2),
                           Row(
                             children: [
-                              Expanded(
+                              Flexible(
                                 child: ActorHoverCard(
                                   actorUrl: note.attributedTo,
                                   onTap: () =>
@@ -388,39 +393,91 @@ class _NoteCardState extends State<_NoteCardBody> {
                                   ),
                                 ),
                               ),
-                              const SizedBox(width: 8),
                               Text(
-                                _formatPublished(context, note.published),
+                                ' · ${_formatPublished(context, note.published)}',
                                 style: TextStyle(
                                     color: scheme.onSurfaceVariant,
                                     fontFeatures: const [
                                       FontFeature.tabularFigures()
                                     ],
-                                    fontSize: 12.5),
+                                    fontSize: UiTokens.textMeta),
                               ),
-                              if (canAct && isOwner && !isDeleted)
-                                PopupMenuButton<String>(
-                                  tooltip: context.l10n.noteActions,
-                                  onSelected: (value) {
-                                    if (value == 'edit') {
-                                      _editNote(context, api, note);
-                                    } else if (value == 'delete') {
-                                      _deleteNote(context, api, note);
-                                    }
-                                  },
-                                  itemBuilder: (context) => [
-                                    PopupMenuItem(
-                                        value: 'edit',
-                                        child: Text(context.l10n.noteEdit)),
-                                    PopupMenuItem(
-                                        value: 'delete',
-                                        child: Text(context.l10n.noteDelete)),
-                                  ],
-                                ),
                             ],
                           ),
                         ],
                       ),
+                    ),
+                    PopupMenuButton<Object>(
+                      tooltip: context.l10n.noteMoreActions,
+                      icon: Icon(Icons.more_horiz_rounded,
+                          color: scheme.onSurfaceVariant),
+                      onSelected: (value) {
+                        switch (value) {
+                          case final AccountAction action:
+                            runAccountAction(
+                                context, widget.appState, action, target);
+                          case 'edit':
+                            _editNote(context, api, note);
+                          case 'delete':
+                            _deleteNote(context, api, note);
+                          case 'link':
+                            _copyLink(context, note.id);
+                          case 'translate':
+                            _toggleTranslate(context, note.contentHtml);
+                          case 'pin':
+                            _toggleFlag(context, 'pin', note.id);
+                          case 'mute':
+                            _toggleFlag(context, 'mute', note.id);
+                          case 'raw':
+                            setState(() => _showRaw = !_showRaw);
+                        }
+                      },
+                      itemBuilder: (context) => [
+                        if (canAct && isOwner && !isDeleted) ...[
+                          PopupMenuItem(
+                              value: 'edit',
+                              child: Text(context.l10n.noteEdit)),
+                          PopupMenuItem(
+                              value: 'delete',
+                              child: Text(context.l10n.noteDelete)),
+                          const PopupMenuDivider(),
+                        ],
+                        PopupMenuItem(
+                          value: 'translate',
+                          child: Text(context.l10n.noteTranslate),
+                        ),
+                        if (note.id.isNotEmpty)
+                          PopupMenuItem(
+                            value: 'link',
+                            child: Text(context.l10n.noteCopyLink),
+                          ),
+                        PopupMenuItem(
+                          value: 'pin',
+                          child: Text(_pinned
+                              ? context.l10n.noteUnpin
+                              : context.l10n.notePin),
+                        ),
+                        PopupMenuItem(
+                          value: 'mute',
+                          child: Text(_muted
+                              ? context.l10n.noteUnmute
+                              : context.l10n.noteMute),
+                        ),
+                        if (widget.showRawFallback &&
+                            widget.rawActivity != null)
+                          PopupMenuItem(
+                            value: 'raw',
+                            child: Text(_showRaw
+                                ? context.l10n.activityHideRaw
+                                : context.l10n.activityViewRaw),
+                          ),
+                        if (canAct &&
+                            !isOwner &&
+                            note.attributedTo.isNotEmpty) ...[
+                          const PopupMenuDivider(),
+                          ...accountMenuEntries(context, target),
+                        ],
+                      ],
                     ),
                   ],
                 ),
@@ -582,7 +639,116 @@ class _NoteCardState extends State<_NoteCardBody> {
                         fontSize: 12),
                   ),
                 ],
-                if (stats != null) ...[
+                if (previewUrl != null) ...[
+                  const SizedBox(height: 10),
+                  LinkPreviewCard(url: previewUrl),
+                ],
+              ],
+            ),
+          ),
+          if (note.attachments.isNotEmpty && !hideMedia)
+            Padding(
+              padding:
+                  EdgeInsets.fromLTRB(edge ? 0 : side, 12, edge ? 0 : side, 0),
+              // Two taps on a photo like it, and never take the like back.
+              child: DoubleTapHeart(
+                onLike: like == null
+                    ? null
+                    : () {
+                        if (_myLikeId == null) like();
+                      },
+                child: _AttachmentsGrid(
+                  attachments: note.attachments,
+                  edge: edge,
+                  heroScope: _heroScope,
+                  onOpen: (index) {
+                    final safe = index.clamp(0, note.attachments.length - 1);
+                    Navigator.of(context).push(
+                      mediaViewerRoute(
+                        MediaViewerScreen(
+                          appState: widget.appState,
+                          heroScope: _heroScope,
+                          previewCacheWidth: _AttachmentsGrid.previewWidth(
+                              context, note.attachments.length),
+                          url: note.attachments[safe].url,
+                          mediaType: note.attachments[safe].mediaType,
+                          attachments: note.attachments,
+                          initialIndex: safe,
+                        ),
+                      ),
+                    );
+                  },
+                  autoplay: widget.appState.prefs.mediaAutoplay,
+                  muted: true,
+                  resolveUrl: _resolveMediaUrl,
+                ),
+              ),
+            ),
+          Padding(
+            padding: EdgeInsets.fromLTRB(side, 0, side, edge ? 10 : 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const SizedBox(height: 4),
+                _PostActions(
+                  liked: _myLikeId != null,
+                  likeCount: stats?.likeCount ?? 0,
+                  onLike: like,
+                  onReact: like == null
+                      ? null
+                      : () => _toggleReactions(api, note.id),
+                  reacted: _myEmojiIds.isNotEmpty,
+                  onReply: canAct
+                      ? () => setState(() => _replying = !_replying)
+                      : null,
+                  boosted: _myAnnounceId != null,
+                  boostCount: stats?.boostCount ?? 0,
+                  onBoost: canAct
+                      ? () =>
+                          _toggleBoost(context, api, note.id, note.attributedTo)
+                      : null,
+                  saved: _bookmarked,
+                  onSave: () => _toggleFlag(context, 'bookmark', note.id),
+                ),
+                if (_reactionsOpen) ...[
+                  const SizedBox(height: 8),
+                  _ReactionsPanel(
+                    loading: _reactionsLoading,
+                    error: _reactionsError,
+                    counts: _reactionCounts,
+                    myEmojis: _myEmojiIds.keys.toSet(),
+                    onToggle: (canAct && note.attributedTo.isNotEmpty)
+                        ? (emoji) async => _toggleEmoji(
+                            context, api, note.id, note.attributedTo, emoji)
+                        : null,
+                    onAdd: (canAct && note.attributedTo.isNotEmpty)
+                        ? () async {
+                            final picked = await _pickReaction(context);
+                            if (picked == null) return;
+                            if (!context.mounted) return;
+                            await _toggleEmoji(context, api, note.id,
+                                note.attributedTo, picked,
+                                forceAdd: true);
+                          }
+                        : null,
+                  ),
+                ],
+                if (_replying) ...[
+                  const SizedBox(height: 8),
+                  ReplyComposer(
+                    key: ValueKey(note.id),
+                    api: api,
+                    inReplyTo: note.id,
+                    replyToActor: note.attributedTo,
+                    onCancel: () => setState(() => _replying = false),
+                    onSent: () {
+                      setState(() => _replying = false);
+                      ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(content: Text(context.l10n.settingsOk)));
+                    },
+                  ),
+                ],
+                if (stats != null && stats.emojis.isNotEmpty) ...[
                   const SizedBox(height: 10),
                   _StatsRow(
                     stats: stats,
@@ -590,33 +756,6 @@ class _NoteCardState extends State<_NoteCardBody> {
                     onTap: canAct
                         ? () => _showReactionsPopup(context, api, note.id)
                         : null,
-                  ),
-                ],
-                if (previewUrl != null) ...[
-                  const SizedBox(height: 10),
-                  LinkPreviewCard(url: previewUrl),
-                ],
-                if (note.attachments.isNotEmpty) ...[
-                  const SizedBox(height: 10),
-                  _AttachmentsGrid(
-                    attachments: note.attachments,
-                    onOpen: (index) {
-                      final safe = index.clamp(0, note.attachments.length - 1);
-                      Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) => MediaViewerScreen(
-                            appState: widget.appState,
-                            url: note.attachments[safe].url,
-                            mediaType: note.attachments[safe].mediaType,
-                            attachments: note.attachments,
-                            initialIndex: safe,
-                          ),
-                        ),
-                      );
-                    },
-                    autoplay: false,
-                    muted: true,
-                    resolveUrl: _resolveMediaUrl,
                   ),
                 ],
                 if (_muted) ...[
@@ -692,248 +831,6 @@ class _NoteCardState extends State<_NoteCardBody> {
                             _loadReplies(api, note.id, cursor: _repliesCursor),
                   ),
                 ],
-                const SizedBox(height: 4),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    IconButtonTheme(
-                      data: IconButtonThemeData(
-                        style: ButtonStyle(
-                          minimumSize:
-                              const WidgetStatePropertyAll(Size(40, 40)),
-                          padding: const WidgetStatePropertyAll(
-                              EdgeInsets.symmetric(horizontal: 8)),
-                          iconSize: const WidgetStatePropertyAll(20),
-                          visualDensity: VisualDensity.compact,
-                          foregroundColor:
-                              WidgetStatePropertyAll(scheme.onSurfaceVariant),
-                        ),
-                      ),
-                      // Spread the actions across the card (up to a
-                      // comfortable width) so each one is an easy target.
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 460),
-                        child: SizedBox(
-                          width: double.infinity,
-                          child: Wrap(
-                            alignment: WrapAlignment.spaceBetween,
-                            spacing: 4,
-                            runSpacing: 4,
-                            children: [
-                              Tooltip(
-                                message: context.l10n.activityReply,
-                                child: IconButton(
-                                  onPressed: canAct
-                                      ? () => setState(() {
-                                            _replying = !_replying;
-                                          })
-                                      : null,
-                                  icon: const Icon(Icons.reply),
-                                ),
-                              ),
-                              Tooltip(
-                                message: context.l10n.activityBoost,
-                                child: IconButton(
-                                  onPressed: canAct
-                                      ? () => _toggleBoost(context, api,
-                                          note.id, note.attributedTo)
-                                      : null,
-                                  icon: _CountedIcon(
-                                    count: stats?.boostCount ?? 0,
-                                    color: _myAnnounceId != null
-                                        ? const Color(UiTokens.boost)
-                                        : null,
-                                    child: Icon(
-                                      Icons.repeat,
-                                      color: _myAnnounceId != null
-                                          ? const Color(UiTokens.boost)
-                                          : null,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              Tooltip(
-                                message: context.l10n.activityLike,
-                                child: IconButton(
-                                  onPressed:
-                                      (canAct && note.attributedTo.isNotEmpty)
-                                          ? () => _toggleLike(context, api,
-                                              note.id, note.attributedTo)
-                                          : null,
-                                  icon: _CountedIcon(
-                                    count: stats?.likeCount ?? 0,
-                                    color: _myLikeId != null
-                                        ? const Color(UiTokens.like)
-                                        : null,
-                                    // A short "pop" when the heart fills,
-                                    // the feedback people expect from a like.
-                                    child: AnimatedSwitcher(
-                                      duration:
-                                          const Duration(milliseconds: 220),
-                                      transitionBuilder: (child, animation) =>
-                                          ScaleTransition(
-                                        scale: Tween<double>(begin: 0.6, end: 1)
-                                            .chain(CurveTween(
-                                                curve: Curves.easeOutBack))
-                                            .animate(animation),
-                                        child: child,
-                                      ),
-                                      child: Icon(
-                                        _myLikeId != null
-                                            ? Icons.favorite
-                                            : Icons.favorite_border,
-                                        key: ValueKey(_myLikeId != null),
-                                        color: _myLikeId != null
-                                            ? const Color(UiTokens.like)
-                                            : null,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              Tooltip(
-                                message: context.l10n.activityReact,
-                                child: IconButton(
-                                  onPressed: (canAct &&
-                                          note.attributedTo.isNotEmpty)
-                                      ? () async {
-                                          final next = !_reactionsOpen;
-                                          setState(() => _reactionsOpen = next);
-                                          if (next &&
-                                              _reactionCounts.isEmpty &&
-                                              !_reactionsLoading) {
-                                            await _loadReactions(api, note.id);
-                                          }
-                                        }
-                                      : null,
-                                  icon: Icon(
-                                    Icons.add_reaction_outlined,
-                                    color: _myEmojiIds.isNotEmpty
-                                        ? Theme.of(context).colorScheme.primary
-                                        : null,
-                                  ),
-                                ),
-                              ),
-                              PopupMenuButton<Object>(
-                                tooltip: context.l10n.noteMoreActions,
-                                icon: const Icon(Icons.more_horiz),
-                                onSelected: (value) {
-                                  switch (value) {
-                                    case final AccountAction action:
-                                      runAccountAction(context, widget.appState,
-                                          action, target);
-                                    case 'translate':
-                                      _toggleTranslate(
-                                          context, note.contentHtml);
-                                    case 'bookmark':
-                                      _toggleFlag(context, 'bookmark', note.id);
-                                    case 'pin':
-                                      _toggleFlag(context, 'pin', note.id);
-                                    case 'mute':
-                                      _toggleFlag(context, 'mute', note.id);
-                                    case 'raw':
-                                      setState(() => _showRaw = !_showRaw);
-                                  }
-                                },
-                                itemBuilder: (context) => [
-                                  PopupMenuItem(
-                                    value: 'translate',
-                                    child: Text(context.l10n.noteTranslate),
-                                  ),
-                                  PopupMenuItem(
-                                    value: 'bookmark',
-                                    child: Text(_bookmarked
-                                        ? context.l10n.noteUnbookmark
-                                        : context.l10n.noteBookmark),
-                                  ),
-                                  PopupMenuItem(
-                                    value: 'pin',
-                                    child: Text(_pinned
-                                        ? context.l10n.noteUnpin
-                                        : context.l10n.notePin),
-                                  ),
-                                  PopupMenuItem(
-                                    value: 'mute',
-                                    child: Text(_muted
-                                        ? context.l10n.noteUnmute
-                                        : context.l10n.noteMute),
-                                  ),
-                                  if (widget.showRawFallback &&
-                                      widget.rawActivity != null)
-                                    PopupMenuItem(
-                                      value: 'raw',
-                                      child: Text(_showRaw
-                                          ? context.l10n.activityHideRaw
-                                          : context.l10n.activityViewRaw),
-                                    ),
-                                  if (canAct &&
-                                      !isOwner &&
-                                      note.attributedTo.isNotEmpty) ...[
-                                    const PopupMenuDivider(),
-                                    ...accountMenuEntries(context, target),
-                                  ],
-                                ],
-                              ),
-                              Tooltip(
-                                message: context.l10n.noteCopyLink,
-                                child: IconButton(
-                                  onPressed: () async {
-                                    await Clipboard.setData(
-                                        ClipboardData(text: note.id));
-                                    if (!context.mounted) return;
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                        SnackBar(
-                                            content: Text(
-                                                context.l10n.noteLinkCopied)));
-                                  },
-                                  icon: const Icon(Icons.link),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                if (_reactionsOpen) ...[
-                  const SizedBox(height: 8),
-                  _ReactionsPanel(
-                    loading: _reactionsLoading,
-                    error: _reactionsError,
-                    counts: _reactionCounts,
-                    myEmojis: _myEmojiIds.keys.toSet(),
-                    onToggle: (canAct && note.attributedTo.isNotEmpty)
-                        ? (emoji) async => _toggleEmoji(
-                            context, api, note.id, note.attributedTo, emoji)
-                        : null,
-                    onAdd: (canAct && note.attributedTo.isNotEmpty)
-                        ? () async {
-                            final picked = await _pickReaction(context);
-                            if (picked == null) return;
-                            if (!context.mounted) return;
-                            await _toggleEmoji(context, api, note.id,
-                                note.attributedTo, picked,
-                                forceAdd: true);
-                          }
-                        : null,
-                  ),
-                ],
-                if (_replying) ...[
-                  const SizedBox(height: 8),
-                  ReplyComposer(
-                    key: ValueKey(note.id),
-                    api: api,
-                    inReplyTo: note.id,
-                    replyToActor: note.attributedTo,
-                    onCancel: () => setState(() => _replying = false),
-                    onSent: () {
-                      setState(() => _replying = false);
-                      ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(content: Text(context.l10n.settingsOk)));
-                    },
-                  ),
-                ],
                 if (_showRaw && widget.rawActivity != null)
                   Padding(
                     padding: const EdgeInsets.only(top: 6),
@@ -953,9 +850,25 @@ class _NoteCardState extends State<_NoteCardBody> {
               ],
             ),
           ),
-        ),
+        ],
       ),
     );
+  }
+
+  /// The panel with the emoji reactions, under the buttons.
+  Future<void> _toggleReactions(CoreApi api, String noteId) async {
+    final next = !_reactionsOpen;
+    setState(() => _reactionsOpen = next);
+    if (next && _reactionCounts.isEmpty && !_reactionsLoading) {
+      await _loadReactions(api, noteId);
+    }
+  }
+
+  Future<void> _copyLink(BuildContext context, String noteId) async {
+    await Clipboard.setData(ClipboardData(text: noteId));
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(context.l10n.noteLinkCopied)));
   }
 
   Future<void> _toggleTranslate(BuildContext context, String html) async {
@@ -1309,9 +1222,13 @@ class _NoteCardState extends State<_NoteCardBody> {
         }
       }
       setState(() {
-        _myLikeId = likeId != null && likeId.isNotEmpty ? likeId : null;
-        _myAnnounceId =
-            announceId != null && announceId.isNotEmpty ? announceId : null;
+        // A like just sent stays on while the core has no id for it.
+        _myLikeId = likeId != null && likeId.isNotEmpty
+            ? likeId
+            : (_myLikeId == '' ? '' : null);
+        _myAnnounceId = announceId != null && announceId.isNotEmpty
+            ? announceId
+            : (_myAnnounceId == '' ? '' : null);
         _myEmojiIds
           ..clear()
           ..addAll(emojis);
@@ -1385,14 +1302,6 @@ class _NoteCardState extends State<_NoteCardBody> {
         _replies.clear();
       }
     });
-    if (!context.mounted) return;
-    final label = switch (key) {
-      'bookmark' => next ? 'Bookmarked' : 'Bookmark removed',
-      'pin' => next ? 'Pinned' : 'Pin removed',
-      'mute' => next ? 'Thread muted' : 'Thread unmuted',
-      _ => next ? 'Updated' : 'Updated',
-    };
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(label)));
   }
 
   Future<void> _toggleLike(BuildContext context, CoreApi api, String objectId,
@@ -1406,7 +1315,7 @@ class _NoteCardState extends State<_NoteCardBody> {
             innerType: 'Like',
             objectId: objectId,
             objectActor: objectActor,
-            innerId: prev);
+            innerId: prev!.isEmpty ? null : prev);
       } catch (e) {
         if (mounted) setState(() => _myLikeId = prev);
         _applyLocalDelta(likeDelta: 1);
@@ -1416,10 +1325,13 @@ class _NoteCardState extends State<_NoteCardBody> {
         return;
       }
     } else {
+      // Empty id: liked here, id not known yet.
+      setState(() => _myLikeId = '');
       _applyLocalDelta(likeDelta: 1);
       try {
         await api.like(objectId: objectId, objectActor: objectActor);
       } catch (e) {
+        if (mounted) setState(() => _myLikeId = null);
         _applyLocalDelta(likeDelta: -1);
         if (!context.mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
@@ -1441,7 +1353,7 @@ class _NoteCardState extends State<_NoteCardBody> {
             innerType: 'Announce',
             objectId: objectId,
             objectActor: objectActor,
-            innerId: prev);
+            innerId: prev!.isEmpty ? null : prev);
       } catch (e) {
         if (mounted) setState(() => _myAnnounceId = prev);
         _applyLocalDelta(boostDelta: 1);
@@ -1451,10 +1363,12 @@ class _NoteCardState extends State<_NoteCardBody> {
         return;
       }
     } else {
+      setState(() => _myAnnounceId = '');
       _applyLocalDelta(boostDelta: 1);
       try {
         await api.boost(objectId: objectId, public: true);
       } catch (e) {
+        if (mounted) setState(() => _myAnnounceId = null);
         _applyLocalDelta(boostDelta: -1);
         if (!context.mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
@@ -1783,7 +1697,7 @@ class _NoteCardState extends State<_NoteCardBody> {
     if (s.isEmpty) return '';
     final dt = DateTime.tryParse(s);
     if (dt == null) return '';
-    return formatTimeAgo(context, dt.toLocal());
+    return formatTimeShort(context, dt.toLocal());
   }
 
   /// `@user@host`, the fediverse handle people recognise, instead of the raw

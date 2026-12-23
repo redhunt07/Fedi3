@@ -19,9 +19,13 @@ import '../../model/core_config.dart';
 import '../../services/actor_repository.dart';
 import '../../services/core_event_stream.dart';
 import '../../state/app_state.dart';
+import '../widgets/chat/chat_avatar.dart';
+import '../widgets/chat/swipe_action.dart';
 import '../widgets/fedi3_ui.dart';
+import '../widgets/skeleton.dart';
 import '../widgets/network_error_card.dart';
 import '../theme/ui_tokens.dart';
+import '../utils/reselect.dart';
 import '../utils/time_ago.dart';
 import 'chat_search_screen.dart';
 import 'chat_thread_screen.dart';
@@ -36,7 +40,8 @@ class ChatScreen extends StatefulWidget {
   State<ChatScreen> createState() => _ChatScreenState();
 }
 
-class _ChatScreenState extends State<ChatScreen> with VisiblePolling {
+class _ChatScreenState extends State<ChatScreen>
+    with VisiblePolling, ReselectAware {
   /// Wide windows show the conversation next to the list instead of pushing
   /// a new page (see [build]).
   static const double _twoPaneMinWidth = 760;
@@ -46,6 +51,11 @@ class _ChatScreenState extends State<ChatScreen> with VisiblePolling {
   String? _selectedThreadId;
   String _selectedTitle = '';
   bool _selectedIsGroup = false;
+
+  final ScrollController _scroll = ScrollController();
+
+  @override
+  void onReselect() => scrollToStart(_scroll);
 
   @override
   void onVisibleAgain() {
@@ -102,6 +112,7 @@ class _ChatScreenState extends State<ChatScreen> with VisiblePolling {
 
   @override
   void dispose() {
+    _scroll.dispose();
     _poll?.cancel();
     _activity?.cancel();
     _streamSub?.cancel();
@@ -384,11 +395,13 @@ class _ChatScreenState extends State<ChatScreen> with VisiblePolling {
             onPressed: _openJoinDialog,
             icon: const Icon(Icons.group_add_outlined),
           ),
-          IconButton(
-            tooltip: context.l10n.chatRefresh,
-            onPressed: _loading ? null : () => _loadThreads(reset: true),
-            icon: const Icon(Icons.refresh),
-          ),
+          // A phone pulls the list down.
+          if (MediaQuery.sizeOf(context).width >= UiTokens.desktopBreakpoint)
+            IconButton(
+              tooltip: context.l10n.chatRefresh,
+              onPressed: _loading ? null : () => _loadThreads(reset: true),
+              icon: const Icon(Icons.refresh_rounded),
+            ),
         ],
       ),
       floatingActionButton:
@@ -444,7 +457,10 @@ class _ChatScreenState extends State<ChatScreen> with VisiblePolling {
 
   Widget _buildBody() {
     if (_loading && _threads.isEmpty) {
-      return const Center(child: CircularProgressIndicator());
+      return SingleChildScrollView(
+        physics: const NeverScrollableScrollPhysics(),
+        child: Skeleton.rows(),
+      );
     }
     if (_error != null && _threads.isEmpty) {
       return Padding(
@@ -479,6 +495,7 @@ class _ChatScreenState extends State<ChatScreen> with VisiblePolling {
     // Centre the list in its own pane (not the window) on wide layouts.
     final hPad = math.max(4.0, (_paneWidth - UiTokens.contentMaxWidth) / 2);
     return ListView.builder(
+      controller: _scroll,
       padding: EdgeInsets.fromLTRB(hPad, 8, hPad, 96),
       itemCount: all.length + (_next != null ? 1 : 0),
       itemBuilder: (context, index) {
@@ -554,115 +571,135 @@ class _ChatScreenState extends State<ChatScreen> with VisiblePolling {
         return Material(
           color: selected ? scheme.primary.withAlpha(28) : Colors.transparent,
           borderRadius: BorderRadius.circular(UiTokens.radiusCardSm),
-          child: InkWell(
-            borderRadius: BorderRadius.circular(UiTokens.radiusCardSm),
-            onTap: open,
-            onLongPress: () => _showThreadMenu(thread, isPinned),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              child: Row(
-                children: [
-                  _ChatListAvatar(
-                    imageUrl:
-                        thread.kind == 'dm' ? (peerProfile?.iconUrl ?? '') : '',
-                    fallbackLabel: name,
-                    group: thread.kind == 'group',
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            if (isPinned) ...[
-                              Icon(Icons.push_pin_rounded,
-                                  size: 14, color: scheme.onSurfaceVariant),
-                              const SizedBox(width: 5),
-                            ],
-                            Expanded(
-                              child: Text(
-                                name,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 16,
-                                  letterSpacing: -0.2,
-                                  fontWeight: isUnread
-                                      ? FontWeight.w700
-                                      : FontWeight.w600,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Text(
-                              formatTimeAgo(context, when),
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: isUnread
-                                    ? FontWeight.w600
-                                    : FontWeight.w400,
-                                color: isUnread
-                                    ? scheme.primary
-                                    : scheme.onSurfaceVariant,
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 3),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                preview,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 14,
-                                  height: 1.35,
-                                  color: isUnread
-                                      ? scheme.onSurface
-                                      : scheme.onSurfaceVariant,
-                                  fontWeight: isUnread
-                                      ? FontWeight.w500
-                                      : FontWeight.w400,
-                                ),
-                              ),
-                            ),
-                            if (isUnread)
-                              Container(
-                                margin: const EdgeInsets.only(left: 8),
-                                width: 10,
-                                height: 10,
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  color: scheme.primary,
-                                ),
-                              ),
-                            if (wide)
-                              IconButton(
-                                tooltip: context.l10n.chatMoreActions,
-                                onPressed: () =>
-                                    _showThreadMenu(thread, isPinned),
-                                visualDensity: VisualDensity.compact,
-                                padding: EdgeInsets.zero,
-                                constraints: const BoxConstraints(
-                                    minWidth: 28, minHeight: 24),
-                                icon: const Icon(Icons.more_horiz_rounded,
-                                    size: 18),
-                              ),
-                          ],
-                        ),
-                      ],
+          child: SwipeAction(
+            key: ValueKey(thread.threadId),
+            icon: isPinned ? Icons.push_pin_outlined : Icons.push_pin_rounded,
+            onTriggered: () => _togglePin(thread),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(UiTokens.radiusCardSm),
+              onTap: open,
+              onSecondaryTap: () => _showThreadMenu(thread, isPinned),
+              onLongPress: () => _showThreadMenu(thread, isPinned),
+              child: Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                child: Row(
+                  children: [
+                    ChatAvatar(
+                      name: name,
+                      imageUrl: thread.kind == 'dm'
+                          ? (peerProfile?.iconUrl ?? '')
+                          : '',
+                      group: thread.kind == 'group',
+                      statusKey: thread.kind == 'dm'
+                          ? peerProfile?.statusKey ?? peerActor
+                          : null,
                     ),
-                  ),
-                ],
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              if (isPinned) ...[
+                                Icon(Icons.push_pin_rounded,
+                                    size: 14, color: scheme.onSurfaceVariant),
+                                const SizedBox(width: 5),
+                              ],
+                              Expanded(
+                                child: Text(
+                                  name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 16,
+                                    letterSpacing: -0.2,
+                                    fontWeight: isUnread
+                                        ? FontWeight.w700
+                                        : FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Text(
+                                formatTimeShort(context, when),
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: isUnread
+                                      ? FontWeight.w600
+                                      : FontWeight.w400,
+                                  color: isUnread
+                                      ? scheme.primary
+                                      : scheme.onSurfaceVariant,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 3),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  preview,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    height: 1.35,
+                                    color: isUnread
+                                        ? scheme.onSurface
+                                        : scheme.onSurfaceVariant,
+                                    fontWeight: isUnread
+                                        ? FontWeight.w500
+                                        : FontWeight.w400,
+                                  ),
+                                ),
+                              ),
+                              if (isUnread)
+                                Container(
+                                  margin: const EdgeInsets.only(left: 8),
+                                  width: 10,
+                                  height: 10,
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    color: scheme.primary,
+                                  ),
+                                ),
+                              if (wide)
+                                IconButton(
+                                  tooltip: context.l10n.chatMoreActions,
+                                  onPressed: () =>
+                                      _showThreadMenu(thread, isPinned),
+                                  visualDensity: VisualDensity.compact,
+                                  padding: EdgeInsets.zero,
+                                  constraints: const BoxConstraints(
+                                      minWidth: 28, minHeight: 24),
+                                  icon: const Icon(Icons.more_horiz_rounded,
+                                      size: 18),
+                                ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
         );
       },
     );
+  }
+
+  Future<void> _togglePin(ChatThreadItem thread) async {
+    await widget.appState.updatePrefs((current) {
+      final pins = List<String>.from(current.pinnedChatThreads);
+      if (!pins.remove(thread.threadId)) pins.add(thread.threadId);
+      return current.copyWith(pinnedChatThreads: pins);
+    });
+    if (mounted) setState(() {});
   }
 
   Future<void> _markThreadSeen(ChatThreadItem thread, int ts) async {
@@ -718,16 +755,7 @@ class _ChatScreenState extends State<ChatScreen> with VisiblePolling {
     );
     if (action == null) return;
     if (action == 'pin') {
-      await widget.appState.updatePrefs((current) {
-        final pins = List<String>.from(current.pinnedChatThreads);
-        if (pinned) {
-          pins.removeWhere((id) => id == thread.threadId);
-        } else if (!pins.contains(thread.threadId)) {
-          pins.add(thread.threadId);
-        }
-        return current.copyWith(pinnedChatThreads: pins);
-      });
-      if (mounted) setState(() {});
+      await _togglePin(thread);
       return;
     }
 
@@ -774,78 +802,5 @@ class _ChatScreenState extends State<ChatScreen> with VisiblePolling {
         SnackBar(content: Text(e.toString())),
       );
     }
-  }
-}
-
-class _ChatListAvatar extends StatelessWidget {
-  const _ChatListAvatar({
-    required this.imageUrl,
-    required this.fallbackLabel,
-    this.group = false,
-  });
-
-  final String imageUrl;
-  final String fallbackLabel;
-  final bool group;
-
-  static const double _size = 52;
-
-  /// Stable, pleasant colour per conversation so the list is easy to scan.
-  static const _palettes = <List<Color>>[
-    [Color(0xFF7C6CF6), Color(0xFF22D3EE)],
-    [Color(0xFFF472B6), Color(0xFFFB923C)],
-    [Color(0xFF34D399), Color(0xFF22D3EE)],
-    [Color(0xFFF59E0B), Color(0xFFEF4444)],
-    [Color(0xFF60A5FA), Color(0xFF818CF8)],
-    [Color(0xFFA78BFA), Color(0xFFF472B6)],
-  ];
-
-  @override
-  Widget build(BuildContext context) {
-    final url = imageUrl.trim();
-    final fallback = _fallbackAvatar();
-    if (url.isEmpty) return fallback;
-    final dpr = MediaQuery.of(context).devicePixelRatio;
-    return ClipOval(
-      child: Image.network(
-        url,
-        width: _size,
-        height: _size,
-        fit: BoxFit.cover,
-        cacheWidth: (_size * dpr).round(),
-        filterQuality: FilterQuality.low,
-        errorBuilder: (_, __, ___) => fallback,
-      ),
-    );
-  }
-
-  Widget _fallbackAvatar() {
-    final label = fallbackLabel.trim();
-    final initial = label.isEmpty ? '?' : label.characters.first.toUpperCase();
-    final colors = _palettes[
-        label.codeUnits.fold<int>(0, (a, b) => a + b) % _palettes.length];
-    return Container(
-      width: _size,
-      height: _size,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: colors,
-        ),
-      ),
-      alignment: Alignment.center,
-      child: group
-          ? const Icon(Icons.group_rounded, color: Colors.white, size: 24)
-          : Text(
-              initial,
-              style: const TextStyle(
-                color: Colors.white,
-                fontWeight: FontWeight.w700,
-                fontSize: 20,
-              ),
-            ),
-    );
   }
 }

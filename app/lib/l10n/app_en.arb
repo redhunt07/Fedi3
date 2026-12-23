@@ -69,11 +69,12 @@
   "searchTabPosts": "Posts",
   "searchTabUsers": "Users",
   "searchTabHashtags": "Hashtags",
-  "searchEmpty": "Type to search",
   "searchRecent": "Recent searches",
   "searchClearHistory": "Clear history",
   "searchNoResults": "No results",
   "searchShowingFor": "Showing results for",
+  "searchSourceTitle": "Where to search",
+  "searchClear": "Clear",
   "searchSourceAll": "All",
   "searchSourceLocal": "Local",
   "searchSourceRelay": "Relay",
@@ -243,6 +244,7 @@
   "chatDeleteGroupHint": "The group will be deleted for every member.",
   "chatLeaveGroup": "Leave group",
   "chatLeaveGroupHint": "The group will remain available to the other members.",
+  "chatLatest": "Go to the latest message",
   "chatMoreActions": "More actions",
   "chatPin": "Pin chat",
   "chatUnpin": "Unpin chat",
@@ -280,7 +282,7 @@
   "listNoItems": "No items",
   "listEnd": "End",
   "listLoadMore": "Load more",
-  "timelineNewPosts": "{count} new posts",
+  "timelineNewPosts": "{count,plural,=1{1 new post}other{{count} new posts}}",
   "@timelineNewPosts": {
     "placeholders": {
       "count": {
@@ -288,8 +290,6 @@
       }
     }
   },
-  "timelineShowNewPosts": "Show",
-  "timelineShowNewPostsHint": "Click to show without reloading",
   "timelineRefreshTitle": "Refresh",
   "timelineRefreshHint": "Fetch what was published while you were offline",
   "activityBoost": "Boost",
@@ -374,6 +374,30 @@
   },
   "timeAgoYears": "{count,plural,=1{1 year ago}other{{count} years ago}}",
   "@timeAgoYears": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "timeShortMinutes": "{count} min",
+  "@timeShortMinutes": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "timeShortHours": "{count} h",
+  "@timeShortHours": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "timeShortDays": "{count} d",
+  "@timeShortDays": {
     "placeholders": {
       "count": {
         "type": "int"
@@ -660,6 +684,15 @@
       }
     }
   },
+  "settingsSearchHint": "Search settings",
+  "settingsNothingFound": "No setting found",
+  "settingsPrivacySection": "Privacy and security",
+  "settingsLookSection": "App",
+  "settingsAdvanced": "Advanced",
+  "settingsAdvancedPageHint": "Server, relays, network and diagnostics",
+  "settingsAccentName": "Color",
+  "uiEmojiPickerHint": "Size, columns and style",
+  "settingsSaved": "Settings saved",
   "settingsTitle": "Settings",
   "settingsCore": "Core",
   "settingsCoreRunning": "Running (handle={handle})",
@@ -691,14 +724,31 @@
   "profileBio": "Bio",
   "profileFollowers": "Followers",
   "profileFollowing": "Following",
+  "profileTabReplies": "Replies",
+  "profileFollowed": "Following",
+  "profileRequested": "Requested",
+  "profileMessage": "Message",
+  "profileUnfollowTitle": "Stop following {name}?",
+  "@profileUnfollowTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "profileCopyHandle": "Copy address",
+  "profileHandleCopied": "Address copied",
+  "profileDiscardTitle": "Discard the changes?",
+  "profileDiscard": "Discard",
+  "profileKeepEditing": "Keep editing",
+  "profileFieldRemove": "Remove field",
+  "profileChoosePhoto": "Choose a photo",
   "profileAvatar": "Avatar",
   "profileBanner": "Banner",
-  "profilePickFile": "Choose file",
   "profileFilePathHint": "File path (desktop)",
   "profileUpload": "Upload",
-  "profileUploadOk": "OK: uploaded",
   "profileSave": "Save",
-  "profileSavedOk": "OK: saved (core restarted)",
+  "profileSavedOk": "Profile saved",
   "profileErrSave": "Save failed: {error}",
   "@profileErrSave": {
     "placeholders": {
@@ -990,6 +1040,7 @@
   "notificationsEmpty": "No notifications",
   "notificationsToday": "Today",
   "notificationsYesterday": "Yesterday",
+  "notificationsThisWeek": "This week",
   "notificationsEarlier": "Earlier",
   "notificationsCoreNotRunning": "Core not running.",
   "notificationsGeneric": "Notification",
@@ -1172,6 +1223,8 @@
   "timelineFilterMention": "Mention",
   "mediaDownload": "Download",
   "mediaShare": "Share",
+  "uiAutoplayTitle": "Play videos by themselves",
+  "uiAutoplayHint": "In the feed, without sound and only on Wi-Fi",
   "mediaAutoplayOn": "Autoplay on",
   "mediaAutoplayOff": "Autoplay off",
   "mediaMuted": "Muted",
@@ -1448,6 +1501,9 @@
   "reelsCreate": "Create a reel",
   "reelsLike": "Like",
   "reelsComments": "Comments",
+  "commentsEmpty": "No comments yet",
+  "commentsHint": "Add a comment…",
+  "reelsPosition": "Position in the video",
   "reelsShare": "Share",
   "reelsMore": "More",
   "reelsMute": "Mute",

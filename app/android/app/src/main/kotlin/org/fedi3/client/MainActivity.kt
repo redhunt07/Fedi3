@@ -1,5 +1,6 @@
 package org.fedi3.client
 
+import android.net.ConnectivityManager
 import android.os.Build
 import android.view.WindowManager
 import io.flutter.embedding.android.FlutterFragmentActivity
@@ -10,6 +11,7 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterFragmentActivity() {
     private val channelName = "org.fedi3.client/keepalive"
     private val callChannelName = "org.fedi3.client/call"
+    private val networkChannelName = "org.fedi3.client/network"
     private var videoCompressor: VideoCompressor? = null
     private var photoConverter: PhotoConverter? = null
 
@@ -44,6 +46,16 @@ class MainActivity : FlutterFragmentActivity() {
                         ScreenShareService.stop(this)
                         result.success(true)
                     }
+                    else -> result.notImplemented()
+                }
+            }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, networkChannelName)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "isMetered" -> result.success(
+                        getSystemService(ConnectivityManager::class.java)
+                            ?.isActiveNetworkMetered ?: true
+                    )
                     else -> result.notImplemented()
                 }
             }

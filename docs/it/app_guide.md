@@ -15,8 +15,9 @@ premuto si mette in pausa e scorrendo si passa all'autore successivo. Le storie
 degli altri hanno un like e una risposta privata, inviata come messaggio
 diretto. La sezione **Reel** (seconda nella barra laterale desktop, Ctrl+8) è
 un feed verticale a schermo intero: tocca per l'audio, tieni premuto per la
-pausa, doppio tocco per il like e usa la colonna laterale per commentare,
-condividere o seguire; su desktop funzionano anche le frecce e M. Sul telefono
+pausa, doppio tocco per il like, trascina la linea in basso per spostarti nel video
+e usa la colonna laterale per commentare, condividere o seguire. I commenti si aprono
+mentre il video continua; su desktop funzionano anche le frecce e M. Sul telefono
 il pulsante **Crea** nella barra della Home pubblica un post, una storia, un
 reel o una diretta, e il cuore apre le notifiche. Android e iOS pubblicano una
 storia (foto/video) o un reel (video), da un file oppure con il registratore
@@ -133,11 +134,15 @@ La configurazione viene salvata in modo atomico nella directory dati dell'app, c
 - La Home è un unico feed con tutti i post che ti arrivano.
 - Il pulsante filtri sceglie la fonte: tutto, gli account che segui, Scopri (post pubblici da Fedi3 e dal fediverso), solo la rete Fedi3 o solo i server federati. Lo stesso menu tiene solo media, risposte, boost o menzioni.
 - I filtri attivi compaiono sopra i post; tocca la **x** per toglierli. Al riavvio dell'app il feed riparte da tutto.
+- I post più vecchi si caricano mentre scorri. I nuovi non spostano quello che stai leggendo: un pulsante in alto dice quanti sono e ti ci porta. Anche toccare di nuovo **Home** riporta in cima.
+- Tocca due volte una foto o un video per mettere Mi piace; tieni premuto il cuore per scegliere un'altra reazione. Trascina in alto o in basso una foto aperta per chiuderla, o toccala due volte per ingrandirla.
+- Sul telefono il video in vista parte da solo senza audio, uno alla volta e solo con reti senza limite di dati. Si disattiva in **Impostazioni → Aspetto e lingua → Riproduci i video da soli**.
 - Il badge in alto a destra in un post mostra la piattaforma del server dell'autore, ognuna con il suo colore, e il nome dell'istanza. Tienilo premuto, o passaci sopra con il mouse, per la versione e l'indirizzo. L'app chiede una volta a ogni server il suo NodeInfo pubblico e conserva la risposta sul dispositivo per 7 giorni; un server che non risponde non ha badge.
-- Le azioni (like, boost, risposta, elimina) sono disponibili dal menu della nota.
+- Mi piace, risposta, boost, reazione e salva sono sotto il post; modifica, elimina, copia link e le azioni sull'autore sono nel suo menu **…**.
 - La fonte Federata raccoglie i post pubblici degli account seguiti, comprese le richieste di follow in attesa; la fonte Seguiti li mostra solo dopo l'accettazione.
 - Le pagine profilo tengono i post dell'account e uniscono i post pubblici già nella cache del core locale, ignorando le attività di un'altra identità.
 - I media si aprono nel viewer integrato: swipe per navigare, tap per il toggle audio. La didascalia compare per intero sotto il media.
+- Un profilo ha tre schede, **Post**, **Risposte** e **Media**: scorri o tocca per cambiare. Tocca la foto per vederla grande e l'indirizzo per copiarlo; **Messaggio** apre la chat con un account Fedi3 che segui. **Modifica profilo** mostra la pagina come la vedono gli altri: tocca la copertina o la foto per cambiarla.
 
 ## Pubblicare
 
@@ -188,7 +193,9 @@ La configurazione viene salvata in modo atomico nella directory dati dell'app, c
 - Con il testo vuoto il pulsante di invio è un microfono. Un messaggio vocale si può mettere in pausa, riascoltare ed eliminare prima dell'invio. Porta con sé durata e forma d'onda (`durationMs` e `waveform` nell'allegato cifrato), che si vedono prima di scaricare il file. I vocali consecutivi si riproducono uno dopo l'altro, a 1x, 1,5x o 2x (`services/voice/voice_player.dart`).
 - Un videomessaggio dura fino a 60 secondi e nella chat è un cerchio (`note` nell'allegato). Telefoni e Mac lo registrano con l'encoder di sistema. Su Linux e Windows la libreria WebRTC dell'app non sa scrivere file: l'app invia camera e microfono al proprio core con una connessione interna al computer, e il core scrive il file (`note_record.rs`, `/_fedi3/chat/video-note/*`). Le registrazioni vengono cancellate dal disco quando sono inviate o eliminate.
 - La creazione di un gruppo lo annuncia ai membri scelti con un payload di sistema (elenco membri e titolo), così ogni partecipante riceve la conversazione prima del primo messaggio. Gli eventi di gruppo (creato, rinominato, membro aggiunto/rimosso, uscita, eliminazione) compaiono come avvisi centrati nella conversazione.
-- Solo i gruppi si possono rinominare; le chat dirette mostrano sempre l'handle dell'altra persona. I ruoli sono owner/admin/member e le azioni sui messaggi (reagisci, rispondi, inoltra, fissa, modifica, elimina) sono disponibili con una pressione prolungata.
+- Solo i gruppi si possono rinominare; le chat dirette mostrano sempre l'handle dell'altra persona. I ruoli sono owner/admin/member e le azioni sui messaggi (reagisci, rispondi, inoltra, copia, fissa, modifica, elimina) sono disponibili con una pressione prolungata o con il tasto destro. Trascina un messaggio di lato per rispondere; con il mouse, rispondi e reagisci appaiono accanto al messaggio. In un gruppo tutti possono aggiungere persone, solo owner e admin possono rimuoverle.
+- Nell'elenco, trascina una conversazione di lato per fissarla in alto o per toglierla.
+- Durante una videochiamata i pulsanti si spostano dopo pochi secondi: tocca il video per riaverli. La tua immagine si trascina in qualsiasi angolo. In una chiamata di gruppo tocca una persona per ingrandirla; uno schermo condiviso è grande da solo.
 - Limite noto: non c'è *forward secrecy*. Se una chiave privata viene compromessa, i messaggi passati diventano leggibili.
 
 ## Notifiche
@@ -197,10 +204,12 @@ La configurazione viene salvata in modo atomico nella directory dati dell'app, c
 - Su Android serve il permesso `POST_NOTIFICATIONS` (richiesto all'avvio) e il permesso `INTERNET`.
 - Android mantiene attivo un servizio in primo piano mentre l'app è in background. Il servizio ospita un motore Flutter headless che interroga lo spool chat del relay e avvia il core locale solo quando c'è qualcosa da consegnare; il core pubblica le notifiche di chat, chiamate e attività e si ferma di nuovo dopo un periodo di quiete, quindi nessun core o swarm P2P resta attivo in idle. Si controlla in **Impostazioni > Sicurezza > Notifiche in background**; durante l'esecuzione viene mostrata una piccola notifica persistente.
 - UnifiedPush (quando il relay espone un provider push) copre il caso in cui Android recupera il processo.
-- La lista delle notifiche si aggiorna in testa senza azzerare quelle già lette.
+- La lista delle notifiche si aggiorna in testa senza azzerare quelle già lette. È divisa in oggi, ieri, questa settimana e precedenti; ciò che è arrivato dall'ultima visita è evidenziato, e le notifiche su un post ne mostrano la prima foto, se non ha un avviso sul contenuto.
 
 ## Impostazioni
 
+- Il campo in alto cerca tra tutte le opzioni, anche quelle dentro le altre pagine.
+- **Avanzate**: account e server, rete, relay e strumenti per sviluppatori.
 - **Sicurezza > Blocco dell'app**: un PIN da 4 a 8 cifre, e l'impronta o il volto dove il dispositivo li ha, chiesto all'avvio e dopo il tempo che scegli. Finché è attivo le notifiche non mostrano il testo dei messaggi. Copre l'interfaccia; non cifra i file sul disco, che restano protetti dal sistema. Un PIN dimenticato non si può reimpostare: reinstalla e accedi con la chiave di recupero o da un altro dispositivo.
 - **Sicurezza**: token del relay, rotazione della chiave, visibilità del profilo.
 - **Privacy**: consenso alla telemetria (opzionale), cache dei media, blocco per dominio.

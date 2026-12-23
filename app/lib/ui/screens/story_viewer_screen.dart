@@ -22,6 +22,8 @@ import '../../state/app_state.dart';
 import '../../state/moderation_store.dart';
 import '../../state/story_seen_store.dart';
 import '../../utils/mfm_codec.dart';
+import '../theme/ui_tokens.dart';
+import '../utils/expand_route.dart';
 import '../utils/media_url.dart';
 import '../utils/time_ago.dart';
 import '../widgets/fedi_media_player.dart';
@@ -173,6 +175,11 @@ class _StoriesBarState extends State<StoriesBar> {
   List<String> _otherCalls = const [];
   bool _loading = false;
   bool _reload = false;
+
+  /// The picture of each author, from which their stories open.
+  final Map<String, GlobalKey> _rings = {};
+
+  GlobalKey _ringOf(String actor) => _rings.putIfAbsent(actor, GlobalKey.new);
   Timer? _livesTimer;
   StreamSubscription<CoreEvent>? _events;
   StreamSubscription<CoreEvent>? _seenEvents;
@@ -276,21 +283,19 @@ class _StoriesBarState extends State<StoriesBar> {
   }
 
   Future<void> _open(List<StoryGroup> groups, int index) async {
+    var actor = groups[index].actor;
     final changed = await Navigator.of(context).push<bool>(
-      PageRouteBuilder<bool>(
-        opaque: true,
-        transitionDuration: const Duration(milliseconds: 220),
-        pageBuilder: (_, __, ___) => StoryViewerScreen(
+      ExpandRoute<bool>(
+        // Closed on another author, it goes back to that one.
+        origin: () {
+          final ring = _rings[actor];
+          return ring == null ? null : rectOf(ring);
+        },
+        builder: (_) => StoryViewerScreen(
           appState: widget.appState,
           groups: groups,
           initialGroup: index,
-        ),
-        transitionsBuilder: (_, animation, __, child) => FadeTransition(
-          opacity: animation,
-          child: ScaleTransition(
-            scale: Tween<double>(begin: 0.94, end: 1).animate(animation),
-            child: child,
-          ),
+          onAuthor: (current) => actor = current,
         ),
       ),
     );
@@ -343,6 +348,7 @@ class _StoriesBarState extends State<StoriesBar> {
               _AuthorBubble(
                 key: const ValueKey('own'),
                 actor: '${_baseUrl(cfg)}/users/${cfg.username}',
+                ringKey: own == null ? null : _ringOf(own.actor),
                 iconUrl: cfg.iconUrl,
                 label: own != null || _canPublishStories
                     ? l.storiesYourStory
@@ -367,6 +373,7 @@ class _StoriesBarState extends State<StoriesBar> {
               _AuthorBubble(
                 key: ValueKey(group.actor),
                 actor: group.actor,
+                ringKey: _ringOf(group.actor),
                 ring: group.allSeen ? _Ring.seen : _Ring.unseen,
                 onTap: () => _open(groups, index),
               ),
@@ -434,6 +441,7 @@ class _AuthorBubble extends StatelessWidget {
     required this.actor,
     required this.ring,
     required this.onTap,
+    this.ringKey,
     this.iconUrl,
     this.label,
     this.onAdd,
@@ -442,6 +450,8 @@ class _AuthorBubble extends StatelessWidget {
   final String actor;
   final _Ring? ring;
   final VoidCallback onTap;
+
+  final Key? ringKey;
 
   /// Avatar already known, without asking for the profile.
   final String? iconUrl;
@@ -480,6 +490,7 @@ class _AuthorBubble extends StatelessWidget {
                 errorBuilder: (_, __, ___) => fallback,
               );
         return _StoryBubble(
+          ringKey: ringKey,
           label: label ?? name,
           ring: ring,
           onTap: onTap,
@@ -497,6 +508,7 @@ class _StoryBubble extends StatelessWidget {
     required this.ring,
     required this.onTap,
     required this.child,
+    this.ringKey,
     this.onAdd,
   });
 
@@ -511,6 +523,7 @@ class _StoryBubble extends StatelessWidget {
       MediaQuery.textScalerOf(context).scale(_labelSize) * 1.4 +
       10;
 
+  final Key? ringKey;
   final String label;
   final _Ring? ring;
 
@@ -553,6 +566,7 @@ class _StoryBubble extends StatelessWidget {
                   alignment: Alignment.bottomCenter,
                   children: [
                     Container(
+                      key: ringKey,
                       width: diameter,
                       height: diameter,
                       padding: EdgeInsets.all(gradient == null ? 1.5 : 3),
@@ -669,18 +683,22 @@ class StoryViewerScreen extends StatefulWidget {
     required this.appState,
     required this.groups,
     required this.initialGroup,
+    this.onAuthor,
   });
 
   final AppState appState;
   final List<StoryGroup> groups;
   final int initialGroup;
 
+  /// The author in front.
+  final ValueChanged<String>? onAuthor;
+
   @override
   State<StoryViewerScreen> createState() => _StoryViewerScreenState();
 }
 
 class _StoryViewerScreenState extends State<StoryViewerScreen>
-    with SingleTickerProviderStateMixin, BusyScreen {
+    with TickerProviderStateMixin, BusyScreen {
   static const _imageDuration = Duration(seconds: 6);
 
   /// Until the player knows the real length of a video.
@@ -694,7 +712,10 @@ class _StoryViewerScreenState extends State<StoryViewerScreen>
     });
   late int _group = widget.initialGroup;
   late int _item = widget.groups[widget.initialGroup].firstUnseen;
-  double _dragY = 0;
+
+  /// How far down the screen was dragged to close it.
+  late final AnimationController _drag =
+      AnimationController(vsync: this, upperBound: double.infinity);
   bool _changed = false;
   bool _closing = false;
 
@@ -704,6 +725,9 @@ class _StoryViewerScreenState extends State<StoryViewerScreen>
 
   /// The video reports its own position: the bar follows it.
   bool _videoPaced = false;
+
+  /// The photo is not here yet.
+  bool _waiting = false;
   final _reply = TextEditingController();
   final _replyFocus = FocusNode();
   bool _sending = false;
@@ -735,6 +759,7 @@ class _StoryViewerScreenState extends State<StoryViewerScreen>
   @override
   void dispose() {
     _progress.dispose();
+    _drag.dispose();
     _pages.dispose();
     _reply.dispose();
     _replyFocus.dispose();
@@ -753,20 +778,70 @@ class _StoryViewerScreenState extends State<StoryViewerScreen>
         (_) => unawaited(StorySeenStore.add(note.id, api: api)));
     final video = note.attachments.first.mediaType.startsWith('video/');
     _videoPaced = false;
+    _waiting = false;
     _nextEvent = 0;
     _lastPositionMs = 0;
     _chat.clear();
     _progress
       ..duration = video ? _videoFallback : _imageDuration
       ..value = 0;
-    if (!_paused) _progress.forward();
     unawaited(_loadMyLike(note));
+    if (video) {
+      if (!_paused) _progress.forward();
+      WidgetsBinding.instance.addPostFrameCallback((_) => _prepareNext());
+      return;
+    }
+    // The time of a photo starts when it can be seen.
+    _waiting = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      await precacheImage(_photo(note), context, onError: (_, __) {})
+          .timeout(const Duration(seconds: 10), onTimeout: () {});
+      if (!mounted || _current.noteAt(_item).id != note.id) return;
+      _waiting = false;
+      if (!_paused) unawaited(_progress.forward());
+      _prepareNext();
+    });
+  }
+
+  ImageProvider _photo(Note note) {
+    final width = MediaQuery.sizeOf(context).width.clamp(320, 1080);
+    return ResizeImage.resizeIfNeeded(
+      (width * MediaQuery.devicePixelRatioOf(context)).round(),
+      null,
+      NetworkImage(resolveLocalMediaUrl(
+          widget.appState.config, note.attachments.first.url)),
+    );
+  }
+
+  /// Downloads what a tap shows next, for a video only its first frame.
+  void _prepareNext() {
+    if (!mounted) return;
+    void prepare(Note note) {
+      final media = note.attachments.first;
+      if (!media.mediaType.startsWith('video/')) {
+        unawaited(precacheImage(_photo(note), context, onError: (_, __) {}));
+        return;
+      }
+      final poster = videoPosterUrl(
+          resolveLocalMediaUrl(widget.appState.config, media.url));
+      if (poster != null) {
+        unawaited(
+            precacheImage(NetworkImage(poster), context, onError: (_, __) {}));
+      }
+    }
+
+    if (_item + 1 < _current.items.length) prepare(_current.noteAt(_item + 1));
+    if (_group + 1 < widget.groups.length) {
+      final next = widget.groups[_group + 1];
+      prepare(next.noteAt(next.firstUnseen));
+    }
   }
 
   void _applyPause() {
     if (_paused) {
       _progress.stop();
-    } else if (!_videoPaced) {
+    } else if (!_videoPaced && !_waiting) {
       _progress.forward();
     }
   }
@@ -840,6 +915,9 @@ class _StoryViewerScreenState extends State<StoryViewerScreen>
     _closing = true;
     _progress.stop();
     Navigator.of(context).pop(_changed);
+    // Dragged away, it comes back in line while it shrinks.
+    unawaited(_drag.animateTo(0,
+        duration: UiTokens.motionBase, curve: Curves.easeOut));
   }
 
   void _next() {
@@ -986,26 +1064,53 @@ class _StoryViewerScreenState extends State<StoryViewerScreen>
   Widget build(BuildContext context) {
     final height = MediaQuery.sizeOf(context).height;
     return Scaffold(
-      backgroundColor: Colors.black,
+      backgroundColor: Colors.transparent,
       resizeToAvoidBottomInset: true,
       body: GestureDetector(
         onVerticalDragUpdate: _typing
             ? null
-            : (d) =>
-                setState(() => _dragY = (_dragY + d.delta.dy).clamp(0, height)),
+            : (d) {
+                if (_closing) return;
+                if (_drag.value == 0) {
+                  _progress.stop();
+                  ExpandRoute.seeThrough(context, true);
+                }
+                _drag.value = (_drag.value + d.delta.dy).clamp(0, height);
+              },
         onVerticalDragEnd: _typing
             ? null
-            : (d) {
-                if (_dragY > 120 || (d.primaryVelocity ?? 0) > 700) {
+            : (d) async {
+                if (_closing) return;
+                if (_drag.value > 120 || (d.primaryVelocity ?? 0) > 700) {
                   _close();
-                } else {
-                  setState(() => _dragY = 0);
+                  return;
                 }
+                await _drag.animateTo(0,
+                    duration: UiTokens.motionBase, curve: Curves.easeOutCubic);
+                if (!mounted || _closing || _drag.value > 0) return;
+                ExpandRoute.seeThrough(this.context, false);
+                _applyPause();
               },
-        child: Transform.translate(
-          offset: Offset(0, _dragY),
-          child: Opacity(
-            opacity: (1 - _dragY / height).clamp(0.4, 1),
+        child: AnimatedBuilder(
+          animation: _drag,
+          builder: (context, child) {
+            final t = (_drag.value / height).clamp(0.0, 1.0);
+            return ColoredBox(
+              color: Colors.black.withValues(alpha: 1 - t),
+              child: Transform(
+                alignment: Alignment.topCenter,
+                transform: Matrix4.translationValues(0, _drag.value, 0)
+                  ..scaleByDouble(1 - t * 0.35, 1 - t * 0.35, 1, 1),
+                child: ClipRRect(
+                  clipBehavior: t == 0 ? Clip.none : Clip.antiAlias,
+                  borderRadius: BorderRadius.circular(UiTokens.radiusCard),
+                  child: child,
+                ),
+              ),
+            );
+          },
+          child: ColoredBox(
+            color: Colors.black,
             child: PageView.builder(
               controller: _pages,
               itemCount: widget.groups.length,
@@ -1014,6 +1119,7 @@ class _StoryViewerScreenState extends State<StoryViewerScreen>
                   _group = index;
                   _item = widget.groups[index].firstUnseen;
                 });
+                widget.onAuthor?.call(_current.actor);
                 _start();
               },
               // The authors turn like the faces of a cube.
@@ -1069,8 +1175,6 @@ class _StoryViewerScreenState extends State<StoryViewerScreen>
     final video = attachment.mediaType.startsWith('video/');
     final caption = html.parseFragment(note.contentHtml).text?.trim() ?? '';
     final published = DateTime.tryParse(note.published);
-    final width = MediaQuery.sizeOf(context).width;
-    final dpr = MediaQuery.devicePixelRatioOf(context);
     final replay = note.liveReplay;
     final own = _owns(note);
     final canReply = !own && widget.appState.isRunning;
@@ -1091,11 +1195,10 @@ class _StoryViewerScreenState extends State<StoryViewerScreen>
                   onProgress: (p, d) => _onVideoProgress(note, p, d),
                   onCompleted: () => _onVideoCompleted(note),
                 )
-              : Image.network(
-                  url,
+              : Image(
+                  image: _photo(note),
                   key: ValueKey(note.id),
                   fit: BoxFit.contain,
-                  cacheWidth: (width.clamp(320, 1080) * dpr).round(),
                   loadingBuilder: (context, child, progress) {
                     if (progress == null) return child;
                     return const Center(
@@ -1208,45 +1311,47 @@ class _StoryViewerScreenState extends State<StoryViewerScreen>
                           const SizedBox(width: 4),
                           _StoryAvatar(actor: note.attributedTo),
                           const SizedBox(width: 8),
-                          Flexible(
-                            child: Text(
-                              storyActorHandle(note.attributedTo),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ),
-                          if (published != null) ...[
-                            const SizedBox(width: 8),
-                            Text(
-                              formatTimeAgo(context, published),
-                              style: const TextStyle(color: Colors.white70),
-                            ),
-                          ],
-                          if (replay != null) ...[
-                            const SizedBox(width: 8),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 6, vertical: 2),
-                              decoration: BoxDecoration(
-                                color: liveRed,
-                                borderRadius: BorderRadius.circular(4),
-                              ),
+                          Expanded(
+                              child: Row(children: [
+                            Flexible(
                               child: Text(
-                                l.liveReplayBadge,
+                                storyActorHandle(note.attributedTo),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
                                   color: Colors.white,
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w800,
-                                  letterSpacing: 0.6,
+                                  fontWeight: FontWeight.w700,
                                 ),
                               ),
                             ),
-                          ],
-                          const Spacer(),
+                            if (published != null) ...[
+                              const SizedBox(width: 8),
+                              Text(
+                                formatTimeShort(context, published),
+                                style: const TextStyle(color: Colors.white70),
+                              ),
+                            ],
+                            if (replay != null) ...[
+                              const SizedBox(width: 8),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 6, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: liveRed,
+                                  borderRadius: BorderRadius.circular(4),
+                                ),
+                                child: Text(
+                                  l.liveReplayBadge,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: 0.6,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ])),
                           if (_canPublishStories && own)
                             IconButton(
                               color: Colors.white,

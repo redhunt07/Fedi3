@@ -14,7 +14,8 @@ tap an author to open the full-screen player. Video stories last as long as the 
 turns to the next author. Other people's stories have a like and a private
 reply, sent as a direct message. The **Reels** tab (second in the desktop
 sidebar, Ctrl+8) is a full-screen vertical feed: tap to mute, hold to pause,
-double tap to like, and use the side rail to comment, share or follow; on
+double tap to like, drag the line at the bottom to move in the video, and use the
+side rail to comment, share or follow. Comments open while the video keeps playing; on
 desktop the arrow keys and M work too. On phones the **Create** button on the
 home bar publishes a post, a story, a reel or a live, and the heart opens the
 notifications. Android and iOS can publish a photo/video story or a video reel,
@@ -126,9 +127,13 @@ The configuration is saved atomically in the app data directory, with `600` perm
 - Home is a single feed with every post that reaches you.
 - The filter button chooses the source: everything, accounts you follow, Discover (public posts from Fedi3 and the fediverse), the Fedi3 network only, or federated servers only. The same menu keeps only media, replies, boosts or mentions.
 - The filters in use are shown above the posts; tap their **x** to remove them. The feed starts again from everything when the app restarts.
+- Older posts load while you scroll. New posts do not move the one you are reading: a button at the top says how many there are and takes you there. Tapping **Home** again also goes back to the top.
+- Tap a photo or a video twice to like the post; hold the heart to choose another reaction. Drag an open photo up or down to close it, or tap it twice to enlarge it.
+- On phones the video in view plays by itself without sound, one at a time, only on networks without a data limit. Turn it off in **Settings → Appearance & language → Play videos by themselves**.
 - The badge in the top right corner of a post shows the platform of the author's server, each with its own color, and the name of the instance. Hold it, or point at it with the mouse, for the version and the address. The app asks each server once for its public NodeInfo and keeps the answer on the device for 7 days; a server that does not answer has no badge.
-- Actions (like, boost, reply, delete) are available from the note menu.
+- Like, reply, boost, react and save are below the post; edit, delete, copy link and the actions on the author are in its **…** menu.
 - The Federated source polls public posts from followed accounts, including pending follow requests; the Following source shows them only after the follow is accepted.
+- A profile has three tabs, **Posts**, **Replies** and **Media**: swipe or tap to change. Tap the picture to see it large and the address to copy it; **Message** opens the chat with a Fedi3 account you follow. **Edit profile** shows the page as the others see it: tap the cover or the picture to change it.
 - Profile pages keep the posts authored by that account and merge the public posts cached by the local core, ignoring activities from another identity.
 - Media open in the integrated viewer: swipe to navigate, tap to toggle audio. The caption is shown in full under the media.
 
@@ -180,7 +185,9 @@ The configuration is saved atomically in the app data directory, with `600` perm
 - With an empty text the send button is a microphone. A voice message can be paused, heard and thrown away before it is sent. It carries its length and shape (`durationMs` and `waveform` in the encrypted attachment), so they are shown before the file is downloaded. Voice messages in a row play one after the other, at 1x, 1.5x or 2x (`services/voice/voice_player.dart`).
 - A video message lasts up to 60 seconds and is a circle in the chat (`note` in the attachment). Phones and Macs record it with the system encoder. On Linux and Windows the WebRTC library of the app cannot write files: the app sends camera and microphone to its own core with a connection inside the computer, and the core writes the file (`note_record.rs`, `/_fedi3/chat/video-note/*`). Recordings are deleted from the disk when they are sent or discarded.
 - Creating a group announces it to the selected members with a system payload (member list and title), so every participant gets the thread before the first message. Group events (created, renamed, member added/removed, left, deleted) appear as centered notices in the conversation.
-- Only groups can be renamed; direct chats always show the other person's handle. Roles are owner/admin/member, and message actions (react, reply, forward, pin, edit, delete) are available from a long press.
+- Only groups can be renamed; direct chats always show the other person's handle. Roles are owner/admin/member, and message actions (react, reply, forward, copy, pin, edit, delete) are available from a long press or a right click. Drag a message to the side to answer it; with a mouse, reply and react appear beside the message. Anyone in a group can add people, only owners and admins can remove them.
+- In the list, drag a conversation to the side to pin it at the top or to unpin it.
+- During a video call the buttons move away after a few seconds: tap the video to have them back. Your own picture can be dragged to any corner. In a group call tap somebody to make them large; a shared screen is large by itself.
 - Known limit: there is no *forward secrecy*. If a private key is compromised, past messages become readable.
 
 ## Notifications
@@ -189,10 +196,12 @@ The configuration is saved atomically in the app data directory, with `600` perm
 - On Android the `POST_NOTIFICATIONS` permission is needed (requested on startup) and the `INTERNET` permission.
 - Android keeps a foreground service running while the app is in the background. The service hosts a headless Flutter engine that polls the relay chat spool and starts the local core only when there is something to deliver; the core then posts chat, call and activity notifications and stops again after a quiet period, so no core or P2P swarm stays alive while idle. It is controlled in **Settings > Security > Background notifications**; a small persistent notification is shown while it runs.
 - UnifiedPush (when the relay exposes a push provider) covers the case where Android reclaims the process.
-- The notification list updates at the top without clearing those already read.
+- The notification list updates at the top without clearing those already read. It is grouped into today, yesterday, this week and earlier; what arrived since the last visit is highlighted, and notifications about a post show its first photo unless it has a content warning.
 
 ## Settings
 
+- The field at the top searches all the options, also those inside the other pages.
+- **Advanced**: account and server, network, relays and developer tools.
 - **Security > App lock**: a PIN of 4 to 8 digits, and fingerprint or face where the device has them, asked when the app starts and after the time you choose. Notifications do not show the text of messages while it is on. It covers the interface; it does not encrypt the files on the disk, which stay protected by the system. A forgotten PIN cannot be reset: reinstall and sign in with the recovery key or another device.
 - **Security**: relay token, key rotation, profile visibility.
 - **Privacy**: telemetry consent (optional), media cache, per-domain blocking.

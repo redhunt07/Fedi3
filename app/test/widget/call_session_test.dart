@@ -9,7 +9,9 @@ import 'package:fedi3/model/chat_models.dart';
 import 'package:fedi3/ui/screens/call_screen.dart';
 import 'package:fedi3/ui/widgets/call/call_bar.dart';
 import 'package:fedi3/ui/widgets/call/call_labels.dart';
+import 'package:fedi3/ui/widgets/call/corner_tile.dart';
 import 'package:fedi3/ui/widgets/call/incoming_call_prompt.dart';
+import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -227,6 +229,44 @@ void main() {
     await passes(tester, 4);
     expect(find.byIcon(Icons.mic_off_rounded), findsOneWidget);
     await end(tester);
+  });
+
+  testWidgets('the buttons leave a video alone until the next tap',
+      (tester) async {
+    final fake = await pumpCaller(tester);
+    fake.receive('accept');
+    await passes(tester, 4);
+    final session = CallSession.current.value!;
+    session.phase = CallPhase.connected;
+    session.participants.single.renderer = RTCVideoRenderer()
+      ..value = const RTCVideoValue(
+          width: 640, height: 480, rotation: 0, renderVideo: true);
+    fake.receive('state', data: {'mic': true, 'camera': true});
+    await passes(tester, 3);
+    expect(find.text('End call').hitTestable(), findsOneWidget);
+    await passes(tester, 6);
+    expect(find.text('End call').hitTestable(), findsNothing);
+    await tester.tapAt(const Offset(400, 300));
+    await passes(tester, 1);
+    expect(find.text('End call').hitTestable(), findsOneWidget);
+    await end(tester);
+  });
+
+  testWidgets('the own picture goes to the corner it is dragged to',
+      (tester) async {
+    await setUpPumpEnv(tester);
+    await pumpScreen(
+        tester,
+        const CornerTile(
+          margin: EdgeInsets.all(10),
+          child: SizedBox(width: 100, height: 100, key: Key('own')),
+        ));
+    final own = find.byKey(const Key('own'));
+    final area = tester.getRect(find.byType(CornerTile));
+    expect(tester.getBottomRight(own), area.bottomRight - const Offset(10, 10));
+    await tester.drag(own, Offset(-area.width * 0.7, -area.height * 0.7));
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(own), area.topLeft + const Offset(10, 10));
   });
 
   group('two calls at the same time', () {

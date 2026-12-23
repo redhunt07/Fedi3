@@ -13,6 +13,7 @@ import 'package:fedi3/ui/widgets/note_card.dart';
 import 'package:fedi3/ui/widgets/reply_composer.dart';
 import 'package:fedi3/ui/widgets/status_avatar.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -192,7 +193,7 @@ void main() {
     final app = await _runningApp();
     await pumpScreen(tester, NoteCard(appState: app, item: _item()));
     await tester.pump(const Duration(milliseconds: 100));
-    await tester.tap(find.byIcon(Icons.reply));
+    await tester.tap(find.byIcon(Icons.mode_comment_outlined));
     await tester.pump(const Duration(milliseconds: 100));
     expect(find.byType(ReplyComposer), findsOneWidget);
     expect(find.byTooltip('Attach media'), findsOneWidget);
@@ -215,7 +216,7 @@ void main() {
 
     expect(find.byType(NoteCard), findsOneWidget);
 
-    await tester.tap(find.byIcon(Icons.favorite_border));
+    await tester.tap(find.byIcon(Icons.favorite_border_rounded));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
 
@@ -244,7 +245,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
 
-    await tester.tap(find.byIcon(Icons.repeat));
+    await tester.tap(find.byIcon(Icons.repeat_rounded));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
 
@@ -334,6 +335,8 @@ void main() {
     await tester.ensureVisible(find.text('The old mill'));
     // The label lets the tap through to the photo; the viewer shows the text.
     await tester.tapAt(tester.getCenter(find.text('The old mill')));
+    // A second tap could still make it a like.
+    await tester.pump(kDoubleTapTimeout);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
     expect(

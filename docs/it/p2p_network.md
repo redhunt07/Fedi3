@@ -80,7 +80,7 @@ ai nuovi client per mantenere il servizio dei record della rete Fedi3.
 
 ## Impostazioni
 
-In **Impostazioni → Rete** si possono attivare/disattivare discovery IPFS e
+In **Impostazioni → Avanzate → Rete** si possono attivare/disattivare discovery IPFS e
 memoria/scambio dei peer, e inserire bootstrap Fedi3 indipendenti. Queste opzioni
 richiedono P2P attivo. La creazione di un nuovo profilo propone P2P attivo;
 i profili esistenti mantengono la propria scelta.
