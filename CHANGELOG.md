@@ -10,6 +10,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - Relay: deleted posts also disappear from relay search and from the other relays, instead of staying up to 30 days.
 - Relay: fix hashtag suggestions, hashtag search on SQLite and the paging of profiles read through another relay. The profile of an offline user shows the newest posts.
 - Less data and battery: when nothing changed, the app no longer compares all of your posts every few seconds to keep your devices aligned, and it does not send the relay the same posts again at every check. Both the app and the relay need the update for the second one.
+- Relay: `FEDI3_RELAY_SPOOL_DELIVERED_KEEP_DAYS` deletes inbox messages that were already delivered after the given number of days. It is off by default, and messages still waiting are never deleted.
 
 ## [0.12.12] - 2026-12-22
 

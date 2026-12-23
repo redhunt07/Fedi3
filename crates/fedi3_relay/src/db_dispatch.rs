@@ -486,8 +486,8 @@ impl DbDispatch {
         let username = username.to_owned();
         self.run(move |db| db.spool_delivery_stats(&username)).await
     }
-    pub(super) async fn cleanup_spool(&self, ttl_secs: u64) -> Result<u64> {
-        self.run(move |db| db.cleanup_spool(ttl_secs)).await
+    pub(super) async fn cleanup_spool(&self, keep_days: u64) -> Result<u64> {
+        self.run(move |db| db.cleanup_spool(keep_days)).await
     }
     pub(super) async fn cleanup_move_notices(&self, ttl_secs: u64) -> Result<u64> {
         self.run(move |db| db.cleanup_move_notices(ttl_secs)).await

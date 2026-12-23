@@ -87,6 +87,7 @@ pub(super) fn test_cfg() -> RelayConfig {
         max_inbox_fanout: 25,
         max_inflight_per_user: 32,
         spool_ttl_secs: 3600,
+        spool_delivered_keep_days: 0,
         move_notice_ttl_secs: 3600,
         move_notice_fanout_interval_secs: 60,
         webrtc_signal_ttl_secs: 600,

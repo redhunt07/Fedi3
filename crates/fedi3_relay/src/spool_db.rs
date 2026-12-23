@@ -1,4 +1,5 @@
-//! Durable opaque queue storage. Delivery bookkeeping never deletes message bytes.
+//! Durable opaque queue storage. Delivery bookkeeping never deletes message bytes;
+//! only the optional expiry of delivered requests does.
 use super::*;
 
 #[derive(Serialize)]
@@ -135,9 +136,60 @@ impl Db {
         Ok(())
     }
 
-    /// Legacy TTL is intentionally non-destructive for accepted queue entries.
-    pub(super) fn cleanup_spool(&self, _ttl_secs: u64) -> Result<u64> {
-        Ok(0)
+    /// Deletes the requests delivered more than `keep_days` ago, with their preserved
+    /// copy. Zero keeps everything. A request that is still waiting is never deleted,
+    /// whatever its age.
+    pub(super) fn cleanup_spool(&self, keep_days: u64) -> Result<u64> {
+        if keep_days == 0 {
+            return Ok(0);
+        }
+        let keep_ms = i64::try_from(keep_days)
+            .unwrap_or(i64::MAX)
+            .saturating_mul(86_400_000);
+        let cutoff = now_ms().saturating_sub(keep_ms);
+        let mut deleted = 0;
+        loop {
+            let ids: Vec<i64> = self.query(
+                "SELECT id FROM inbox_spool_delivery
+                 WHERE delivered_at_ms IS NOT NULL AND delivered_at_ms<?1
+                 ORDER BY delivered_at_ms LIMIT ?2",
+                &[&cutoff, &(DB_BATCH_DELETE_MAX as i64)],
+                |r| r.get(0),
+            )?;
+            if ids.is_empty() {
+                return Ok(deleted);
+            }
+            self.delete_spool_requests(&ids)?;
+            deleted += ids.len() as u64;
+        }
+    }
+
+    /// Both copies and the bookkeeping go together: the start-up restores a request that
+    /// is in the ledger only, and would queue it again without its delivery row. The
+    /// queue goes first, because its trigger writes the ledger.
+    fn delete_spool_requests(&self, ids: &[i64]) -> Result<()> {
+        let ids: Vec<String> = ids.iter().map(i64::to_string).collect();
+        let statements = ["inbox_spool", "inbox_spool_ledger", "inbox_spool_delivery"]
+            .map(|table| format!("DELETE FROM {table} WHERE id IN ({})", ids.join(",")));
+        match self.driver {
+            DbDriver::Sqlite => {
+                let mut db = self.open_sqlite_conn()?;
+                let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+                for statement in &statements {
+                    tx.execute(statement, [])?;
+                }
+                tx.commit()?;
+            }
+            DbDriver::Postgres => {
+                let mut db = self.open_pg_conn()?;
+                let mut tx = db.transaction()?;
+                for statement in &statements {
+                    tx.execute(statement, &[])?;
+                }
+                tx.commit()?;
+            }
+        }
+        Ok(())
     }
 
     pub(super) fn spool_stats(&self, username: &str) -> Result<(u64, u64)> {

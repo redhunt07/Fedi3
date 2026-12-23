@@ -69,6 +69,8 @@ pub(super) struct RelayConfig {
     pub(super) max_inbox_fanout: usize,
     pub(super) max_inflight_per_user: usize,
     pub(super) spool_ttl_secs: u64,
+    /// Days a delivered request stays stored; zero keeps it forever.
+    pub(super) spool_delivered_keep_days: u64,
     pub(super) move_notice_ttl_secs: u64,
     pub(super) move_notice_fanout_interval_secs: u64,
     pub(super) webrtc_signal_ttl_secs: u64,
@@ -573,6 +575,10 @@ pub(super) fn load_config() -> Result<RelayConfig> {
         .and_then(|v| v.parse::<u64>().ok())
         .unwrap_or(7 * 24 * 60 * 60)
         .clamp(60, 30 * 24 * 60 * 60);
+    let spool_delivered_keep_days = std::env::var("FEDI3_RELAY_SPOOL_DELIVERED_KEEP_DAYS")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+        .unwrap_or(0);
     let move_notice_ttl_secs = std::env::var("FEDI3_RELAY_MOVE_NOTICE_TTL_SECS")
         .ok()
         .and_then(|v| v.parse::<u64>().ok())
@@ -785,6 +791,7 @@ pub(super) fn load_config() -> Result<RelayConfig> {
         max_inbox_fanout,
         max_inflight_per_user,
         spool_ttl_secs,
+        spool_delivered_keep_days,
         move_notice_ttl_secs,
         move_notice_fanout_interval_secs,
         webrtc_signal_ttl_secs,
@@ -852,6 +859,7 @@ pub(super) fn validate_env_parsing() -> Result<()> {
         "FEDI3_RELAY_NOISY_BACKOFF_BASE_SECS",
         "FEDI3_RELAY_NOISY_BACKOFF_MAX_SECS",
         "FEDI3_RELAY_SPOOL_TTL_SECS",
+        "FEDI3_RELAY_SPOOL_DELIVERED_KEEP_DAYS",
         "FEDI3_RELAY_MOVE_NOTICE_TTL_SECS",
         "FEDI3_RELAY_MOVE_NOTICE_FANOUT_INTERVAL_SECS",
         "FEDI3_RELAY_WEBRTC_SIGNAL_TTL_SECS",

@@ -30,7 +30,12 @@ fn policy(state: &AppState) -> serde_json::Value {
         "max_rows_per_user": state.cfg.spool_max_rows_per_user,
         "max_body_bytes_per_user": state.cfg.spool_max_bytes_per_user,
         "overflow": "reject_new; originals_retained",
-        "expiry": "accepted_inbox_requests_do_not_expire",
+        "expiry": if state.cfg.spool_delivered_keep_days == 0 {
+            "accepted_inbox_requests_do_not_expire"
+        } else {
+            "delivered_requests_only"
+        },
+        "delivered_keep_days": state.cfg.spool_delivered_keep_days,
         "delivery_trigger": "authenticated_client_pull",
         "max_batch": state.cfg.spool_flush_batch.clamp(1,10),
         "acknowledgment": "core_http_success; not_a_read_receipt",

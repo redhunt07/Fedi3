@@ -431,7 +431,7 @@ async fn main() {
         }
     });
     let cleanup_state = state.clone();
-    let spool_ttl_secs = cleanup_state.cfg.spool_ttl_secs;
+    let spool_delivered_keep_days = cleanup_state.cfg.spool_delivered_keep_days;
     let webrtc_ttl_secs = cleanup_state.cfg.webrtc_signal_ttl_secs;
     let peer_directory_ttl_days = cleanup_state.cfg.peer_directory_ttl_days;
     tokio::spawn(async move {
@@ -452,8 +452,10 @@ async fn main() {
             if let Err(e) = db.prune_forward_receipts(receipts::ttl()).await {
                 error!("forward receipts cleanup failed: {e}");
             }
-            if let Err(e) = db.cleanup_spool(spool_ttl_secs).await {
-                error!("spool cleanup failed: {e}");
+            match db.cleanup_spool(spool_delivered_keep_days).await {
+                Ok(0) => {}
+                Ok(deleted) => info!("spool cleanup: {deleted} delivered requests deleted"),
+                Err(e) => error!("spool cleanup failed: {e}"),
             }
             if let Err(e) = db
                 .prune_chat_spool(now_ms() - CHAT_SPOOL_RETENTION_MS)
