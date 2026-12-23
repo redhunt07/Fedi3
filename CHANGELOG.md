@@ -37,6 +37,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - Chat: people you neither follow nor ever wrote to can open only a few groups with you until you answer. What is left out shows no notification and is not confirmed as delivered.
 - Relay: when the database fails, the details stay in the log and clients get a generic answer. The HTTPS header no longer asks browsers to preload the domain.
 - Self-hosted push: the gateway receives only its own settings instead of the whole `.env`, and the version of ntfy is fixed.
+- Calls: the sound starts sooner after the answer. A phone or computer of the other person that is switched off no longer delays the call, and messages reach the other devices without waiting for it.
 - Relay access: when the relay refuses the account token of a device, the app says so on every page and explains how to fix it, instead of showing "Online" and a technical error.
 
 ## [0.12.13] - 2026-12-23

@@ -178,6 +178,22 @@ void main() {
     await end(tester);
   });
 
+  testWidgets('a signal that is confirmed late does not hold the call up',
+      (tester) async {
+    final fake = await pumpCaller(tester);
+    fake
+      ..confirmsAfter = const Duration(seconds: 10)
+      ..receive('accept');
+    await passes(tester, 4);
+    expect(fake.actions, contains('offer'));
+    fake.receive('answer', data: {'sdp': 'theirs', 'type': 'answer'});
+    await passes(tester, 2.4);
+    expect(fake.native, contains('setRemoteDescription'));
+    fake.confirmsAfter = Duration.zero;
+    await passes(tester, 10);
+    await end(tester);
+  });
+
   testWidgets('the caller that gives up while it is answered ends the call',
       (tester) async {
     await setUpPumpEnv(tester);
