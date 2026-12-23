@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import 'dart:ui' show AppExitResponse;
 import '../services/app_activity.dart';
 import '../services/app_lock.dart';
+import '../services/background_presence.dart';
 import '../services/invite_inbox.dart';
 import '../services/mobile_push_service.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
@@ -17,7 +18,9 @@ import 'package:flutter_localizations/flutter_localizations.dart'
 
 import '../core/fedi3_core.dart' show CorePowerMode;
 import '../model/ui_prefs.dart';
+import '../services/user_activity.dart';
 import '../state/app_state.dart';
+import '../state/peer_presence_store.dart';
 import '../l10n/gen/app_localizations.dart';
 import 'screens/first_run_screen.dart';
 import 'screens/profile_screen.dart';
@@ -83,6 +86,8 @@ class _AppRootState extends State<AppRoot> with WidgetsBindingObserver {
     super.initState();
     // Before MaterialApp registers its own observer, to be asked first.
     WidgetsBinding.instance.addObserver(this);
+    UserActivity.watch();
+    BackgroundPresence.answer(PeerPresenceStore.instance.backgroundStatus);
     InviteInbox.instance.addListener(_onInvite);
     InviteInbox.instance
         .offer(WidgetsBinding.instance.platformDispatcher.defaultRouteName);
@@ -101,22 +106,37 @@ class _AppRootState extends State<AppRoot> with WidgetsBindingObserver {
       // The push-only keep-alive service owns the background: it starts the
       // core on demand and stops it when idle. Leave an active call alone.
       if (AppActivity.foreground) {
-        unawaited(appState.ensureCoreRunning());
+        unawaited(appState.ensureCoreRunning().then((running) {
+          if (running) unawaited(PeerPresenceStore.instance.publish());
+        }));
       } else if (AppActivity.shouldStopCore(
           platform: defaultTargetPlatform, coreHeld: appState.coreHeld)) {
-        unawaited(appState.stopCore());
+        unawaited(_leaveAndStopCore());
       }
     }, onExitRequested: () async {
       try {
+        await PeerPresenceStore.instance.leave(PresenceStatus.offline);
         await appState.stopCore().timeout(const Duration(seconds: 20));
       } catch (_) {}
       return AppExitResponse.exit;
     });
   }
 
+  /// The contacts learn that the user is away before the core stops.
+  Future<void> _leaveAndStopCore() async {
+    await PeerPresenceStore.instance.leave(PresenceStatus.afk);
+    // The user may have come back, or answered a call, in the meantime.
+    if (AppActivity.shouldStopCore(
+        platform: defaultTargetPlatform, coreHeld: appState.coreHeld)) {
+      await appState.stopCore();
+    }
+  }
+
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    UserActivity.unwatch();
+    BackgroundPresence.close();
     InviteInbox.instance.removeListener(_onInvite);
     _lifecycle.dispose();
     AppActivity.update(AppLifecycleState.resumed);

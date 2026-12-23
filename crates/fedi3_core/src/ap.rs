@@ -5096,6 +5096,9 @@ struct ChatTypingReq {
 #[derive(Debug, serde::Deserialize)]
 struct PresenceReq {
     status: String,
+    /// Answer only after the contacts were told: the app is about to stop the core.
+    #[serde(default)]
+    wait: bool,
 }
 
 #[derive(Debug, serde::Deserialize)]
@@ -5295,6 +5298,10 @@ async fn chat_inbox_post(state: &ApState, req: Request<Body>) -> Response<Body> 
         return simple(StatusCode::OK, "ok");
     }
     if payload.op == "presence" {
+        // A mailbox can deliver it long after it was true. Clocks may differ a little.
+        if now_ms().saturating_sub(env.created_at_ms) > 5 * 60 * 1000 {
+            return simple(StatusCode::OK, "ok");
+        }
         let status = payload
             .status
             .as_deref()
@@ -5306,9 +5313,10 @@ async fn chat_inbox_post(state: &ApState, req: Request<Body>) -> Response<Body> 
         } else {
             "online".to_string()
         };
-        if let Err(e) = state
-            .social
-            .upsert_actor_presence(&env.sender_actor, &status)
+        if let Err(e) =
+            state
+                .social
+                .upsert_actor_presence(&env.sender_actor, &env.sender_device, &status)
         {
             return simple(StatusCode::BAD_GATEWAY, &format!("presence db error: {e}"));
         }
@@ -6376,10 +6384,15 @@ async fn presence_get(state: &ApState, req: Request<Body>) -> Response<Body> {
     }
     axum::Json(serde_json::json!({
         "self_actor": self_actor,
+        // A live or a call on another device of the account.
+        "self_busy_elsewhere": !state.devices.remote().is_empty(),
         "items": items,
     }))
     .into_response()
 }
+
+/// Longest time a closing app waits for its contacts to learn it.
+const PRESENCE_GOODBYE_LIMIT: Duration = Duration::from_secs(3);
 
 async fn presence_post(state: &ApState, req: Request<Body>) -> Response<Body> {
     let (parts, body) = req.into_parts();
@@ -6403,15 +6416,18 @@ async fn presence_post(state: &ApState, req: Request<Body>) -> Response<Body> {
         state.cfg.public_base_url.trim_end_matches('/'),
         state.cfg.username
     );
-    if let Err(e) = state.social.upsert_actor_presence(&self_actor, &status) {
+    if let Err(e) = state.social.upsert_actor_presence(&self_actor, "", &status) {
         return simple(StatusCode::BAD_GATEWAY, &format!("db error: {e}"));
     }
     let st = state.clone();
     let actor = self_actor.clone();
     let status_for_broadcast = status.clone();
-    tokio::spawn(async move {
+    let broadcast = tokio::spawn(async move {
         let _ = broadcast_presence(&st, &actor, &status_for_broadcast).await;
     });
+    if input.wait {
+        let _ = tokio::time::timeout(PRESENCE_GOODBYE_LIMIT, broadcast).await;
+    }
     axum::Json(serde_json::json!({
         "actor_id": self_actor,
         "status": status,
@@ -6439,42 +6455,49 @@ async fn broadcast_presence(state: &ApState, self_actor: &str, status: &str) -> 
             peers.insert(actor, actor_peers);
         }
     }
-    for (actor, actor_peers) in peers {
-        for peer_id in actor_peers {
-            let Ok(Some(bundle)) = fetch_chat_bundle(state, &peer_id, &actor).await else {
-                continue;
-            };
-            if chat::verify_bundle(state, &bundle).await.is_err() {
-                continue;
-            }
-            let payload = chat::ChatPayload {
-                op: "presence".to_string(),
-                text: None,
-                reply_to: None,
-                message_id: Some(chat::random_id()),
-                status: Some(status.to_string()),
-                thread_id: None,
-                attachments: None,
-                action: None,
-                targets: None,
-                members: None,
-                title: None,
-                reaction: None,
-            };
-            let thread_hint = format!("presence:{actor}");
-            let Ok(env) = chat::encrypt_payload_for_bundle(
-                state,
-                &bundle,
-                &thread_hint,
-                payload.message_id.as_deref().unwrap_or("presence"),
-                &payload,
-            ) else {
-                continue;
-            };
-            let _ = chat::send_envelope_to_peer(state, &peer_id, &actor, &env).await;
-        }
-    }
+    // Together, so that one unreachable contact does not delay the others.
+    use futures_util::StreamExt as _;
+    futures_util::stream::iter(peers.into_iter().flat_map(|(actor, actor_peers)| {
+        actor_peers
+            .into_iter()
+            .map(move |peer_id| (actor.clone(), peer_id))
+    }))
+    .for_each_concurrent(8, |(actor, peer_id)| async move {
+        send_presence(state, &peer_id, &actor, status).await;
+    })
+    .await;
     Ok(())
+}
+
+async fn send_presence(state: &ApState, peer_id: &str, actor: &str, status: &str) {
+    let Ok(Some(bundle)) = fetch_chat_bundle(state, peer_id, actor).await else {
+        return;
+    };
+    if chat::verify_bundle(state, &bundle).await.is_err() {
+        return;
+    }
+    let message_id = chat::random_id();
+    let payload = chat::ChatPayload {
+        op: "presence".to_string(),
+        text: None,
+        reply_to: None,
+        message_id: Some(message_id.clone()),
+        status: Some(status.to_string()),
+        thread_id: None,
+        attachments: None,
+        action: None,
+        targets: None,
+        members: None,
+        title: None,
+        reaction: None,
+    };
+    let thread_hint = format!("presence:{actor}");
+    let Ok(env) =
+        chat::encrypt_payload_for_bundle(state, &bundle, &thread_hint, &message_id, &payload)
+    else {
+        return;
+    };
+    let _ = chat::send_envelope_to_peer(state, peer_id, actor, &env).await;
 }
 
 async fn chat_thread_create_post(state: &ApState, req: Request<Body>) -> Response<Body> {
