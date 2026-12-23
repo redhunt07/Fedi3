@@ -1422,3 +1422,84 @@ async fn searches_accept_accents_and_emoji() {
         assert_eq!(found["items"][0]["object"]["id"], id, "{q}: {found}");
     }
 }
+
+/// The address of a post finds it, also from its web page, but only its own server
+/// can say what is in it.
+#[tokio::test]
+async fn searches_find_a_post_by_its_address() {
+    let core = TestCore::new().unwrap();
+    let origin = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let other = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let origin_url = format!("http://{}", origin.local_addr().unwrap());
+    let other_url = format!("http://{}", other.local_addr().unwrap());
+    let author = format!("{origin_url}/accounts/bob");
+    let video = serde_json::json!({
+        "id": format!("{origin_url}/videos/1"),
+        "type": "Video",
+        "name": "The real one",
+        "attributedTo": [
+            {"type": "Group", "id": format!("{origin_url}/channels/films")},
+            {"type": "Person", "id": author},
+        ],
+        "to": ["https://www.w3.org/ns/activitystreams#Public"],
+    });
+    let mut forged = video.clone();
+    forged["name"] = "A forged one".into();
+    let account = serde_json::json!({"id": author, "type": "Person"});
+    let serve = |listener, pages: Vec<(&'static str, Value)>| {
+        let mut app = axum::Router::new();
+        for (path, page) in pages {
+            app = app.route(
+                path,
+                axum::routing::get(move || async move { axum::Json(page) }),
+            );
+        }
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() })
+    };
+    let servers = [
+        serve(
+            origin,
+            vec![
+                ("/videos/1", video.clone()),
+                ("/w/1", video.clone()),
+                ("/accounts/bob", account),
+            ],
+        ),
+        serve(other, vec![("/copy", forged)]),
+    ];
+    let search = |address: String| {
+        let core = &core;
+        async move {
+            let found: Value = core
+                .get(&format!("/_fedi3/search/notes?source=local&q={address}"))
+                .await
+                .json()
+                .await
+                .unwrap();
+            found
+        }
+    };
+
+    for address in [format!("{other_url}/copy"), format!("{origin_url}/w/1")] {
+        let found = search(address.clone()).await;
+        assert_eq!(
+            found["items"].as_array().unwrap().len(),
+            1,
+            "{address}: {found}"
+        );
+        assert_eq!(found["items"][0]["object"]["id"], video["id"]);
+        assert_eq!(found["items"][0]["object"]["name"], "The real one");
+        assert_eq!(found["items"][0]["actor"], author);
+    }
+    for address in [author.clone(), format!("{origin_url}/missing")] {
+        let found = search(address).await;
+        assert_eq!(found["items"], serde_json::json!([]), "{found}");
+    }
+
+    // Found once, it is there without its server.
+    for server in servers {
+        server.abort();
+    }
+    let found = search(video["id"].as_str().unwrap().to_string()).await;
+    assert_eq!(found["items"][0]["object"]["name"], "The real one");
+}

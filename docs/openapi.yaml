@@ -578,6 +578,7 @@ paths:
       x-fedi3-client-scope: read
       tags: [core]
       summary: Ricerca note
+      description: Se `q` e' l'indirizzo di un post o della sua pagina, il post viene anche scaricato dal suo server.
       parameters:
         - $ref: '#/components/parameters/Query'
         - $ref: '#/components/parameters/Limit'
