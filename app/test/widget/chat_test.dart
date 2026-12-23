@@ -127,7 +127,74 @@ FakeHttpClient _attachmentClient(Map<String, dynamic> message) {
   return client;
 }
 
+Map<String, dynamic> _textMessage(String id, int at, String text,
+        {int? editedAt}) =>
+    {
+      'message_id': id,
+      'thread_id': 't1',
+      'sender_actor': 'https://fedi3.test/users/bob',
+      'sender_device': 'dev',
+      'created_at_ms': at,
+      'edited_at_ms': editedAt,
+      'deleted': false,
+      'body_json': jsonEncode({'op': 'message', 'text': text}),
+    };
+
 void main() {
+  testWidgets('an open chat shows edits and keeps the reactions it has',
+      (tester) async {
+    await setUpPumpEnv(tester);
+    Future<void> settle() async {
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+    }
+
+    final client = _attachmentClient(_textMessage('m1', 1000, 'before'));
+    client.json('POST', '/_fedi3/chat/reactions', {
+      'items': [
+        {
+          'message_id': 'm1',
+          'reactions': [
+            {'reaction': '🦊', 'count': 2, 'me': false}
+          ],
+        }
+      ],
+    });
+    CoreHttp.useTestClient(client);
+    addTearDown(CoreHttp.reset);
+    final app = await _runningApp();
+    await pumpScreen(
+        tester, ChatThreadScreen(appState: app, threadId: 't1', title: 'Bob'));
+    await settle();
+    expect(find.text('before'), findsOneWidget);
+    expect(find.textContaining('🦊'), findsOneWidget);
+
+    // The same message, edited: its id has not changed.
+    client.json('GET', '/_fedi3/chat/threads/t1', {
+      'items': [_textMessage('m1', 1000, 'after', editedAt: 2000)],
+      'next': null,
+    });
+    await tester.pump(const Duration(seconds: 15));
+    await settle();
+    expect(find.text('after'), findsOneWidget);
+
+    // A new message: only its reactions are asked for.
+    client.json('GET', '/_fedi3/chat/threads/t1', {
+      'items': [
+        _textMessage('m2', 3000, 'new one'),
+        _textMessage('m1', 1000, 'after', editedAt: 2000),
+      ],
+      'next': null,
+    });
+    client.json('POST', '/_fedi3/chat/reactions', {'items': <dynamic>[]});
+    await tester.pump(const Duration(seconds: 15));
+    await settle();
+    expect(find.text('new one'), findsOneWidget);
+    expect(find.textContaining('🦊'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets(
       'composer stays above Android navigation and recovers missed messages',
       (tester) async {

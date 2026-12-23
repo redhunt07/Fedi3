@@ -11,6 +11,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - Relay: fix hashtag suggestions, hashtag search on SQLite and the paging of profiles read through another relay. The profile of an offline user shows the newest posts.
 - Relay: the online status of contacts is delivered only to connected apps and no longer stored with the messages. It woke a phone in the background every minute, which connected and disconnected each time, and slowly filled the space reserved for its messages. Stored status is removed when the updated relay starts.
 - Privacy: knowing the exact address of a followers-only post, a direct post or a message received from another server is no longer enough to read it. The app now shows it only to its audience, and a deleted post is no longer served to others.
+- Chat: a message edited while the chat is open shows its new text at once, and the reactions no longer disappear from the other messages when a new one arrives.
 
 ## [0.12.12] - 2026-12-22
 

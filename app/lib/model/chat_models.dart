@@ -158,7 +158,10 @@ class ChatMessageItem {
     );
   }
 
-  ChatPayload? get payload {
+  /// Decoded once: the list reads it several times for every message it draws.
+  late final ChatPayload? payload = _decode(bodyJson);
+
+  static ChatPayload? _decode(String bodyJson) {
     try {
       final raw = jsonDecode(bodyJson);
       if (raw is Map<String, dynamic>) {
