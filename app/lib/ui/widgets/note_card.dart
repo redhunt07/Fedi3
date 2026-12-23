@@ -129,7 +129,6 @@ class _NoteCardState extends State<_NoteCardBody> {
   final List<Map<String, dynamic>> _replies = [];
 
   bool _cwOpen = false;
-  bool _deletedOverride = false;
 
   /// Post that [_previewUrl] was read from: the card is rebuilt often.
   Note? _previewNote;
@@ -261,7 +260,7 @@ class _NoteCardState extends State<_NoteCardBody> {
 
     final note = NoteEdits.latest(widget.item.note);
     if (note.isExpired) return const SizedBox.shrink();
-    final isDeleted = _deletedOverride;
+    final isDeleted = NoteEdits.isDeleted(note.id);
     final isOwner = _isOwner(note);
     final stats = _liveStats ?? _statsFromRaw(widget.rawActivity);
     final content = _injectCustomEmoji(note.contentHtml, note.emojis);
@@ -653,7 +652,7 @@ class _NoteCardState extends State<_NoteCardBody> {
                         fontSize: 12),
                   ),
                 ],
-                if (previewUrl != null) ...[
+                if (previewUrl != null && !isDeleted) ...[
                   const SizedBox(height: 10),
                   LinkPreviewCard(url: previewUrl),
                 ],
@@ -1192,8 +1191,8 @@ class _NoteCardState extends State<_NoteCardBody> {
         objectType: audience.objectType,
       );
       if (!mounted) return;
+      NoteEdits.delete(note.id);
       setState(() {
-        _deletedOverride = true;
         _myLikeId = null;
         _myAnnounceId = null;
         _myEmojiIds.clear();

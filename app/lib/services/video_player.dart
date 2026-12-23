@@ -7,8 +7,13 @@ import 'dart:ffi';
 import 'dart:io';
 
 import 'package:ffi/ffi.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:media_kit/media_kit.dart';
+import 'package:media_kit_video/media_kit_video.dart';
+// The surface can only be sized through the Android controller itself.
+// ignore: implementation_imports
+import 'package:media_kit_video/src/video_controller/android_video_controller/real.dart';
 
 import 'user_activity.dart';
 
@@ -67,6 +72,38 @@ Stream<void> playbackFailures(Player player) =>
         entry.level == 'fatal' ||
         (entry.level == 'error' &&
             const {'cplayer', 'stream', 'file'}.contains(entry.prefix)));
+
+/// Gives the picture its size before a segmented video opens, on Android.
+///
+/// Otherwise the surface takes it when the first frame is there, and the player
+/// seeks to where it is to draw on the new one. In a segmented video that has
+/// just started, that seek ends one segment later and the beginning is lost.
+Future<void> prepareSurface(
+  VideoController controller, {
+  required int width,
+  required int height,
+}) async {
+  if (!Platform.isAndroid) return;
+  final surface = await controller.platform.future;
+  if (surface is! AndroidVideoController) return;
+  bool ready() =>
+      surface.rect.value?.width == width &&
+      surface.rect.value?.height == height;
+  if (ready()) return;
+  await const MethodChannel('com.alexmercerind/media_kit_video').invokeMethod(
+    'VideoOutputManager.SetSurfaceSize',
+    {
+      'handle': '${await controller.player.handle}',
+      'width': '$width',
+      'height': '$height',
+    },
+  );
+  for (var i = 0; i < 20 && !ready(); i++) {
+    await Future<void>.delayed(const Duration(milliseconds: 25));
+  }
+  // The seek to the current position is the last thing done under this lock.
+  await surface.lock.synchronized(() {});
+}
 
 /// mpv filter that turns the picture clockwise by [degrees].
 String rotationFilter(int degrees) => switch (degrees % 360) {

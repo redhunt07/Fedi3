@@ -15,7 +15,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - Videos: one that cannot be played says so and offers to try again or to open it in the browser, instead of staying on its picture.
 - Links to videos: PeerTube videos play in the app, like the YouTube and Vimeo ones that allow it. The others say that they can only be watched on their site and offer to open it.
 - Videos: a jump far ahead in some PeerTube videos no longer stops them at the end, on every system.
-- Posts: after you edit one, every page shows its new text, and its card no longer keeps the video of the old link.
+- Android: videos of PeerTube and of sites such as Sky TG24 no longer skip their first seconds, and the full screen button is no longer cut off.
+- Posts: after you edit or delete one, every page shows it, and its card no longer keeps the video of the old link.
 - Search: the address of a post, or of its web page, finds that post, also on servers you never met before.
 - Profiles: posts no longer show through the name and the followers after you turn the phone.
 - Settings: the search ignores accents.
