@@ -621,7 +621,7 @@ Implemented on 2026-10-31 and 2026-11-01, then extended through 0.11.x. Real cou
 | Core integration — P2P chat | 3 | `crates/fedi3_core/tests/p2p_chat.rs` |
 | Protocol unit | 6 | `crates/fedi3_protocol/src/*.rs` |
 | P2P infra unit | 4 | `crates/fedi3_p2p_infra/src/main.rs` |
-| Relay unit | 61 (1 ignored) | `crates/fedi3_relay/src/main.rs` (`tests` mod) |
+| Relay unit | 61 (1 ignored) | `crates/fedi3_relay/src/tests.rs` |
 | Relay integration | 35 | `crates/fedi3_relay/tests/relay_http.rs` |
 | **Federation end-to-end (real relay + two real cores)** | **1** | `crates/fedi3_relay/tests/e2e_federation.rs` |
 | **Anchor identity + blind spool end-to-end** | **1** | `crates/fedi3_relay/tests/e2e_anchor_spool.rs` |
