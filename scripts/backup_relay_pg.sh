@@ -3,6 +3,8 @@
 # user/database instead of hardcoding them, verifies the archive and applies
 # retention.
 set -euo pipefail
+# The archive holds private data: only the user who makes it can read it.
+umask 077
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OUT_DIR="${1:-$ROOT_DIR/backups}"
