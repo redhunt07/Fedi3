@@ -141,13 +141,14 @@ async fn until(what: &str, seconds: u64, check: impl Fn() -> bool) {
 }
 
 /// The envelope the relay holds for one message.
-fn spooled(relay: &TestRelay, message: &str) -> Value {
+/// The copy for `user`: the sender's other devices get one too, with the sender's keys.
+fn spooled(relay: &TestRelay, user: &str, message: &str) -> Value {
     let connection = relay.db();
     let mut statement = connection
-        .prepare("SELECT envelope FROM chat_spool")
+        .prepare("SELECT envelope FROM chat_spool WHERE username=?1")
         .unwrap();
     let envelope = statement
-        .query_map([], |row| row.get::<_, String>(0))
+        .query_map([user], |row| row.get::<_, String>(0))
         .unwrap()
         .map(|row| serde_json::from_str::<Value>(&row.unwrap()).unwrap())
         .find(|envelope| envelope["message_id"] == message)
@@ -221,7 +222,7 @@ async fn linked_devices_share_post_quantum_chat_history_and_state() {
     for dir in [desktop_dir, phone_dir] {
         assert!(body(dir.path(), &message).unwrap().contains(text.trim()));
     }
-    let envelope = spooled(&relay, &message);
+    let envelope = spooled(&relay, "alice", &message);
     assert_eq!(envelope["v"], 2);
     assert_eq!(envelope["kem_alg"], "x-wing-768");
     assert!(!envelope.to_string().contains("riservato"));
@@ -362,5 +363,5 @@ async fn linked_devices_share_post_quantum_chat_history_and_state() {
         body(phone_dir.path(), &message).is_some()
     })
     .await;
-    assert_eq!(spooled(&relay, &message)["kem_alg"], "kyber768");
+    assert_eq!(spooled(&relay, "alice", &message)["kem_alg"], "kyber768");
 }
