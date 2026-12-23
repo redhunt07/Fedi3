@@ -74,7 +74,7 @@ pub(super) async fn register(
         Ok(UpsertUserResult::Unauthorized) => {
             (StatusCode::UNAUTHORIZED, "invalid token").into_response()
         }
-        Err(e) => (StatusCode::BAD_GATEWAY, format!("db error: {e}")).into_response(),
+        Err(e) => db_unavailable(&e),
     }
 }
 

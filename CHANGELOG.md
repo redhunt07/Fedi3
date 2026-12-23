@@ -13,6 +13,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - TURN: it works on a server behind a home router (`TURN_PRIVATE_IP`), also when the public address changes (`TURN_EXTERNAL_HOST`), and relays only the UDP traffic that calls use.
 - Link previews: the app reads only the start of a page and never asks an address of the home network for one.
 - P2P mailbox: when a mailbox is full, the oldest message of the sender who fills it is dropped, not the messages of the others.
+- Chat: people you neither follow nor ever wrote to can open only a few groups with you until you answer. What is left out shows no notification and is not confirmed as delivered.
+- Relay: when the database fails, the details stay in the log and clients get a generic answer. The HTTPS header no longer asks browsers to preload the domain.
+- Self-hosted push: the gateway receives only its own settings instead of the whole `.env`, and the version of ntfy is fixed.
 - Relay access: when the relay refuses the account token of a device, the app says so on every page and explains how to fix it, instead of showing "Online" and a technical error.
 
 ## [0.12.13] - 2026-12-23

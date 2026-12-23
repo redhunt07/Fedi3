@@ -12,7 +12,7 @@ mod common;
 use base64::Engine as _;
 use common::*;
 use fedi3_core::chat::{ChatEnvelope, ChatPayload};
-use fedi3_core::social_db::SocialDb;
+use fedi3_core::social_db::{FollowingStatus, SocialDb};
 use reqwest::StatusCode;
 use serde_json::{json, Value};
 
@@ -354,6 +354,60 @@ fn text(db: &SocialDb, thread: &str, sender: &str, id: &str) {
     let env = envelope(thread, sender, id);
     fedi3_core::chat::store_incoming_payload_db(db, ALICE, &env, &message_payload("hello"))
         .unwrap();
+}
+
+#[test]
+fn strangers_open_only_a_few_groups_until_the_user_answers() {
+    let (_dir, db) = test_db("stranger-groups");
+    let invite = |sender: &str, n: usize| {
+        let thread = format!("urn:fedi3:chat:{sender}-{n}");
+        system(
+            &db,
+            &thread,
+            sender,
+            "create_group",
+            &[],
+            Some(&[sender, ALICE]),
+        );
+        db.chat_thread_exists(&thread).unwrap()
+    };
+    assert!((0..3).all(|n| invite(EVE, n)));
+    assert!(!invite(EVE, 3));
+    // Nor by writing in a group that this device does not know.
+    text(&db, "urn:fedi3:chat:other", EVE, "eve-text");
+    assert!(!db.chat_thread_exists("urn:fedi3:chat:other").unwrap());
+
+    // The groups that exist keep working, and one more fits after an answer.
+    let first = format!("urn:fedi3:chat:{EVE}-0");
+    text(&db, &first, EVE, "eve-in-group");
+    assert!(db.get_chat_message_meta("eve-in-group").unwrap().is_some());
+    text(&db, &first, ALICE, "alice-answers");
+    assert!(invite(EVE, 4));
+    assert!(!invite(EVE, 5));
+
+    // People the user follows or wrote to directly have no limit.
+    db.set_following(BOB, FollowingStatus::Accepted).unwrap();
+    assert!((0..6).all(|n| invite(BOB, n)));
+    let direct = dm_id(CAROL);
+    text(&db, &direct, CAROL, "carol-writes");
+    assert!((0..3).all(|n| invite(CAROL, n)));
+    assert!(!invite(CAROL, 3));
+    text(&db, &direct, ALICE, "alice-writes");
+    assert!((3..7).all(|n| invite(CAROL, n)));
+}
+
+#[test]
+fn strangers_together_cannot_fill_the_list_of_chats() {
+    let (_dir, db) = test_db("stranger-groups-total");
+    let opened = (0..60)
+        .filter(|n| {
+            let sender = format!("https://remote.test/users/s{n}");
+            let thread = format!("urn:fedi3:chat:group-{n}");
+            text(&db, &thread, &sender, &format!("text-{n}"));
+            db.chat_thread_exists(&thread).unwrap()
+        })
+        .count();
+    assert_eq!(opened, 50);
 }
 
 fn member_ids(db: &SocialDb, thread: &str) -> Vec<String> {

@@ -328,7 +328,7 @@ pub(super) async fn admin_list_users(
                     &audit.meta,
                 )
                 .await;
-            (StatusCode::BAD_GATEWAY, format!("db error: {e}")).into_response()
+            db_unavailable(&e)
         }
     }
 }
@@ -363,7 +363,7 @@ pub(super) async fn admin_get_user(
                     &audit.meta,
                 )
                 .await;
-            return (StatusCode::BAD_GATEWAY, format!("db error: {e}")).into_response();
+            return db_unavailable(&e);
         }
     };
     let Some((created_at_ms, disabled)) = row else {
@@ -447,7 +447,7 @@ pub(super) async fn admin_disable_user(
                     &audit.meta,
                 )
                 .await;
-            (StatusCode::BAD_GATEWAY, format!("db error: {e}")).into_response()
+            db_unavailable(&e)
         }
     }
 }
@@ -493,7 +493,7 @@ pub(super) async fn admin_enable_user(
                     &audit.meta,
                 )
                 .await;
-            (StatusCode::BAD_GATEWAY, format!("db error: {e}")).into_response()
+            db_unavailable(&e)
         }
     }
 }
@@ -542,7 +542,7 @@ pub(super) async fn admin_rotate_token(
                     &audit.meta,
                 )
                 .await;
-            (StatusCode::BAD_GATEWAY, format!("db error: {e}")).into_response()
+            db_unavailable(&e)
         }
     }
 }
@@ -648,7 +648,7 @@ pub(super) async fn admin_delete_user(
                     &audit.meta,
                 )
                 .await;
-            (StatusCode::BAD_GATEWAY, format!("db error: {e}")).into_response()
+            db_unavailable(&e)
         }
     }
 }
@@ -733,7 +733,7 @@ pub(super) async fn admin_audit_list(
                     &audit.meta,
                 )
                 .await;
-            (StatusCode::BAD_GATEWAY, format!("db error: {e}")).into_response()
+            db_unavailable(&e)
         }
     }
 }

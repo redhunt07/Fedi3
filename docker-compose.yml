@@ -234,8 +234,8 @@ services:
       context: .
       dockerfile: deploy/push_gateway/Dockerfile
     restart: unless-stopped
-    env_file:
-      - ./.env
+    # Only its own settings: it talks to endpoints chosen by the users, so it does not
+    # receive the other secrets of `.env`.
     environment:
       - FEDI3_PUSH_GATEWAY_BIND=0.0.0.0:8090
       - FEDI3_PUSH_GATEWAY_PATH=${FEDI3_PUSH_GATEWAY_PATH:-/push}
@@ -243,6 +243,9 @@ services:
       - FEDI3_PUSH_GATEWAY_VAPID_PRIVATE_KEY=${FEDI3_PUSH_GATEWAY_VAPID_PRIVATE_KEY:-}
       - FEDI3_PUSH_GATEWAY_VAPID_SUBJECT=${FEDI3_PUSH_GATEWAY_VAPID_SUBJECT:-mailto:admin@localhost}
       - FEDI3_PUSH_GATEWAY_PROVIDERS=${FEDI3_RELAY_PUSH_PROVIDERS:-unifiedpush}
+      - FEDI3_PUSH_GATEWAY_COALESCE_SECS=${FEDI3_PUSH_GATEWAY_COALESCE_SECS:-30}
+      - FEDI3_PUSH_GATEWAY_TIMEOUT_SECS=${FEDI3_PUSH_GATEWAY_TIMEOUT_SECS:-10}
+      - RUST_LOG=${RUST_LOG:-info}
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8090/healthz"]
       interval: 30s
@@ -254,7 +257,7 @@ services:
 
   ntfy:
     profiles: ["push"]
-    image: binwiederhier/ntfy
+    image: binwiederhier/ntfy:v2.39.0
     restart: unless-stopped
     command: serve
     environment:
