@@ -297,7 +297,7 @@ Due correzioni emerse da questa verifica sono incluse nel codice:
 
 - la ricerca rispondeva sempre `503 search coverage incomplete` su relay standalone
   senza relay peer o con indice utenti vuoto: la copertura ora è considerata
-  vacua in quei casi (test unitari in `crates/fedi3_core/src/ap.rs`);
+  vacua in quei casi (test unitari in `crates/fedi3_core/src/ap/search.rs`);
 - la ricerca utenti lato client non trovava gli attori perché l'indice del core
   contiene solo oggetti attività: il client ora integra gli attori già visti e,
   come fallback, la rete follow/follower locale.
