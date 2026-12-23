@@ -47,6 +47,7 @@ pub mod delivery;
 pub mod delivery_queue;
 pub mod device_activity;
 pub mod device_sync;
+mod feeds;
 pub mod ffi;
 pub mod http_retry;
 pub mod http_sig;
