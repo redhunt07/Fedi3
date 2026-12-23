@@ -11,6 +11,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - Relay: fix hashtag suggestions, hashtag search on SQLite and the paging of profiles read through another relay. The profile of an offline user shows the newest posts.
 - Less data and battery: when nothing changed, the app no longer compares all of your posts every few seconds to keep your devices aligned, and it does not send the relay the same posts again at every check. Both the app and the relay need the update for the second one.
 - Relay: `FEDI3_RELAY_SPOOL_DELIVERED_KEEP_DAYS` deletes inbox messages that were already delivered after the given number of days. It is off by default, and messages still waiting are never deleted.
+- Relay: the online status of contacts is delivered only to connected apps and no longer stored with the messages. It woke a phone in the background every minute, which connected and disconnected each time, and slowly filled the space reserved for its messages. Stored status is removed when the updated relay starts.
 - Privacy: knowing the exact address of a followers-only post, a direct post or a message received from another server is no longer enough to read it. The app now shows it only to its audience, and a deleted post is no longer served to others.
 
 ## [0.12.12] - 2026-12-22

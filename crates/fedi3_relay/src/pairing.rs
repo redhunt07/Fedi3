@@ -13,6 +13,9 @@ pub(super) const CHAT_SPOOL_RETENTION_MS: i64 = 90 * 24 * 60 * 60 * 1000;
 /// Hard cap per account: the oldest envelopes are trimmed first.
 pub(super) const CHAT_SPOOL_MAX_PER_USER: i64 = 20_000;
 
+/// Thread id prefix of the envelopes that carry the online status of a contact.
+pub(super) const PRESENCE_THREAD_PREFIX: &str = "presence:";
+
 /// After the first successful read a pairing package stays for one minute.
 pub(super) const PAIR_SESSION_AFTER_READ_MS: i64 = 60_000;
 
@@ -89,6 +92,14 @@ pub(super) async fn validate_chat_spool_envelope(state: &AppState, body: &Bytes)
     Ok(String::from_utf8(body.to_vec())?)
 }
 
+/// Online status travels as a chat envelope, but it means nothing later: a client
+/// only applies it when it arrives live. Stored, it woke a sleeping phone every
+/// minute and filled the space reserved for messages.
+pub(super) fn is_presence_envelope(envelope: &str) -> bool {
+    serde_json::from_str::<fedi3_protocol::chat::ChatEnvelope>(envelope)
+        .is_ok_and(|env| env.thread_id.starts_with(PRESENCE_THREAD_PREFIX))
+}
+
 pub(super) async fn spool_chat_envelope(
     state: AppState,
     user: String,
@@ -110,6 +121,15 @@ pub(super) async fn spool_chat_envelope(
         Ok(Ok(envelope)) => envelope,
         _ => return (StatusCode::BAD_REQUEST, "invalid signed chat envelope").into_response(),
     };
+    if is_presence_envelope(&envelope) {
+        // Accepted also when nobody is connected, or the sender would fall back
+        // to the P2P mailboxes.
+        let _ = receipts::forward(
+            state, user, method, &path, query, headers, body, false, None,
+        )
+        .await;
+        return (StatusCode::ACCEPTED, "accepted").into_response();
+    }
     if let Err(e) = state
         .db
         .insert_chat_spool_bounded(

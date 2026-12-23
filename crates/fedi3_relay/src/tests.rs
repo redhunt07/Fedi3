@@ -476,6 +476,10 @@ async fn postgres_media_quota_reservation_is_atomic() {
         db.insert_chat_spool("chat-other", "other").await.unwrap();
     }
     db.insert_chat_spool("chat-trim", "second").await.unwrap();
+    db.insert_chat_spool("chat-other", r#"{"v":1,"thread_id":"presence:x"}"#)
+        .await
+        .unwrap();
+    assert_eq!(db.purge_spooled_presence().await.unwrap(), 1);
     db.trim_chat_spool("chat-trim", 2).await.unwrap();
     assert_eq!(
         db.chat_spool_after("chat-trim", 0, 100)
@@ -1936,7 +1940,83 @@ async fn chat_inbox_is_spooled_before_forwarding() {
     assert_eq!(rows.len(), 1);
     assert!(rows[0].1.contains("message-1"));
 }
+#[tokio::test]
+async fn presence_reaches_a_connected_client_and_is_never_stored() {
+    let (state, _dir) = test_state(test_cfg()).await;
+    state
+        .db
+        .verify_or_register(&state.cfg, "alice", "fixture-token-0123456789")
+        .await
+        .unwrap();
+    let body = signed_chat_fixture_in(&state, "presence:https://relay.example/users/bob").await;
+    let send = |state: AppState, body: Bytes| {
+        spool_chat_envelope(
+            state,
+            "alice".into(),
+            Method::POST,
+            "/_fedi3/chat/inbox".into(),
+            String::new(),
+            HeaderMap::new(),
+            body,
+        )
+    };
+
+    let response = send(state.clone(), body.clone()).await;
+    assert_eq!(response.status(), StatusCode::ACCEPTED);
+
+    let (tx, mut rx) = mpsc::channel::<TunnelRequest>(4);
+    let tunnel = TunnelHandle {
+        tx,
+        conn_id: 1,
+        inflight: Arc::new(RwLock::new(HashMap::new())),
+    };
+    assert!(install_tunnel(&state, "alice".into(), tunnel).await);
+    let client = tokio::spawn(async move {
+        let msg = rx.recv().await.unwrap();
+        let _ = msg.resp_tx.send(RelayHttpResponse {
+            id: msg.id,
+            status: 200,
+            headers: Vec::new(),
+            body_b64: String::new(),
+        });
+        msg.req
+    });
+    let response = send(state.clone(), body.clone()).await;
+    assert_eq!(response.status(), StatusCode::ACCEPTED);
+    assert_eq!(client.await.unwrap().body_b64, B64.encode(&body));
+
+    assert!(state
+        .db
+        .chat_spool_after("alice", 0, 10)
+        .await
+        .unwrap()
+        .is_empty());
+    assert_eq!(state.db.spool_stats("alice").await.unwrap().0, 0);
+}
+
+#[tokio::test]
+async fn stored_presence_is_removed_and_messages_stay() {
+    let (state, _dir) = test_state(test_cfg()).await;
+    let message = signed_chat_fixture(&state).await;
+    let presence = signed_chat_fixture_in(&state, "presence:https://relay.example/users/bob").await;
+    for body in [&presence, &message, &presence] {
+        let envelope = std::str::from_utf8(body).unwrap();
+        state.db.insert_chat_spool("alice", envelope).await.unwrap();
+    }
+    assert_eq!(state.db.purge_spooled_presence().await.unwrap(), 2);
+    let rows = state.db.chat_spool_after("alice", 0, 10).await.unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].1.as_bytes(), &message[..]);
+    // Ids are not reused: clients keep a cursor on the last one they read.
+    let next = state.db.insert_chat_spool("alice", "{}").await.unwrap();
+    assert!(next > 3);
+}
+
 async fn signed_chat_fixture(state: &AppState) -> Bytes {
+    signed_chat_fixture_in(state, "thread-1").await
+}
+
+async fn signed_chat_fixture_in(state: &AppState, thread_id: &str) -> Bytes {
     use fedi3_protocol::chat::ChatEnvelope;
     let private = include_str!("../../fedi3_protocol/tests/fixtures/legacy_rsa/private.pem");
     let public = fedi3_protocol::crypto::rsa_public_pem(private).unwrap();
@@ -1952,7 +2032,7 @@ async fn signed_chat_fixture(state: &AppState) -> Bytes {
         .unwrap();
     let mut env = ChatEnvelope {
         v: 1,
-        thread_id: "thread-1".into(),
+        thread_id: thread_id.into(),
         message_id: "message-1".into(),
         sender_actor: actor.into(),
         sender_device: "dev-1".into(),

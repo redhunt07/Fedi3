@@ -435,6 +435,12 @@ async fn main() {
     let webrtc_ttl_secs = cleanup_state.cfg.webrtc_signal_ttl_secs;
     let peer_directory_ttl_days = cleanup_state.cfg.peer_directory_ttl_days;
     tokio::spawn(async move {
+        // Earlier versions stored the online status of contacts among the messages.
+        match cleanup_state.db.purge_spooled_presence().await {
+            Ok(0) => {}
+            Ok(removed) => info!(removed, "removed stored presence from the chat spool"),
+            Err(e) => error!("stored presence cleanup failed: {e}"),
+        }
         let mut interval = tokio::time::interval(Duration::from_secs(
             cleanup_state
                 .cfg

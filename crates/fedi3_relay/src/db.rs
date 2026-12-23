@@ -1183,6 +1183,13 @@ CREATE INDEX IF NOT EXISTS forward_receipts_created ON forward_receipts(created_
         Ok(())
     }
 
+    /// Drop the presence envelopes stored by earlier versions. Quotes inside JSON
+    /// strings are escaped, so the pattern can only match the envelope's own field.
+    pub(super) fn purge_spooled_presence(&self) -> Result<u64> {
+        let pattern = format!("%\"thread_id\":\"{PRESENCE_THREAD_PREFIX}%");
+        self.execute("DELETE FROM chat_spool WHERE envelope LIKE ?1", &[&pattern])
+    }
+
     /// Keep only the newest `keep` spool rows of one account.
     #[cfg(test)]
     pub(super) fn trim_chat_spool(&self, username: &str, keep: i64) -> Result<()> {
