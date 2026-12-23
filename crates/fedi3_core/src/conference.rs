@@ -199,7 +199,7 @@ struct Guest {
 struct AppOffer {
     /// Changes when the client has to start from a new connection.
     connection: String,
-    /// Session and sequence; hosts before 0.12.12 do not number their offers.
+    /// Session and sequence; hosts before 0.12.13 do not number their offers.
     key: Option<(u64, u64)>,
     sdp: String,
     answer: Option<String>,
