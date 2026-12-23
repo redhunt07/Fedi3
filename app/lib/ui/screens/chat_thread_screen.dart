@@ -1,4 +1,5 @@
 import '../utils/app_sheet.dart';
+import '../../services/user_activity.dart';
 import '../../services/app_activity.dart';
 import '../../services/media_upload_service.dart';
 /*
@@ -326,6 +327,8 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
     if (cfg == null) return;
     final text = _composerCtrl.text.trim();
     if (text.isEmpty) return;
+    // An on-screen keyboard sends no key events.
+    UserActivity.touch();
     _typingDebounce?.cancel();
     _typingDebounce = Timer(const Duration(milliseconds: 600), () async {
       final now = DateTime.now().millisecondsSinceEpoch;

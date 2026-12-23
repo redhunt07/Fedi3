@@ -58,23 +58,11 @@ impl Db {
         Ok(())
     }
     pub(super) fn account_key(&self, user: &str) -> Result<Option<(String, String)>> {
-        match self.driver {
-            DbDriver::Sqlite => Ok(self
-                .open_sqlite_conn()?
-                .query_row(
-                    "SELECT actor,pem FROM account_keys WHERE username=?1",
-                    [user],
-                    |r| Ok((r.get(0)?, r.get(1)?)),
-                )
-                .optional()?),
-            DbDriver::Postgres => Ok(self
-                .open_pg_conn()?
-                .query_opt(
-                    "SELECT actor,pem FROM account_keys WHERE username=$1",
-                    &[&user],
-                )?
-                .map(|r| (r.get(0), r.get(1)))),
-        }
+        self.query_opt(
+            "SELECT actor,pem FROM account_keys WHERE username=?1",
+            &[&user],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
     }
     pub(super) fn bind_account_key(&self, user: &str, actor: &str, pem: &str) -> Result<()> {
         let same = |a: String, p: String| -> Result<()> {
@@ -205,26 +193,18 @@ impl Db {
     }
     /// Newest record of any family; a device compares it to know that it is behind.
     pub(super) fn account_cursor(&self, user: &str) -> Result<i64> {
-        match self.driver {
-            DbDriver::Sqlite => Ok(self.open_sqlite_conn()?.query_row(
-                "SELECT COALESCE(MAX(seq),0) FROM account_state WHERE username=?1",
-                [user],
-                |r| r.get(0),
-            )?),
-            DbDriver::Postgres => Ok(self
-                .open_pg_conn()?
-                .query_one(
-                    "SELECT COALESCE(MAX(seq),0)::BIGINT FROM account_state WHERE username=$1",
-                    &[&user],
-                )?
-                .get(0)),
-        }
+        self.query_one(
+            "SELECT CAST(COALESCE(MAX(seq),0) AS BIGINT) FROM account_state WHERE username=?1",
+            &[&user],
+            |r| r.get(0),
+        )
     }
     pub(super) fn notification_cursor(&self, user: &str) -> Result<i64> {
-        match self.driver {
-            DbDriver::Sqlite => Ok(self.open_sqlite_conn()?.query_row("SELECT COALESCE(MAX(seq),0) FROM account_state WHERE username=?1 AND kind='personal_notifications'",[user],|r|r.get(0))?),
-            DbDriver::Postgres => Ok(self.open_pg_conn()?.query_one("SELECT COALESCE(MAX(seq),0)::BIGINT FROM account_state WHERE username=$1 AND kind='personal_notifications'",&[&user])?.get(0)),
-        }
+        self.query_one(
+            "SELECT CAST(COALESCE(MAX(seq),0) AS BIGINT) FROM account_state WHERE username=?1 AND kind='personal_notifications'",
+            &[&user],
+            |r| r.get(0),
+        )
     }
     #[cfg(test)]
     pub(super) fn account_state_page(&self, user: &str, after: i64) -> Result<AccountPage> {
@@ -236,10 +216,12 @@ impl Db {
         after: i64,
         notifications: bool,
     ) -> Result<AccountPage> {
-        let rows:Vec<(i64,String)>=match self.driver {
-   DbDriver::Sqlite=>{let c=self.open_sqlite_conn()?;let mut q=c.prepare("SELECT seq,envelope FROM account_state WHERE username=?1 AND seq>?2 AND (?3 OR kind<>'personal_notifications') ORDER BY seq LIMIT 64")?;let rows=q.query_map(params![user,after,notifications],|r|Ok((r.get(0)?,r.get(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;rows}
-   DbDriver::Postgres=>self.open_pg_conn()?.query("SELECT seq,envelope FROM account_state WHERE username=$1 AND seq>$2 AND ($3 OR kind<>'personal_notifications') ORDER BY seq LIMIT 64",&[&user,&after,&notifications])?.into_iter().map(|r|(r.get(0),r.get(1))).collect(),
-  };
+        let rows: Vec<(i64, String)> = self.query(
+            "SELECT seq,envelope FROM account_state
+             WHERE username=?1 AND seq>?2 AND (?3 OR kind<>'personal_notifications') ORDER BY seq LIMIT 64",
+            &[&user, &after, &notifications],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
         let mut page = AccountPage {
             items: vec![],
             cursor: after,

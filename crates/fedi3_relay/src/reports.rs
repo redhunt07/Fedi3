@@ -60,13 +60,7 @@ pub(super) async fn create(
         .get("x-fedi3-relay-token")
         .and_then(|v| v.to_str().ok())
         .unwrap_or("");
-    if token.is_empty()
-        || !state
-            .db
-            .user_token_matches(&user, token)
-            .await
-            .unwrap_or(false)
-    {
+    if token.is_empty() || !state.db.verify_token(&user, token).await.unwrap_or(false) {
         return (StatusCode::UNAUTHORIZED, "invalid relay token").into_response();
     }
     let target = req.target.trim().trim_end_matches('/').to_string();
@@ -135,36 +129,21 @@ impl Db {
     /// Returns `false` when the reporter already has too many open reports.
     fn insert_report(&self, report: &Report) -> Result<bool> {
         let objects = serde_json::to_string(&report.objects)?;
-        let changed = match self.driver {
-            DbDriver::Sqlite => self.open_sqlite_conn()?.execute(
-                "INSERT INTO reports(id,created_at_ms,reporter,target,objects_json,comment)
-                 SELECT ?1,?2,?3,?4,?5,?6
-                 WHERE (SELECT COUNT(*) FROM reports WHERE reporter=?3 AND resolved_at_ms IS NULL) < ?7",
-                params![
-                    report.id,
-                    report.created_at_ms,
-                    report.reporter,
-                    report.target,
-                    objects,
-                    report.comment,
-                    MAX_OPEN_PER_REPORTER
-                ],
-            )? as u64,
-            DbDriver::Postgres => self.open_pg_conn()?.execute(
-                "INSERT INTO reports(id,created_at_ms,reporter,target,objects_json,comment)
-                 SELECT $1::TEXT,$2::BIGINT,$3::TEXT,$4::TEXT,$5::TEXT,$6::TEXT
-                 WHERE (SELECT COUNT(*) FROM reports WHERE reporter=$3::TEXT AND resolved_at_ms IS NULL) < $7::BIGINT",
-                &[
-                    &report.id,
-                    &report.created_at_ms,
-                    &report.reporter,
-                    &report.target,
-                    &objects,
-                    &report.comment,
-                    &MAX_OPEN_PER_REPORTER,
-                ],
-            )?,
-        };
+        // PostgreSQL cannot infer the types of a SELECT without a table.
+        let changed = self.execute(
+            "INSERT INTO reports(id,created_at_ms,reporter,target,objects_json,comment)
+             SELECT CAST(?1 AS TEXT),CAST(?2 AS BIGINT),CAST(?3 AS TEXT),CAST(?4 AS TEXT),CAST(?5 AS TEXT),CAST(?6 AS TEXT)
+             WHERE (SELECT COUNT(*) FROM reports WHERE reporter=CAST(?3 AS TEXT) AND resolved_at_ms IS NULL) < CAST(?7 AS BIGINT)",
+            &[
+                &report.id,
+                &report.created_at_ms,
+                &report.reporter,
+                &report.target,
+                &objects,
+                &report.comment,
+                &MAX_OPEN_PER_REPORTER,
+            ],
+        )?;
         Ok(changed > 0)
     }
 
@@ -175,53 +154,24 @@ impl Db {
              ORDER BY created_at_ms DESC LIMIT 200",
             if resolved { "NOT" } else { "" }
         );
-        let objects = |json: String| serde_json::from_str(&json).unwrap_or_default();
-        match self.driver {
-            DbDriver::Sqlite => {
-                let conn = self.open_sqlite_conn()?;
-                let mut statement = conn.prepare(&sql)?;
-                let rows = statement.query_map([], |r| {
-                    Ok(Report {
-                        id: r.get(0)?,
-                        created_at_ms: r.get(1)?,
-                        reporter: r.get(2)?,
-                        target: r.get(3)?,
-                        objects: objects(r.get(4)?),
-                        comment: r.get(5)?,
-                        resolved_at_ms: r.get(6)?,
-                    })
-                })?;
-                Ok(rows.collect::<rusqlite::Result<_>>()?)
-            }
-            DbDriver::Postgres => Ok(self
-                .open_pg_conn()?
-                .query(&sql, &[])?
-                .iter()
-                .map(|r| Report {
-                    id: r.get(0),
-                    created_at_ms: r.get(1),
-                    reporter: r.get(2),
-                    target: r.get(3),
-                    objects: objects(r.get(4)),
-                    comment: r.get(5),
-                    resolved_at_ms: r.get(6),
-                })
-                .collect()),
-        }
+        self.query(&sql, &[], |r| {
+            Ok(Report {
+                id: r.get(0)?,
+                created_at_ms: r.get(1)?,
+                reporter: r.get(2)?,
+                target: r.get(3)?,
+                objects: serde_json::from_str(&r.get::<String>(4)?).unwrap_or_default(),
+                comment: r.get(5)?,
+                resolved_at_ms: r.get(6)?,
+            })
+        })
     }
 
     fn resolve_report(&self, id: &str) -> Result<bool> {
-        let now = now_ms();
-        let changed = match self.driver {
-            DbDriver::Sqlite => self.open_sqlite_conn()?.execute(
-                "UPDATE reports SET resolved_at_ms=?2 WHERE id=?1 AND resolved_at_ms IS NULL",
-                params![id, now],
-            )? as u64,
-            DbDriver::Postgres => self.open_pg_conn()?.execute(
-                "UPDATE reports SET resolved_at_ms=$2 WHERE id=$1 AND resolved_at_ms IS NULL",
-                &[&id, &now],
-            )?,
-        };
+        let changed = self.execute(
+            "UPDATE reports SET resolved_at_ms=?2 WHERE id=?1 AND resolved_at_ms IS NULL",
+            &[&id, &now_ms()],
+        )?;
         Ok(changed > 0)
     }
 }

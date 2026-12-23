@@ -1161,13 +1161,15 @@ class CoreApi {
     return _decodeMap(resp, 'presence');
   }
 
-  Future<Map<String, dynamic>> setPresence(String status) async {
+  /// With [wait] the answer comes after the contacts were told.
+  Future<Map<String, dynamic>> setPresence(String status,
+      {bool wait = false}) async {
     final uri = _internal('/_fedi3/presence');
     final resp = await _request(
       method: 'POST',
       uri: uri,
       headers: _jsonHeaders,
-      body: jsonEncode({'status': status}),
+      body: jsonEncode({'status': status, if (wait) 'wait': true}),
       anySuccess: true,
     );
     return _decodeMap(resp, 'presence');

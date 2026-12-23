@@ -212,8 +212,12 @@ consegna. I destinatari assenti o che rifiutano mantengono i messaggi in attesa.
 
 La tabella aggiuntiva `inbox_spool_ledger` conserva gli originali;
 `inbox_spool_delivery` registra tentativi, stato, prossimo tentativo e completamento.
-Anche le richieste completate restano archiviate. Monitorare lo spazio del database
-e includerlo nei backup: non esiste cancellazione automatica dell'archivio.
+Anche le richieste completate restano archiviate, a meno che
+`FEDI3_RELAY_SPOOL_DELIVERED_KEEP_DAYS` (predefinito 0, conserva per sempre) indichi
+dopo quanti giorni dalla consegna eliminarle definitivamente, insieme alla copia nel
+ledger. Le richieste in attesa non vengono mai eliminate, qualunque sia la loro età.
+Il database riusa lo spazio liberato, ma il file non si riduce senza un `VACUUM`
+manuale. Monitorare lo spazio del database e includerlo nei backup.
 La cancellazione esplicita di un account continua a rimuovere le sue copie.
 `GET /admin/users/{user}` espone `spool.count` e `spool.bytes` dei soli elementi
 in attesa, più i conteggi `spool.delivery.{retained,pending,delivered,due}`.

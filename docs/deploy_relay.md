@@ -211,8 +211,11 @@ Unavailable or rejecting recipients keep their pending messages.
 
 The additive `inbox_spool_ledger` retains original requests and
 `inbox_spool_delivery` stores attempts, status, next retry and completion time.
-Even completed requests remain stored. Monitor database disk usage and back it up;
-there is no automatic archive deletion. Explicit account erasure still removes
+Completed requests remain stored too, unless `FEDI3_RELAY_SPOOL_DELIVERED_KEEP_DAYS`
+(default 0, keep forever) sets after how many days from delivery they are deleted for
+good, with their ledger copy. Pending requests are never deleted, whatever their age.
+The database reuses the freed space; the file itself does not shrink without a manual
+`VACUUM`. Monitor database disk usage and back it up. Explicit account erasure still removes
 that account's copies. Admin `GET /admin/users/{user}` reports pending `spool.count`
 and `spool.bytes`, plus `spool.delivery.{retained,pending,delivered,due}` counts.
 

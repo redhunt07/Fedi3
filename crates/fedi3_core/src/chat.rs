@@ -888,6 +888,19 @@ async fn send_envelope_over_http(
         .await?;
     if resp.status().is_success() {
         debug!(actor=%actor_id, "chat delivered over relay HTTP");
+        let background = resp
+            .headers()
+            .get(fedi3_protocol::chat::RECIPIENT_PRESENCE_HEADER)
+            .and_then(|v| match v.to_str() {
+                Ok(fedi3_protocol::chat::RECIPIENT_AWAY) => Some("afk"),
+                Ok(fedi3_protocol::chat::RECIPIENT_BUSY) => Some("busy"),
+                _ => None,
+            });
+        if let Some(status) = background {
+            if let Err(e) = state.social.set_actor_background(actor_id, status) {
+                debug!(error=%e, "contact presence not updated");
+            }
+        }
         Ok(ChatSendOutcome::RelayAccepted)
     } else {
         Err(anyhow::anyhow!(

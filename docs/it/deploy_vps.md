@@ -233,8 +233,8 @@ cifrato. Per un ripristino vedi [ops_backup_restore.md](ops_backup_restore.md).
 - Dopo un aggiornamento del codice: scarica il commit di release, ricompila il
   servizio interessato, `docker compose up -d`, poi smoke test. Non fidarti di
   un HEAD locale vecchio: verifica che l'albero deployato corrisponda alla
-  release voluta (`git log -1 --format='%h %s'`,
-  `sha256sum crates/fedi3_relay/src/main.rs`).
+  release voluta (`git log -1 --format='%h %s'`
+  e `git status --short` vuoto).
 - `deploy/relay/Dockerfile` deve copiare la crate `fedi3_push_gateway`: dalla
   0.12.0 è un membro del workspace e un Dockerfile senza quel `COPY` fallisce
   con `failed to read /src/crates/fedi3_push_gateway/Cargo.toml`.

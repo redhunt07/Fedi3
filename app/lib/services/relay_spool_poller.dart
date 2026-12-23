@@ -26,6 +26,7 @@ class RelaySpoolPoller {
     required this.directory,
     required this.onNewItems,
     this.onNewNotifications,
+    this.presence,
     this.interval = const Duration(seconds: 15),
     http.Client? client,
   }) : _client = client ?? http.Client();
@@ -34,6 +35,9 @@ class RelaySpoolPoller {
   final Directory directory;
   final Future<void> Function() onNewItems;
   final Future<void> Function(int cursor)? onNewNotifications;
+
+  /// Status shown while the app is open in the background, null when closed.
+  final Future<String?> Function()? presence;
   final Duration interval;
   final http.Client _client;
 
@@ -64,7 +68,7 @@ class RelaySpoolPoller {
     _client.close();
   }
 
-  Uri _endpoint() {
+  Uri _endpoint({String? presence}) {
     final ws = Uri.parse(config.relayWs.trim());
     final scheme = switch (ws.scheme) {
       'wss' || 'https' => 'https',
@@ -83,6 +87,7 @@ class RelaySpoolPoller {
         // Only looks for news. Without this the relay would take it for an older
         // client that cannot read post-quantum messages.
         'pq': 'keepalive',
+        if (presence != null) 'presence': presence,
       },
     );
   }
@@ -91,8 +96,9 @@ class RelaySpoolPoller {
     if (_polling || !_started) return;
     _polling = true;
     try {
+      final status = await presence?.call();
       final response = await _client.get(
-        _endpoint(),
+        _endpoint(presence: status),
         headers: {
           'Authorization': 'Bearer ${config.relayToken}',
           'Accept': 'application/json',

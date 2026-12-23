@@ -20,6 +20,7 @@ use std::{collections::HashMap, sync::Arc, time::Duration};
 use tokio::sync::Mutex;
 
 use crate::chat;
+use crate::chat_delivery;
 use crate::delivery::{extract_recipients, is_public_activity, Delivery};
 use crate::delivery_queue::{DeliveryQueue, PostDeliveryMode};
 use crate::http_retry::send_with_retry_metrics;
@@ -1678,7 +1679,9 @@ async fn chat_media_upload(state: &ApState, req: Request<Body>) -> Response<Body
 
 /// Returns the id of the stored file and its address with the key.
 async fn store_encrypted(state: &ApState, plain: &[u8]) -> anyhow::Result<(String, String)> {
-    let sealed = crate::chat_media::Sealed::new(plain)?;
+    let plain = plain.to_vec();
+    let sealed =
+        tokio::task::spawn_blocking(move || crate::chat_media::Sealed::new(&plain)).await??;
     // Neither the name nor the type of the file is the relay's business.
     let kind = "application/octet-stream";
     let saved = store_upload(state, "file.bin", Some(kind), &sealed.bytes).await?;
@@ -5096,6 +5099,9 @@ struct ChatTypingReq {
 #[derive(Debug, serde::Deserialize)]
 struct PresenceReq {
     status: String,
+    /// Answer only after the contacts were told: the app is about to stop the core.
+    #[serde(default)]
+    wait: bool,
 }
 
 #[derive(Debug, serde::Deserialize)]
@@ -5295,6 +5301,10 @@ async fn chat_inbox_post(state: &ApState, req: Request<Body>) -> Response<Body> 
         return simple(StatusCode::OK, "ok");
     }
     if payload.op == "presence" {
+        // A mailbox can deliver it long after it was true. Clocks may differ a little.
+        if now_ms().saturating_sub(env.created_at_ms) > 5 * 60 * 1000 {
+            return simple(StatusCode::OK, "ok");
+        }
         let status = payload
             .status
             .as_deref()
@@ -5306,9 +5316,10 @@ async fn chat_inbox_post(state: &ApState, req: Request<Body>) -> Response<Body> 
         } else {
             "online".to_string()
         };
-        if let Err(e) = state
-            .social
-            .upsert_actor_presence(&env.sender_actor, &status)
+        if let Err(e) =
+            state
+                .social
+                .upsert_actor_presence(&env.sender_actor, &env.sender_device, &status)
         {
             return simple(StatusCode::BAD_GATEWAY, &format!("presence db error: {e}"));
         }
@@ -5650,309 +5661,6 @@ async fn chat_send_post(state: &ApState, req: Request<Body>) -> Response<Body> {
     .into_response()
 }
 
-#[derive(Default)]
-struct ChatDispatch {
-    sent: u32,
-    queued: u32,
-    /// First delivery failure, surfaced to the client so the UI can explain it.
-    last_error: Option<String>,
-}
-
-async fn send_chat_payload_to_members(
-    state: &ApState,
-    thread_id: &str,
-    payload: &chat::ChatPayload,
-    envelope_message_id: &str,
-) -> u32 {
-    let outcome =
-        dispatch_chat_payload_to_members(state, thread_id, payload, envelope_message_id).await;
-    outcome.sent.saturating_add(outcome.queued)
-}
-
-/// Retry queued chat payloads while the core runs, so a peer that was offline
-/// still receives the message once it reconnects.
-pub fn start_chat_retry_worker(
-    state: ApState,
-    mut shutdown: tokio::sync::watch::Receiver<bool>,
-) -> tokio::task::JoinHandle<()> {
-    tokio::spawn(async move {
-        // Chat and call signaling are latency-sensitive: a queued envelope
-        // must be retried within seconds while the client is visible. A
-        // backgrounded client can retry less often; the queue is persistent.
-        loop {
-            tokio::select! {
-                _ = crate::power::sleep(5, 15, 30) => {
-                    if *shutdown.borrow() {
-                        break;
-                    }
-                    retry_pending_chat(&state).await;
-                }
-                _ = state.social.chat_notify.notified() => {
-                    if *shutdown.borrow() { break; }
-                    retry_pending_chat(&state).await;
-                }
-                changed = shutdown.changed() => {
-                    if changed.is_err() || *shutdown.borrow() { break; }
-                }
-            }
-        }
-    })
-}
-
-async fn retry_pending_chat(state: &ApState) {
-    let now = now_ms();
-    let Ok(due) = state.social.due_chat_deliveries(now, 40) else {
-        return;
-    };
-    for row in due {
-        let Ok(payload) = serde_json::from_slice::<chat::ChatPayload>(&row.payload_json) else {
-            let _ = state.social.finish_chat_delivery(row.id);
-            continue;
-        };
-        // A message that waits for the user to accept a new key is not given up on.
-        let held = crate::contact_keys::is_held(&state.social, &row.actor_id);
-        // Give up on envelopes older than a day: the recipient may be gone.
-        if (!held && now.saturating_sub(row.created_at_ms) > 24 * 60 * 60 * 1000)
-            || (payload.op == "call" && now.saturating_sub(row.created_at_ms) > 60_000)
-        {
-            let _ = state.social.finish_chat_delivery(row.id);
-            continue;
-        }
-        if held {
-            let _ = state
-                .social
-                .reschedule_chat_delivery(row.id, row.attempts, now + 60_000);
-            continue;
-        }
-        let self_actor = canonical_actor_url(&state.cfg);
-        if row.actor_id == self_actor {
-            if chat::self_sync_chat_payload(state, &row.thread_id, &payload, &row.message_id).await
-            {
-                let _ = state.social.finish_chat_delivery(row.id);
-            } else {
-                let attempts = row.attempts.saturating_add(1);
-                let _ = state.social.reschedule_chat_delivery(
-                    row.id,
-                    attempts,
-                    now_ms() + retry_backoff_ms(attempts),
-                );
-            }
-            continue;
-        }
-        let mut delivered = false;
-        if let Ok(peers) = resolve_actor_peers(state, &row.actor_id).await {
-            let peers = if peers.is_empty() {
-                vec![String::new()]
-            } else {
-                peers
-            };
-            for peer_id in peers {
-                let Ok(Some(bundle)) = fetch_chat_bundle(state, &peer_id, &row.actor_id).await
-                else {
-                    continue;
-                };
-                if chat::verify_bundle(state, &bundle).await.is_err() {
-                    continue;
-                }
-                let Ok(env) = chat::encrypt_payload_for_bundle(
-                    state,
-                    &bundle,
-                    &row.thread_id,
-                    &row.message_id,
-                    &payload,
-                ) else {
-                    continue;
-                };
-                match chat::send_envelope_to_peer(state, &peer_id, &row.actor_id, &env).await {
-                    Ok(chat::ChatSendOutcome::Sent) => {
-                        delivered = true;
-                    }
-                    Ok(chat::ChatSendOutcome::Queued) => {
-                        delivered = true;
-                    }
-                    Ok(chat::ChatSendOutcome::RelayAccepted) => {
-                        delivered = true;
-                    }
-                    Err(e) => {
-                        debug!(peer=%peer_id, actor=%row.actor_id, error=%e, "chat retry failed");
-                        continue;
-                    }
-                }
-                let _ =
-                    state
-                        .social
-                        .upsert_chat_message_status(&row.message_id, &row.actor_id, "sent");
-                break;
-            }
-        }
-        if delivered {
-            let _ = state.social.finish_chat_delivery(row.id);
-        } else {
-            let attempts = row.attempts.saturating_add(1);
-            if attempts >= 40 {
-                let _ = state.social.finish_chat_delivery(row.id);
-            } else {
-                let delay = retry_backoff_ms(attempts);
-                let _ = state
-                    .social
-                    .reschedule_chat_delivery(row.id, attempts, now + delay);
-            }
-        }
-    }
-}
-
-fn retry_backoff_ms(attempts: u32) -> i64 {
-    // Chat should reach a peer that just reconnected promptly, so the backoff
-    // starts at five seconds and tops out at one minute instead of growing to
-    // half an hour.
-    let exp = 2i64.saturating_pow(attempts.min(4));
-    (5_000i64 * exp).min(60 * 1000)
-}
-
-/// Remember a payload for a member we could not reach. The retry worker resolves
-/// the peer, fetches its bundle and encrypts the envelope when the recipient is
-/// back online, so chat messages survive an offline peer instead of being lost.
-fn queue_chat_retry(
-    state: &ApState,
-    thread_id: &str,
-    actor: &str,
-    message_id: &str,
-    payload: &chat::ChatPayload,
-) {
-    let Ok(bytes) = serde_json::to_vec(payload) else {
-        return;
-    };
-    let _ =
-        state
-            .social
-            .enqueue_chat_delivery(thread_id, actor, message_id, &bytes, now_ms() + 20_000);
-}
-
-async fn dispatch_chat_payload_to_members(
-    state: &ApState,
-    thread_id: &str,
-    payload: &chat::ChatPayload,
-    envelope_message_id: &str,
-) -> ChatDispatch {
-    let self_actor = format!(
-        "{}/users/{}",
-        state.cfg.public_base_url.trim_end_matches('/'),
-        state.cfg.username
-    );
-    let members = state
-        .social
-        .list_chat_members(thread_id)
-        .unwrap_or_default();
-    let mut outcome = ChatDispatch::default();
-    // One self-sync copy per dispatched payload (never per recipient): the account's other
-    // clients receive the same envelope through the relay spool.
-    chat::self_sync_chat_payload(state, thread_id, payload, envelope_message_id).await;
-    for (actor, _role) in members {
-        // Actor URLs are stored with inconsistent trailing slashes across
-        // federation paths; compare them normalized or call signals silently
-        // skip their only target.
-        let actor_key = actor.trim_end_matches('/');
-        if actor_key == self_actor.trim_end_matches('/') {
-            continue;
-        }
-        if payload.op == "call"
-            && payload.targets.as_ref().is_some_and(|targets| {
-                !targets
-                    .iter()
-                    .any(|target| target.trim_end_matches('/') == actor_key)
-            })
-        {
-            continue;
-        }
-        let peers = match resolve_actor_peers(state, &actor).await {
-            Ok(peers) => peers,
-            Err(e) => {
-                warn!(actor=%actor, error=%e, "chat peer resolution failed");
-                outcome.last_error = Some(format!("{actor}: {e}"));
-                queue_chat_retry(state, thread_id, &actor, envelope_message_id, payload);
-                outcome.queued = outcome.queued.saturating_add(1);
-                continue;
-            }
-        };
-        {
-            for peer_id in peers {
-                let bundle = match fetch_chat_bundle(state, &peer_id, &actor).await {
-                    Ok(Some(bundle)) => bundle,
-                    Ok(None) => {
-                        outcome.last_error =
-                            Some(format!("{actor}: chat bundle missing for peer {peer_id}"));
-                        queue_chat_retry(state, thread_id, &actor, envelope_message_id, payload);
-                        outcome.queued = outcome.queued.saturating_add(1);
-                        continue;
-                    }
-                    Err(e) => {
-                        outcome.last_error = Some(format!("{actor}: chat bundle failed: {e}"));
-                        queue_chat_retry(state, thread_id, &actor, envelope_message_id, payload);
-                        outcome.queued = outcome.queued.saturating_add(1);
-                        continue;
-                    }
-                };
-                {
-                    if chat::verify_bundle(state, &bundle).await.is_err() {
-                        outcome.last_error =
-                            Some(format!("{actor}: chat bundle signature invalid"));
-                        queue_chat_retry(state, thread_id, &actor, envelope_message_id, payload);
-                        outcome.queued = outcome.queued.saturating_add(1);
-                        continue;
-                    }
-                    if let Ok(env) = chat::encrypt_payload_for_bundle(
-                        state,
-                        &bundle,
-                        thread_id,
-                        envelope_message_id,
-                        payload,
-                    ) {
-                        match chat::send_envelope_to_peer(state, &peer_id, &actor, &env).await {
-                            Ok(chat::ChatSendOutcome::Sent) => {
-                                let _ = state.social.upsert_chat_message_status(
-                                    envelope_message_id,
-                                    &actor,
-                                    "sent",
-                                );
-                                outcome.sent = outcome.sent.saturating_add(1);
-                            }
-                            Ok(chat::ChatSendOutcome::Queued) => {
-                                let _ = state.social.upsert_chat_message_status(
-                                    envelope_message_id,
-                                    &actor,
-                                    "queued",
-                                );
-                                outcome.queued = outcome.queued.saturating_add(1);
-                            }
-                            Ok(chat::ChatSendOutcome::RelayAccepted) => {
-                                let _ = state.social.upsert_chat_message_status(
-                                    envelope_message_id,
-                                    &actor,
-                                    "sent",
-                                );
-                                outcome.sent = outcome.sent.saturating_add(1);
-                            }
-                            Err(e) => {
-                                warn!(peer=%peer_id, error=%e, "chat member delivery failed");
-                                outcome.last_error = Some(format!("{actor}: delivery failed: {e}"));
-                                queue_chat_retry(
-                                    state,
-                                    thread_id,
-                                    &actor,
-                                    envelope_message_id,
-                                    payload,
-                                );
-                                outcome.queued = outcome.queued.saturating_add(1);
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-    outcome
-}
-
 async fn chat_react_post(state: &ApState, req: Request<Body>) -> Response<Body> {
     let (parts, body) = req.into_parts();
     if let Err(resp) = require_internal(state, &parts.headers) {
@@ -6016,37 +5724,10 @@ async fn chat_react_post(state: &ApState, req: Request<Body>) -> Response<Body> 
         title: None,
         reaction: Some(reaction.to_string()),
     };
-    // One self-sync copy for the account's linked clients, before the recipient loop.
-    chat::self_sync_chat_payload(state, &thread_id, &payload, &chat::random_id()).await;
-    let mut sent = 0u32;
-    for actor in member_ids {
-        if actor == self_actor {
-            continue;
-        }
-        if let Ok(peers) = resolve_actor_peers(state, &actor).await {
-            for peer_id in peers {
-                if let Ok(Some(bundle)) = fetch_chat_bundle(state, &peer_id, &actor).await {
-                    if chat::verify_bundle(state, &bundle).await.is_err() {
-                        continue;
-                    }
-                    if let Ok(env) = chat::encrypt_payload_for_bundle(
-                        state,
-                        &bundle,
-                        &thread_id,
-                        &chat::random_id(),
-                        &payload,
-                    ) {
-                        if matches!(
-                            chat::send_envelope_to_peer(state, &peer_id, &actor, &env).await,
-                            Ok(_)
-                        ) {
-                            sent = sent.saturating_add(1);
-                        }
-                    }
-                }
-            }
-        }
-    }
+    let sent =
+        chat_delivery::dispatch(state, &thread_id, &member_ids, &payload, &chat::random_id())
+            .await
+            .sent;
     let _ = state.ui_events.send(UiEvent::new(
         "chat",
         Some("react".to_string()),
@@ -6168,7 +5849,7 @@ async fn chat_edit_post(state: &ApState, req: Request<Body>) -> Response<Body> {
     );
     if let Ok(Some(thread_id)) = state.social.get_chat_message_thread_id(&input.message_id) {
         let env_id = chat::random_id();
-        let _sent = send_chat_payload_to_members(state, &thread_id, &payload, &env_id).await;
+        let _sent = chat_delivery::dispatch_to_thread(state, &thread_id, &payload, &env_id).await;
         let _ = state.ui_events.send(UiEvent::new(
             "chat",
             Some("edit".to_string()),
@@ -6231,7 +5912,7 @@ async fn chat_delete_post(state: &ApState, req: Request<Body>) -> Response<Body>
             reaction: None,
         };
         let env_id = chat::random_id();
-        let _sent = send_chat_payload_to_members(state, &thread_id, &payload, &env_id).await;
+        let _sent = chat_delivery::dispatch_to_thread(state, &thread_id, &payload, &env_id).await;
         let _ = state.ui_events.send(UiEvent::new(
             "chat",
             Some("delete".to_string()),
@@ -6289,33 +5970,15 @@ async fn chat_seen_post(state: &ApState, req: Request<Body>) -> Response<Body> {
     // seconds: the open chat must not wait for it.
     let state = state.clone();
     tokio::spawn(async move {
-        let state = &state;
-        // One self-sync copy for the account's linked clients, before the recipient loop.
-        chat::self_sync_chat_payload(state, &input.thread_id, &payload, &input.message_id).await;
-        for (actor, _role) in members {
-            if actor == self_actor {
-                continue;
-            }
-            if let Ok(peers) = resolve_actor_peers(state, &actor).await {
-                for peer_id in peers {
-                    if let Ok(Some(bundle)) = fetch_chat_bundle(state, &peer_id, &actor).await {
-                        if chat::verify_bundle(state, &bundle).await.is_err() {
-                            continue;
-                        }
-                        if let Ok(env) = chat::encrypt_payload_for_bundle(
-                            state,
-                            &bundle,
-                            &input.thread_id,
-                            &input.message_id,
-                            &payload,
-                        ) {
-                            let _ =
-                                chat::send_envelope_to_peer(state, &peer_id, &actor, &env).await;
-                        }
-                    }
-                }
-            }
-        }
+        let members: Vec<String> = members.into_iter().map(|(actor, _role)| actor).collect();
+        chat_delivery::dispatch_once(
+            &state,
+            &input.thread_id,
+            &members,
+            &payload,
+            &input.message_id,
+        )
+        .await;
     });
     simple(StatusCode::OK, "ok")
 }
@@ -6376,10 +6039,15 @@ async fn presence_get(state: &ApState, req: Request<Body>) -> Response<Body> {
     }
     axum::Json(serde_json::json!({
         "self_actor": self_actor,
+        // A live or a call on another device of the account.
+        "self_busy_elsewhere": !state.devices.remote().is_empty(),
         "items": items,
     }))
     .into_response()
 }
+
+/// Longest time a closing app waits for its contacts to learn it.
+const PRESENCE_GOODBYE_LIMIT: Duration = Duration::from_secs(3);
 
 async fn presence_post(state: &ApState, req: Request<Body>) -> Response<Body> {
     let (parts, body) = req.into_parts();
@@ -6403,78 +6071,23 @@ async fn presence_post(state: &ApState, req: Request<Body>) -> Response<Body> {
         state.cfg.public_base_url.trim_end_matches('/'),
         state.cfg.username
     );
-    if let Err(e) = state.social.upsert_actor_presence(&self_actor, &status) {
+    if let Err(e) = state.social.upsert_actor_presence(&self_actor, "", &status) {
         return simple(StatusCode::BAD_GATEWAY, &format!("db error: {e}"));
     }
     let st = state.clone();
     let actor = self_actor.clone();
     let status_for_broadcast = status.clone();
-    tokio::spawn(async move {
-        let _ = broadcast_presence(&st, &actor, &status_for_broadcast).await;
+    let broadcast = tokio::spawn(async move {
+        let _ = chat_delivery::broadcast_presence(&st, &actor, &status_for_broadcast).await;
     });
+    if input.wait {
+        let _ = tokio::time::timeout(PRESENCE_GOODBYE_LIMIT, broadcast).await;
+    }
     axum::Json(serde_json::json!({
         "actor_id": self_actor,
         "status": status,
     }))
     .into_response()
-}
-
-async fn broadcast_presence(state: &ApState, self_actor: &str, status: &str) -> anyhow::Result<()> {
-    let threads = state.social.list_chat_threads(200, None)?;
-    let mut peers: std::collections::HashMap<String, Vec<String>> =
-        std::collections::HashMap::new();
-    let mut seen_actors = std::collections::HashSet::new();
-    for thread in threads.items {
-        let members = state.social.list_chat_members(&thread.thread_id)?;
-        for (actor, _role) in members {
-            if actor == self_actor || !seen_actors.insert(actor.clone()) {
-                continue;
-            }
-            let Ok(actor_peers) = resolve_actor_peers(state, &actor).await else {
-                continue;
-            };
-            if actor_peers.is_empty() {
-                continue;
-            }
-            peers.insert(actor, actor_peers);
-        }
-    }
-    for (actor, actor_peers) in peers {
-        for peer_id in actor_peers {
-            let Ok(Some(bundle)) = fetch_chat_bundle(state, &peer_id, &actor).await else {
-                continue;
-            };
-            if chat::verify_bundle(state, &bundle).await.is_err() {
-                continue;
-            }
-            let payload = chat::ChatPayload {
-                op: "presence".to_string(),
-                text: None,
-                reply_to: None,
-                message_id: Some(chat::random_id()),
-                status: Some(status.to_string()),
-                thread_id: None,
-                attachments: None,
-                action: None,
-                targets: None,
-                members: None,
-                title: None,
-                reaction: None,
-            };
-            let thread_hint = format!("presence:{actor}");
-            let Ok(env) = chat::encrypt_payload_for_bundle(
-                state,
-                &bundle,
-                &thread_hint,
-                payload.message_id.as_deref().unwrap_or("presence"),
-                &payload,
-            ) else {
-                continue;
-            };
-            let _ = chat::send_envelope_to_peer(state, &peer_id, &actor, &env).await;
-        }
-    }
-    Ok(())
 }
 
 async fn chat_thread_create_post(state: &ApState, req: Request<Body>) -> Response<Body> {
@@ -6578,7 +6191,7 @@ async fn chat_thread_create_post(state: &ApState, req: Request<Body>) -> Respons
         };
         let _ = state.social.insert_chat_message(&msg);
         let _ = state.social.touch_chat_thread(&thread_id);
-        let _ = send_chat_payload_to_members(state, &thread_id, &payload, &env_id).await;
+        let _ = chat_delivery::dispatch_to_thread(state, &thread_id, &payload, &env_id).await;
     }
     let _ = state.ui_events.send(UiEvent::new(
         "chat",
@@ -6671,7 +6284,7 @@ async fn chat_call_signal_post(state: &ApState, req: Request<Body>) -> Response<
     };
     let envelope_id = format!("urn:fedi3:chat:msg:{}", chat::random_id());
     let outcome =
-        dispatch_chat_payload_to_members(state, &input.thread_id, &payload, &envelope_id).await;
+        chat_delivery::dispatch_to_thread(state, &input.thread_id, &payload, &envelope_id).await;
     if outcome.sent == 0 && outcome.queued == 0 {
         let reason = outcome.last_error.clone().unwrap_or_default();
         let body = if reason.is_empty() {
@@ -6974,7 +6587,7 @@ async fn chat_thread_join_post(state: &ApState, req: Request<Body>) -> Response<
             let _ = state
                 .social
                 .upsert_chat_member(&thread_id, &self_actor, "member");
-            let _ = send_chat_system(
+            send_chat_system(
                 state,
                 &thread_id,
                 &ids,
@@ -7072,7 +6685,8 @@ async fn send_chat_pin(state: &ApState, thread_id: &str, message_id: &str, actio
         title: None,
         reaction: None,
     };
-    send_chat_payload_to_members(state, thread_id, &payload, &envelope_id).await
+    let outcome = chat_delivery::dispatch_to_thread(state, thread_id, &payload, &envelope_id).await;
+    outcome.sent.saturating_add(outcome.queued)
 }
 
 async fn chat_thread_update_post(state: &ApState, req: Request<Body>) -> Response<Body> {
@@ -7101,7 +6715,7 @@ async fn chat_thread_update_post(state: &ApState, req: Request<Body>) -> Respons
         .unwrap_or_default();
     let member_ids = members.into_iter().map(|(a, _)| a).collect::<Vec<_>>();
     let text = format!("Renamed: {}", input.title.trim());
-    let _ = send_chat_system(
+    send_chat_system(
         state,
         &input.thread_id,
         &member_ids,
@@ -7175,7 +6789,7 @@ async fn chat_thread_delete_post(state: &ApState, req: Request<Body>) -> Respons
         reaction: None,
     };
     let env_id = chat::random_id();
-    let _sent = send_chat_payload_to_members(state, &input.thread_id, &payload, &env_id).await;
+    let _sent = chat_delivery::dispatch_to_thread(state, &input.thread_id, &payload, &env_id).await;
     if let Err(e) = state.social.delete_chat_thread(&input.thread_id) {
         return simple(StatusCode::BAD_GATEWAY, &format!("db error: {e}"));
     }
@@ -7253,7 +6867,7 @@ async fn leave_chat_thread_impl(state: &ApState, thread_id: &str) -> Response<Bo
         reaction: None,
     };
     let env_id = chat::random_id();
-    let _sent = send_chat_payload_to_members(state, thread_id, &payload, &env_id).await;
+    let _sent = chat_delivery::dispatch_to_thread(state, thread_id, &payload, &env_id).await;
     if let Err(e) = state.social.delete_chat_thread(thread_id) {
         return simple(StatusCode::BAD_GATEWAY, &format!("db error: {e}"));
     }
@@ -7329,7 +6943,7 @@ async fn chat_thread_members_post(state: &ApState, req: Request<Body>) -> Respon
     } else {
         "Group updated".to_string()
     };
-    let _ = send_chat_system(
+    send_chat_system(
         state,
         &input.thread_id,
         &notify_targets,
@@ -7385,25 +6999,23 @@ pub(crate) async fn send_chat_receipt(
     if peer_id.is_empty() {
         return Ok(());
     }
-    let Some(bundle) = fetch_chat_bundle(state, peer_id, &env.sender_actor).await? else {
-        return Ok(());
-    };
-    if chat::verify_bundle(state, &bundle).await.is_err() {
-        return Ok(());
-    }
-    let receipt_env = chat::encrypt_payload_for_bundle(
+    let receipt_env = chat_delivery::seal(
         state,
-        &bundle,
+        peer_id,
+        &env.sender_actor,
         &env.thread_id,
-        &env.message_id,
         &payload,
-    )?;
+        &env.message_id,
+    )
+    .await?;
     chat::send_envelope_to_peer(state, peer_id, &env.sender_actor, &receipt_env)
         .await
         .map(|_| ())?;
     Ok(())
 }
 
+/// Records a notice about the group in the thread and sends it to `members`.
+#[allow(clippy::too_many_arguments)]
 async fn send_chat_system(
     state: &ApState,
     thread_id: &str,
@@ -7413,18 +7025,9 @@ async fn send_chat_system(
     title: Option<String>,
     text: Option<String>,
     members_full: Option<Vec<String>>,
-) -> anyhow::Result<u32> {
+) {
     if members.is_empty() {
-        return Ok(0);
-    }
-    let self_actor = format!(
-        "{}/users/{}",
-        state.cfg.public_base_url.trim_end_matches('/'),
-        state.cfg.username
-    );
-    let mut all_members = members.to_vec();
-    if !all_members.contains(&self_actor) {
-        all_members.push(self_actor.clone());
+        return;
     }
     let message_id = format!("urn:fedi3:chat:msg:{}", chat::random_id());
     let payload = chat::ChatPayload {
@@ -7444,7 +7047,7 @@ async fn send_chat_system(
     let msg = crate::social_db::ChatMessage {
         message_id: message_id.clone(),
         thread_id: thread_id.to_string(),
-        sender_actor: self_actor.clone(),
+        sender_actor: local_actor(state),
         sender_device: state
             .social
             .get_local_meta("chat_device_id")
@@ -7457,265 +7060,7 @@ async fn send_chat_system(
     };
     let _ = state.social.insert_chat_message(&msg);
     let _ = state.social.touch_chat_thread(thread_id);
-
-    // One self-sync copy for the account's linked clients, before the recipient loop.
-    chat::self_sync_chat_payload(state, thread_id, &payload, &message_id).await;
-
-    let mut sent = 0u32;
-    for actor in all_members {
-        if actor == self_actor {
-            continue;
-        }
-        if let Ok(peers) = resolve_actor_peers(state, &actor).await {
-            for peer_id in peers {
-                if let Ok(Some(bundle)) = fetch_chat_bundle(state, &peer_id, &actor).await {
-                    if chat::verify_bundle(state, &bundle).await.is_err() {
-                        continue;
-                    }
-                    if let Ok(env) = chat::encrypt_payload_for_bundle(
-                        state,
-                        &bundle,
-                        thread_id,
-                        &message_id,
-                        &payload,
-                    ) {
-                        match chat::send_envelope_to_peer(state, &peer_id, &actor, &env).await {
-                            Ok(chat::ChatSendOutcome::Sent) => {
-                                let _ = state.social.upsert_chat_message_status(
-                                    &message_id,
-                                    &actor,
-                                    "sent",
-                                );
-                                sent = sent.saturating_add(1);
-                            }
-                            Ok(chat::ChatSendOutcome::RelayAccepted) => {
-                                let _ = state.social.upsert_chat_message_status(
-                                    &message_id,
-                                    &actor,
-                                    "sent",
-                                );
-                                sent = sent.saturating_add(1);
-                            }
-                            Ok(chat::ChatSendOutcome::Queued) => {
-                                let _ = state.social.upsert_chat_message_status(
-                                    &message_id,
-                                    &actor,
-                                    "queued",
-                                );
-                                sent = sent.saturating_add(1);
-                            }
-                            Err(_) => {}
-                        }
-                    }
-                }
-            }
-        }
-    }
-    Ok(sent)
-}
-
-async fn fetch_chat_bundle(
-    state: &ApState,
-    peer_id: &str,
-    actor_url: &str,
-) -> anyhow::Result<Option<chat::ChatBundle>> {
-    // Discovery already fetched an origin-bound actor document. Its signed
-    // bundle avoids another P2P timeout before every message and call signal.
-    if let Ok(doc) = fetch_chat_actor(state, actor_url).await {
-        if let Some(bundle) = doc
-            .get("fedi3ChatBundle")
-            .or_else(|| doc.get("endpoints").and_then(|e| e.get("fedi3ChatBundle")))
-            .and_then(|v| serde_json::from_value::<chat::ChatBundle>(v.clone()).ok())
-            .filter(|bundle| bundle.peer_id == peer_id && bundle.actor == actor_url)
-        {
-            return Ok(Some(bundle));
-        }
-    }
-    let req = RelayHttpRequest {
-        id: format!("chat-bundle-{}", chat::random_id()),
-        method: "GET".to_string(),
-        path: "/_fedi3/chat/bundle".to_string(),
-        query: "".to_string(),
-        headers: vec![("accept".to_string(), "application/json".to_string())],
-        body_b64: "".to_string(),
-    };
-    let resp = state.delivery.p2p_request(peer_id, req).await.ok();
-    if let Some(resp) = resp {
-        if (200..300).contains(&resp.status) {
-            let body = B64.decode(resp.body_b64.as_bytes()).unwrap_or_default();
-            if let Ok(bundle) = serde_json::from_slice::<chat::ChatBundle>(&body) {
-                if bundle.peer_id == peer_id && bundle.actor == actor_url {
-                    return Ok(Some(bundle));
-                }
-            }
-        }
-    }
-    // HTTP fallback: the actor document carries the public chat bundle, so a
-    // peer whose P2P circuit is temporarily unavailable can still be reached
-    // through the relay.
-    // The intended actor is already known. Requiring a DHT lookup here makes
-    // the fallback fail precisely when discovery is unavailable.
-    let doc = fetch_chat_actor(state, actor_url).await?;
-    Ok(doc
-        .get("fedi3ChatBundle")
-        .or_else(|| doc.get("endpoints").and_then(|e| e.get("fedi3ChatBundle")))
-        .and_then(|v| serde_json::from_value::<chat::ChatBundle>(v.clone()).ok())
-        .filter(|bundle| bundle.peer_id == peer_id && bundle.actor == actor_url))
-}
-
-async fn fetch_chat_actor(state: &ApState, actor_url: &str) -> anyhow::Result<Value> {
-    fetch_chat_actor_with(state, actor_url, false).await
-}
-
-async fn fetch_chat_actor_with(
-    state: &ApState,
-    actor_url: &str,
-    force_refresh: bool,
-) -> anyhow::Result<Value> {
-    // Remember the actor-to-peer binding obtained from the actor's HTTP origin.
-    // PEX alone never grants authority to claim somebody else's actor URL.
-    let cached = state
-        .social
-        .cached_chat_actor(actor_url)
-        .ok()
-        .flatten()
-        .and_then(|(bytes, fetched)| {
-            serde_json::from_slice::<Value>(&bytes)
-                .ok()
-                .map(|doc| (doc, fetched))
-        })
-        .filter(|(doc, _)| doc.get("id").and_then(Value::as_str) == Some(actor_url));
-    if !force_refresh {
-        if let Some((doc, fetched)) = &cached {
-            if now_ms() - fetched < 3600 * 1000 {
-                return Ok(doc.clone());
-            }
-        }
-    }
-    crate::net_policy::check_url_allowed(actor_url).await?;
-    let response = state
-        .http
-        .get(actor_url)
-        .timeout(Duration::from_secs(10))
-        .header("Accept", "application/activity+json")
-        .send()
-        .await;
-    let resp = match response {
-        Ok(resp) if resp.status().is_success() => resp,
-        // A known peer can still be reached while its HTTP relay is down.
-        Ok(resp) if resp.status().is_server_error() => {
-            if let Some((doc, _)) = cached {
-                return Ok(doc);
-            }
-            resp.error_for_status()?
-        }
-        // 4xx is a real answer from the origin, not an outage: do not mask it
-        // with a cached document, which could belong to a deleted/moved actor.
-        Ok(resp) => resp.error_for_status()?,
-        Err(error) => {
-            if let Some((doc, _)) = cached {
-                return Ok(doc);
-            }
-            return Err(error.into());
-        }
-    };
-    crate::net_policy::check_url_allowed(resp.url().as_str()).await?;
-    let bytes =
-        crate::net_policy::read_capped(resp, crate::net_policy::MAX_ACTOR_DOC_BYTES).await?;
-    let doc: Value = serde_json::from_slice(&bytes)?;
-    anyhow::ensure!(
-        doc.get("id").and_then(Value::as_str) == Some(actor_url),
-        "chat actor identity mismatch"
-    );
-    let _ = state.social.cache_chat_actor(actor_url, &bytes);
-    Ok(doc)
-}
-
-/// Peer id advertised by an actor document, either at the top level/endpoints
-/// or inside the chat bundle (relay deployments may only publish the bundle).
-fn chat_peer_id_from(actor_json: &Value) -> Option<&str> {
-    let endpoints = actor_json.get("endpoints");
-    actor_json
-        .get("fedi3PeerId")
-        .or_else(|| endpoints.and_then(|e| e.get("fedi3PeerId")))
-        .and_then(Value::as_str)
-        .filter(|p| !p.is_empty())
-        .or_else(|| {
-            actor_json
-                .get("fedi3ChatBundle")
-                .or_else(|| endpoints.and_then(|e| e.get("fedi3ChatBundle")))
-                .and_then(|b| b.get("peer_id"))
-                .and_then(Value::as_str)
-                .filter(|p| !p.is_empty())
-        })
-}
-
-async fn resolve_actor_peers(state: &ApState, actor_id: &str) -> anyhow::Result<Vec<String>> {
-    let mut actor_json = fetch_chat_actor(state, actor_id).await?;
-    // A cached document may predate the peer advertising its chat bundle (for
-    // example right after P2P is enabled); refetch once when it yields no peer.
-    if chat_peer_id_from(&actor_json).is_none() {
-        actor_json = fetch_chat_actor_with(state, actor_id, true).await?;
-    }
-    let endpoints = actor_json.get("endpoints");
-    let peer_id = chat_peer_id_from(&actor_json);
-    let mut out = Vec::new();
-    if let Some(peer_id) = peer_id {
-        if peer_id.parse::<libp2p::PeerId>().is_ok() {
-            // Actor documents advertise usable circuit addresses even when the
-            // DHT is empty. Register them before any request or bundle fetch.
-            let addrs = endpoints
-                .and_then(|e| e.get("fedi3PeerAddrs"))
-                .or_else(|| actor_json.get("fedi3PeerAddrs"))
-                .and_then(Value::as_array)
-                .map(|values| {
-                    values
-                        .iter()
-                        .filter_map(Value::as_str)
-                        .map(str::to_string)
-                        .collect::<Vec<_>>()
-                })
-                .unwrap_or_default();
-            // Address hints are best-effort: a peer without a live P2P runtime
-            // can still be reached through the relay HTTP path.
-            if let Err(e) = state.delivery.p2p_add_peer_addrs(peer_id, addrs).await {
-                tracing::debug!(peer=%peer_id, "p2p add_peer_addrs failed: {e}");
-            }
-            out.push(peer_id.to_string());
-        }
-    }
-    let did = actor_json
-        .get("alsoKnownAs")
-        .and_then(Value::as_array)
-        .and_then(|arr| {
-            arr.iter()
-                .filter_map(Value::as_str)
-                .find(|s| s.starts_with("did:fedi3:"))
-        });
-    if let Some(did) = did {
-        if let Ok(Ok(Some(rec))) = tokio::time::timeout(
-            Duration::from_millis(300),
-            state.delivery.p2p_resolve_did(did),
-        )
-        .await
-        {
-            if rec.did == did && rec.actor == actor_id {
-                for p in rec.peers {
-                    if p.peer_id.parse::<libp2p::PeerId>().is_err() {
-                        continue;
-                    }
-                    state
-                        .delivery
-                        .p2p_add_peer_addrs(&p.peer_id, p.addrs)
-                        .await?;
-                    if !out.contains(&p.peer_id) {
-                        out.push(p.peer_id);
-                    }
-                }
-            }
-        }
-    }
-    Ok(out)
+    chat_delivery::dispatch(state, thread_id, members, &payload, &message_id).await;
 }
 
 async fn social_unfollow(state: &ApState, req: Request<Body>) -> Response<Body> {
@@ -8508,7 +7853,35 @@ async fn outbox_get(
         orderedItems: items,
         next,
     };
-    json_activity(StatusCode::OK, accept, &body)
+    not_modified_if_same(req.headers(), json_activity(StatusCode::OK, accept, &body)).await
+}
+
+/// Adds an `ETag` computed from the answer, and drops the body when the caller
+/// already has it. The relay reads the outbox again every few minutes, so this
+/// saves a phone from sending the same posts each time.
+async fn not_modified_if_same(request: &HeaderMap, resp: Response<Body>) -> Response<Body> {
+    use sha2::Digest as _;
+    let (mut parts, body) = resp.into_parts();
+    let Ok(bytes) = axum::body::to_bytes(body, usize::MAX).await else {
+        return simple(StatusCode::INTERNAL_SERVER_ERROR, "invalid body");
+    };
+    // Weak, because the relay rewrites the authors of the answer it forwards.
+    let etag = format!("W/\"{:x}\"", sha2::Sha256::digest(&bytes));
+    let same = request
+        .get_all(header::IF_NONE_MATCH)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(','))
+        .any(|v| v.trim() == etag);
+    parts
+        .headers
+        .insert(header::ETAG, HeaderValue::from_str(&etag).unwrap());
+    if same {
+        parts.status = StatusCode::NOT_MODIFIED;
+        parts.headers.remove(header::CONTENT_TYPE);
+        return Response::from_parts(parts, Body::empty());
+    }
+    Response::from_parts(parts, Body::from(bytes))
 }
 
 async fn outbox_post(state: &ApState, req: Request<Body>) -> Response<Body> {
@@ -11081,10 +10454,15 @@ async fn notifications_get(state: &ApState, req: Request<Body>) -> Response<Body
     let mut cache: std::collections::HashMap<String, serde_json::Value> =
         std::collections::HashMap::new();
     let hidden = crate::moderation::Hidden::load(state);
+    let mut next = page.next;
+    let mut read_until = None;
     for (raw, ts) in page.items {
         if items.len() as u32 >= limit {
+            // The rest of what was read belongs to the next page.
+            next = read_until;
             break;
         }
+        read_until = Some(ts.to_string());
         if let Ok(mut v) = serde_json::from_slice::<serde_json::Value>(&raw) {
             hydrate_activity(state, &mut v, &mut cache);
             if let Some(ty) = v.get("type").and_then(|v| v.as_str()) {
@@ -11106,7 +10484,7 @@ async fn notifications_get(state: &ApState, req: Request<Body>) -> Response<Body
 
     axum::Json(serde_json::json!({
       "items": items,
-      "next": page.next,
+      "next": next,
     }))
     .into_response()
 }
@@ -12591,7 +11969,7 @@ pub async fn send_conference_signals(
         };
         let envelope_id = format!("urn:fedi3:chat:msg:{}", chat::random_id());
         let outcome =
-            dispatch_chat_payload_to_members(state, thread_id, &payload, &envelope_id).await;
+            chat_delivery::dispatch_to_thread(state, thread_id, &payload, &envelope_id).await;
         if outcome.sent == 0 && outcome.queued == 0 {
             warn!(
                 thread=%thread_id,
@@ -12928,7 +12306,7 @@ async fn send_ephemeral_chat_payload(
         };
         return send_to_devices(state, peers, signal.to_peer.is_none(), &inbox, &env).await;
     }
-    let mut peers = resolve_actor_peers(state, actor).await?;
+    let mut peers = chat_delivery::resolve_actor_peers(state, actor).await?;
     if let Some(known) = signal.to_peer.as_ref().filter(|p| peers.contains(*p)) {
         peers = vec![known.clone()];
     }
@@ -12938,34 +12316,22 @@ async fn send_ephemeral_chat_payload(
         // All devices of an account share its chat identity: one readable
         // bundle is enough to address every one of them.
         for peer_id in &peers {
-            let Ok(Some(bundle)) = fetch_chat_bundle(state, peer_id, actor).await else {
+            let sealed =
+                chat_delivery::seal(state, peer_id, actor, thread_id, payload, &envelope_id).await;
+            let Ok(env) = sealed else {
                 continue;
             };
-            if chat::verify_bundle(state, &bundle).await.is_err() {
-                continue;
-            }
-            let env =
-                chat::encrypt_payload_for_bundle(state, &bundle, thread_id, &envelope_id, payload)?;
             return send_to_devices(state, peers.clone(), true, actor, &env).await;
         }
         anyhow::bail!("no chat bundle for {actor}");
     }
     for peer_id in peers {
-        let bundle = match fetch_chat_bundle(state, &peer_id, actor).await {
-            Ok(Some(bundle)) => bundle,
-            Ok(None) => continue,
-            Err(e) => {
-                last_error = e;
-                continue;
-            }
+        let sent = async {
+            let env = chat_delivery::seal(state, &peer_id, actor, thread_id, payload, &envelope_id)
+                .await?;
+            chat::send_envelope_to_peer(state, &peer_id, actor, &env).await
         };
-        if let Err(e) = chat::verify_bundle(state, &bundle).await {
-            last_error = e;
-            continue;
-        }
-        let env =
-            chat::encrypt_payload_for_bundle(state, &bundle, thread_id, &envelope_id, payload)?;
-        match chat::send_envelope_to_peer(state, &peer_id, actor, &env).await {
+        match sent.await {
             Ok(_) => return Ok(()),
             Err(e) => last_error = e,
         }
