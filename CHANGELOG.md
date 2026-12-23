@@ -9,6 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - Relay: search, synchronization between relays and the profile copy shown while you are offline contain only public and unlisted posts. Anything else stored by earlier versions is removed when the updated relay starts.
 - Relay: deleted posts also disappear from relay search and from the other relays, instead of staying up to 30 days.
 - Relay: fix hashtag suggestions, hashtag search on SQLite and the paging of profiles read through another relay. The profile of an offline user shows the newest posts.
+- Privacy: knowing the exact address of a followers-only post, a direct post or a message received from another server is no longer enough to read it. The app now shows it only to its audience, and a deleted post is no longer served to others.
 
 ## [0.12.12] - 2026-12-22
 
