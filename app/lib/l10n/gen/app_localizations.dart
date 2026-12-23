@@ -2738,6 +2738,78 @@ abstract class AppLocalizations {
   /// **'Following'**
   String get profileFollowing;
 
+  /// No description provided for @profileTabReplies.
+  ///
+  /// In en, this message translates to:
+  /// **'Replies'**
+  String get profileTabReplies;
+
+  /// No description provided for @profileFollowed.
+  ///
+  /// In en, this message translates to:
+  /// **'Following'**
+  String get profileFollowed;
+
+  /// No description provided for @profileRequested.
+  ///
+  /// In en, this message translates to:
+  /// **'Requested'**
+  String get profileRequested;
+
+  /// No description provided for @profileMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'Message'**
+  String get profileMessage;
+
+  /// No description provided for @profileUnfollowTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Stop following {name}?'**
+  String profileUnfollowTitle(String name);
+
+  /// No description provided for @profileCopyHandle.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy address'**
+  String get profileCopyHandle;
+
+  /// No description provided for @profileHandleCopied.
+  ///
+  /// In en, this message translates to:
+  /// **'Address copied'**
+  String get profileHandleCopied;
+
+  /// No description provided for @profileDiscardTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Discard the changes?'**
+  String get profileDiscardTitle;
+
+  /// No description provided for @profileDiscard.
+  ///
+  /// In en, this message translates to:
+  /// **'Discard'**
+  String get profileDiscard;
+
+  /// No description provided for @profileKeepEditing.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep editing'**
+  String get profileKeepEditing;
+
+  /// No description provided for @profileFieldRemove.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove field'**
+  String get profileFieldRemove;
+
+  /// No description provided for @profileChoosePhoto.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a photo'**
+  String get profileChoosePhoto;
+
   /// No description provided for @profileAvatar.
   ///
   /// In en, this message translates to:
@@ -2749,12 +2821,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Banner'**
   String get profileBanner;
-
-  /// No description provided for @profilePickFile.
-  ///
-  /// In en, this message translates to:
-  /// **'Choose file'**
-  String get profilePickFile;
 
   /// No description provided for @profileFilePathHint.
   ///
@@ -2768,12 +2834,6 @@ abstract class AppLocalizations {
   /// **'Upload'**
   String get profileUpload;
 
-  /// No description provided for @profileUploadOk.
-  ///
-  /// In en, this message translates to:
-  /// **'OK: uploaded'**
-  String get profileUploadOk;
-
   /// No description provided for @profileSave.
   ///
   /// In en, this message translates to:
@@ -2783,7 +2843,7 @@ abstract class AppLocalizations {
   /// No description provided for @profileSavedOk.
   ///
   /// In en, this message translates to:
-  /// **'OK: saved (core restarted)'**
+  /// **'Profile saved'**
   String get profileSavedOk;
 
   /// No description provided for @profileErrSave.

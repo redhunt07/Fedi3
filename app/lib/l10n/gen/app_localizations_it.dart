@@ -1501,13 +1501,48 @@ class AppLocalizationsIt extends AppLocalizations {
   String get profileFollowing => 'Seguiti';
 
   @override
+  String get profileTabReplies => 'Risposte';
+
+  @override
+  String get profileFollowed => 'Segui già';
+
+  @override
+  String get profileRequested => 'Richiesta inviata';
+
+  @override
+  String get profileMessage => 'Messaggio';
+
+  @override
+  String profileUnfollowTitle(String name) {
+    return 'Smettere di seguire $name?';
+  }
+
+  @override
+  String get profileCopyHandle => 'Copia indirizzo';
+
+  @override
+  String get profileHandleCopied => 'Indirizzo copiato';
+
+  @override
+  String get profileDiscardTitle => 'Scartare le modifiche?';
+
+  @override
+  String get profileDiscard => 'Scarta';
+
+  @override
+  String get profileKeepEditing => 'Continua a modificare';
+
+  @override
+  String get profileFieldRemove => 'Rimuovi campo';
+
+  @override
+  String get profileChoosePhoto => 'Scegli una foto';
+
+  @override
   String get profileAvatar => 'Avatar';
 
   @override
   String get profileBanner => 'Banner';
-
-  @override
-  String get profilePickFile => 'Scegli file';
 
   @override
   String get profileFilePathHint => 'Percorso file (desktop)';
@@ -1516,13 +1551,10 @@ class AppLocalizationsIt extends AppLocalizations {
   String get profileUpload => 'Carica';
 
   @override
-  String get profileUploadOk => 'OK: caricato';
-
-  @override
   String get profileSave => 'Salva';
 
   @override
-  String get profileSavedOk => 'OK: salvato (core riavviato)';
+  String get profileSavedOk => 'Profilo salvato';
 
   @override
   String profileErrSave(String error) {

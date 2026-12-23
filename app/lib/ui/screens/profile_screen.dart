@@ -1,8 +1,3 @@
-import '../utils/visible_polling.dart';
-import '../../model/profile_content.dart';
-import '../../model/note_models.dart';
-import '../utils/media_url.dart';
-import '../../services/app_activity.dart';
 /*
  * SPDX-FileCopyrightText: 2026 RedHunt07 - FEDI3 Project
  * SPDX-License-Identifier: AGPL-3.0-only
@@ -13,23 +8,30 @@ import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:url_launcher/url_launcher.dart';
-import 'package:flutter_widget_from_html_core/flutter_widget_from_html_core.dart';
 
 import '../../core/core_api.dart';
 import '../../l10n/l10n_ext.dart';
+import '../../model/note_models.dart';
 import '../../services/actor_repository.dart';
+import '../../services/app_activity.dart';
 import '../../services/core_event_stream.dart';
 import '../../state/app_state.dart';
 import '../../state/moderation_store.dart';
 import '../widgets/account_moderation.dart';
 import '../widgets/network_error_card.dart';
-import '../widgets/status_avatar.dart';
+import '../widgets/collapsing_header.dart';
+import '../widgets/profile_header.dart';
+import '../widgets/skeleton.dart';
 import '../widgets/fedi3_ui.dart';
 import '../widgets/timeline_activity_card.dart';
 import '../theme/ui_tokens.dart';
-import '../utils/open_url.dart';
+import '../utils/media_url.dart';
+import '../utils/post_layout.dart';
+import '../utils/reselect.dart';
+import '../utils/visible_polling.dart';
+import 'chat_thread_screen.dart';
 import 'invite_screen.dart';
+import 'media_viewer_screen.dart';
 import 'profile_edit_screen.dart';
 import 'relations_screen.dart';
 
@@ -50,7 +52,25 @@ class ProfileScreen extends StatefulWidget {
   State<ProfileScreen> createState() => _ProfileScreenState();
 }
 
-class _ProfileScreenState extends State<ProfileScreen> with VisiblePolling {
+class _ProfileScreenState extends State<ProfileScreen>
+    with VisiblePolling, SingleTickerProviderStateMixin, ReselectAware {
+  late final TabController _tabs = TabController(length: 3, vsync: this);
+  final _nested = GlobalKey<NestedScrollViewState>();
+  final _outer = ScrollController();
+
+  /// Pages loaded in a row without a post for the tab in front.
+  int _autoPages = 0;
+  static const _maxAutoPages = 3;
+  bool _openingChat = false;
+
+  @override
+  void onReselect() {
+    final view = _nested.currentState;
+    if (view == null) return;
+    if (view.innerController.hasClients) view.innerController.jumpTo(0);
+    unawaited(scrollToStart(view.outerController));
+  }
+
   @override
   void onVisibleAgain() {
     _refreshRelations();
@@ -70,7 +90,6 @@ class _ProfileScreenState extends State<ProfileScreen> with VisiblePolling {
   bool _followBusy = false;
   int? _followersCount;
   int? _followingCount;
-  int _profileTab = 0;
   StreamSubscription<CoreEvent>? _accountEvents;
   Timer? _accountDebounce;
   Timer? _followPoll;
@@ -113,6 +132,8 @@ class _ProfileScreenState extends State<ProfileScreen> with VisiblePolling {
     _relationsPoll?.cancel();
     _activity?.cancel();
     ModerationStore.instance.removeListener(_onModeration);
+    _tabs.dispose();
+    _outer.dispose();
     super.dispose();
   }
 
@@ -267,182 +288,432 @@ class _ProfileScreenState extends State<ProfileScreen> with VisiblePolling {
 
   @override
   Widget build(BuildContext context) {
-    final cfg = widget.appState.config!;
-    final api = CoreApi(config: cfg);
-
+    final profile = _profile;
+    if (profile == null) {
+      return Scaffold(
+        appBar: AppBar(actions: _barActions(context)),
+        body: _showLoading
+            ? SingleChildScrollView(child: Skeleton.posts())
+            : ListView(
+                padding: const EdgeInsets.all(16),
+                children: [
+                  if (_error != null)
+                    NetworkErrorCard(
+                        message: _error, onRetry: _load, compact: true)
+                  else
+                    EmptyState(
+                      icon: Icons.person_off_outlined,
+                      title: context.l10n.listNoItems,
+                    ),
+                ],
+              ),
+      );
+    }
+    final barHeight = ProfileBar.heightOf(context);
     return Scaffold(
-      appBar: AppBar(
-        title: Text(_profile?.displayName ?? widget.actorUrl),
-        actions: [
-          IconButton(
-              onPressed: _showLoading ? null : _load,
-              icon: const Icon(Icons.refresh)),
-          if (_profile != null && !_isSelf(_profile!))
-            PopupMenuButton<Object>(
-              tooltip: context.l10n.noteMoreActions,
-              icon: const Icon(Icons.more_horiz_rounded),
-              onSelected: (value) {
-                if (value is AccountAction) {
-                  _moderate(value);
-                } else {
-                  _copyLink();
-                }
-              },
-              itemBuilder: (context) => [
-                PopupMenuItem<Object>(
-                  value: 'copy',
-                  child: Row(
-                    children: [
-                      const Icon(Icons.link_rounded, size: 20),
-                      const SizedBox(width: 12),
-                      Text(context.l10n.noteCopyLink),
-                    ],
-                  ),
-                ),
-                ...accountMenuEntries(context, _moderationTarget(_profile!)),
-              ],
-            ),
-          if (_profile != null && _isSelf(_profile!))
-            IconButton(
-                tooltip: context.l10n.inviteTitle,
-                onPressed: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => InviteScreen(appState: widget.appState),
+      backgroundColor: postBackground(context),
+      body: LayoutBuilder(
+        builder: (context, box) {
+          // One readable column on a wide window.
+          final side =
+              math.max(0.0, (box.maxWidth - UiTokens.contentMaxWidth) / 2);
+          final column = EdgeInsets.symmetric(horizontal: side);
+          return Stack(
+            children: [
+              RefreshIndicator(
+                edgeOffset: barHeight,
+                // The lists of the tabs, not the tabs themselves.
+                notificationPredicate: (n) => n.depth == 2,
+                onRefresh: _refreshAll,
+                child: NestedScrollView(
+                  key: _nested,
+                  controller: _outer,
+                  headerSliverBuilder: (context, _) => [
+                    SliverOverlapAbsorber(
+                      handle: NestedScrollView.sliverOverlapAbsorberHandleFor(
+                          context),
+                      sliver: SliverCollapsingHeader(
+                        // The tabs stay, below the bar.
+                        collapsed:
+                            barHeight + (_blocked ? 0 : kTextTabBarHeight),
+                        child: Padding(
+                          padding: column,
+                          child: _header(context, profile, rounded: side > 0),
+                        ),
                       ),
                     ),
-                icon: const Icon(Icons.qr_code_2_rounded)),
-          if (widget.onOpenSettings != null)
-            IconButton(
-                tooltip: context.l10n.navSettings,
-                onPressed: widget.onOpenSettings,
-                icon: const Icon(Icons.settings_outlined)),
-        ],
-      ),
-      body: LayoutBuilder(
-        builder: (context, box) => ListView(
-          // One readable column on a wide window.
-          padding: EdgeInsets.symmetric(
-            vertical: 16,
-            horizontal:
-                math.max(16, (box.maxWidth - UiTokens.contentMaxWidth) / 2),
-          ),
-          children: [
-            if (_error != null)
-              NetworkErrorCard(
-                message: _error,
-                onRetry: _load,
-                compact: true,
-              ),
-            if (_profile != null)
-              _ProfileHeader(
-                profile: _profile!,
-                blocked: _blocked,
-                onUnblock: () => _moderate(AccountAction.block),
-                followingStatus: _followingStatus,
-                followBusy: _followBusy,
-                onToggleFollow: () => _toggleFollow(api),
-                followersCount: _followersCount,
-                followingCount: _followingCount,
-                isSelf: _isSelf(_profile!),
-                onOpenFollowers: _profile!.followers.isEmpty
-                    ? null
-                    : () => _openRelations(
-                        _profile!.followers, context.l10n.profileFollowers),
-                onOpenFollowing: _profile!.following.isEmpty
-                    ? null
-                    : () => _openRelations(
-                        _profile!.following, context.l10n.profileFollowing),
-                onEdit: _isSelf(_profile!) ? _openEditProfile : null,
-              ),
-            if (_blocked || _muted)
-              _moderationNotice(
-                  context,
-                  _blocked
-                      ? context.l10n.accountBlockedNotice
-                      : context.l10n.accountMutedNotice),
-            if (_profile != null && !_blocked) ...[
-              const SizedBox(height: 14),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: SegmentedButton<int>(
-                  showSelectedIcon: false,
-                  style: ButtonStyle(
-                    visualDensity: VisualDensity.compact,
-                    backgroundColor: WidgetStateProperty.resolveWith((states) {
-                      if (states.contains(WidgetState.selected)) {
-                        return Theme.of(context)
-                            .colorScheme
-                            .primary
-                            .withAlpha(70);
-                      }
-                      return Colors.transparent;
-                    }),
-                    foregroundColor: WidgetStatePropertyAll(
-                        Theme.of(context).colorScheme.onSurface),
-                    side: WidgetStatePropertyAll(BorderSide(
-                        color: Theme.of(context).colorScheme.outlineVariant)),
-                  ),
-                  segments: [
-                    ButtonSegment(
-                        value: 0, label: Text(context.l10n.searchTabPosts)),
-                    ButtonSegment(
-                        value: 1,
-                        label: Text(context.l10n.timelineFilterReply)),
-                    ButtonSegment(
-                        value: 2,
-                        label: Text(context.l10n.timelineFilterMedia)),
                   ],
-                  selected: {_profileTab},
-                  onSelectionChanged: (s) =>
-                      setState(() => _profileTab = s.first),
+                  body: _blocked
+                      ? const SizedBox.shrink()
+                      : TabBarView(
+                          controller: _tabs,
+                          children: [
+                            for (var tab = 0; tab < 3; tab++)
+                              _tab(context, tab, column),
+                          ],
+                        ),
                 ),
               ),
+              ProfileBar(
+                scroll: _outer,
+                solidAt:
+                    ProfileCover.coverHeight(context, box.maxWidth - side * 2) +
+                        ProfileCover.strip -
+                        barHeight,
+                side: side,
+                title: profile.displayName,
+                actions: _barActions(context),
+              ),
             ],
-            if (_profile == null && !_showLoading)
-              Center(child: Text(context.l10n.listNoItems)),
-            if (_showLoading)
-              const Center(
-                  child: Padding(
-                      padding: EdgeInsets.all(16),
-                      child: CircularProgressIndicator())),
-            if (_profile != null && !_blocked) ...[
-              const SizedBox(height: 12),
-              if (_filteredOutbox().isEmpty)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 20),
-                  child: EmptyState(
-                    icon: Icons.article_outlined,
-                    title: context.l10n.listNoItems,
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _header(BuildContext context, ActorProfile profile,
+          {required bool rounded}) =>
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ProfileCover(
+            coverUrl: profile.imageUrl,
+            rounded: rounded,
+            avatar: ProfileAvatar(
+              profile: profile,
+              onTap: () =>
+                  Navigator.of(context).push(mediaViewerRoute(MediaViewerScreen(
+                appState: widget.appState,
+                url: profile.iconUrl,
+                mediaType: 'image/*',
+              ))),
+            ),
+            actions: _actions(context, profile),
+          ),
+          ProfileInfo(
+            profile: profile,
+            followers: _followersCount,
+            following: _followingCount,
+            onFollowers: profile.followers.isEmpty
+                ? null
+                : () => _openRelations(
+                    profile.followers, context.l10n.profileFollowers),
+            onFollowing: profile.following.isEmpty
+                ? null
+                : () => _openRelations(
+                    profile.following, context.l10n.profileFollowing),
+          ),
+          if (_error != null)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: NetworkErrorCard(
+                  message: _error, onRetry: _load, compact: true),
+            ),
+          if (_blocked || _muted)
+            _moderationNotice(
+                context,
+                _blocked
+                    ? context.l10n.accountBlockedNotice
+                    : context.l10n.accountMutedNotice),
+          if (!_blocked)
+            ColoredBox(
+              color: postBackground(context),
+              child: TabBar(
+                controller: _tabs,
+                labelPadding: EdgeInsets.zero,
+                onTap: (_) {
+                  if (!_tabs.indexIsChanging) onReselect();
+                },
+                tabs: [
+                  Tab(text: context.l10n.searchTabPosts),
+                  Tab(text: context.l10n.profileTabReplies),
+                  Tab(text: context.l10n.timelineFilterMedia),
+                ],
+              ),
+            ),
+        ],
+      );
+
+  Future<void> _refreshAll() async {
+    if (_loading) return;
+    await _load(refresh: true);
+  }
+
+  /// Posts, replies or media, each with its own scroll position.
+  Widget _tab(BuildContext context, int tab, EdgeInsets padding) =>
+      NotificationListener<ScrollNotification>(
+        onNotification: (n) {
+          if (n.metrics.axis != Axis.vertical) return false;
+          if (n is ScrollUpdateNotification && n.dragDetails != null) {
+            _autoPages = 0;
+          }
+          if (n.metrics.extentAfter < n.metrics.viewportDimension * 1.5) {
+            _loadAhead(tab);
+          }
+          return false;
+        },
+        child: Builder(builder: (context) {
+          final edge = postsEdgeToEdge(context);
+          final items = _filteredOutbox(tab);
+          final media =
+              tab == 2 ? _mediaItems(items) : const <NoteAttachment>[];
+          final empty = tab == 2 ? media.isEmpty : items.isEmpty;
+          if (empty && _outboxNext != null) {
+            // Nothing to scroll: look in the older pages.
+            WidgetsBinding.instance
+                .addPostFrameCallback((_) => _loadAhead(tab));
+          }
+          return CustomScrollView(
+            key: PageStorageKey(tab),
+            physics: const AlwaysScrollableScrollPhysics(),
+            slivers: [
+              SliverOverlapInjector(
+                  handle:
+                      NestedScrollView.sliverOverlapAbsorberHandleFor(context)),
+              if (empty)
+                SliverPadding(
+                  padding: padding,
+                  sliver: SliverToBoxAdapter(
+                    child: _showLoading || _loadingMore
+                        ? Skeleton.posts(count: 2)
+                        : Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 32),
+                            child: EmptyState(
+                              icon: tab == 2
+                                  ? Icons.photo_library_outlined
+                                  : Icons.article_outlined,
+                              title: context.l10n.listNoItems,
+                            ),
+                          ),
                   ),
                 )
-              else if (_profileTab == 2)
-                _mediaGrid(context)
-              else ...[
-                for (final a in _filteredOutbox())
-                  TimelineActivityCard(
-                      appState: widget.appState, activity: a, showHidden: true),
-              ],
+              else if (tab == 2)
+                SliverPadding(
+                  padding: padding.copyWith(top: 2),
+                  sliver: SliverGrid.builder(
+                    gridDelegate:
+                        const SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: 3,
+                      crossAxisSpacing: 2,
+                      mainAxisSpacing: 2,
+                    ),
+                    itemCount: media.length,
+                    itemBuilder: (context, index) => _MediaTile(
+                      url: resolveLocalMediaUrl(
+                          widget.appState.config, media[index].url),
+                      mediaType: media[index].mediaType,
+                      onTap: () => Navigator.of(context)
+                          .push(mediaViewerRoute(MediaViewerScreen(
+                        appState: widget.appState,
+                        url: media[index].url,
+                        mediaType: media[index].mediaType,
+                        attachments: media,
+                        initialIndex: index,
+                      ))),
+                    ),
+                  ),
+                )
+              else
+                SliverPadding(
+                  padding: edge
+                      ? padding
+                      : padding +
+                          const EdgeInsets.symmetric(
+                              horizontal: 16, vertical: 12),
+                  sliver: SliverList.builder(
+                    itemCount: items.length,
+                    itemBuilder: (context, index) => TimelineActivityCard(
+                        key: ValueKey(items[index]['id'] ?? index),
+                        appState: widget.appState,
+                        activity: items[index],
+                        showHidden: true),
+                  ),
+                ),
               if (_outboxNext != null)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                  child: Center(
-                    child: OutlinedButton.icon(
-                      onPressed: _loadingMore ? null : _loadMore,
-                      icon: _loadingMore
-                          ? const SizedBox(
-                              width: 16,
-                              height: 16,
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 16),
+                    child: Center(
+                      child: _loadingMore
+                          ? const SizedBox.square(
+                              dimension: 24,
                               child: CircularProgressIndicator(strokeWidth: 2))
-                          : const Icon(Icons.expand_more_rounded),
-                      label: Text(context.l10n.profileLoadMore),
+                          : TextButton(
+                              onPressed: _loadMore,
+                              child: Text(context.l10n.profileLoadMore),
+                            ),
                     ),
                   ),
                 ),
+              const SliverPadding(padding: EdgeInsets.only(bottom: 32)),
             ],
+          );
+        }),
+      );
+
+  /// Older posts, before the user gets to the end of the ones on the page.
+  void _loadAhead(int tab) {
+    if (!mounted || tab != _tabs.index || _loadingMore || _showLoading) return;
+    if (_outboxNext == null || _autoPages >= _maxAutoPages) return;
+    _autoPages++;
+    unawaited(_loadMore());
+  }
+
+  List<Widget> _barActions(BuildContext context) {
+    final profile = _profile;
+    final wide = !postsEdgeToEdge(context);
+    return [
+      if (wide || profile == null)
+        IconButton(
+            tooltip: context.l10n.timelineRefreshTitle,
+            onPressed: _showLoading ? null : _load,
+            icon: const Icon(Icons.refresh_rounded)),
+      if (profile != null && !_isSelf(profile))
+        PopupMenuButton<Object>(
+          tooltip: context.l10n.noteMoreActions,
+          icon: const Icon(Icons.more_horiz_rounded),
+          onSelected: (value) {
+            if (value is AccountAction) {
+              _moderate(value);
+            } else {
+              _copyLink();
+            }
+          },
+          itemBuilder: (context) => [
+            PopupMenuItem<Object>(
+              value: 'copy',
+              child: Row(
+                children: [
+                  const Icon(Icons.link_rounded, size: 20),
+                  const SizedBox(width: 12),
+                  Text(context.l10n.noteCopyLink),
+                ],
+              ),
+            ),
+            ...accountMenuEntries(context, _moderationTarget(profile)),
           ],
         ),
-      ),
+      if (profile != null && _isSelf(profile))
+        IconButton(
+            tooltip: context.l10n.inviteTitle,
+            onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => InviteScreen(appState: widget.appState),
+                  ),
+                ),
+            icon: const Icon(Icons.qr_code_2_rounded)),
+      if (widget.onOpenSettings != null)
+        IconButton(
+            tooltip: context.l10n.navSettings,
+            onPressed: widget.onOpenSettings,
+            icon: const Icon(Icons.settings_outlined)),
+    ];
+  }
+
+  /// What to do with this account, beside its picture.
+  Widget _actions(BuildContext context, ActorProfile profile) {
+    final l = context.l10n;
+    const compact = ButtonStyle(
+      minimumSize: WidgetStatePropertyAll(Size(0, 42)),
+      padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 18)),
     );
+    if (_isSelf(profile)) {
+      return OutlinedButton(
+        style: compact,
+        onPressed: _openEditProfile,
+        child: Text(l.profileEditAction,
+            maxLines: 1, overflow: TextOverflow.ellipsis),
+      );
+    }
+    if (_blocked) {
+      return OutlinedButton(
+        style: compact,
+        onPressed: () => _moderate(AccountAction.block),
+        child: Text(l.accountUnblockAction,
+            maxLines: 1, overflow: TextOverflow.ellipsis),
+      );
+    }
+    final (label, followed) = switch (_followingStatus) {
+      'accepted' => (l.profileFollowed, true),
+      'pending' => (l.profileRequested, true),
+      _ => (l.settingsFollow, false),
+    };
+    final child = Text(label, maxLines: 1, overflow: TextOverflow.ellipsis);
+    final onPressed = _followBusy ? null : () => _onFollow(followed);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      spacing: 8,
+      children: [
+        // Chats are encrypted between Fedi3 accounts that know each other.
+        if (profile.isFedi3 && _followingStatus == 'accepted')
+          IconButton.outlined(
+            tooltip: l.profileMessage,
+            onPressed: _openingChat ? null : _openChat,
+            icon: const Icon(Icons.chat_bubble_outline_rounded, size: 20),
+          ),
+        Flexible(
+          child: followed
+              ? OutlinedButton(
+                  style: compact, onPressed: onPressed, child: child)
+              : FilledButton(
+                  style: compact, onPressed: onPressed, child: child),
+        ),
+      ],
+    );
+  }
+
+  /// Asks before leaving an account that was already followed.
+  Future<void> _onFollow(bool followed) async {
+    final profile = _profile!;
+    if (followed) {
+      final l = context.l10n;
+      final sure = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(l.profileUnfollowTitle(profile.displayName)),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.of(context).pop(false),
+                child: Text(l.cancel)),
+            FilledButton(
+                onPressed: () => Navigator.of(context).pop(true),
+                child: Text(l.settingsUnfollow)),
+          ],
+        ),
+      );
+      if (sure != true || !mounted) return;
+    }
+    await _toggleFollow(CoreApi(config: widget.appState.config!));
+  }
+
+  Future<void> _openChat() async {
+    final profile = _profile!;
+    final failed = context.l10n.chatNewFailed;
+    setState(() => _openingChat = true);
+    try {
+      final resp = await CoreApi(config: widget.appState.config!)
+          .createChatThread(recipients: [profile.id]);
+      final threadId = resp['thread_id']?.toString() ?? '';
+      if (!mounted) return;
+      if (threadId.isEmpty) throw StateError(failed);
+      unawaited(Navigator.of(context).push(MaterialPageRoute<void>(
+        builder: (_) => ChatThreadScreen(
+          appState: widget.appState,
+          threadId: threadId,
+          title: profile.preferredUsername.isEmpty
+              ? profile.displayName
+              : '@${profile.preferredUsername}',
+        ),
+      )));
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(e is StateError
+              ? e.message
+              : context.l10n.settingsErr(e.toString()))));
+    } finally {
+      if (mounted) setState(() => _openingChat = false);
+    }
   }
 
   bool get _blocked =>
@@ -451,7 +722,7 @@ class _ProfileScreenState extends State<ProfileScreen> with VisiblePolling {
       _profile != null && ModerationStore.instance.isMuted(_profile!.id);
 
   ModerationTarget _moderationTarget(ActorProfile profile) =>
-      ModerationTarget(actor: profile.id, name: _fullHandle(profile));
+      ModerationTarget(actor: profile.id, name: fullHandle(profile));
 
   Future<void> _moderate(AccountAction action) async {
     final profile = _profile;
@@ -469,7 +740,7 @@ class _ProfileScreenState extends State<ProfileScreen> with VisiblePolling {
   }
 
   Widget _moderationNotice(BuildContext context, String text) => Padding(
-        padding: const EdgeInsets.only(top: 14),
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
         child: GlassPanel(
           child: Row(
             children: [
@@ -562,7 +833,7 @@ class _ProfileScreenState extends State<ProfileScreen> with VisiblePolling {
     return m;
   }
 
-  List<Map<String, dynamic>> _filteredOutbox() {
+  List<Map<String, dynamic>> _filteredOutbox(int tab) {
     final notes = _outbox.where(_isNoteActivity).toList(growable: false);
     return notes.where((a) {
       final note = _noteMap(a);
@@ -573,7 +844,7 @@ class _ProfileScreenState extends State<ProfileScreen> with VisiblePolling {
       final kind = (note['fedi3MediaKind'] as String?) ?? '';
       // The profile keeps its own reels, in the gallery only.
       final reel = kind == 'reel' && a['type'] == 'Create';
-      return switch (_profileTab) {
+      return switch (tab) {
         0 => irt.isEmpty && kind.isEmpty,
         1 => irt.isNotEmpty && kind.isEmpty,
         _ => hasMedia && (kind.isEmpty || reel),
@@ -608,93 +879,11 @@ class _ProfileScreenState extends State<ProfileScreen> with VisiblePolling {
     }
   }
 
-  List<Map<String, dynamic>> _mediaItems() {
-    final out = <Map<String, dynamic>>[];
-    for (final a in _filteredOutbox()) {
-      final note = _noteMap(a);
-      for (final item in NoteAttachment.parseList(note?['attachment'])) {
-        out.add({'url': item.url, 'mediaType': item.mediaType});
-      }
-    }
-    return out;
-  }
-
-  Widget _mediaGrid(BuildContext context) {
-    final items = _mediaItems();
-    if (items.isEmpty) {
-      return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 20),
-        child: EmptyState(
-          icon: Icons.photo_library_outlined,
-          title: context.l10n.listNoItems,
-        ),
-      );
-    }
-    return GridView.builder(
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 3,
-        crossAxisSpacing: 8,
-        mainAxisSpacing: 8,
-        childAspectRatio: 1,
-      ),
-      itemCount: items.length,
-      itemBuilder: (context, index) {
-        final item = items[index];
-        final url = resolveLocalMediaUrl(
-            widget.appState.config, (item['url'] as String?)?.trim() ?? '');
-        final type = (item['mediaType'] as String?)?.trim() ?? '';
-        final isVideo = type.startsWith('video/');
-        final isAudio = type.startsWith('audio/');
-        final placeholder = Container(
-          decoration: BoxDecoration(
-            color: Theme.of(context).colorScheme.surfaceContainerHighest,
-          ),
-          child: Icon(
-            isVideo
-                ? Icons.play_circle_outline_rounded
-                : isAudio
-                    ? Icons.graphic_eq_rounded
-                    : Icons.image_outlined,
-            color: Theme.of(context).colorScheme.onSurfaceVariant,
-          ),
-        );
-        return InkWell(
-          borderRadius: BorderRadius.circular(12),
-          onTap: url.isEmpty
-              ? null
-              : () => launchUrl(Uri.parse(url),
-                  mode: LaunchMode.externalApplication),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(12),
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                if (url.isNotEmpty && !isVideo && !isAudio)
-                  Image.network(
-                    url,
-                    cacheWidth: 600,
-                    fit: BoxFit.cover,
-                    errorBuilder: (_, __, ___) => placeholder,
-                    loadingBuilder: (context, child, progress) =>
-                        progress == null ? child : placeholder,
-                  )
-                else
-                  placeholder,
-                if (isVideo)
-                  const Align(
-                    alignment: Alignment.center,
-                    child: Icon(Icons.play_arrow_rounded,
-                        size: 36, color: Colors.white),
-                  ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-  }
+  List<NoteAttachment> _mediaItems(List<Map<String, dynamic>> items) => [
+        for (final activity in items)
+          ...NoteAttachment.parseList(_noteMap(activity)?['attachment'])
+              .where((item) => item.url.trim().isNotEmpty),
+      ];
 
   void _openEditProfile() {
     Navigator.of(context).push(
@@ -788,361 +977,74 @@ class _ProfileScreenState extends State<ProfileScreen> with VisiblePolling {
   }
 }
 
-class _ProfileHeader extends StatelessWidget {
-  const _ProfileHeader({
-    required this.profile,
-    required this.blocked,
-    required this.onUnblock,
-    required this.followingStatus,
-    required this.followBusy,
-    required this.onToggleFollow,
-    required this.followersCount,
-    required this.followingCount,
-    required this.isSelf,
-    required this.onOpenFollowers,
-    required this.onOpenFollowing,
-    required this.onEdit,
-  });
-
-  final ActorProfile profile;
-  final bool blocked;
-  final VoidCallback onUnblock;
-  final String followingStatus;
-  final bool followBusy;
-  final VoidCallback onToggleFollow;
-  final int? followersCount;
-  final int? followingCount;
-  final bool isSelf;
-  final VoidCallback? onOpenFollowers;
-  final VoidCallback? onOpenFollowing;
-  final VoidCallback? onEdit;
-
-  @override
-  Widget build(BuildContext context) {
-    final following =
-        followingStatus == 'accepted' || followingStatus == 'pending';
-    final label =
-        following ? context.l10n.settingsUnfollow : context.l10n.settingsFollow;
-    final fields = profile.fields;
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(UiTokens.padCard),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Stack(
-              clipBehavior: Clip.none,
-              children: [
-                LayoutBuilder(
-                  builder: (context, constraints) {
-                    // Keep the 3:1 banner proportion while bounding the header
-                    // on wide desktop layouts.
-                    final bannerHeight =
-                        (constraints.maxWidth / 3).clamp(140.0, 280.0);
-                    return ClipRRect(
-                      borderRadius:
-                          BorderRadius.circular(UiTokens.radiusCardSm),
-                      child: SizedBox(
-                        height: bannerHeight,
-                        width: double.infinity,
-                        child: profile.imageUrl.trim().isNotEmpty
-                            ? Image.network(
-                                profile.imageUrl,
-                                cacheWidth: 1600,
-                                fit: BoxFit.cover,
-                                loadingBuilder: (context, child, progress) {
-                                  if (progress == null) return child;
-                                  return CustomPaint(
-                                    painter: _ProfileBannerPainter(
-                                      primary:
-                                          Theme.of(context).colorScheme.primary,
-                                    ),
-                                  );
-                                },
-                                errorBuilder: (_, __, ___) => CustomPaint(
-                                  painter: _ProfileBannerPainter(
-                                    primary:
-                                        Theme.of(context).colorScheme.primary,
-                                  ),
-                                ),
-                              )
-                            : CustomPaint(
-                                painter: _ProfileBannerPainter(
-                                  primary:
-                                      Theme.of(context).colorScheme.primary,
-                                ),
-                              ),
-                      ),
-                    );
-                  },
-                ),
-                Positioned(
-                  left: 16,
-                  bottom: -32,
-                  child: Container(
-                    padding: const EdgeInsets.all(3),
-                    decoration: const BoxDecoration(
-                      shape: BoxShape.circle,
-                      gradient: LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: [
-                          Color(UiTokens.brandViolet),
-                          Color(UiTokens.brandCyan),
-                        ],
-                      ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Color(0x667C6CF6),
-                          blurRadius: 22,
-                          offset: Offset(0, 8),
-                        ),
-                      ],
-                    ),
-                    child: Container(
-                      padding: const EdgeInsets.all(2),
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: Theme.of(context).colorScheme.surface,
-                      ),
-                      child: _Avatar(
-                        url: profile.iconUrl,
-                        size: 78,
-                        showStatus: true,
-                        statusKey: profile.statusKey,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 40),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(profile.displayName,
-                    style: Theme.of(context)
-                        .textTheme
-                        .titleLarge
-                        ?.copyWith(fontWeight: FontWeight.w800)),
-                const SizedBox(height: 2),
-                Text(
-                  _fullHandle(profile),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                      color: Theme.of(context)
-                          .colorScheme
-                          .onSurface
-                          .withAlpha(179)),
-                ),
-                if (_secondaryLink(profile) != null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 4),
-                    child: Text(
-                      _secondaryLink(profile)!,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                          color: Theme.of(context).colorScheme.primary,
-                          fontSize: 12),
-                    ),
-                  ),
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    if (isSelf)
-                      OutlinedButton(
-                        onPressed: onEdit,
-                        child: Text(context.l10n.profileEditAction),
-                      )
-                    else if (blocked)
-                      OutlinedButton(
-                        onPressed: onUnblock,
-                        child: Text(context.l10n.accountUnblockAction),
-                      )
-                    else
-                      FilledButton(
-                        onPressed: followBusy ? null : onToggleFollow,
-                        child: followBusy
-                            ? const SizedBox(
-                                width: 16,
-                                height: 16,
-                                child:
-                                    CircularProgressIndicator(strokeWidth: 2))
-                            : Text(label),
-                      ),
-                    if (followersCount != null)
-                      _StatChip(
-                          label: context.l10n.profileFollowers,
-                          value: followersCount!,
-                          onTap: onOpenFollowers),
-                    if (followingCount != null)
-                      _StatChip(
-                          label: context.l10n.profileFollowing,
-                          value: followingCount!,
-                          onTap: onOpenFollowing),
-                  ],
-                ),
-              ],
-            ),
-            if (profile.summary.isNotEmpty) ...[
-              const SizedBox(height: 10),
-              HtmlWidget(ProfileContent.toHtml(profile.summary),
-                  onTapUrl: UrlPolicy.handleTap),
-            ],
-            if (fields.isNotEmpty) ...[
-              const SizedBox(height: 12),
-              for (final f in fields)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 6),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      SizedBox(
-                        width: 120,
-                        child: Text(
-                          f.name,
-                          style: const TextStyle(fontWeight: FontWeight.w700),
-                        ),
-                      ),
-                      Expanded(
-                          child: HtmlWidget(ProfileContent.toHtml(f.value),
-                              onTapUrl: UrlPolicy.handleTap)),
-                    ],
-                  ),
-                ),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _ProfileBannerPainter extends CustomPainter {
-  const _ProfileBannerPainter({required this.primary});
-
-  final Color primary;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final rect = Offset.zero & size;
-    final base = Paint()
-      ..shader = const LinearGradient(
-        begin: Alignment.topLeft,
-        end: Alignment.bottomRight,
-        colors: [
-          Color(UiTokens.brandViolet),
-          Color(0xFF5B8DF6),
-          Color(UiTokens.brandCyan),
-        ],
-        stops: [0, 0.5, 1],
-      ).createShader(rect);
-    canvas.drawRect(rect, base);
-
-    final glow = Paint()
-      ..color = Colors.white.withAlpha(38)
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 34);
-    canvas.drawCircle(Offset(size.width * 0.22, size.height * 0.25),
-        size.height * 0.55, glow);
-    canvas.drawCircle(Offset(size.width * 0.82, size.height * 0.78),
-        size.height * 0.62, glow);
-
-    final accent = Paint()
-      ..color = primary.withAlpha(80)
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 24);
-    canvas.drawCircle(Offset(size.width * 0.62, size.height * 0.18),
-        size.height * 0.4, accent);
-
-    final dot = Paint()..color = Colors.white.withAlpha(90);
-    for (var i = 0; i < 18; i++) {
-      final x = size.width * (0.05 + 0.9 * ((i * 0.37) % 1.0));
-      final y = size.height * (0.12 + 0.76 * ((i * 0.61) % 1.0));
-      canvas.drawCircle(Offset(x, y), 1.2, dot);
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _ProfileBannerPainter oldDelegate) =>
-      oldDelegate.primary != primary;
-}
-
-class _StatChip extends StatelessWidget {
-  const _StatChip(
-      {required this.label, required this.value, required this.onTap});
-
-  final String label;
-  final int value;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final content = Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        color: Theme.of(context)
-            .colorScheme
-            .surfaceContainerHighest
-            .withAlpha(120),
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(
-            color: Theme.of(context).colorScheme.outlineVariant.withAlpha(120)),
-      ),
-      child: Text(
-        '$label $value',
-        style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
-      ),
-    );
-    if (onTap == null) return content;
-    return InkWell(
-      borderRadius: BorderRadius.circular(999),
-      onTap: onTap,
-      child: content,
-    );
-  }
-}
-
-class _Avatar extends StatelessWidget {
-  const _Avatar({
+/// Square of the media gallery.
+class _MediaTile extends StatelessWidget {
+  const _MediaTile({
     required this.url,
-    required this.size,
-    this.showStatus = false,
-    this.statusKey,
+    required this.mediaType,
+    required this.onTap,
   });
 
   final String url;
-  final double size;
-  final bool showStatus;
-  final String? statusKey;
+  final String mediaType;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    return StatusAvatar(
-      imageUrl: url,
-      size: size,
-      showStatus: showStatus,
-      statusKey: statusKey,
+    final scheme = Theme.of(context).colorScheme;
+    final video = mediaType.startsWith('video/');
+    final audio = mediaType.startsWith('audio/');
+    final picture = audio
+        ? null
+        : video
+            ? videoPosterUrl(url)
+            : thumbUrl(url);
+    final placeholder = ColoredBox(
+      color: scheme.surfaceContainerHighest,
+      child: Icon(
+        audio
+            ? Icons.graphic_eq_rounded
+            : video
+                ? Icons.movie_outlined
+                : Icons.image_outlined,
+        color: scheme.onSurfaceVariant,
+      ),
+    );
+    return Semantics(
+      button: true,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          if (picture == null)
+            placeholder
+          else
+            LayoutBuilder(
+              builder: (context, constraints) => Image.network(
+                picture,
+                fit: BoxFit.cover,
+                cacheWidth: (constraints.maxWidth *
+                        MediaQuery.devicePixelRatioOf(context))
+                    .round(),
+                frameBuilder: (context, child, frame, sync) =>
+                    frame == null && !sync ? placeholder : child,
+                errorBuilder: (_, __, ___) => placeholder,
+              ),
+            ),
+          if (video)
+            const Positioned(
+              top: 6,
+              right: 6,
+              child: Icon(Icons.play_arrow_rounded,
+                  size: 24,
+                  color: Colors.white,
+                  shadows: [Shadow(blurRadius: 6)]),
+            ),
+          Material(
+            type: MaterialType.transparency,
+            child: InkWell(onTap: onTap),
+          ),
+        ],
+      ),
     );
   }
-}
-
-/// Full Fediverse handle (`@user@host`) for a profile.
-String _fullHandle(ActorProfile profile) {
-  final username = profile.preferredUsername;
-  final id = profile.id;
-  final host = Uri.tryParse(id)?.host ?? '';
-  if (username.isEmpty) return id;
-  return host.isEmpty ? '@$username' : '@$username@$host';
-}
-
-/// The profile URL, shown only when it is not already implied by the handle.
-String? _secondaryLink(ActorProfile profile) {
-  final url = profile.url.trim();
-  final id = profile.id;
-  if (url.isEmpty || url == id) return null;
-  return url;
 }

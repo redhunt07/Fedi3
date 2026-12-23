@@ -133,6 +133,7 @@ The configuration is saved atomically in the app data directory, with `600` perm
 - The badge in the top right corner of a post shows the platform of the author's server, each with its own color, and the name of the instance. Hold it, or point at it with the mouse, for the version and the address. The app asks each server once for its public NodeInfo and keeps the answer on the device for 7 days; a server that does not answer has no badge.
 - Like, reply, boost, react and save are below the post; edit, delete, copy link and the actions on the author are in its **…** menu.
 - The Federated source polls public posts from followed accounts, including pending follow requests; the Following source shows them only after the follow is accepted.
+- A profile has three tabs, **Posts**, **Replies** and **Media**: swipe or tap to change. Tap the picture to see it large and the address to copy it; **Message** opens the chat with a Fedi3 account you follow. **Edit profile** shows the page as the others see it: tap the cover or the picture to change it.
 - Profile pages keep the posts authored by that account and merge the public posts cached by the local core, ignoring activities from another identity.
 - Media open in the integrated viewer: swipe to navigate, tap to toggle audio. The caption is shown in full under the media.
 

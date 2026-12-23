@@ -713,14 +713,31 @@
   "profileBio": "Bio",
   "profileFollowers": "Followers",
   "profileFollowing": "Following",
+  "profileTabReplies": "Replies",
+  "profileFollowed": "Following",
+  "profileRequested": "Requested",
+  "profileMessage": "Message",
+  "profileUnfollowTitle": "Stop following {name}?",
+  "@profileUnfollowTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "profileCopyHandle": "Copy address",
+  "profileHandleCopied": "Address copied",
+  "profileDiscardTitle": "Discard the changes?",
+  "profileDiscard": "Discard",
+  "profileKeepEditing": "Keep editing",
+  "profileFieldRemove": "Remove field",
+  "profileChoosePhoto": "Choose a photo",
   "profileAvatar": "Avatar",
   "profileBanner": "Banner",
-  "profilePickFile": "Choose file",
   "profileFilePathHint": "File path (desktop)",
   "profileUpload": "Upload",
-  "profileUploadOk": "OK: uploaded",
   "profileSave": "Save",
-  "profileSavedOk": "OK: saved (core restarted)",
+  "profileSavedOk": "Profile saved",
   "profileErrSave": "Save failed: {error}",
   "@profileErrSave": {
     "placeholders": {

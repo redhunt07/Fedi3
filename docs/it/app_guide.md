@@ -142,6 +142,7 @@ La configurazione viene salvata in modo atomico nella directory dati dell'app, c
 - La fonte Federata raccoglie i post pubblici degli account seguiti, comprese le richieste di follow in attesa; la fonte Seguiti li mostra solo dopo l'accettazione.
 - Le pagine profilo tengono i post dell'account e uniscono i post pubblici già nella cache del core locale, ignorando le attività di un'altra identità.
 - I media si aprono nel viewer integrato: swipe per navigare, tap per il toggle audio. La didascalia compare per intero sotto il media.
+- Un profilo ha tre schede, **Post**, **Risposte** e **Media**: scorri o tocca per cambiare. Tocca la foto per vederla grande e l'indirizzo per copiarlo; **Messaggio** apre la chat con un account Fedi3 che segui. **Modifica profilo** mostra la pagina come la vedono gli altri: tocca la copertina o la foto per cambiarla.
 
 ## Pubblicare
 

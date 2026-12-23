@@ -1495,13 +1495,48 @@ class AppLocalizationsEn extends AppLocalizations {
   String get profileFollowing => 'Following';
 
   @override
+  String get profileTabReplies => 'Replies';
+
+  @override
+  String get profileFollowed => 'Following';
+
+  @override
+  String get profileRequested => 'Requested';
+
+  @override
+  String get profileMessage => 'Message';
+
+  @override
+  String profileUnfollowTitle(String name) {
+    return 'Stop following $name?';
+  }
+
+  @override
+  String get profileCopyHandle => 'Copy address';
+
+  @override
+  String get profileHandleCopied => 'Address copied';
+
+  @override
+  String get profileDiscardTitle => 'Discard the changes?';
+
+  @override
+  String get profileDiscard => 'Discard';
+
+  @override
+  String get profileKeepEditing => 'Keep editing';
+
+  @override
+  String get profileFieldRemove => 'Remove field';
+
+  @override
+  String get profileChoosePhoto => 'Choose a photo';
+
+  @override
   String get profileAvatar => 'Avatar';
 
   @override
   String get profileBanner => 'Banner';
-
-  @override
-  String get profilePickFile => 'Choose file';
 
   @override
   String get profileFilePathHint => 'File path (desktop)';
@@ -1510,13 +1545,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get profileUpload => 'Upload';
 
   @override
-  String get profileUploadOk => 'OK: uploaded';
-
-  @override
   String get profileSave => 'Save';
 
   @override
-  String get profileSavedOk => 'OK: saved (core restarted)';
+  String get profileSavedOk => 'Profile saved';
 
   @override
   String profileErrSave(String error) {
