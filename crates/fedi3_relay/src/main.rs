@@ -61,6 +61,7 @@ mod landing;
 mod media_store;
 mod note_visibility;
 mod operations;
+mod outbox_index;
 mod receipt_db;
 mod receipts;
 mod reports;
@@ -293,6 +294,7 @@ struct AppState {
     limiter: Arc<RateLimiter>,
     push_tasks: Arc<Semaphore>,
     account_events: Arc<device_sync::AccountEvents>,
+    outbox_reads: Arc<outbox_index::OutboxReads>,
     spool_flush_locks: Arc<Mutex<HashMap<String, std::sync::Weak<Semaphore>>>>,
     spool_worker_limit: Arc<Semaphore>,
     spool_sessions: Arc<Mutex<HashMap<u64, spool_pull::Session>>>,
@@ -1373,6 +1375,7 @@ async fn main() {
         limiter,
         push_tasks: Arc::new(Semaphore::new(8)),
         account_events: Default::default(),
+        outbox_reads: Default::default(),
         spool_flush_locks: Arc::new(Mutex::new(HashMap::new())),
         spool_worker_limit: Arc::new(Semaphore::new(4)),
         spool_sessions: Arc::new(Mutex::new(HashMap::new())),
@@ -1494,11 +1497,16 @@ async fn main() {
                     db.cleanup_admin_audit(cleanup_state.cfg.admin_audit_ttl_secs)
                         .await,
                 ),
-                (
-                    "relay_notes",
-                    db.cleanup_relay_notes(cleanup_state.cfg.relay_notes_ttl_secs)
-                        .await,
-                ),
+                ("relay_notes", {
+                    let removed = db
+                        .cleanup_relay_notes(cleanup_state.cfg.relay_notes_ttl_secs)
+                        .await;
+                    if !matches!(removed, Ok(0)) {
+                        // Posts still in an outbox go back into the index.
+                        cleanup_state.outbox_reads.clear();
+                    }
+                    removed
+                }),
                 ("relay_note_tombstones", {
                     let ttl = cleanup_state.cfg.relay_notes_ttl_secs;
                     db.run(move |db| db.cleanup_note_tombstones(ttl)).await
@@ -1554,7 +1562,7 @@ async fn main() {
         ));
         loop {
             interval.tick().await;
-            if let Err(e) = run_outbox_index_once(&index_state).await {
+            if let Err(e) = outbox_index::run_once(&index_state).await {
                 error!("outbox indexer failed: {e:#}");
             }
         }
@@ -2859,7 +2867,7 @@ async fn handle_tunnel(
     let cache_user = user.clone();
     tokio::spawn(async move {
         let _ = ensure_user_cached(&cache_state, &cache_user).await;
-        let _ = index_outbox_for_user(&cache_state, &cache_user).await;
+        let _ = outbox_index::index_user(&cache_state, &cache_user).await;
     });
 
     spool_pull::register(&state, &user, conn_id, &headers).await;
@@ -5582,65 +5590,6 @@ fn extract_activity_id(body: &Bytes) -> Option<String> {
         .filter(|s| !s.is_empty())
 }
 
-async fn run_outbox_index_once(state: &AppState) -> Result<()> {
-    let mut offset = 0u32;
-    let batch = 200u32;
-    loop {
-        let users = {
-            let db = state.db.clone();
-            db.list_users(batch, offset).await.unwrap_or_default()
-        };
-        if users.is_empty() {
-            break;
-        }
-        for (user, _created_at_ms, disabled) in users {
-            if disabled != 0 {
-                continue;
-            }
-            if let Err(e) = index_outbox_for_user(state, &user).await {
-                error!(%user, "outbox index error: {e:#}");
-                let db = state.db.clone();
-                let _ = db.upsert_outbox_index_state(&user, false).await;
-            }
-        }
-        offset = offset.saturating_add(batch);
-    }
-    let db = state.db.clone();
-    let _ = db
-        .relay_meta_set("search_index_last_ms", &now_ms().to_string())
-        .await;
-    Ok(())
-}
-
-async fn index_outbox_for_user(state: &AppState, user: &str) -> Result<()> {
-    // Offline users are answered from the cached page, which says nothing about
-    // the notes that are missing from it.
-    let was_online = state.tunnels.read().await.contains_key(user);
-    let mut scan = note_visibility::OutboxScan::default();
-    let mut next_url: Option<String> = Some(outbox_first_page_url(state, user));
-    let mut pages = 0u32;
-    let mut failed = false;
-    while let Some(url) = next_url.take() {
-        if pages >= state.cfg.outbox_index_pages.max(1) {
-            next_url = Some(url);
-            break;
-        }
-        pages += 1;
-        let Some(value) = fetch_json_url(state, &url).await else {
-            failed = true;
-            break;
-        };
-        scan.index_page(state, user, &value).await;
-        next_url = next_url_from_collection(state, user, &value);
-    }
-    if was_online && !failed && state.tunnels.read().await.contains_key(user) {
-        scan.remove_missing(state, user, next_url.is_none()).await?;
-    }
-    let db = state.db.clone();
-    let _ = db.upsert_outbox_index_state(user, true).await;
-    Ok(())
-}
-
 async fn ensure_user_cached(state: &AppState, user: &str) -> Result<()> {
     // Prefer the tunnel: the canonical actor may live on a static anchor that is unreachable
     // from the relay, and the tunnel is also the only source of the freshest key material.
@@ -5672,46 +5621,12 @@ async fn ensure_user_cached(state: &AppState, user: &str) -> Result<()> {
     Ok(())
 }
 
-fn outbox_first_page_url(state: &AppState, user: &str) -> String {
-    let base = user_base_url(&state.cfg, user);
-    format!(
-        "{base}/users/{user}/outbox?page=true&limit={}",
-        state.cfg.outbox_index_page_limit.max(1)
-    )
-}
-
-fn next_url_from_collection(
-    state: &AppState,
-    user: &str,
-    value: &serde_json::Value,
-) -> Option<String> {
-    let next = value.get("next")?;
-    let raw = if let Some(s) = next.as_str() {
-        s.to_string()
-    } else if let Some(obj) = next.as_object() {
-        obj.get("id")
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-            .to_string()
-    } else {
-        String::new()
-    };
-    if raw.trim().is_empty() {
-        return None;
-    }
-    if raw.starts_with("http://") || raw.starts_with("https://") {
-        return Some(raw);
-    }
-    let base = user_base_url(&state.cfg, user);
-    if raw.starts_with('/') {
-        return Some(format!("{base}{raw}"));
-    }
-    Some(format!("{base}/users/{user}/outbox?{raw}"))
-}
+const ACCEPT_ACTIVITY: &str = "application/activity+json, application/ld+json; profile=\"https://www.w3.org/ns/activitystreams\", application/json";
 
 async fn fetch_json_url(state: &AppState, url: &str) -> Option<serde_json::Value> {
-    const ACCEPT: &str = "application/activity+json, application/ld+json; profile=\"https://www.w3.org/ns/activitystreams\", application/json";
-    match fetch_peer_json::<serde_json::Value>(state, url, ACCEPT, MAX_PEER_PAGE_BYTES).await {
+    match fetch_peer_json::<serde_json::Value>(state, url, ACCEPT_ACTIVITY, MAX_PEER_PAGE_BYTES)
+        .await
+    {
         Ok(value) => Some(value),
         Err(e) => {
             debug!(%url, "peer JSON fetch skipped: {e:#}");
@@ -7800,8 +7715,10 @@ async fn relay_reindex(State(state): State<AppState>, headers: HeaderMap) -> imp
         return (StatusCode::UNAUTHORIZED, "admin token required").into_response();
     }
     let st = state.clone();
+    // An administrator asks for this when the index looks wrong: trust nothing.
+    st.outbox_reads.clear();
     tokio::spawn(async move {
-        if let Err(e) = run_outbox_index_once(&st).await {
+        if let Err(e) = outbox_index::run_once(&st).await {
             error!("manual reindex failed: {e:#}");
         }
     });
@@ -8506,6 +8423,7 @@ async fn admin_delete_user(
     let db = state.db.clone();
     match db.delete_user(&user).await {
         Ok(true) => {
+            state.outbox_reads.forget(&user);
             let _ = db
                 .insert_admin_audit(
                     "admin_delete_user",
@@ -10107,13 +10025,30 @@ async fn fetch_peer_json<T: serde::de::DeserializeOwned>(
     accept: &str,
     max_bytes: usize,
 ) -> Result<T> {
+    let resp = send_peer_get(state, url, accept, None).await?;
+    read_peer_json(url, resp, max_bytes).await
+}
+
+/// Sends a guarded GET, conditional when `known_etag` is given.
+async fn send_peer_get(
+    state: &AppState,
+    url: &str,
+    accept: &str,
+    known_etag: Option<&str>,
+) -> Result<reqwest::Response> {
     ensure_fetch_target_allowed(url, state.cfg.allow_private_remote_fetch).await?;
-    let resp = state
-        .http
-        .get(url)
-        .header(header::ACCEPT, accept)
-        .send()
-        .await?;
+    let mut request = state.http.get(url).header(header::ACCEPT, accept);
+    if let Some(etag) = known_etag {
+        request = request.header(header::IF_NONE_MATCH, etag);
+    }
+    Ok(request.send().await?)
+}
+
+async fn read_peer_json<T: serde::de::DeserializeOwned>(
+    url: &str,
+    resp: reqwest::Response,
+    max_bytes: usize,
+) -> Result<T> {
     let status = resp.status();
     if !status.is_success() {
         anyhow::bail!("fetch {url:?} failed with status {status}");
@@ -11333,6 +11268,7 @@ mod tests {
             limiter,
             push_tasks: Arc::new(Semaphore::new(8)),
             account_events: Default::default(),
+            outbox_reads: Default::default(),
             spool_flush_locks: Arc::new(Mutex::new(HashMap::new())),
             spool_worker_limit: Arc::new(Semaphore::new(4)),
             spool_sessions: Arc::new(Mutex::new(HashMap::new())),

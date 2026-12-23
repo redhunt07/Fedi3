@@ -183,12 +183,22 @@ pub(super) fn meili_note_doc(note: &RelayNoteIndex) -> MeiliNoteDoc {
     }
 }
 
-async fn index_note(state: &AppState, note: &serde_json::Value, from_author: bool) {
+/// Returns whether the index is up to date for this note.
+async fn index_note(state: &AppState, note: &serde_json::Value, from_author: bool) -> bool {
     let Some(indexed) = note_to_index(note) else {
-        return;
+        return true;
     };
-    if let Ok(true) = state.db.upsert_relay_note(&indexed, from_author).await {
-        state.meili_index_note(meili_note_doc(&indexed));
+    match state.db.upsert_relay_note(&indexed, from_author).await {
+        Ok(stored) => {
+            if stored {
+                state.meili_index_note(meili_note_doc(&indexed));
+            }
+            true
+        }
+        Err(e) => {
+            error!("relay note indexing failed: {e:#}");
+            false
+        }
     }
 }
 
@@ -290,30 +300,39 @@ pub(super) async fn apply_peer_deletions(state: &AppState, relay_url: &str, ids:
 }
 
 /// What a full read of a local outbox showed.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct OutboxScan {
     seen: HashSet<String>,
     published: Vec<i64>,
 }
 
 impl OutboxScan {
+    /// Adds the page that follows the ones already scanned.
+    pub(super) fn extend(&mut self, page: &OutboxScan) {
+        self.seen.extend(page.seen.iter().cloned());
+        self.published.extend(&page.published);
+    }
+
+    /// Returns whether every note of the page was indexed.
     pub(super) async fn index_page(
         &mut self,
         state: &AppState,
         user: &str,
         page: &serde_json::Value,
-    ) {
+    ) -> bool {
+        let mut indexed = true;
         for note in extract_notes_from_value(page) {
             let Some(id) = note_id(&note).filter(|_| is_public(&note)) else {
                 continue;
             };
             let own = is_note_of_local_user(user, &id);
-            index_note(state, &note, own).await;
+            indexed &= index_note(state, &note, own).await;
             if own {
                 self.published.extend(published_ms(&note));
                 self.seen.insert(id);
             }
         }
+        indexed
     }
 
     /// Oldest publication date the scan covers: `Some(None)` when it reached the

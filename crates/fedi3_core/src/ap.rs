@@ -8456,7 +8456,35 @@ async fn outbox_get(
         orderedItems: items,
         next,
     };
-    json_activity(StatusCode::OK, accept, &body)
+    not_modified_if_same(req.headers(), json_activity(StatusCode::OK, accept, &body)).await
+}
+
+/// Adds an `ETag` computed from the answer, and drops the body when the caller
+/// already has it. The relay reads the outbox again every few minutes, so this
+/// saves a phone from sending the same posts each time.
+async fn not_modified_if_same(request: &HeaderMap, resp: Response<Body>) -> Response<Body> {
+    use sha2::Digest as _;
+    let (mut parts, body) = resp.into_parts();
+    let Ok(bytes) = axum::body::to_bytes(body, usize::MAX).await else {
+        return simple(StatusCode::INTERNAL_SERVER_ERROR, "invalid body");
+    };
+    // Weak, because the relay rewrites the authors of the answer it forwards.
+    let etag = format!("W/\"{:x}\"", sha2::Sha256::digest(&bytes));
+    let same = request
+        .get_all(header::IF_NONE_MATCH)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(','))
+        .any(|v| v.trim() == etag);
+    parts
+        .headers
+        .insert(header::ETAG, HeaderValue::from_str(&etag).unwrap());
+    if same {
+        parts.status = StatusCode::NOT_MODIFIED;
+        parts.headers.remove(header::CONTENT_TYPE);
+        return Response::from_parts(parts, Body::empty());
+    }
+    Response::from_parts(parts, Body::from(bytes))
 }
 
 async fn outbox_post(state: &ApState, req: Request<Body>) -> Response<Body> {
