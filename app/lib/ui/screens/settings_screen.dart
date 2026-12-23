@@ -342,6 +342,7 @@ class _SettingsScreenState extends State<SettingsScreen> with ReselectAware {
     final scheme = Theme.of(context).colorScheme;
     final muted = TextStyle(fontSize: 14, color: scheme.onSurfaceVariant);
     final running = widget.appState.isRunning;
+    final refused = widget.appState.relayRefused;
     final name = cfg.displayName.trim();
     return SettingsGroup(
       children: [
@@ -377,7 +378,7 @@ class _SettingsScreenState extends State<SettingsScreen> with ReselectAware {
                       Row(
                         children: [
                           StatusDot(
-                            color: running
+                            color: running && !refused
                                 ? const Color(0xFF3DDC97)
                                 : const Color(0xFFF2A33A),
                             size: 8,
@@ -385,9 +386,11 @@ class _SettingsScreenState extends State<SettingsScreen> with ReselectAware {
                           const SizedBox(width: 6),
                           Flexible(
                             child: Text(
-                              running
-                                  ? context.l10n.coreOnline
-                                  : context.l10n.coreOffline,
+                              refused
+                                  ? context.l10n.relayRefusedShort
+                                  : running
+                                      ? context.l10n.coreOnline
+                                      : context.l10n.coreOffline,
                               style: muted.copyWith(fontSize: 13),
                             ),
                           ),

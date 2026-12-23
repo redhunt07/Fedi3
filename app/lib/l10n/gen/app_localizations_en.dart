@@ -185,6 +185,22 @@ class AppLocalizationsEn extends AppLocalizations {
   String get coreOnline => 'Core online';
 
   @override
+  String get relayRefusedTitle => 'The relay does not recognize this device';
+
+  @override
+  String get relayRefusedShort => 'Relay access refused';
+
+  @override
+  String get relayRefusedHint =>
+      'The account token saved here is not the one registered on the relay, so the relay does not accept files from this device or deliver messages to it. On a device where the account works, open Settings → Advanced → Server and connection and copy the Relay token without saving. Paste it into the same page here and save. If no device works, ask the administrator of the relay for a new token. Do not remove the account from this device.';
+
+  @override
+  String get relayRefusedFix => 'How to fix it';
+
+  @override
+  String get relayRefusedOpen => 'Enter the token';
+
+  @override
   String get coreOffline => 'Core offline';
 
   @override

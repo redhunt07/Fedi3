@@ -38,6 +38,7 @@ class _RelaysScreenState extends State<RelaysScreen> with VisiblePolling {
 
   bool _loading = false;
   String? _error;
+  bool _refused = false;
   Map<String, dynamic>? _stats;
   Map<String, dynamic>? _coverage;
   List<dynamic>? _relays;
@@ -69,6 +70,7 @@ class _RelaysScreenState extends State<RelaysScreen> with VisiblePolling {
     setState(() {
       _loading = true;
       _error = null;
+      _refused = false;
     });
     try {
       final stats = await api.fetchRelayStats();
@@ -90,7 +92,12 @@ class _RelaysScreenState extends State<RelaysScreen> with VisiblePolling {
       });
     } catch (e) {
       if (!mounted) return;
-      setState(() => _error = e.toString());
+      final refused = await widget.appState.isRelayRefusal(e);
+      if (!mounted) return;
+      setState(() {
+        _error = e.toString();
+        _refused = refused;
+      });
     } finally {
       if (mounted) {
         setState(() => _loading = false);
@@ -158,7 +165,9 @@ class _RelaysScreenState extends State<RelaysScreen> with VisiblePolling {
               Padding(
                 padding: const EdgeInsets.only(bottom: 16),
                 child: NetworkErrorCard(
-                  message: _error,
+                  title: _refused ? l10n.relayRefusedTitle : null,
+                  hint: _refused ? l10n.relayRefusedHint : null,
+                  message: _refused ? null : _error,
                   onRetry: _refresh,
                   compact: true,
                 ),

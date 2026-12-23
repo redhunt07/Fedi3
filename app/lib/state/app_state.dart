@@ -27,12 +27,17 @@ import '../services/media_upload_service.dart';
 /// Probes `/_fedi3/health` (C12/H-51). Injectable for tests.
 typedef CoreHealthCheck = Future<bool> Function(CoreConfig config);
 
+/// Asks the relay whether it accepts the account token of this device: false
+/// when it refuses it, null without a clear answer. Injectable for tests.
+typedef RelayTokenCheck = Future<bool?> Function(CoreConfig config);
+
 class AppState extends ChangeNotifier {
   AppState({
     required CoreConfig? config,
     required UiPrefs prefs,
     CoreRuntime? core,
     CoreHealthCheck? healthCheck,
+    RelayTokenCheck? relayTokenCheck,
     Duration? watchdogInterval = const Duration(seconds: 5),
     bool watchdogEnabled = true,
     Duration restartBaseDelay = const Duration(seconds: 2),
@@ -44,6 +49,7 @@ class AppState extends ChangeNotifier {
         _prefs = prefs,
         _core = core,
         _healthCheck = healthCheck,
+        _relayTokenCheck = relayTokenCheck ?? _askRelay,
         _watchdogInterval = watchdogInterval,
         _watchdogEnabled = watchdogEnabled,
         _restartBaseDelay = restartBaseDelay,
@@ -65,6 +71,7 @@ class AppState extends ChangeNotifier {
 
   final CoreRuntime? _core;
   final CoreHealthCheck? _healthCheck;
+  final RelayTokenCheck _relayTokenCheck;
   final Duration? _watchdogInterval;
   final bool _watchdogEnabled;
   final Duration _restartBaseDelay;
@@ -82,6 +89,8 @@ class AppState extends ChangeNotifier {
   bool _restarting = false;
   int _restartAttempt = 0;
   DateTime? _restartAfter;
+  bool _relayRefused = false;
+  DateTime? _nextRelayCheck;
   bool _disposed = false;
 
   /// Configuration the running core was actually started with. The core binds
@@ -94,6 +103,10 @@ class AppState extends ChangeNotifier {
   int? get coreHandle => _coreHandle;
   bool get isRunning => _coreHandle != null;
   String? get lastError => _lastError;
+
+  /// The core runs, but the relay does not accept the token of this device:
+  /// nothing reaches the network until the token is corrected.
+  bool get relayRefused => isRunning && _relayRefused;
   bool get configCorrupt => _configCorrupt;
   bool get credentialsUnavailable => _credentialsUnavailable;
   bool get prefsCorrupt => _prefsCorrupt;
@@ -415,6 +428,8 @@ class AppState extends ChangeNotifier {
       }
       _coreHandle = handle;
       _activeConfig = effective;
+      _relayRefused = false;
+      _nextRelayCheck = null;
       _restartAttempt = 0;
       _startWatchdog();
     } catch (e) {
@@ -587,11 +602,61 @@ class AppState extends ChangeNotifier {
     final healthy = await _probeHealth(cfg);
     if (healthy) {
       _restartAttempt = 0;
+      final due = _nextRelayCheck;
+      if (AppActivity.foreground &&
+          (due == null || !DateTime.now().isBefore(due))) {
+        await checkRelayToken();
+      }
       return;
     }
     markCoreDead('core health check failed');
     await _attemptRestart();
   }
+
+  static Future<bool?> _askRelay(CoreConfig cfg) async {
+    if (cfg.relayToken.trim().isEmpty || cfg.publicBaseUrl.trim().isEmpty) {
+      return null;
+    }
+    try {
+      final me = await CoreApi(config: cfg).fetchRelayMe();
+      // An unknown or disabled account is a different problem.
+      if (me['known'] != true || me['enabled'] != true) return null;
+      return switch (me['token_ok']) { final bool ok => ok, _ => null };
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Updates [relayRefused]. Without a clear answer the last one stays.
+  Future<bool> checkRelayToken() async {
+    final cfg = _config;
+    if (cfg == null || !isRunning) return false;
+    // Set before asking, so that a slow relay is not asked twice.
+    _nextRelayCheck = DateTime.now().add(const Duration(minutes: 1));
+    final accepted = await _relayTokenCheck(cfg);
+    if (_disposed ||
+        accepted == null ||
+        _config?.relayToken != cfg.relayToken ||
+        _config?.username != cfg.username ||
+        _config?.publicBaseUrl != cfg.publicBaseUrl) {
+      return relayRefused;
+    }
+    if (accepted) {
+      _nextRelayCheck = DateTime.now().add(const Duration(minutes: 10));
+    }
+    if (_relayRefused == accepted) {
+      _relayRefused = !accepted;
+      notifyListeners();
+    }
+    return relayRefused;
+  }
+
+  /// Whether [error] comes from a relay that refuses the token. The core
+  /// reports the 401 of the relay inside an error of its own.
+  Future<bool> isRelayRefusal(Object error) async =>
+      error is CoreApiException &&
+      (error.isAuth || error.message.contains('401')) &&
+      await checkRelayToken();
 
   Future<void> _attemptRestart() async {
     if (_disposed || !_watchdogEnabled || _restarting) return;

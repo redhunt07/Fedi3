@@ -670,8 +670,11 @@ class _ComposeScreenState extends State<ComposeScreen> {
     } on MediaTooLargeException {
       if (mounted) setState(() => _status = context.l10n.visualFileTooLarge);
     } catch (e) {
+      final refused = await widget.appState.isRelayRefusal(e);
       if (!mounted) return;
-      setState(() => _status = context.l10n.composeErrGeneric(e.toString()));
+      setState(() => _status = refused
+          ? '${context.l10n.relayRefusedTitle}. ${context.l10n.relayRefusedHint}'
+          : context.l10n.composeErrGeneric(e.toString()));
     } finally {
       if (mounted) setState(() => _posting = false);
     }

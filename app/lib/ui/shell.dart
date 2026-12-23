@@ -13,6 +13,7 @@ import 'package:flutter/services.dart';
 
 import '../core/core_api.dart';
 import '../state/app_state.dart';
+import 'widgets/relay_refused_bar.dart';
 import '../state/peer_presence_store.dart';
 import '../l10n/l10n_ext.dart';
 import '../model/core_config.dart';
@@ -651,7 +652,12 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
                   ),
               ],
             );
-            if (!reels) return bar;
+            if (!reels) {
+              return Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [RelayRefusedBar(appState: widget.appState), bar],
+              );
+            }
             // The bar goes dark over the full-screen videos.
             return Theme(
               data: Theme.of(context).copyWith(
@@ -701,14 +707,21 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
               expanded: width >= UiTokens.sidebarExpandBreakpoint,
             ),
             Expanded(
-              child: AnimatedBuilder(
-                animation: _sectionFade,
-                builder: _enterSection,
-                child: IndexedStack(
-                  key: const ValueKey('shell-pages'),
-                  index: _index,
-                  children: _shellPages(wide: true),
-                ),
+              child: Column(
+                children: [
+                  Expanded(
+                    child: AnimatedBuilder(
+                      animation: _sectionFade,
+                      builder: _enterSection,
+                      child: IndexedStack(
+                        key: const ValueKey('shell-pages'),
+                        index: _index,
+                        children: _shellPages(wide: true),
+                      ),
+                    ),
+                  ),
+                  RelayRefusedBar(appState: widget.appState),
+                ],
               ),
             ),
             if (showRightSidebar)
@@ -992,11 +1005,18 @@ class _PresenceButton extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
     final running = appState.isRunning;
+    final refused = appState.relayRefused;
     return ValueListenableBuilder<PresenceStatus>(
       valueListenable: PeerPresenceStore.instance.selfStatus,
       builder: (context, presence, _) {
-        final coreLabel =
-            running ? context.l10n.coreOnline : context.l10n.coreOffline;
+        final coreLabel = refused
+            ? context.l10n.relayRefusedShort
+            : running
+                ? context.l10n.coreOnline
+                : context.l10n.coreOffline;
+        // Nobody can reach an account that its relay refuses.
+        final shown = refused ? PresenceStatus.offline : presence;
+        final dot = refused ? scheme.error : _presenceColor(presence);
         return PopupMenuButton<PresenceStatus>(
           tooltip: context.l10n.presenceChangeTooltip,
           position: PopupMenuPosition.over,
@@ -1045,7 +1065,7 @@ class _PresenceButton extends StatelessWidget {
             child: expanded
                 ? Row(
                     children: [
-                      StatusDot(color: _presenceColor(presence), size: 10),
+                      StatusDot(color: dot, size: 10),
                       const SizedBox(width: 12),
                       Expanded(
                         child: Column(
@@ -1053,7 +1073,7 @@ class _PresenceButton extends StatelessWidget {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Text(
-                              _presenceLabel(context, presence),
+                              _presenceLabel(context, shown),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: text.titleSmall,
@@ -1064,7 +1084,7 @@ class _PresenceButton extends StatelessWidget {
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: text.bodySmall?.copyWith(
-                                color: running
+                                color: running && !refused
                                     ? scheme.onSurfaceVariant
                                     : scheme.error,
                               ),
@@ -1078,10 +1098,10 @@ class _PresenceButton extends StatelessWidget {
                   )
                 : Column(
                     children: [
-                      StatusDot(color: _presenceColor(presence), size: 10),
+                      StatusDot(color: dot, size: 10),
                       const SizedBox(height: 6),
                       Text(
-                        _presenceLabel(context, presence),
+                        _presenceLabel(context, shown),
                         textAlign: TextAlign.center,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
