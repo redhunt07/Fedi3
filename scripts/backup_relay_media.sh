@@ -2,6 +2,8 @@
 # Archive the relay media directory. Paths are stored relative to the media
 # root so that a restore does not create /data/media/data/media/... nesting.
 set -euo pipefail
+# The archive holds private data: only the user who makes it can read it.
+umask 077
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OUT_DIR="${1:-$ROOT_DIR/backups}"
