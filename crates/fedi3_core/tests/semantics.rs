@@ -319,6 +319,7 @@ fn h40_add_member_system_message_creates_group_thread_on_the_new_member() {
         .expect("the introduced thread must be listed");
     assert_eq!(created.kind, "group");
     assert_eq!(created.title.as_deref(), Some("Team"));
+    assert_eq!(created.last_message_action.as_deref(), Some("add_member"));
 }
 
 // ---------------------------------------------------------------------------
@@ -1389,6 +1390,73 @@ async fn notifications_are_all_there_when_scrolling_back() {
     assert_eq!(seen, (1..=10).rev().collect::<Vec<_>>());
 }
 
+/// A busy feed must not hide who followed, answered or mentioned the account.
+#[tokio::test]
+async fn notifications_are_found_under_the_posts_of_the_feed() {
+    let core = TestCore::new().unwrap();
+    let db = SocialDb::open(core.db_path()).unwrap();
+    let me = core.actor_url();
+    let store = |ts: i64, activity: Value| {
+        db.store_inbox_activity_at(
+            activity["id"].as_str().unwrap(),
+            ts,
+            activity["actor"].as_str(),
+            activity["type"].as_str(),
+            json_body(&activity),
+        )
+        .unwrap();
+    };
+    let post = |id: String, extra: Value| {
+        let mut object = serde_json::json!({
+            "id": format!("https://remote.example/notes/{id}"), "type": "Note",
+            "attributedTo": "https://remote.example/users/bob", "content": "x",
+        });
+        object
+            .as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        serde_json::json!({
+            "id": format!("https://remote.example/a/{id}"), "type": "Create",
+            "actor": "https://remote.example/users/bob", "object": object,
+        })
+    };
+    store(
+        1,
+        serde_json::json!({
+            "id": "https://remote.example/follow", "type": "Follow",
+            "actor": "https://remote.example/users/bob", "object": me,
+        }),
+    );
+    store(
+        2,
+        post(
+            "mention".into(),
+            serde_json::json!({"tag": [{"type": "Mention", "href": me}]}),
+        ),
+    );
+    for i in 0..300 {
+        store(10 + i, post(format!("post{i}"), serde_json::json!({})));
+    }
+    // More answers between other people than one read holds.
+    for i in 0..300 {
+        let reply = serde_json::json!({"inReplyTo": "https://remote.example/notes/0"});
+        store(1000 + i, post(format!("reply{i}"), reply));
+    }
+    let page: Value = core
+        .get("/_fedi3/notifications?limit=50")
+        .await
+        .json()
+        .await
+        .unwrap();
+    let seen: Vec<_> = page["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| item["ts"].as_i64().unwrap())
+        .collect();
+    assert_eq!(seen, [2, 1], "{page}");
+}
+
 /// Addresses carry accents and emoji as percent-encoded UTF-8.
 #[tokio::test]
 async fn searches_accept_accents_and_emoji() {
@@ -1407,4 +1475,85 @@ async fn searches_accept_accents_and_emoji() {
             .unwrap();
         assert_eq!(found["items"][0]["object"]["id"], id, "{q}: {found}");
     }
+}
+
+/// The address of a post finds it, also from its web page, but only its own server
+/// can say what is in it.
+#[tokio::test]
+async fn searches_find_a_post_by_its_address() {
+    let core = TestCore::new().unwrap();
+    let origin = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let other = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let origin_url = format!("http://{}", origin.local_addr().unwrap());
+    let other_url = format!("http://{}", other.local_addr().unwrap());
+    let author = format!("{origin_url}/accounts/bob");
+    let video = serde_json::json!({
+        "id": format!("{origin_url}/videos/1"),
+        "type": "Video",
+        "name": "The real one",
+        "attributedTo": [
+            {"type": "Group", "id": format!("{origin_url}/channels/films")},
+            {"type": "Person", "id": author},
+        ],
+        "to": ["https://www.w3.org/ns/activitystreams#Public"],
+    });
+    let mut forged = video.clone();
+    forged["name"] = "A forged one".into();
+    let account = serde_json::json!({"id": author, "type": "Person"});
+    let serve = |listener, pages: Vec<(&'static str, Value)>| {
+        let mut app = axum::Router::new();
+        for (path, page) in pages {
+            app = app.route(
+                path,
+                axum::routing::get(move || async move { axum::Json(page) }),
+            );
+        }
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() })
+    };
+    let servers = [
+        serve(
+            origin,
+            vec![
+                ("/videos/1", video.clone()),
+                ("/w/1", video.clone()),
+                ("/accounts/bob", account),
+            ],
+        ),
+        serve(other, vec![("/copy", forged)]),
+    ];
+    let search = |address: String| {
+        let core = &core;
+        async move {
+            let found: Value = core
+                .get(&format!("/_fedi3/search/notes?source=local&q={address}"))
+                .await
+                .json()
+                .await
+                .unwrap();
+            found
+        }
+    };
+
+    for address in [format!("{other_url}/copy"), format!("{origin_url}/w/1")] {
+        let found = search(address.clone()).await;
+        assert_eq!(
+            found["items"].as_array().unwrap().len(),
+            1,
+            "{address}: {found}"
+        );
+        assert_eq!(found["items"][0]["object"]["id"], video["id"]);
+        assert_eq!(found["items"][0]["object"]["name"], "The real one");
+        assert_eq!(found["items"][0]["actor"], author);
+    }
+    for address in [author.clone(), format!("{origin_url}/missing")] {
+        let found = search(address).await;
+        assert_eq!(found["items"], serde_json::json!([]), "{found}");
+    }
+
+    // Found once, it is there without its server.
+    for server in servers {
+        server.abort();
+    }
+    let found = search(video["id"].as_str().unwrap().to_string()).await;
+    assert_eq!(found["items"][0]["object"]["name"], "The real one");
 }

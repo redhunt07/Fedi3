@@ -8,10 +8,12 @@ import 'dart:convert';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_widget_from_html_core/flutter_widget_from_html_core.dart';
 
+import '../../model/note_models.dart';
 import '../../core/core_api.dart';
 import '../../l10n/l10n_ext.dart';
 import '../../services/actor_repository.dart';
 import '../../state/app_state.dart';
+import '../utils/html_links.dart';
 import '../utils/open_url.dart';
 import 'status_avatar.dart';
 import 'reply_composer.dart';
@@ -100,7 +102,7 @@ class _ActivityCardState extends State<ActivityCard> {
         (note?['name'] as String?)?.trim() ??
         '';
     final noteId = (note?['id'] as String?)?.trim() ?? '';
-    final noteActor = (note?['attributedTo'] as String?)?.trim() ?? '';
+    final noteActor = postAuthor(note?['attributedTo']);
     final published = (note?['published'] as String?)?.trim() ??
         (widget.activity['published'] as String?)?.trim() ??
         '';
@@ -138,6 +140,7 @@ class _ActivityCardState extends State<ActivityCard> {
             if (content.isNotEmpty)
               HtmlWidget(
                 content,
+                customStylesBuilder: htmlLinkStyles(context),
                 onTapUrl: (url) {
                   if (_looksLikeActorUrl(url)) {
                     widget.openActor(url);
@@ -256,14 +259,14 @@ class _ActivityCardState extends State<ActivityCard> {
     if (type == 'Create') {
       final inner = obj['object'];
       if (inner is Map) return inner.cast<String, dynamic>();
-      if (obj['type'] == 'Note') return obj;
+      if (isPostType(obj['type'])) return obj;
     }
     if (type == 'Announce') {
-      if (obj['type'] == 'Note') return obj;
+      if (isPostType(obj['type'])) return obj;
       final inner = obj['object'];
       if (inner is Map) return inner.cast<String, dynamic>();
     }
-    if (obj['type'] == 'Note') return obj;
+    if (isPostType(obj['type'])) return obj;
     return null;
   }
 
@@ -612,7 +615,7 @@ class _QuotedPreview extends StatelessWidget {
                         Theme.of(context).colorScheme.onSurface.withAlpha(179),
                     fontSize: 12)),
             const SizedBox(height: 6),
-            HtmlWidget(inner),
+            HtmlWidget(inner, customStylesBuilder: htmlLinkStyles(context)),
             if (inReplyTo.isNotEmpty) ...[
               const SizedBox(height: 6),
               Text(

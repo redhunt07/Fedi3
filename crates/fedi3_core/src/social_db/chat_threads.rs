@@ -15,6 +15,8 @@ pub struct ChatThread {
     pub updated_at_ms: i64,
     pub last_message_ms: Option<i64>,
     pub last_message_preview: Option<String>,
+    /// Change to the group that the last message tells about, for the app to translate.
+    pub last_message_action: Option<String>,
 }
 
 impl SocialDb {
@@ -267,13 +269,11 @@ impl SocialDb {
             let last_message_ms: Option<i64> = row.get(5)?;
             let last_body: Option<String> = row.get(6)?;
             last_updated = Some(updated_at_ms);
-            let preview = last_body
-                .and_then(|body| serde_json::from_str::<serde_json::Value>(&body).ok())
-                .and_then(|v| {
-                    v.get("text")
-                        .and_then(|t| t.as_str())
-                        .map(|s| s.to_string())
-                });
+            let last =
+                last_body.and_then(|body| serde_json::from_str::<serde_json::Value>(&body).ok());
+            let text = |key: &str| Some(last.as_ref()?.get(key)?.as_str()?.to_string());
+            let preview = text("text");
+            let action = text("action").filter(|_| text("op").as_deref() == Some("system"));
             items.push(ChatThread {
                 thread_id,
                 kind,
@@ -282,6 +282,7 @@ impl SocialDb {
                 updated_at_ms,
                 last_message_ms,
                 last_message_preview: preview,
+                last_message_action: action,
             });
         }
         Ok(CollectionPage {

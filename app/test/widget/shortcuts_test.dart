@@ -132,4 +132,41 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 3));
   });
+
+  testWidgets('back returns to the home before it leaves the app',
+      (tester) async {
+    await setUpPumpEnv(tester);
+    CoreHttp.useTestClient(FakeHttpClient(
+        defaultResponse: FakeHttpResponse(body: '{"items":[],"next":null}')));
+    addTearDown(CoreHttp.reset);
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(400, 800);
+    addTearDown(tester.view.reset);
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    var left = 0;
+    tester.binding.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'SystemNavigator.pop') left++;
+      return null;
+    });
+    addTearDown(() => tester.binding.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, null));
+    final app = await _runningApp();
+    await pumpScreen(tester, Shell(appState: app));
+    await tester.pump();
+    await tester.tap(find.text('Search').last);
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byType(SearchScreen), findsOneWidget);
+
+    await tester.binding.handlePopRoute();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byType(TimelinesScreen), findsOneWidget);
+    expect(left, 0);
+    await tester.binding.handlePopRoute();
+    expect(left, 1);
+
+    debugDefaultTargetPlatformOverride = null;
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 3));
+  });
 }

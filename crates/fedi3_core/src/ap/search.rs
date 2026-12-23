@@ -31,6 +31,22 @@ pub(super) async fn search_notes(state: &ApState, req: Request<Body>) -> Respons
     let mut next = None;
     let mut seen = std::collections::HashSet::new();
 
+    let address = q.trim();
+    if source != "relay" && (address.starts_with("https://") || address.starts_with("http://")) {
+        let found = find_post(state, address).await;
+        if let Some(mut activity) = found
+            .filter(|post| !visual_story_expired(post))
+            .as_ref()
+            .and_then(activity_from_note)
+        {
+            hydrate_activity(state, &mut activity, &mut cache);
+            set_search_source(&mut activity, "local");
+            seen.extend(note_id_from_activity(&activity));
+            total = 1;
+            items.push(activity);
+        }
+    }
+
     if source != "relay" {
         let page = if tag.trim().is_empty() {
             match state.social.search_notes_by_text(&q, limit, cursor) {

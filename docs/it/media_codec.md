@@ -151,20 +151,31 @@ Le anteprime dei link riproducono i video web dentro Fedi3 con il player del
 progetto, senza aprire un browser o un embed di terzi. Il resolver fa reverse
 scraping di:
 
-- YouTube: `youtube_explode_dart` per gestire firme e challenge JS, con fallback
-  sull'API InnerTube `player` (`ANDROID_VR`), preferendo uno stream muxed
-  H.264/AAC (di solito 360p) così audio e video procedono insieme; poster e
-  titolo arrivano da oEmbed.
-- Vimeo: payload pubblico `player.vimeo.com/video/{id}/config`, rendition
-  progressive migliore.
+- YouTube: la risposta `player` di InnerTube. Si preferisce un file con immagini
+  e suono, poi la playlist delle dirette, poi una traccia H.264 e una AAC unite
+  in un indirizzo `edl://`. Ogni file viene chiesto una volta prima dell'uso:
+  YouTube ne rifiuta molti ai player che non sono il suo.
+- PeerTube (pagine con `og:platform`): la risposta `/api/v1/videos/{id}` del
+  server. Il miglior file intero con immagini, fino a 1080p, è preferito alla
+  playlist HLS. I file dentro una playlist sono a pezzi e un video lungo
+  impiegherebbe minuti ad aprirsi.
+- Vimeo: la risposta pubblica `player.vimeo.com/video/{id}/config`, tranne per i
+  video cifrati.
 - Altre pagine: `og:video`/`twitter:player:stream`, tag `<video>`/`<source>` e
   JSON-LD `contentUrl`; gli URL relativi sono risolti rispetto alla pagina.
+- FFmpeg prima della 8.0 perde il segno quando salta in una playlist HLS fatta di
+  pezzi MP4, o ne cambia l'immagine. Per aprirla, per cambiare qualità e per un
+  salto oltre la parte caricata, `HlsSeek` scrive una copia della
+  playlist senza i pezzi precedenti, con una sola immagine e il suo audio, e il
+  player apre quella. Le altre playlist si spostano come al solito.
 - File diretti e manifest HLS/DASH (`mp4`, `webm`, `mov`, `m3u8`, `mpd`) sono
   riprodotti così come sono.
 
-L'URL dello stream risolto resta in cache per la sessione (gli URL YouTube
-scadono) e la card ricade su "apri nel browser" quando un sito non espone uno
-stream riproducibile.
+Gli indirizzi degli stream scadono, quindi vengono cercati a ogni riproduzione.
+Un video cifrato, o il cui sito chiede un accesso o una verifica, non viene
+aggirato: la card dice che si può guardare solo sul suo sito e propone di aprirlo.
+Dailymotion rifiuta a caso gran parte delle richieste delle sue playlist, quindi i
+suoi link si aprono nel browser.
 
 ### Controlli del player
 

@@ -4,6 +4,7 @@
  */
 
 import 'package:fedi3/core/core_http.dart';
+import 'package:fedi3/model/chat_models.dart';
 import 'package:fedi3/ui/screens/chat_screen.dart';
 import 'package:fedi3/ui/screens/chat_thread_screen.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -71,5 +72,17 @@ void main() {
     expect(find.text('Select a conversation to read it here.'), findsNothing);
     expect(find.byType(FloatingActionButton), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
+  });
+
+  test('the core says which change to a group the last message is about', () {
+    final thread = ChatThreadItem.fromJson(const {
+      'thread_id': 'g',
+      'kind': 'group',
+      'created_at_ms': 1,
+      'updated_at_ms': 2,
+      'last_message_preview': 'Group created',
+      'last_message_action': 'create_group',
+    });
+    expect(thread.lastMessageAction, 'create_group');
   });
 }

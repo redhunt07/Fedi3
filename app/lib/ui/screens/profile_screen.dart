@@ -336,9 +336,14 @@ class _ProfileScreenState extends State<ProfileScreen>
                         // The tabs stay, below the bar.
                         collapsed:
                             barHeight + (_blocked ? 0 : kTextTabBarHeight),
-                        child: Padding(
-                          padding: column,
-                          child: _header(context, profile, rounded: side > 0),
+                        // The posts can be under it: turning the phone makes
+                        // the header taller than what has scrolled away.
+                        child: Material(
+                          color: postBackground(context),
+                          child: Padding(
+                            padding: column,
+                            child: _header(context, profile, rounded: side > 0),
+                          ),
                         ),
                       ),
                     ),
@@ -502,6 +507,7 @@ class _ProfileScreenState extends State<ProfileScreen>
                       url: resolveLocalMediaUrl(
                           widget.appState.config, media[index].url),
                       mediaType: media[index].mediaType,
+                      previewUrl: media[index].previewUrl,
                       onTap: () => Navigator.of(context)
                           .push(mediaViewerRoute(MediaViewerScreen(
                         appState: widget.appState,
@@ -839,8 +845,7 @@ class _ProfileScreenState extends State<ProfileScreen>
       final note = _noteMap(a);
       if (note == null) return false;
       final irt = (note['inReplyTo'] as String?)?.trim() ?? '';
-      final attachment = note['attachment'];
-      final hasMedia = NoteAttachment.parseList(attachment).isNotEmpty;
+      final hasMedia = NoteAttachment.ofPost(note).isNotEmpty;
       final kind = (note['fedi3MediaKind'] as String?) ?? '';
       // The profile keeps its own reels, in the gallery only.
       final reel = kind == 'reel' && a['type'] == 'Create';
@@ -881,7 +886,7 @@ class _ProfileScreenState extends State<ProfileScreen>
 
   List<NoteAttachment> _mediaItems(List<Map<String, dynamic>> items) => [
         for (final activity in items)
-          ...NoteAttachment.parseList(_noteMap(activity)?['attachment'])
+          ...NoteAttachment.ofPost(_noteMap(activity) ?? const {})
               .where((item) => item.url.trim().isNotEmpty),
       ];
 
@@ -902,13 +907,13 @@ class _ProfileScreenState extends State<ProfileScreen>
     if (type == 'Create') {
       final inner = m['object'];
       if (inner is Map) {
-        return (inner['type'] as String?) == 'Note';
+        return isPostType(inner['type']);
       }
-      return (m['type'] as String?) == 'Note';
+      return isPostType(m['type']);
     }
-    if ((m['type'] as String?) == 'Note') return true;
+    if (isPostType(m['type'])) return true;
     final inner = m['object'];
-    if (inner is Map) return (inner['type'] as String?) == 'Note';
+    if (inner is Map) return isPostType(inner['type']);
     return inner is String && inner.trim().isNotEmpty;
   }
 
@@ -983,10 +988,12 @@ class _MediaTile extends StatelessWidget {
     required this.url,
     required this.mediaType,
     required this.onTap,
+    this.previewUrl,
   });
 
   final String url;
   final String mediaType;
+  final String? previewUrl;
   final VoidCallback onTap;
 
   @override
@@ -995,9 +1002,9 @@ class _MediaTile extends StatelessWidget {
     final video = mediaType.startsWith('video/');
     final audio = mediaType.startsWith('audio/');
     final picture = audio
-        ? null
+        ? previewUrl
         : video
-            ? videoPosterUrl(url)
+            ? previewUrl ?? videoPosterUrl(url)
             : thumbUrl(url);
     final placeholder = ColoredBox(
       color: scheme.surfaceContainerHighest,
@@ -1019,16 +1026,26 @@ class _MediaTile extends StatelessWidget {
             placeholder
           else
             LayoutBuilder(
-              builder: (context, constraints) => Image.network(
-                picture,
-                fit: BoxFit.cover,
-                cacheWidth: (constraints.maxWidth *
-                        MediaQuery.devicePixelRatioOf(context))
-                    .round(),
-                frameBuilder: (context, child, frame, sync) =>
-                    frame == null && !sync ? placeholder : child,
-                errorBuilder: (_, __, ___) => placeholder,
-              ),
+              builder: (context, constraints) {
+                Widget image(String address, Widget Function() onError) =>
+                    Image.network(
+                      address,
+                      fit: BoxFit.cover,
+                      cacheWidth: (constraints.maxWidth *
+                              MediaQuery.devicePixelRatioOf(context))
+                          .round(),
+                      frameBuilder: (context, child, frame, sync) =>
+                          frame == null && !sync ? placeholder : child,
+                      errorBuilder: (_, __, ___) => onError(),
+                    );
+                return image(
+                  picture,
+                  // Not every picture has a preview.
+                  () => video || audio || picture == url
+                      ? placeholder
+                      : image(url, () => placeholder),
+                );
+              },
             ),
           if (video)
             const Positioned(

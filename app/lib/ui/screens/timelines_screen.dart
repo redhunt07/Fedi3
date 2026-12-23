@@ -926,14 +926,14 @@ class _TimelineListState extends State<_TimelineList> with VisiblePolling {
         final inner = m['object'];
         if (inner is Map) {
           final n = inner.cast<String, dynamic>();
-          return (n['type'] as String?) == 'Note';
+          return isPostType(n['type']);
         }
-        return (m['type'] as String?) == 'Note';
+        return isPostType(m['type']);
       }
       if (type == 'Announce') {
-        if ((m['type'] as String?) == 'Note') return true;
+        if (isPostType(m['type'])) return true;
         final inner = m['object'];
-        if (inner is Map) return (inner['type'] as String?) == 'Note';
+        if (inner is Map) return isPostType(inner['type']);
         if (inner is String) return inner.trim().isNotEmpty;
       }
     }
@@ -944,7 +944,12 @@ class _TimelineListState extends State<_TimelineList> with VisiblePolling {
   @override
   Widget build(BuildContext context) {
     final filtered = _items.where(_matchesFilters).toList(growable: false);
-    final pendingCount = _pending.where(_matchesFilters).length;
+    // Older posts that arrive late, after a synchronization, take their place in
+    // the list: they are not news.
+    final newest = _items.isEmpty ? 0 : _activityTimestampMs(_items.first);
+    final pendingCount = _pending
+        .where((it) => _matchesFilters(it) && _activityTimestampMs(it) > newest)
+        .length;
     final edge = postsEdgeToEdge(context);
     final top = MediaQuery.paddingOf(context).top;
     final list = RefreshIndicator(
@@ -1089,9 +1094,9 @@ class _TimelineListState extends State<_TimelineList> with VisiblePolling {
       if (type == 'Create') {
         final inner = m['object'];
         if (inner is Map) noteMap = inner.cast<String, dynamic>();
-        if (noteMap == null && (m['type'] as String?) == 'Note') noteMap = m;
+        if (noteMap == null && isPostType(m['type'])) noteMap = m;
       } else if (type == 'Announce') {
-        if ((m['type'] as String?) == 'Note') {
+        if (isPostType(m['type'])) {
           noteMap = m;
         } else if (m['object'] is Map) {
           noteMap = (m['object'] as Map).cast<String, dynamic>();

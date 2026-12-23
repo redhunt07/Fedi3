@@ -578,6 +578,7 @@ paths:
       x-fedi3-client-scope: read
       tags: [core]
       summary: Ricerca note
+      description: Se `q` e' l'indirizzo di un post o della sua pagina, il post viene anche scaricato dal suo server.
       parameters:
         - $ref: '#/components/parameters/Query'
         - $ref: '#/components/parameters/Limit'
@@ -4628,6 +4629,10 @@ components:
             type: string
         lastMessage:
           type: string
+        last_message_action:
+          type: string
+          nullable: true
+          description: Modifica al gruppo di cui parla l'ultimo messaggio, per esempio `create_group`
         unread:
           type: integer
         updatedAt:

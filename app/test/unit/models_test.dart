@@ -5,6 +5,7 @@
 
 import 'dart:convert';
 
+import 'package:fedi3/model/note_models.dart';
 import 'package:fedi3/model/chat_models.dart';
 import 'package:fedi3/model/core_config.dart';
 import 'package:fedi3/model/ui_prefs.dart';
@@ -249,5 +250,20 @@ void main() {
       expect(
           () => BackupCodec.decode('{"v":1}'), throwsA(isA<FormatException>()));
     });
+  });
+
+  test('characters escaped twice by a server show as they are', () {
+    Note note(String content) => Note.tryParse({
+          'id': 'https://a.test/n/1',
+          'type': 'Note',
+          'attributedTo': 'https://a.test/users/a',
+          'content': content,
+        })!;
+    expect(note('<p>due&amp;nbsp;parole &amp;#x27;</p>').contentHtml,
+        '<p>due&nbsp;parole &#x27;</p>');
+    expect(note('due&nbsp;parole').contentHtml, '<p>due&nbsp;parole</p>');
+    // A post about HTML keeps its example.
+    expect(note('<p>&amp;lt;b&amp;gt;</p>').contentHtml,
+        '<p>&amp;lt;b&amp;gt;</p>');
   });
 }

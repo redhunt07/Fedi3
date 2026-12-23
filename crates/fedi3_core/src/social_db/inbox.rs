@@ -91,8 +91,12 @@ impl SocialDb {
         Ok(())
     }
 
+    /// Activities that can be notifications, the newest first. Of the posts, only the
+    /// ones that answer somebody or name `username`: in a busy feed the others would
+    /// fill every page.
     pub fn list_inbox_notifications(
         &self,
+        username: &str,
         limit: u32,
         cursor: Option<i64>,
     ) -> Result<CollectionPage<(Vec<u8>, i64)>> {
@@ -105,11 +109,18 @@ impl SocialDb {
             FROM inbox_items
             WHERE created_at_ms < ?1
               AND type IN ('Follow','Accept','Reject','Announce','Like','EmojiReact','Create')
+              AND CASE
+                WHEN type<>'Create' THEN 1
+                WHEN NOT json_valid(CAST(activity_json AS TEXT)) THEN 0
+                ELSE json_type(CAST(activity_json AS TEXT), '$.object') IS NOT 'object'
+                  OR json_extract(CAST(activity_json AS TEXT), '$.object.inReplyTo') IS NOT NULL
+                  OR instr(CAST(activity_json AS TEXT), ?3)>0
+              END
             ORDER BY created_at_ms DESC
             LIMIT ?2
             "#,
         )?;
-        let rows = stmt.query_map(params![before, limit], |r| {
+        let rows = stmt.query_map(params![before, limit, username], |r| {
             Ok((r.get::<_, Vec<u8>>(0)?, r.get::<_, i64>(1)?))
         })?;
         let items = rows.collect::<rusqlite::Result<Vec<_>>>()?;
