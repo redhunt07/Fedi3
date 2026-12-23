@@ -974,6 +974,84 @@ abstract class AppLocalizations {
   /// **'No answer'**
   String get callNoAnswer;
 
+  /// No description provided for @callReconnecting.
+  ///
+  /// In en, this message translates to:
+  /// **'Reconnecting…'**
+  String get callReconnecting;
+
+  /// No description provided for @callRinging.
+  ///
+  /// In en, this message translates to:
+  /// **'Ringing…'**
+  String get callRinging;
+
+  /// No description provided for @callEnded.
+  ///
+  /// In en, this message translates to:
+  /// **'Call ended'**
+  String get callEnded;
+
+  /// No description provided for @callEndedDeclined.
+  ///
+  /// In en, this message translates to:
+  /// **'Call declined'**
+  String get callEndedDeclined;
+
+  /// No description provided for @callEndedBusy.
+  ///
+  /// In en, this message translates to:
+  /// **'On another call'**
+  String get callEndedBusy;
+
+  /// No description provided for @callEndedLost.
+  ///
+  /// In en, this message translates to:
+  /// **'Connection lost'**
+  String get callEndedLost;
+
+  /// No description provided for @callEndedFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'The call could not start'**
+  String get callEndedFailed;
+
+  /// No description provided for @callMicrophoneHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Check the microphone, its permission and the network, then call again.'**
+  String get callMicrophoneHint;
+
+  /// No description provided for @callReturn.
+  ///
+  /// In en, this message translates to:
+  /// **'Return to the call'**
+  String get callReturn;
+
+  /// No description provided for @callWeakConnection.
+  ///
+  /// In en, this message translates to:
+  /// **'Weak connection'**
+  String get callWeakConnection;
+
+  /// No description provided for @callSpeaker.
+  ///
+  /// In en, this message translates to:
+  /// **'Speaker'**
+  String get callSpeaker;
+
+  /// No description provided for @callCameraFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not turn on the camera.'**
+  String get callCameraFailed;
+
+  /// No description provided for @callScreenShareFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not share the screen.'**
+  String get callScreenShareFailed;
+
   /// No description provided for @chatSearchAllTitle.
   ///
   /// In en, this message translates to:

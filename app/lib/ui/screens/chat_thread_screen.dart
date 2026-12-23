@@ -26,8 +26,6 @@ import '../../model/note_models.dart';
 import '../../model/ui_prefs.dart';
 import '../../services/actor_repository.dart';
 import '../../services/core_event_stream.dart';
-import '../../services/incoming_call_notifications.dart';
-import '../../services/sound_service.dart';
 import '../../services/gif_service.dart';
 import '../../state/app_state.dart';
 import '../theme/ui_tokens.dart';
@@ -89,7 +87,6 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
   Timer? _searchDebounce;
   Map<String, dynamic>? _pin;
   String _myRole = 'member';
-  Timer? _callPollTimer;
   Timer? _messagePoll;
   StreamSubscription<bool>? _activity;
   bool _pendingMessageRefresh = false;
@@ -97,13 +94,6 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
   // refetching reactions when nothing changed.
   String _lastSnapshot = '';
   final Set<String> _reactedIds = {};
-  int _lastCallSignalMs = 0;
-  int _lastCallSignalId = 0;
-  String? _incomingCallId;
-  String? _incomingCallFrom;
-  bool _callPromptOpen = false;
-  bool _callAnsweredElsewhere = false;
-  Timer? _incomingCallTimer;
   StreamSubscription<CoreEvent>? _streamSub;
   Timer? _streamDebounce;
   Timer? _streamRetry;
@@ -153,12 +143,6 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
     });
     _markSeen();
     _markThreadSeen();
-    _lastCallSignalMs = DateTime.now().millisecondsSinceEpoch - 30000;
-    // Call signals for this thread also arrive through the chat event
-    // stream; the poll is a fallback, so it does not need a 2 s heartbeat.
-    _callPollTimer = AppActivity.periodic(const Duration(seconds: 4), (_) {
-      _pollCallSignals();
-    });
     // The chat SSE stream already pushes new messages; this poll is only a
     // safety net, so it does not need to refetch everything every 5 seconds.
     _messagePoll = AppActivity.periodic(
@@ -166,7 +150,6 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
     _activity = AppActivity.changes.listen((foreground) {
       if (foreground && mounted) {
         _loadMessages(reset: true);
-        _pollCallSignals();
       }
     });
     _lastRunning = widget.appState.isRunning;
@@ -212,7 +195,6 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
     _loadRetry?.cancel();
     _typingDebounce?.cancel();
     _searchDebounce?.cancel();
-    _callPollTimer?.cancel();
     _messagePoll?.cancel();
     _activity?.cancel();
     ModerationStore.instance.removeListener(_onModeration);
@@ -271,10 +253,8 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
         }
         return;
       }
-      if (ty == 'call') {
-        _pollCallSignals();
-        return;
-      }
+      // Calls ring for every chat in the shell.
+      if (ty == 'call') return;
       if (ty == 'react') {
         final ids = _messages
             .map((m) => m.messageId)
@@ -578,264 +558,16 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
     );
   }
 
-  Future<void> _startCall(String mediaType) async {
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (context) => CallScreen(
+  Future<void> _startCall(String mediaType) => CallScreen.open(
+        context,
+        CallScreen(
           appState: widget.appState,
           threadId: widget.threadId,
           title: _title,
           mediaType: mediaType,
           isGroup: widget.isGroup,
         ),
-      ),
-    );
-    _incomingCallId = null;
-  }
-
-  Future<void> _pollCallSignals() async {
-    if (!mounted || CallScreen.active > 0 || !AppActivity.foreground) return;
-    final cfg = widget.appState.config;
-    if (cfg == null) return;
-    try {
-      final items = await CoreApi(config: cfg).fetchChatCallSignals(
-        threadId: widget.threadId,
-        afterMs: _lastCallSignalMs,
-        afterId: _lastCallSignalId,
       );
-      final ended = items.where(endsCall).map((s) => s.callId).toSet();
-      // Another client of the same account answered: stop ringing here and do
-      // not send a busy decline for a call that is already owned elsewhere.
-      final accepted =
-          items.where((s) => s.action == 'accept').map((s) => s.callId).toSet();
-      for (final s in items) {
-        if (s.id > _lastCallSignalId) _lastCallSignalId = s.id;
-        if (s.createdAtMs > _lastCallSignalMs) {
-          _lastCallSignalMs = s.createdAtMs;
-        }
-      }
-      if (_callPromptOpen) {
-        if (mounted &&
-            items.any((s) => stopsRinging(s,
-                callId: _incomingCallId,
-                caller: _incomingCallFrom,
-                self: _selfActor()))) {
-          _callAnsweredElsewhere = true;
-          Navigator.of(context, rootNavigator: true).pop(false);
-        }
-        return;
-      }
-      for (final s in items) {
-        // Joining is open: the SFU flag gates hosting, not accepting an invite.
-        if (s.action == 'conference_start') {
-          if (_incomingCallId == s.callId) continue;
-          if (s.fromActor == _selfActor()) continue;
-          final roomId = s.data['room_id']?.toString() ?? '';
-          if (roomId.isEmpty) continue;
-          _incomingCallId = s.callId;
-          unawaited(_showIncomingConference(s, roomId));
-          break;
-        }
-        if (s.action != 'invite') continue;
-        // Skip invites whose call was already settled in this same batch.
-        if (accepted.contains(s.callId) || ended.contains(s.callId)) continue;
-        if (_incomingCallId == s.callId) continue;
-        if (s.fromActor == _selfActor()) continue;
-        final media = s.data['media']?.toString() ?? 'audio';
-        _incomingCallId = s.callId;
-        unawaited(_showIncomingCall(s, media));
-        break;
-      }
-    } catch (_) {}
-  }
-
-  Future<void> _showIncomingConference(
-    ChatCallSignal signal,
-    String roomId,
-  ) async {
-    if (_callPromptOpen || !mounted || !IncomingCallGate.claim(signal.callId)) {
-      return;
-    }
-    _callPromptOpen = true;
-    _incomingCallFrom = signal.fromActor;
-    unawaited(SoundService.playCallLoop());
-    _incomingCallTimer?.cancel();
-    _incomingCallTimer = Timer(const Duration(seconds: 60), () {
-      if (!mounted || !_callPromptOpen) return;
-      Navigator.of(context, rootNavigator: true).pop(false);
-    });
-    final from = signal.fromActor;
-    final accepted = await showDialog<bool>(
-      context: context,
-      barrierDismissible: false,
-      builder: (context) => AlertDialog(
-        title: Text(context.l10n.callIncoming),
-        content: Row(
-          children: [
-            CircleAvatar(
-              radius: 24,
-              backgroundColor:
-                  Theme.of(context).colorScheme.primary.withAlpha(35),
-              child: Icon(Icons.hub_rounded,
-                  color: Theme.of(context).colorScheme.primary),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(_usernameFromActor(from)),
-                  Text(
-                    context.l10n.conferenceSectionTitle,
-                    style: Theme.of(context).textTheme.labelSmall,
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: Text(context.l10n.callDecline),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: Text(context.l10n.callAccept),
-          ),
-        ],
-      ),
-    );
-    _incomingCallTimer?.cancel();
-    _incomingCallTimer = null;
-    await SoundService.stopCall();
-    _callPromptOpen = false;
-    if (accepted != true) {
-      _incomingCallId = null;
-      return;
-    }
-    debugPrint('[conf] invite accepted room=$roomId host=$from');
-    if (!mounted) return;
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (context) => CallScreen(
-          appState: widget.appState,
-          threadId: widget.threadId,
-          title: _title,
-          mediaType: 'video',
-          isGroup: true,
-          incoming: true,
-          conference: true,
-          callId: signal.callId,
-          remoteActor: from,
-          conferenceRoomId: roomId,
-          conferenceHostActor: from,
-        ),
-      ),
-    );
-    _incomingCallId = null;
-  }
-
-  Future<void> _showIncomingCall(ChatCallSignal signal, String media) async {
-    if (_callPromptOpen || !mounted || !IncomingCallGate.claim(signal.callId)) {
-      return;
-    }
-    _callPromptOpen = true;
-    _callAnsweredElsewhere = false;
-    _incomingCallFrom = signal.fromActor;
-    unawaited(SoundService.playCallLoop());
-    _incomingCallTimer?.cancel();
-    _incomingCallTimer = Timer(const Duration(seconds: 60), () {
-      if (!mounted || !_callPromptOpen) return;
-      Navigator.of(context, rootNavigator: true).pop(false);
-    });
-    final from = signal.fromActor;
-    final accepted = await showDialog<bool>(
-      context: context,
-      barrierDismissible: false,
-      builder: (context) => AlertDialog(
-        title: Text(context.l10n.callIncoming),
-        content: Row(
-          children: [
-            CircleAvatar(
-              radius: 24,
-              backgroundColor:
-                  Theme.of(context).colorScheme.primary.withAlpha(35),
-              child: Icon(
-                media == 'video' ? Icons.videocam_rounded : Icons.call_rounded,
-                color: Theme.of(context).colorScheme.primary,
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(_usernameFromActor(from)),
-                  Text(
-                    media == 'video'
-                        ? context.l10n.callIncomingVideo
-                        : context.l10n.callIncomingAudio,
-                    style: Theme.of(context).textTheme.labelSmall,
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: Text(context.l10n.callDecline),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: Text(context.l10n.callAccept),
-          ),
-        ],
-      ),
-    );
-    _incomingCallTimer?.cancel();
-    _incomingCallTimer = null;
-    await SoundService.stopCall();
-    _callPromptOpen = false;
-    final answeredElsewhere = _callAnsweredElsewhere;
-    _callAnsweredElsewhere = false;
-    if (accepted != true) {
-      _incomingCallId = null;
-      // The caller left or another linked client replied: closing the dialog
-      // here must not send a decline.
-      if (!answeredElsewhere) {
-        try {
-          await CoreApi(config: widget.appState.config!).sendChatCallSignal(
-            threadId: widget.threadId,
-            callId: signal.callId,
-            action: 'decline',
-            to: from,
-          );
-        } catch (_) {}
-      }
-      return;
-    }
-    if (!mounted) return;
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (context) => CallScreen(
-          appState: widget.appState,
-          threadId: widget.threadId,
-          title: _title,
-          mediaType: media,
-          isGroup: widget.isGroup,
-          incoming: true,
-          callId: signal.callId,
-          remoteActor: from,
-        ),
-      ),
-    );
-    _incomingCallId = null;
-  }
 
   Future<void> _loadPin() async {
     final cfg = widget.appState.config;

@@ -88,6 +88,7 @@ class ChatCallSignal {
     required this.id,
     this.threadId = '',
     this.threadTitle = '',
+    this.threadKind = '',
     required this.fromActor,
     required this.toActor,
     required this.callId,
@@ -99,6 +100,9 @@ class ChatCallSignal {
   final int id;
   final String threadId;
   final String threadTitle;
+
+  /// `dm` or `group`; empty when the core does not say it.
+  final String threadKind;
   final String fromActor;
   final String? toActor;
   final String callId;
@@ -111,6 +115,7 @@ class ChatCallSignal {
       id: (json['id'] as num?)?.toInt() ?? 0,
       threadId: json['thread_id']?.toString() ?? '',
       threadTitle: json['thread_title']?.toString() ?? '',
+      threadKind: json['thread_kind']?.toString() ?? '',
       fromActor: json['from_actor']?.toString() ?? '',
       toActor: json['to_actor']?.toString(),
       callId: json['call_id']?.toString() ?? '',

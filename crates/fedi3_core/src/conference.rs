@@ -1642,7 +1642,8 @@ mod tests {
             deliver(&all, HOST_ACTOR, host.poll_candidates().await).await?;
             for (actor, manager, client) in &clients {
                 add_candidates(client, manager.take_app_candidates().await).await;
-                for candidate in std::mem::take(&mut *client.candidates.lock().unwrap()) {
+                let found = std::mem::take(&mut *client.candidates.lock().unwrap());
+                for candidate in found {
                     let signals = manager
                         .app_candidate(serde_json::to_value(&candidate)?)
                         .await?;

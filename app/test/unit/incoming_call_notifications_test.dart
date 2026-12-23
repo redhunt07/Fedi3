@@ -90,8 +90,99 @@ void main() {
     expect(shown, 1);
   });
 
-  test('foreground observers claim the same invite only once', () {
-    expect(IncomingCallGate.claim('one-dialog'), isTrue);
-    expect(IncomingCallGate.claim('one-dialog'), isFalse);
+  /// Feeds batches of `(sender, action, call, data)` to a watcher and records
+  /// what it rings for.
+  Future<List<String>> ringsFor(
+      List<List<(String, String, String, Map<String, Object>)>> batches) async {
+    final client = FakeHttpClient();
+    CoreHttp.useTestClient(client);
+    addTearDown(CoreHttp.reset);
+    var id = 0;
+    var batch = <(String, String, String, Map<String, Object>)>[];
+    client.handler = (_) => FakeHttpResponse(
+            body: jsonEncode({
+          'items': [
+            for (final (from, action, call, data) in batch)
+              {
+                'id': ++id,
+                'thread_id': 'thread',
+                'thread_kind': 'group',
+                'call_id': call,
+                'from_actor': 'https://remote.test/users/$from',
+                'action': action,
+                'data': data,
+                'created_at_ms': DateTime.now().millisecondsSinceEpoch,
+              }
+          ]
+        }));
+    final events = <String>[];
+    final calls = IncomingCallNotifications(
+        api: CoreApi(config: buildTestConfig()),
+        selfActor: 'https://remote.test/users/me',
+        onInvite: (call) async => events.add(
+            'ring ${call.callId}${call.isConference ? ' conference' : ''}'),
+        onEnded: () async => events.add('stop'));
+    for (batch in batches) {
+      await calls.poll();
+    }
+    return events;
+  }
+
+  test('a repeated invitation rings once, even after it was refused', () async {
+    expect(
+        await ringsFor([
+          [('bob', 'invite', 'a', {})],
+          [('bob', 'invite', 'a', {})],
+          [('me', 'decline', 'a', {})],
+          [('bob', 'invite', 'a', {})],
+        ]),
+        ['ring a', 'stop']);
+  });
+
+  test('a member that leaves does not stop the ringing of the others',
+      () async {
+    expect(
+        await ringsFor([
+          [('bob', 'invite', 'a', {})],
+          [('carol', 'decline', 'a', {}), ('dave', 'leave', 'a', {})],
+        ]),
+        ['ring a']);
+  });
+
+  test('a conference rings until it is joined elsewhere or really over',
+      () async {
+    const start = ('bob', 'conference_start', 'room', {'media': 'video'});
+    expect(
+        await ringsFor([
+          [start],
+          [
+            (
+              'bob',
+              'conference_end',
+              'room',
+              {'successor': 'https://remote.test/users/carol'}
+            )
+          ],
+          [('me', 'conference_join', 'room', {})],
+        ]),
+        ['ring room conference', 'stop']);
+    expect(
+        await ringsFor([
+          [start, ('bob', 'conference_end', 'room', {})],
+        ]),
+        isEmpty);
+  });
+
+  test('of several calls the newest one that is still open rings', () async {
+    expect(
+        await ringsFor([
+          [
+            ('bob', 'invite', 'a', {}),
+            ('carol', 'invite', 'b', {}),
+            ('dave', 'invite', 'c', {}),
+            ('dave', 'leave', 'c', {}),
+          ],
+        ]),
+        ['ring b']);
   });
 }

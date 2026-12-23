@@ -1,0 +1,49 @@
+/*
+ * SPDX-FileCopyrightText: 2026 RedHunt07 - FEDI3 Project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+
+/// Keeps a call alive on Android while the app is not on the screen.
+///
+/// Android silences the microphone of an app in the background unless a
+/// foreground service of the microphone type runs, so without it the others
+/// stopped hearing the user as soon as the screen went off. The service also
+/// turns the screen off near the ear and shows a notification with a button to
+/// hang up.
+class CallPlatform {
+  CallPlatform._();
+
+  static const _channel = MethodChannel('org.fedi3.client/call');
+
+  static bool get _supported => defaultTargetPlatform == TargetPlatform.android;
+
+  static Future<void> start({
+    required String title,
+    required bool video,
+    required Future<void> Function() onHangUp,
+  }) async {
+    if (!_supported) return;
+    _channel.setMethodCallHandler((call) async {
+      if (call.method == 'hangUp') await onHangUp();
+    });
+    await _invoke('start', {'title': title, 'video': video});
+  }
+
+  static Future<void> stop() async {
+    if (!_supported) return;
+    _channel.setMethodCallHandler(null);
+    await _invoke('stop');
+  }
+
+  static Future<void> _invoke(String method, [Object? arguments]) async {
+    try {
+      await _channel.invokeMethod<void>(method, arguments);
+    } catch (error) {
+      // The call works without it while the app is visible.
+      debugPrint('Call service $method: $error');
+    }
+  }
+}

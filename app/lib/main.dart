@@ -254,12 +254,10 @@ Future<void> backgroundMain() async {
         api: CoreApi(config: cfg),
         selfActor:
             '${cfg.publicBaseUrl.replaceFirst(RegExp(r'/$'), '')}/users/${cfg.username}',
-        onInvite: (signal) => NotificationService.showCallNotification(
+        onInvite: (call) => NotificationService.showCallNotification(
           title: l10n.callIncoming,
-          body: signal.threadTitle.isNotEmpty
-              ? signal.threadTitle
-              : signal.fromActor.split('/').last,
-          threadId: signal.threadId,
+          body: call.title,
+          threadId: call.threadId,
         ),
         onEnded: NotificationService.cancelCallNotification,
       )..start();

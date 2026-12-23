@@ -470,6 +470,46 @@ class AppLocalizationsEn extends AppLocalizations {
   String get callNoAnswer => 'No answer';
 
   @override
+  String get callReconnecting => 'Reconnecting…';
+
+  @override
+  String get callRinging => 'Ringing…';
+
+  @override
+  String get callEnded => 'Call ended';
+
+  @override
+  String get callEndedDeclined => 'Call declined';
+
+  @override
+  String get callEndedBusy => 'On another call';
+
+  @override
+  String get callEndedLost => 'Connection lost';
+
+  @override
+  String get callEndedFailed => 'The call could not start';
+
+  @override
+  String get callMicrophoneHint =>
+      'Check the microphone, its permission and the network, then call again.';
+
+  @override
+  String get callReturn => 'Return to the call';
+
+  @override
+  String get callWeakConnection => 'Weak connection';
+
+  @override
+  String get callSpeaker => 'Speaker';
+
+  @override
+  String get callCameraFailed => 'Could not turn on the camera.';
+
+  @override
+  String get callScreenShareFailed => 'Could not share the screen.';
+
+  @override
   String get chatSearchAllTitle => 'Search chats';
 
   @override
