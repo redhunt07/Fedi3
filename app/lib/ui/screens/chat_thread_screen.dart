@@ -51,6 +51,7 @@ import '../../state/chat_status_store.dart';
 import '../../state/moderation_store.dart';
 import 'package:http/http.dart' as http;
 import '../../services/voice/note_file.dart';
+import '../../services/voice/video_capture.dart';
 import '../../services/voice/voice_player.dart';
 import '../widgets/video_progress.dart';
 import '../widgets/voice/video_note_tile.dart';
@@ -1101,7 +1102,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
     if (cfg == null) return;
     final note = await (video
         ? VideoRecorder.show(
-            context, CoreApi(config: cfg), widget.appState.prefs)
+            context, VideoCapture(CoreApi(config: cfg), widget.appState.prefs))
         : VoiceRecorder.show(context));
     if (note == null || !mounted) return;
     final unsent = _UnsentNote(note, _newClientId(), _replyTo?.messageId);

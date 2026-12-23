@@ -58,6 +58,23 @@ class NoteFile {
     }
   }
 
+  /// Deletes what the camera has written since [start]. It does not say where
+  /// the file of a recording is that it could not close.
+  static Future<void> deleteCameraFiles(DateTime start) async {
+    // File systems count in whole seconds.
+    final since = start.subtract(const Duration(seconds: 1));
+    final directory = await getTemporaryDirectory();
+    await for (final file in directory.list()) {
+      final name = file.uri.pathSegments.last;
+      if (file is File &&
+          name.startsWith('REC') &&
+          name.endsWith('.mp4') &&
+          (await file.lastModified()).isAfter(since)) {
+        await NoteFile(file.path).delete();
+      }
+    }
+  }
+
   Future<void> delete() async {
     try {
       await File(path).delete();

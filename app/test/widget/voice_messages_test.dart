@@ -224,8 +224,7 @@ void main() {
 
   Future<RecordedNote?> Function(BuildContext) recordWith(
           FakeCapture capture) =>
-      (context) => showDialog<RecordedNote>(
-          context: context, builder: (_) => VideoRecorder(capture: capture));
+      (context) => VideoRecorder.show(context, capture);
 
   testWidgets('a video message is recorded and sent', (tester) async {
     useFakeVoicePlayer();
@@ -239,6 +238,21 @@ void main() {
     expect(capture.calls, ['start', 'flip', 'stop', 'dispose']);
     expect(results.single?.name, 'video.webm');
     expect(results.single?.details['note'], isTrue);
+  });
+
+  testWidgets('the keyboard closing does not interrupt a video message',
+      (tester) async {
+    useFakeVoicePlayer();
+    tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+    addTearDown(tester.view.resetViewInsets);
+    final capture = FakeCapture();
+    final results = await _open(tester, recordWith(capture));
+    tester.view.resetViewInsets();
+    await tester.pump(const Duration(seconds: 1));
+    await tester.tap(find.byIcon(Icons.send_rounded));
+    await tester.pumpAndSettle();
+    expect(capture.calls, ['start', 'stop', 'dispose']);
+    expect(results.single?.bytes, isNotEmpty);
   });
 
   testWidgets('a video message can be thrown away', (tester) async {
