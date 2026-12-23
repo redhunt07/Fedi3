@@ -20,7 +20,7 @@ use rusqlite::{
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, HashSet};
-const TABLES: &[&str] = &[
+pub(crate) const TABLES: &[&str] = &[
     "followers",
     "following",
     "inbox_follows",
@@ -36,7 +36,8 @@ const TABLES: &[&str] = &[
 ];
 /// Families added after the hybrid format. Relays and clients that predate it reject a
 /// whole batch containing an unknown family, so these travel only once it is in use.
-const NEGOTIATED_TABLES: &[&str] = &["blocked_actors", "muted_actors", "blocked_domains"];
+pub(crate) const NEGOTIATED_TABLES: &[&str] =
+    &["blocked_actors", "muted_actors", "blocked_domains"];
 
 const HYBRID_STATE_META: &str = "account_state_hybrid";
 
@@ -104,7 +105,7 @@ fn now() -> i64 {
 }
 fn schema(db: &SocialDb) -> Result<()> {
     crate::notifications::schema(db)?;
-    db.connect()?.execute_batch("CREATE TABLE IF NOT EXISTS account_replica(kind TEXT NOT NULL,key TEXT NOT NULL,clock INTEGER NOT NULL,device TEXT NOT NULL,deleted INTEGER NOT NULL,data TEXT NOT NULL,dirty INTEGER NOT NULL,PRIMARY KEY(kind,key)); CREATE TABLE IF NOT EXISTS account_profile(id INTEGER PRIMARY KEY CHECK(id=1),data TEXT NOT NULL);")?;
+    db.connect()?.execute_batch("CREATE TABLE IF NOT EXISTS account_replica(kind TEXT NOT NULL,key TEXT NOT NULL,clock INTEGER NOT NULL,device TEXT NOT NULL,deleted INTEGER NOT NULL,data TEXT NOT NULL,dirty INTEGER NOT NULL,PRIMARY KEY(kind,key)); CREATE INDEX IF NOT EXISTS account_replica_dirty ON account_replica(clock) WHERE dirty=1; CREATE TABLE IF NOT EXISTS account_profile(id INTEGER PRIMARY KEY CHECK(id=1),data TEXT NOT NULL);")?;
     Ok(())
 }
 fn sql_json(v: ValueRef<'_>) -> Value {
@@ -133,7 +134,7 @@ fn json_sql(v: &Value) -> Result<SqlValue> {
         _ => anyhow::bail!("invalid row value"),
     })
 }
-fn columns(c: &rusqlite::Connection, table: &str) -> Result<(Vec<String>, Vec<String>)> {
+pub(crate) fn columns(c: &rusqlite::Connection, table: &str) -> Result<(Vec<String>, Vec<String>)> {
     let mut stmt = c.prepare(&format!("PRAGMA table_info({table})"))?;
     let rows = stmt
         .query_map([], |r| Ok((r.get::<_, String>(1)?, r.get::<_, i64>(5)?)))?
@@ -160,7 +161,7 @@ fn record_key(data: &BTreeMap<String, Value>, pk: &[String], salt: &str) -> Resu
 /// When a device last read an object. It belongs to that device: taken for an edit, it
 /// made two devices send each other the same posts for ever, because every arrival
 /// refreshed the screen and every refresh read the posts again.
-const ACCESS_TIME: &str = "last_access_ms";
+pub(crate) const ACCESS_TIME: &str = "last_access_ms";
 
 /// Gives a row the access time of the stored revision, so that only real edits differ.
 /// The field stays in the record because older versions write and compare it.
@@ -175,6 +176,25 @@ fn ignore_access_time(data: &mut BTreeMap<String, Value>, stored: &str) -> Resul
 }
 fn own_sql(alias: &str) -> String {
     format!("EXISTS(SELECT 1 FROM local_meta m WHERE m.key='owned_actor:' || COALESCE(NULLIF({alias}.actor_id,''),CASE WHEN json_valid(CAST({alias}.object_json AS TEXT)) THEN json_extract(CAST({alias}.object_json AS TEXT),'$.attributedTo') END))")
+}
+/// Condition that keeps only the account's own rows of a table, if it holds others too.
+pub(crate) fn row_filter(table: &str, row: &str) -> Option<String> {
+    let of_own_object = |column: &str| {
+        format!(
+            "EXISTS(SELECT 1 FROM objects o WHERE o.object_id={row}.{column} AND {})",
+            own_sql("o")
+        )
+    };
+    match table {
+        "objects" => Some(own_sql(row)),
+        "reactions" => Some(format!(
+            "{} OR EXISTS(SELECT 1 FROM local_meta m WHERE m.key='owned_actor:' || {row}.actor_id)",
+            of_own_object("object_id")
+        )),
+        "note_replies" => Some(of_own_object("note_id")),
+        _ if table.starts_with("object_") => Some(of_own_object("object_id")),
+        _ => None,
+    }
 }
 pub fn profile_value(cfg: &ApConfig) -> Value {
     serde_json::json!({"display_name":cfg.display_name,"summary":cfg.summary,"icon_url":cfg.icon_url,"icon_media_type":cfg.icon_media_type,"image_url":cfg.image_url,"image_media_type":cfg.image_media_type,"profile_fields":cfg.profile_fields,"manually_approves_followers":cfg.manually_approves_followers,"blocked_domains":cfg.blocked_domains,"blocked_actors":cfg.blocked_actors})
@@ -275,6 +295,7 @@ pub fn effective_config(state: &ApState) -> ApConfig {
     }
     cfg
 }
+/// Records what changed in the account since the last call.
 pub fn capture(db: &SocialDb) -> Result<()> {
     schema(db)?;
     let device = db
@@ -282,6 +303,9 @@ pub fn capture(db: &SocialDb) -> Result<()> {
         .unwrap_or_else(|| "initial".into());
     let mut c = db.connect()?;
     let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    if !db.account_capture.is_needed(&tx)? {
+        return Ok(());
+    }
     let seeded: bool = tx.query_row(
         "SELECT EXISTS(SELECT 1 FROM local_meta WHERE key='account_replica_seeded')",
         [],
@@ -310,17 +334,9 @@ pub fn capture(db: &SocialDb) -> Result<()> {
             )
         } else {
             let (cols, pk) = columns(&tx, table)?;
-            let filter = if table == "objects" {
-                format!(" WHERE {}", own_sql("objects"))
-            } else if table == "reactions" {
-                format!(" WHERE EXISTS(SELECT 1 FROM objects o WHERE o.object_id=reactions.object_id AND {}) OR EXISTS(SELECT 1 FROM local_meta m WHERE m.key='owned_actor:' || reactions.actor_id)",own_sql("o"))
-            } else if table == "note_replies" {
-                format!(" WHERE EXISTS(SELECT 1 FROM objects o WHERE o.object_id=note_replies.note_id AND {})",own_sql("o"))
-            } else if table.starts_with("object_") {
-                format!(" WHERE EXISTS(SELECT 1 FROM objects o WHERE o.object_id={table}.object_id AND {})",own_sql("o"))
-            } else {
-                String::new()
-            };
+            let filter = row_filter(table, table)
+                .map(|condition| format!(" WHERE {condition}"))
+                .unwrap_or_default();
             (cols, pk, format!("SELECT * FROM {table}{filter}"))
         };
         let mut stmt = tx.prepare(&query)?;
@@ -441,15 +457,18 @@ pub fn capture(db: &SocialDb) -> Result<()> {
         "INSERT OR REPLACE INTO local_meta VALUES('account_replica_seeded','1')",
         [],
     )?;
+    db.account_capture.clear(&tx)?;
     tx.commit()?;
+    db.account_capture.completed();
     Ok(())
 }
 pub fn records(db: &SocialDb, dirty: bool, after: i64) -> Result<Vec<Record>> {
     schema(db)?;
     let c = db.connect()?;
-    let mut q=c.prepare("SELECT kind,key,clock,device,deleted,data FROM account_replica WHERE (?1=0 OR dirty=1) AND clock>=?2 ORDER BY clock,device,kind,key")?;
+    let only_dirty = if dirty { "dirty=1 AND " } else { "" };
+    let mut q=c.prepare(&format!("SELECT kind,key,clock,device,deleted,data FROM account_replica WHERE {only_dirty}clock>=?1 ORDER BY clock,device,kind,key"))?;
     let rows = q
-        .query_map(params![dirty, after], |r| {
+        .query_map([after], |r| {
             Ok((
                 r.get(0)?,
                 r.get(1)?,

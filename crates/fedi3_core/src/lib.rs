@@ -34,6 +34,7 @@
 
 use std::ffi::{c_char, CString};
 
+mod account_changes;
 pub mod account_sync;
 pub mod ap;
 pub mod chat;
