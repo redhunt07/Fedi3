@@ -8,6 +8,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - Posts: an edit, a deletion or the withdrawal of a reaction counts only when it comes from its author. A boosted post is always read from its own server.
 - Chat: deleting a direct chat removes it from your devices only, and a direct chat always has the same two people. In a group everybody can invite, rename and leave; only the creator deletes the group, and only the creator or an administrator removes people.
 - Relay: a notice that an account moved, received from another relay, no longer changes an account with the same name hosted here.
+- Direct connections: their setup messages reach only the account they are meant for, count only when they come from the other side, and one account cannot fill the queue of somebody else. Both the app and the relay need the update.
+- Messages from other servers: a message is accepted late only when it really waited in a mailbox, and a sender can no longer declare it.
+- Relay: search shows a post as its author wrote it, whoever passes it on. What users serve through the relay cannot run scripts or set cookies on its address, a blocked sender gets the same answer as the others, and another relay cannot change what is known about accounts hosted here.
+- Relay: `FEDI3_RELAY_TELEMETRY_TOKEN` is sent only to the relays in `FEDI3_RELAY_SEED_RELAYS`. Relays that share the token must list each other there.
+- TURN: calls can no longer be used to reach the private network of the server. Update the compose file and restart the TURN service.
 - Chat: a message edited while the chat is open shows its new text at once, and the reactions no longer disappear from the other messages when a new one arrives.
 - Captions: every photo, video or file attached to a post or a reply can have its own caption. It appears with the media in the feed and in full in the viewer, and reaches the other platforms as the media description (alt text on Mastodon). Descriptions written on other platforms are shown in the same way.
 - Fix photos and videos of your own posts being deleted from your device: the automatic cleanup kept only the 50 most recent ones, or 200 MB. Your files are now never deleted, and the space limit applies only to what is kept of other people.

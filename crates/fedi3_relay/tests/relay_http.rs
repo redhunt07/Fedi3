@@ -1359,3 +1359,70 @@ async fn landing_page_references_the_live_view_assets() {
         .unwrap()
         .starts_with("text/javascript"));
 }
+
+#[tokio::test]
+async fn connection_signals_reach_only_the_named_account() {
+    let relay = TestRelay::start().await;
+    let mut signers = Vec::new();
+    // Eve writes Bob's device id in her own profile.
+    for (user, peer) in [("alice", "peer-a"), ("bob", "peer-b"), ("eve", "peer-b")] {
+        let mock = spawn_mock_actor(String::new()).await;
+        let signer = Signer::new(&mock.base_url, user);
+        let mut actor: Value = serde_json::from_str(&signer.actor_json(user)).unwrap();
+        actor["endpoints"] = json!({"fedi3PeerId": peer});
+        mock.set_actor_json(actor.to_string());
+        signers.push((mock, signer));
+    }
+    let [(_a, alice), (_b, bob), (_e, eve)] = &signers[..] else {
+        unreachable!()
+    };
+    let host = format!("127.0.0.1:{}", relay.port);
+    let send = |signer: &Signer, path: &str, body: Value| {
+        let bytes = serde_json::to_vec(&body).unwrap();
+        let mut req = relay
+            .client
+            .post(format!("{}{path}", relay.base_url()))
+            .header("Content-Type", "application/json")
+            .body(bytes.clone());
+        for (k, v) in signer.headers("POST", path, &host, &bytes, true) {
+            req = req.header(k, v);
+        }
+        async move { req.send().await.unwrap() }
+    };
+    let poll = |signer: &Signer| {
+        let path = "/_fedi3/webrtc/poll?to_peer_id=peer-b&limit=200";
+        let mut req = relay.client.get(format!("{}{path}", relay.base_url()));
+        for (k, v) in signer.headers("GET", path, &host, b"", false) {
+            req = req.header(k, v);
+        }
+        async move {
+            let answer: Value = req.send().await.unwrap().json().await.unwrap();
+            answer["messages"].as_array().unwrap().clone()
+        }
+    };
+    let signal = json!({"to_peer_id": "peer-b", "to_actor": bob.actor_url,
+        "session_id": "s", "kind": "offer", "payload": {}});
+    let sent = send(alice, "/_fedi3/webrtc/send", signal.clone()).await;
+    assert_eq!(sent.status(), 200);
+
+    assert!(poll(eve).await.is_empty());
+    let waiting = poll(bob).await;
+    assert_eq!(waiting.len(), 1);
+    let ack = json!({"to_peer_id": "peer-b", "ids": [waiting[0]["id"]]});
+    send(eve, "/_fedi3/webrtc/ack", ack.clone()).await;
+    assert_eq!(poll(bob).await.len(), 1);
+    send(bob, "/_fedi3/webrtc/ack", ack).await;
+    assert!(poll(bob).await.is_empty());
+
+    // One account cannot fill the queue, and earlier apps do not name the recipient.
+    let mut old = signal;
+    old.as_object_mut().unwrap().remove("to_actor");
+    let mut refused = false;
+    for _ in 0..101 {
+        refused = send(eve, "/_fedi3/webrtc/send", old.clone()).await.status() == 429;
+    }
+    assert!(refused);
+    let sent = send(alice, "/_fedi3/webrtc/send", old).await;
+    assert_eq!(sent.status(), 200);
+    assert_eq!(poll(bob).await.len(), 101);
+}

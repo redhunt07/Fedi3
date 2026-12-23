@@ -46,10 +46,7 @@ pub(super) async fn inbox(state: &ApState, req: Request<Body>) -> Response<Body>
         );
         return simple(StatusCode::UNAUTHORIZED, &format!("digest invalid: {e}"));
     }
-    if let Err(e) = verify_date(
-        &parts.headers,
-        effective_max_date_skew(state, &parts.headers),
-    ) {
+    if let Err(e) = verify_date(&parts.headers, effective_max_date_skew(state, &parts)) {
         let _ = state.social.insert_audit_event(
             "inbox",
             None,
@@ -310,7 +307,7 @@ pub(super) async fn inbox(state: &ApState, req: Request<Body>) -> Response<Body>
         return simple(StatusCode::UNAUTHORIZED, "actor binding mismatch");
     }
 
-    let dedup_id = activity_dedup_id(&activity);
+    let dedup_id = stored_activity_id(state, &activity);
     match state.social.has_inbox_seen(&dedup_id) {
         Ok(true) => {
             let _ = state.social.insert_audit_event(
@@ -566,8 +563,26 @@ pub(crate) fn activity_dedup_id(activity: &serde_json::Value) -> String {
     format!("urn:fedi3:inbox:{}", hex::encode(hasher.finalize()))
 }
 
-pub(crate) fn activity_dedup_id_public(activity: &serde_json::Value) -> String {
-    activity_dedup_id(activity)
+/// The id under which an activity is stored and recognized as a duplicate.
+///
+/// Anybody can write any id. One that does not belong to its actor by address (the actor may
+/// just have its identity on another host) counts only together with that actor, so it cannot
+/// take the place of somebody else's activity.
+pub(crate) fn stored_activity_id(state: &ApState, activity: &serde_json::Value) -> String {
+    let id = activity_dedup_id(activity);
+    let actor = activity_actor(activity).unwrap_or("").trim_end_matches('/');
+    if !id.starts_with("http") || actor.is_empty() || object_origin_matches(actor, &id) {
+        return id;
+    }
+    // Versions before 0.12.13 stored it as it was.
+    match state.social.get_inbox_actor(&id) {
+        Ok(Some(known)) if same_actor(&known, actor) => id,
+        _ => {
+            use sha2::Digest as _;
+            let hash = sha2::Sha256::digest(format!("{actor}\n{id}").as_bytes());
+            format!("urn:fedi3:inbox:{}", hex::encode(hash))
+        }
+    }
 }
 
 pub(super) fn canonical_json_bytes(v: &serde_json::Value) -> Vec<u8> {
@@ -607,7 +622,7 @@ pub(crate) async fn process_inbox_activity(
         .connect()?
         .query_row(
             "SELECT activity_json FROM inbox_items WHERE activity_id=?1",
-            [activity_dedup_id(activity)],
+            [stored_activity_id(state, activity)],
             |r| r.get(0),
         )
         .optional()?;
@@ -678,7 +693,7 @@ pub(super) async fn process_inbox_activity_inner(
                             {
                                 let in_reply_to = in_reply_to.trim();
                                 if !in_reply_to.is_empty() {
-                                    let act_store_id = activity_dedup_id(activity);
+                                    let act_store_id = stored_activity_id(state, activity);
                                     let _ = state.social.upsert_note_reply(
                                         in_reply_to,
                                         &act_store_id,
@@ -1037,7 +1052,7 @@ pub(super) fn store_generic_activity(
     let actor = extract_actor(activity);
     let ty = activity.get("type").and_then(|v| v.as_str());
     let bytes = canonical_json_bytes(activity);
-    let id = activity_dedup_id(activity);
+    let id = stored_activity_id(state, activity);
 
     state
         .social

@@ -308,6 +308,8 @@ async fn i07_date_skew_beyond_300s_is_401() {
     };
     let resp = signer
         .signed_post(&core.url("/inbox"), &body, opts)
+        // Only the core knows how long a request waited in a mailbox.
+        .header("x-fedi3-spooled-skew-secs", "604800")
         .send()
         .await
         .unwrap();
@@ -1504,4 +1506,34 @@ async fn o06_local_edit_and_delete_are_reflected_in_outbox_and_timeline() {
         ),
         1
     );
+}
+
+#[tokio::test]
+async fn i09b_an_activity_cannot_take_the_place_of_another() {
+    let core = TestCore::new().unwrap();
+    let alice = MockActorServer::new("alice").await.unwrap();
+    let bob = MockActorServer::new("bob").await.unwrap();
+    let note = |author: &str| {
+        serde_json::json!({
+            "id": format!("{author}/objects/91"), "type": "Note", "attributedTo": author,
+            "content": "hello", "to": "https://www.w3.org/ns/activitystreams#Public"
+        })
+    };
+    let real = claimed_note(&alice.actor_url, "Create", 91, note(&alice.actor_url));
+    let mut early = claimed_note(&bob.actor_url, "Create", 91, note(&bob.actor_url));
+    early["id"] = real["id"].clone();
+    let bob_signer = Signer::new(bob.key_id.clone());
+    let alice_signer = Signer::new(alice.key_id.clone());
+    for _ in 0..2 {
+        core.post_inbox_signed(&bob_signer, &json_body(&early))
+            .await;
+        core.post_inbox_signed(&alice_signer, &json_body(&real))
+            .await;
+    }
+    let timeline = timeline_json(&core, "federated").await;
+    let items = timeline["items"].as_array().unwrap();
+    for author in [&alice.actor_url, &bob.actor_url] {
+        let count = items.iter().filter(|v| v["actor"] == **author).count();
+        assert_eq!(count, 1, "{author}: {timeline}");
+    }
 }

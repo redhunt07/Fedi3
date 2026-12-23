@@ -230,6 +230,18 @@ impl SocialDb {
         Ok(true)
     }
 
+    pub fn get_inbox_actor(&self, activity_id: &str) -> Result<Option<String>> {
+        let conn = self.connect()?;
+        let actor = conn
+            .query_row(
+                "SELECT actor_id FROM inbox_items WHERE activity_id=?1",
+                params![activity_id],
+                |r| r.get::<_, Option<String>>(0),
+            )
+            .optional()?;
+        Ok(actor.flatten())
+    }
+
     pub fn get_inbox(&self, activity_id: &str) -> Result<Option<Vec<u8>>> {
         let conn = self.connect()?;
         conn.query_row(

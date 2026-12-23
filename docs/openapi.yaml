@@ -2146,6 +2146,14 @@ paths:
             schema:
               type: object
               additionalProperties: true
+              required: [to_peer_id, session_id, kind, payload]
+              properties:
+                to_peer_id: {type: string}
+                to_actor:
+                  type: string
+                  description: Account del dispositivo; solo lui riceve il segnale
+                session_id: {type: string}
+                kind: {type: string, enum: [offer, answer, candidate]}
       responses:
         '202':
           description: Accettato

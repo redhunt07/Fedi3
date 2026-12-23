@@ -52,6 +52,23 @@ where
             Error = std::convert::Infallible,
         > + Clone,
 {
+    handle_waiting_request(handler, req, 0).await
+}
+
+/// Like [`handle_relay_http_request`], for a request that may have waited in a mailbox: it
+/// was signed when it was sent, and the time it waited extends the accepted age.
+pub(crate) async fn handle_waiting_request<S>(
+    handler: &mut S,
+    req: RelayHttpRequest,
+    waited_secs: u64,
+) -> RelayHttpResponse
+where
+    S: tower::Service<
+            Request<Body>,
+            Response = http::Response<Body>,
+            Error = std::convert::Infallible,
+        > + Clone,
+{
     let id = req.id.clone();
 
     let method = match req.method.trim().parse::<Method>() {
@@ -93,6 +110,9 @@ where
     }
 
     let mut request = Request::builder().method(method).uri(uri);
+    if waited_secs > 0 {
+        request = request.extension(crate::ap::WaitedSecs(waited_secs));
+    }
     for (k, v) in &req.headers {
         if is_hop_by_hop(k) {
             continue;
