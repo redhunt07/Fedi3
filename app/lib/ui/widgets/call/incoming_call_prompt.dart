@@ -4,7 +4,6 @@
  */
 
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
@@ -45,24 +44,20 @@ class IncomingCallListener {
       selfActor: '$base/users/${config.username.trim()}',
       onInvite: (call) async => unawaited(_onInvite(call)),
       onEnded: () async => _close(),
+      paused: () => appState.leftToService,
     )..start();
+    debugPrint('[call] listening');
   }
 
   void stop() {
+    if (_calls != null) debugPrint('[call] not listening');
     _calls?.stop();
     _calls = null;
     _close();
   }
 
   /// Looks for calls now. In the background Android has a service for it.
-  void poll() {
-    if (Platform.isAndroid && !AppActivity.foreground) return;
-    // Back on a phone that was locked while this call rang.
-    if (_prompt?.animation?.isCompleted ?? false) {
-      unawaited(CallPlatform.showOnLock());
-    }
-    unawaited(_calls?.poll());
-  }
+  void poll() => unawaited(_calls?.poll());
 
   void _close() {
     unawaited(NotificationService.cancelCallNotification());
@@ -72,8 +67,20 @@ class IncomingCallListener {
     if (prompt?.isActive ?? false) prompt!.navigator?.removeRoute(prompt);
   }
 
+  /// Takes the cover off the phone's lock screen once [prompt] fills it. The
+  /// phone can lock, and be covered, at any moment while the call rings.
+  void _uncover(DialogRoute<bool> prompt) {
+    if (identical(_prompt, prompt) &&
+        AppActivity.foreground &&
+        (prompt.animation?.isCompleted ?? false)) {
+      unawaited(CallPlatform.showOnLock());
+    }
+  }
+
   Future<void> _onInvite(IncomingCall call) async {
     final current = CallSession.current.value;
+    debugPrint('[call] invitation, foreground=${AppActivity.foreground} '
+        'busy=${current != null}');
     if (current != null) {
       final answer = current.crosses(call.signal);
       if (answer == true) return current.answerInstead(call.signal);
@@ -139,11 +146,14 @@ class IncomingCallListener {
       if (identical(_prompt, prompt)) _close();
     });
     final answer = Navigator.of(context, rootNavigator: true).push(prompt);
-    prompt.animation?.addStatusListener((status) {
-      if (status.isCompleted) unawaited(CallPlatform.showOnLock());
-    });
+    prompt.animation?.addStatusListener((_) => _uncover(prompt));
+    final uncover = Timer.periodic(
+        const Duration(milliseconds: 500), (_) => _uncover(prompt));
+    debugPrint('[call] page opened');
     final accepted = await answer;
+    debugPrint('[call] page closed, accepted=$accepted');
     timeout.cancel();
+    uncover.cancel();
     if (_prompt == null) {
       unawaited(SoundService.stopCall());
       if (accepted == null) unawaited(CallPlatform.leaveLock());

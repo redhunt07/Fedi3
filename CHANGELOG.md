@@ -39,6 +39,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - Posts: a published post is edited on the same page that writes a new one, with formatting, emoji, preview, captions, and media to add, remove or put in order. The formatting is no longer lost, and a content warning or a file can really be taken away.
 - Android with the screen off: calls and messages arrive at once instead of waiting for the next check, and whoever has the app in the background is shown as away more reliably. When Android limits Fedi3 to save battery or keeps calls from the locked screen, the app says so when it opens, also when an update of the app brought the limit back, and **Settings → Security** opens the page to change it.
 - Android: a call can be answered from the locked screen. Only its page is shown there, and the rest of the app still asks to unlock the phone. The call no longer rings from the start again and again.
+- Android: while the app is hidden only its background service watches for calls. Before, both did, and a call could stay silent on the locked phone. Closing and opening the app again is also faster, because the core stops in 3 seconds at most.
 - Video messages: recording works on phones again. It ended with "nothing was recorded" or never ended when the keyboard closed as the camera opened, and the camera and microphone stayed on.
 - Android: a menu opened while you write no longer opens behind the keyboard.
 - Posts: an edit or a deletion made while the app saves something else is no longer lost on this device.

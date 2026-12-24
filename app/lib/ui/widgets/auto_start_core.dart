@@ -95,7 +95,7 @@ class _AutoStartCoreState extends State<AutoStartCore> {
           .start(cfg, selfStatus: widget.appState.prefs.presenceStatus);
     }
     if (_started) return;
-    if (cfg == null) return;
+    if (cfg == null || widget.appState.leftToService) return;
     if (identical(cfg, _attemptedConfig) && widget.appState.lastError != null) {
       return;
     }

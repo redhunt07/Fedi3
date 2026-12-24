@@ -130,8 +130,15 @@ class _AppRootState extends State<AppRoot> with WidgetsBindingObserver {
   }
 
   /// The contacts learn that the user is away before the core stops.
+  ///
+  /// The core goes on for a moment: when a call turns the screen on, Android
+  /// can hide the app and show it again at once, and the call would wait for
+  /// the core to stop and start.
   Future<void> _leaveAndStopCore() async {
-    await PeerPresenceStore.instance.leave(PresenceStatus.afk);
+    await Future.wait([
+      PeerPresenceStore.instance.leave(PresenceStatus.afk),
+      Future<void>.delayed(const Duration(seconds: 3)),
+    ]);
     // The user may have come back, or answered a call, in the meantime.
     if (AppActivity.shouldStopCore(
         platform: defaultTargetPlatform, coreHeld: appState.coreHeld)) {

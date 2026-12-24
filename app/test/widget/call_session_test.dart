@@ -325,7 +325,7 @@ void main() {
       fake.receive('invite', call: fake.callId = 'theirs');
       listener.poll();
       await passes(tester, 1);
-      expect(onLock, ['showOnLock']);
+      expect(onLock.toSet(), {'showOnLock'});
       await tester.tap(find.byIcon(Icons.call_rounded));
       await tester.pump();
       expect(onLock.last, 'hideOnLock', reason: 'the app is below');

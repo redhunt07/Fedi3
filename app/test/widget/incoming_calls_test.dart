@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:fedi3/core/core_http.dart';
 import 'package:fedi3/model/chat_models.dart';
+import 'package:fedi3/services/app_activity.dart';
 import 'package:fedi3/services/incoming_call_notifications.dart';
 import 'package:fedi3/ui/widgets/call/incoming_call_prompt.dart';
 import 'package:fedi3/ui/shell.dart';
@@ -148,6 +149,59 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('a call rings once the hidden app is back, not before',
+      (tester) async {
+    await setUpPumpEnv(tester);
+    final onLock = recordOnLock();
+    var ready = false;
+    final client = FakeHttpClient();
+    client.handler = (request) => FakeHttpResponse(
+            body: jsonEncode({
+          'items': ready && request.url.path == '/_fedi3/chat/call/signals'
+              ? [
+                  {
+                    'id': 7,
+                    'thread_id': 'chat',
+                    'thread_title': 'Bob',
+                    'from_actor': 'https://remote.test/users/bob',
+                    'call_id': 'locked',
+                    'action': 'invite',
+                    'data': {'media': 'audio'},
+                    'created_at_ms': DateTime.now().millisecondsSinceEpoch,
+                  }
+                ]
+              : []
+        }));
+    CoreHttp.useTestClient(client);
+    addTearDown(CoreHttp.reset);
+    addTearDown(() => AppActivity.update(AppLifecycleState.resumed));
+    final app =
+        buildTestAppState(config: buildTestConfig(), core: FakeCoreRuntime());
+    await app.startCore();
+    await pumpScreen(tester, Shell(appState: app));
+    await tester.pumpAndSettle();
+    Future<void> passes() async {
+      for (var i = 0; i < 24; i++) {
+        await tester.pump(const Duration(milliseconds: 250));
+      }
+    }
+
+    AppActivity.update(AppLifecycleState.hidden);
+    ready = true;
+    await passes();
+    expect(find.byType(IncomingCallDialog), findsNothing);
+    expect(onLock, isEmpty, reason: 'the service rings');
+    await app.stopCore();
+    await tester.pump();
+    AppActivity.update(AppLifecycleState.resumed);
+    await app.startCore();
+    await passes();
+    expect(find.byType(IncomingCallDialog), findsOneWidget);
+    expect(onLock, contains('showOnLock'));
+    expect(onLock, isNot(contains('leaveLock')));
+    await tester.pumpWidget(const SizedBox());
+  });
+
   for (final action in ['accept', 'decline']) {
     testWidgets('ringing stops when another device sends $action',
         (tester) async {
@@ -207,7 +261,8 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
       expect(ringing(), isFalse);
       expect(sent, isEmpty, reason: 'the call is not declined again');
-      expect(onLock, ['showOnLock', 'leaveLock']);
+      expect(onLock.toSet(), {'showOnLock', 'leaveLock'});
+      expect(onLock.last, 'leaveLock');
       await tester.pumpWidget(const SizedBox());
     });
   }
