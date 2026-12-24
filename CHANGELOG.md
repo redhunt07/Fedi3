@@ -5,9 +5,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
-- Missed calls: a notification says who called and when, and a tap opens the chat. It also comes when this account was in another call, and when the phone was off or without a network, unless another device answered. A call that you refused no longer rings again when you leave the app right after.
-- Calls connect faster after the answer. The relay reads the key of who sends a signal once instead of each time, which took seconds and made relays refuse their own requests (`429`); this needs an updated relay. The app sends a refused call signal again at once instead of after two seconds.
-
 ## [0.12.14] - 2026-12-24
 
 - Linked devices: a phone or computer that you just linked first shows how much of the account is still to be copied and how long it takes, and opens the app when everything is there. What happened before does not ring, does not fill the notifications and is not unread again: chats read on the other device stay read, and stories already watched stay watched.
@@ -49,6 +46,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - Posts: a published post is edited on the same page that writes a new one, with formatting, emoji, preview, captions, and media to add, remove or put in order. The formatting is no longer lost, and a content warning or a file can really be taken away.
 - Android with the screen off: calls and messages arrive at once instead of waiting for the next check, and whoever has the app in the background is shown as away more reliably. The first page of a new installation, and of this update, asks for what calls and messages need: notifications, background activity, no battery limits and calls on the locked screen. It can be skipped, and it comes back when Android takes one of them away. **Settings → Security** has the same choices.
 - Android: a call can be answered from the locked screen. Only its page is shown there, and the rest of the app still asks to unlock the phone. The PIN or the fingerprint of Fedi3 is not asked for a call either: it lies below the call, and is there again when the call ends or is reduced, also when the app was left open before a long call. The call no longer rings from the start again and again.
+- Missed calls: a notification says who called and when, and a tap opens the chat. It also comes when this account was in another call, and when the phone was off or without a network, unless another device answered. A call that you refused no longer rings again when you leave the app right after.
+- Calls connect faster after the answer. The relay reads the key of who sends a signal once instead of each time, which took seconds and made relays refuse their own requests (`429`); this needs an updated relay. The app sends a refused call signal again at once instead of after two seconds.
 - Android: while the app is hidden only its background service watches for calls. Before, both did, and a call could stay silent on the locked phone. Closing and opening the app again is also faster, because the core stops in 3 seconds at most.
 - Video messages: recording works on phones again. It ended with "nothing was recorded" or never ended when the keyboard closed as the camera opened, and the camera and microphone stayed on.
 - Android: a menu opened while you write no longer opens behind the keyboard.
