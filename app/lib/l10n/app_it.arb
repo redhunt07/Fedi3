@@ -1422,9 +1422,28 @@
       }
     }
   },
+  "syncTitle": "Copio il tuo account",
+  "syncIntro": "Profilo, chat e notifiche stanno arrivando su questo dispositivo. Fedi3 si apre da solo quando c'è tutto.",
+  "syncStepAccount": "Profilo, contatti e notifiche",
+  "syncStepChat": "Chat e storie già viste",
+  "syncStepHistory": "Chat più vecchie dagli altri dispositivi",
+  "syncSecondsLeft": "Mancano circa {count} secondi",
+  "@syncSecondsLeft": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "syncMinutesLeft": "{count, plural, one{Manca circa 1 minuto} other{Mancano circa {count} minuti}}",
+  "@syncMinutesLeft": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "syncRelayUnreachable": "Il relay non risponde. Riprovo da solo.",
+  "syncOpenNow": "Apri Fedi3 adesso",
+  "syncOpenNowHint": "Il resto arriva mentre lo usi, senza avvisi per le cose vecchie.",
   "linkDeviceTitle": "Accedi con QR",
   "linkDeviceIntro": "Scansiona il codice QR mostrato dal dispositivo già connesso a questo account.",
-  "linkDeviceSuccess": "Accesso eseguito. Sincronizzazione…",
   "linkDeviceExpired": "Il codice QR è scaduto. Chiedine uno nuovo al dispositivo connesso.",
   "linkDeviceInvalidCode": "Questo codice QR non è un codice di accoppiamento Fedi3.",
   "linkDeviceError": "Impossibile accedere: {error}",

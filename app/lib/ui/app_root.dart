@@ -25,6 +25,7 @@ import '../state/app_state.dart';
 import '../state/peer_presence_store.dart';
 import '../l10n/gen/app_localizations.dart';
 import 'screens/first_run_screen.dart';
+import 'screens/initial_sync_screen.dart';
 import 'screens/profile_screen.dart';
 import 'shell.dart';
 import 'theme/misskey_theme.dart';
@@ -230,7 +231,11 @@ class _AppRootState extends State<AppRoot> with WidgetsBindingObserver {
           home: appState.config == null
               ? FirstRunScreen(appState: appState)
               : AutoStartCore(
-                  appState: appState, child: Shell(appState: appState)),
+                  appState: appState,
+                  // Nothing alerts while the account is copied: only the shell does.
+                  child: prefs.deviceSyncPending
+                      ? InitialSyncScreen(appState: appState)
+                      : Shell(appState: appState)),
         );
       },
     );

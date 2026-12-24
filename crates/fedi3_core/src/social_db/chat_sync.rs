@@ -391,6 +391,15 @@ impl SocialDb {
         Ok((snapshot, next))
     }
 
+    /// Position of the newest entry that [`Self::chat_history_page`] can return.
+    pub fn chat_history_last(&self) -> Result<i64> {
+        Ok(self.connect()?.query_row(
+            "SELECT COALESCE(MAX(seq),0) FROM chat_message_log",
+            [],
+            |r| r.get(0),
+        )?)
+    }
+
     /// Fills the gaps of this device from a linked one. What both already have keeps its
     /// local members, pins and reactions: those changes replicate on their own, and the
     /// other device may be behind. Returns the threads that changed.

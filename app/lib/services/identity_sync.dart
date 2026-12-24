@@ -285,6 +285,7 @@ class IdentitySync {
     CoreConfig config,
     Map<String, dynamic> exported, {
     Map<String, dynamic>? chatSnapshot,
+    Map<String, int>? chatsRead,
   }) {
     String value(Object? primary, Object? fallback) {
       final first = primary?.toString().trim() ?? '';
@@ -308,6 +309,8 @@ class IdentitySync {
       // Optional: the identity blob stays small when there is no history.
       if (chatSnapshot != null && chatSnapshot.isNotEmpty)
         'chat_snapshot': chatSnapshot,
+      // Until when each conversation was read here.
+      if (chatsRead != null) 'chats_read': chatsRead,
       'config': {
         'username': config.username,
         'domain': config.domain,

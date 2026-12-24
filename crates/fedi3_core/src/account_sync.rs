@@ -955,6 +955,7 @@ pub async fn sync_once(state: &ApState, base: &str, token: &str) -> Result<()> {
         }
         ensure!(page.cursor > after, "account cursor did not advance");
         let mut page_changed = false;
+        let (first, items) = (page.items[0].0, page.items.len());
         for (seq, env) in page.items {
             ensure!(
                 seq > after && seq <= page.cursor,
@@ -966,6 +967,7 @@ pub async fn sync_once(state: &ApState, base: &str, token: &str) -> Result<()> {
             page_changed |= changed;
             after = seq;
         }
+        state.sync.account_page(first, after, items);
         if page_changed {
             for kind in ["account", "outbox", "notifications_sync"] {
                 let _ = state
@@ -1073,6 +1075,7 @@ pub fn start(
                     tracing::warn!(%error,"account sync deferred; local data retained");
                 } else {
                     let _ = state.social.set_local_meta("account_sync_error", "");
+                    state.sync.account_done();
                     let _ = state.social.set_local_meta(FOREIGN_KEYS_META, "");
                     let _ = state
                         .social
@@ -1081,6 +1084,7 @@ pub fn start(
             } else {
                 let db = state.social.clone();
                 let _ = tokio::task::spawn_blocking(move || capture(&db)).await;
+                state.sync.account_done();
             }
             tokio::select! {_=state.social.account_notify.notified()=>{},_=crate::power::sleep(5,60,300)=>{},_=shutdown.changed()=>{if *shutdown.borrow(){break;}}}
         }
