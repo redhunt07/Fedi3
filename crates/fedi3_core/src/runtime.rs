@@ -1039,6 +1039,7 @@ fn run_core(
             conference,
             devices: Arc::default(),
             stories_seen: Arc::default(),
+            sync: Arc::default(),
             live,
             notes: Arc::new(crate::note_record::NoteRecorder::new(
                 data_dir.join("video-note"),
@@ -1205,7 +1206,7 @@ fn run_core(
             .social
             .set_local_meta("public_base_url", &public_base_url_norm);
 
-        if cfg.p2p.as_ref().and_then(|p|p.device_sync_enable).unwrap_or(true) {shutdown_handles.push(crate::account_sync::start(state.clone(),shutdown_rx.clone())?);}else{crate::account_sync::initialize(&state)?;}
+        if cfg.p2p.as_ref().and_then(|p|p.device_sync_enable).unwrap_or(true) {shutdown_handles.push(crate::account_sync::start(state.clone(),shutdown_rx.clone())?);}else{crate::account_sync::initialize(&state)?;state.sync.account_done();}
 
         shutdown_handles.push(crate::storage_gc::start_storage_gc_worker(
             storage_cfg,
@@ -1252,6 +1253,8 @@ fn run_core(
                 relay_token.to_string(),
                 shutdown_rx.clone(),
             ));
+        } else {
+            state.sync.chat_done();
         }
 
         shutdown_handles.push(crate::device_activity::start_worker(

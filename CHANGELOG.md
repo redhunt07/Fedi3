@@ -7,6 +7,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [0.12.14] - 2026-12-24
 
+- Linked devices: a phone or computer that you just linked first shows how much of the account is still to be copied and how long it takes, and opens the app when everything is there. What happened before does not ring, does not fill the notifications and is not unread again: chats read on the other device stay read, and stories already watched stay watched.
+- Linked devices: a message that you write on one device no longer alerts you on the others.
 - Link previews and posts: titles are no longer cut at the first apostrophe, and codes such as `&nbsp;` or `&#x27;` show as the character they stand for.
 - Dark theme on phones: the bar with the system buttons follows the theme of the app, and links have its color instead of a dark purple.
 - Android: the Back button returns to the home from the other sections, instead of closing the app.

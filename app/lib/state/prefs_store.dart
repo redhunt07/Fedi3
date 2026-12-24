@@ -31,6 +31,8 @@ class PrefsStore {
   @visibleForTesting
   static void useDirectoryForTesting(Directory? dir) {
     _dirOverride = dir;
+    // A test that ended in the middle of a write must not block the next one.
+    _writes = Future<void>.value();
   }
 
   static Future<File> _file() async {

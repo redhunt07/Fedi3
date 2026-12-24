@@ -1210,6 +1210,17 @@ class CoreApi {
         .length;
   }
 
+  /// How much of the account this device has copied. [begin] tells the core that
+  /// the device was just linked: what happened so far does not alert.
+  Future<Map<String, dynamic>> initialSync({bool begin = false}) async {
+    final response = await _request(
+        method: begin ? 'POST' : 'GET',
+        uri: _internal('/_fedi3/sync/initial'),
+        headers: _jsonHeaders,
+        body: begin ? '{}' : null);
+    return _decodeMap(response, 'initial sync');
+  }
+
   Future<void> refreshAccountState() async {
     await _request(
         method: 'POST',

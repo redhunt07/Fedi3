@@ -16,6 +16,7 @@ import '../../model/core_config.dart';
 import '../../model/relay_directory.dart';
 import '../../services/call_ice_config.dart';
 import '../../services/identity_sync.dart';
+import '../../services/initial_sync.dart';
 import '../../services/invite_inbox.dart';
 import '../../services/relay_capabilities.dart';
 import '../../services/relay_directory_service.dart';
@@ -707,6 +708,11 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       }
     }
 
+    if (relayHasIdentity) {
+      await InitialSync.begin(widget.appState, null);
+    } else {
+      await InitialSync.end(widget.appState);
+    }
     await widget.appState.saveConfig(cfg);
     await widget.appState.startCore();
     if (!mounted) return;

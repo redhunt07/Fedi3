@@ -26,12 +26,22 @@ pub const OP: &str = "stories_seen";
 /// Stories last a day and the tray keeps reels for a week.
 const RETENTION_MS: i64 = 30 * 24 * 60 * 60 * 1000;
 pub const MAX_BATCH: usize = 200;
+const SNAPSHOT_MAX: i64 = 2000;
 const MAX_ID_LEN: usize = 2048;
 /// Stories are watched one after the other: wait a little and send them
 /// together, because the relay keeps every envelope in a bounded queue.
 const BATCH_DELAY: Duration = Duration::from_secs(3);
 const RETRY_MIN: Duration = Duration::from_secs(15);
 const RETRY_MAX: Duration = Duration::from_secs(600);
+
+/// A watched note, as it is copied to a device that was just linked.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct SeenStory {
+    #[serde(default)]
+    pub note_id: String,
+    #[serde(default)]
+    pub seen_at_ms: i64,
+}
 
 #[derive(Debug, Serialize, Deserialize)]
 struct Wire {
@@ -48,24 +58,64 @@ fn now_ms() -> i64 {
 /// Records watched notes and returns how many were new. `announced` marks the
 /// ones the other devices already know about.
 fn insert(db: &SocialDb, ids: &[String], seen_at_ms: i64, announced: bool) -> Result<usize> {
+    let stories = ids.iter().map(|id| (id.as_str(), seen_at_ms));
+    insert_dated(db, stories, announced)
+}
+
+fn insert_dated<'a>(
+    db: &SocialDb,
+    stories: impl Iterator<Item = (&'a str, i64)>,
+    announced: bool,
+) -> Result<usize> {
     let oldest = now_ms() - RETENTION_MS;
     let mut conn = db.connect()?;
     let tx = conn.transaction()?;
     let mut added = 0;
-    if seen_at_ms > oldest {
-        for id in ids.iter().map(|id| id.trim()) {
-            if id.is_empty() || id.len() > MAX_ID_LEN {
-                continue;
-            }
-            added += tx.execute(
-                "INSERT OR IGNORE INTO stories_seen(note_id,seen_at_ms,announced) VALUES(?1,?2,?3)",
-                params![id, seen_at_ms, announced],
-            )?;
+    for (id, seen_at_ms) in stories {
+        let id = id.trim();
+        if id.is_empty() || id.len() > MAX_ID_LEN || seen_at_ms <= oldest {
+            continue;
         }
+        added += tx.execute(
+            "INSERT OR IGNORE INTO stories_seen(note_id,seen_at_ms,announced) VALUES(?1,?2,?3)",
+            params![id, seen_at_ms, announced],
+        )?;
     }
     tx.execute("DELETE FROM stories_seen WHERE seen_at_ms<=?1", [oldest])?;
     tx.commit()?;
     Ok(added)
+}
+
+/// Everything watched, with its date, for a device that was just linked.
+pub(crate) fn snapshot(db: &SocialDb) -> Result<Vec<SeenStory>> {
+    let conn = db.connect()?;
+    let mut stmt = conn.prepare(
+        "SELECT note_id,seen_at_ms FROM stories_seen WHERE seen_at_ms>?1
+         ORDER BY seen_at_ms DESC LIMIT ?2",
+    )?;
+    let stories = stmt
+        .query_map(params![now_ms() - RETENTION_MS, SNAPSHOT_MAX], |r| {
+            Ok(SeenStory {
+                note_id: r.get(0)?,
+                seen_at_ms: r.get(1)?,
+            })
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(stories)
+}
+
+/// Adds what another device of the account copied here.
+pub(crate) fn import(state: &ApState, stories: &[SeenStory]) -> Result<()> {
+    let now = now_ms();
+    let stories = stories
+        .iter()
+        .take(SNAPSHOT_MAX as usize)
+        .map(|story| (story.note_id.as_str(), story.seen_at_ms.min(now)));
+    let added = insert_dated(&state.social, stories, true)?;
+    if added > 0 {
+        let _ = state.ui_events.send(UiEvent::new(OP, None, None));
+    }
+    Ok(())
 }
 
 /// Notes watched on this device.

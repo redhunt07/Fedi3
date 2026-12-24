@@ -773,6 +773,7 @@ mod tests {
         for p in [
             "/_fedi3/power",
             "/_fedi3/notifications/claim",
+            "/_fedi3/sync/initial",
             "/_fedi3/sync/legacy",
             "/_fedi3/global/ingest",
         ] {

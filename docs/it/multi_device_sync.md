@@ -164,6 +164,25 @@ client dell'account è connesso, il relay risponde a un envelope di stato con
 `X-Fedi3-Recipient-Presence: away`, così il telefono non viene svegliato. Un'app
 chiusa smette di dirlo e risulta offline entro pochi minuti.
 
+## Prima sincronizzazione
+
+Un dispositivo appena collegato, con il QR o con l'accesso manuale a un account la cui
+identità è sul relay, mostra l'avanzamento della copia al posto della home.
+`POST /_fedi3/sync/initial` la inizia e `GET` la segue: `percent` e, per `account`, `chat`
+e `history`, se sono completi (`done`) e quanti elementi (`items`) sono arrivati. Lo stato
+dell'account e lo spool delle chat devono essere completi. La cronologia degli altri
+dispositivi si aspetta al massimo 20 secondi se nessuno risponde, perché possono essere
+spenti. Dopo 15 secondi, anche senza relay, l'utente può aprire comunque l'app: la copia
+continua.
+
+Quello che è successo prima del collegamento è storia. I messaggi più vecchi, e quelli
+scritti dall'account stesso, arrivano all'app come eventi `chat` di tipo `sync`, che
+aggiornano le schermate aperte senza avvisi. Una menzione trovata nei vecchi post di un
+account seguito prende la data del post e non genera avvisi.
+
+Il pacchetto di abbinamento porta `chats_read`, fino a quando ogni conversazione è stata
+letta sul dispositivo di origine. Se manca, tutto quello che c'è già risulta letto.
+
 ## Endpoint del core
 
 - `GET /_fedi3/identity/export` (token interno): restituisce
@@ -171,7 +190,7 @@ chiusa smette di dirlo e risulta offline entro pochi minuti.
 - `GET /_fedi3/chat/snapshot` (token interno): restituisce lo stato delle chat
   usato dal pacchetto di abbinamento QR:
   `{"v":1,"threads":[],"members":[],"messages":[],"statuses":[],"reactions":[],
-  "pins":[],"call_signals":[],"truncated":false}`. I messaggi sono limitati ai
+  "pins":[],"call_signals":[],"truncated":false,"stories_seen":[]}`. I messaggi sono limitati ai
   10.000 più recenti (o a circa 8 MB di JSON); `truncated` segnala quando i
   messaggi più vecchi sono stati esclusi.
 - `POST /_fedi3/chat/snapshot` (token interno): importa uno snapshot in modo
@@ -263,7 +282,9 @@ chat e non entra mai in una conversazione. Gli altri lo accettano solo dal propr
 account; ciò che non è stato possibile inviare viene ritentato, anche dopo un riavvio. I
 client precedenti a questa versione lo ignorano. `GET /_fedi3/stories/seen` elenca le
 note viste, `POST` ne aggiunge, e l'evento UI `stories_seen` avvisa che un altro client
-ne ha aggiunte.
+ne ha aggiunte. Un nuovo dispositivo riceve l'elenco completo con lo snapshot delle chat
+del QR, e di nuovo con la prima pagina della cronologia che legge da un altro
+dispositivo.
 
 ## Media degli altri client
 
