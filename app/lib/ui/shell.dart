@@ -105,6 +105,8 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
       _checkLimitsSoon();
     });
     unawaited(_checkLimits());
+    // Some phones take a permission away a few seconds after an update.
+    _checkLimitsSoon(const Duration(seconds: 15));
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final pending = NotificationService.pendingThread;
       if (pending != null) _openNotifiedThread(pending);
@@ -166,9 +168,9 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
   }
 
   /// After what brought the app back, such as a call, had its turn.
-  void _checkLimitsSoon() {
+  void _checkLimitsSoon([Duration wait = const Duration(seconds: 5)]) {
     _limitsCheck?.cancel();
-    _limitsCheck = Timer(const Duration(seconds: 5), _checkLimits);
+    _limitsCheck = Timer(wait, _checkLimits);
   }
 
   /// The first page of a new installation, and of an update that needs more
