@@ -5,11 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
-- Missed calls: a notification says who called and when, and a tap opens the chat. It also comes when this account was in another call, and when the phone was off or without a network, unless another device answered. A call that you refused no longer rings again when you leave the app right after.
-- Calls connect faster after the answer. The relay reads the key of who sends a signal once instead of each time, which took seconds and made relays refuse their own requests (`429`); this needs an updated relay. The app sends a refused call signal again at once instead of after two seconds.
-
 ## [0.12.14] - 2026-12-24
 
+- Missed calls: a notification says who called and when, and a tap opens the chat. It also comes when this account was in another call, and when the phone was off or without a network, unless another device answered. A call that you refused no longer rings again when you leave the app right after.
+- Calls connect faster after the answer. The relay reads the key of who sends a signal once instead of each time, which took seconds and made relays refuse their own requests (`429`); this needs an updated relay. The app sends a refused call signal again at once instead of after two seconds.
 - New computer without a webcam: **Log in → Log in with QR** now shows a code on the computer, and the phone where you are signed in scans it from **Settings → Link a new device → Scan the code of a computer**. You can also copy the code on one device and paste it on the other. No keys to type. Update both devices.
 - Backup: the file now holds the keys of your account, encrypted with your passphrase, so importing it on another device signs you in. The sign-in page asks for the passphrase and no longer refuses encrypted backups. Backups made with earlier versions have no keys: make a new one.
 - Backup on Android: **Save backup file** asks where to put the file, and a backup received by mail or chat can be chosen when importing.
