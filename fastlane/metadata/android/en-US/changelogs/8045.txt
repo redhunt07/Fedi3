@@ -1,0 +1,1 @@
+New interface, stories tray and immersive reels, live broadcasts (beta), lower idle CPU on phones, fix for "Could not decrypt key" and faster chat.

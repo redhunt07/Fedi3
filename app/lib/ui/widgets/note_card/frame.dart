@@ -1,0 +1,241 @@
+/*
+ * SPDX-FileCopyrightText: 2026 RedHunt07 - FEDI3 Project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+// What surrounds a post: its surface and the row of buttons.
+part of '../note_card.dart';
+
+/// Card on a computer; on a phone the whole width and a thin line below.
+class _PostFrame extends StatefulWidget {
+  const _PostFrame({
+    required this.edge,
+    required this.elevated,
+    required this.onTap,
+    required this.child,
+  });
+
+  final bool edge;
+  final bool elevated;
+  final VoidCallback? onTap;
+  final Widget child;
+
+  @override
+  State<_PostFrame> createState() => _PostFrameState();
+}
+
+class _PostFrameState extends State<_PostFrame> {
+  /// Kept here, so that the pointer does not rebuild the post.
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    if (widget.edge) {
+      return Material(
+        color: Colors.transparent,
+        shape: Border(bottom: BorderSide(color: scheme.outlineVariant)),
+        child: InkWell(onTap: widget.onTap, child: widget.child),
+      );
+    }
+    return MouseRegion(
+      cursor: widget.onTap == null
+          ? SystemMouseCursors.basic
+          : SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: Card(
+        color: _hovered ? scheme.surfaceContainerHigh : null,
+        elevation: widget.elevated ? 2 : 0,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(UiTokens.radiusCard),
+          onTap: widget.onTap,
+          child: widget.child,
+        ),
+      ),
+    );
+  }
+}
+
+class _PostActions extends StatelessWidget {
+  const _PostActions({
+    required this.liked,
+    required this.likeCount,
+    required this.onLike,
+    required this.reacted,
+    required this.onReact,
+    required this.onReply,
+    required this.boosted,
+    required this.boostCount,
+    required this.onBoost,
+    required this.saved,
+    required this.onSave,
+  });
+
+  final bool liked;
+  final int likeCount;
+  final VoidCallback? onLike;
+  final bool reacted;
+  final VoidCallback? onReact;
+  final VoidCallback? onReply;
+  final bool boosted;
+  final int boostCount;
+  final VoidCallback? onBoost;
+  final bool saved;
+  final VoidCallback onSave;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = context.l10n;
+    final scheme = Theme.of(context).colorScheme;
+    // The icons line up with the text above, their touch area does not.
+    return Transform.translate(
+      offset: const Offset(-10, 0),
+      child: SizedBox(
+        width: double.infinity,
+        child: Row(
+          children: [
+            Expanded(
+              child: Wrap(
+                children: [
+                  _ActionButton(
+                    tooltip: l.activityLike,
+                    icon: Icons.favorite_border_rounded,
+                    activeIcon: Icons.favorite_rounded,
+                    active: liked,
+                    activeColor: const Color(UiTokens.like),
+                    count: likeCount,
+                    onTap: onLike,
+                    onLongPress: onReact,
+                  ),
+                  _ActionButton(
+                    tooltip: l.activityReply,
+                    icon: Icons.mode_comment_outlined,
+                    onTap: onReply,
+                  ),
+                  _ActionButton(
+                    tooltip: l.activityBoost,
+                    icon: Icons.repeat_rounded,
+                    active: boosted,
+                    activeColor: const Color(UiTokens.boost),
+                    count: boostCount,
+                    onTap: onBoost,
+                  ),
+                  _ActionButton(
+                    tooltip: l.activityReact,
+                    icon: Icons.add_reaction_outlined,
+                    active: reacted,
+                    activeColor: scheme.primary,
+                    onTap: onReact,
+                  ),
+                ],
+              ),
+            ),
+            Transform.translate(
+              offset: const Offset(20, 0),
+              child: _ActionButton(
+                tooltip: saved ? l.noteUnbookmark : l.noteBookmark,
+                icon: Icons.bookmark_border_rounded,
+                activeIcon: Icons.bookmark_rounded,
+                active: saved,
+                activeColor: scheme.onSurface,
+                onTap: onSave,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Icon with its count. It pops and ticks when it turns on.
+class _ActionButton extends StatelessWidget {
+  const _ActionButton({
+    required this.tooltip,
+    required this.icon,
+    required this.onTap,
+    this.activeIcon,
+    this.active = false,
+    this.activeColor,
+    this.count = 0,
+    this.onLongPress,
+  });
+
+  final String tooltip;
+  final IconData icon;
+  final IconData? activeIcon;
+  final bool active;
+  final Color? activeColor;
+  final int count;
+  final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final color = active
+        ? activeColor ?? scheme.primary
+        : (onTap == null
+            ? scheme.onSurfaceVariant.withAlpha(110)
+            : scheme.onSurfaceVariant);
+    final button = Semantics(
+      button: true,
+      enabled: onTap != null,
+      selected: active,
+      child: InkResponse(
+        radius: 24,
+        onTap: onTap == null
+            ? null
+            : () {
+                if (!active) HapticFeedback.selectionClick();
+                onTap!();
+              },
+        onLongPress: onLongPress,
+        child: Container(
+          constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              AnimatedSwitcher(
+                duration: UiTokens.motionBase,
+                transitionBuilder: (child, animation) => ScaleTransition(
+                  scale: Tween<double>(begin: 0.6, end: 1)
+                      .chain(CurveTween(curve: Curves.easeOutBack))
+                      .animate(animation),
+                  child: child,
+                ),
+                child: Icon(
+                  active ? activeIcon ?? icon : icon,
+                  key: ValueKey(active),
+                  size: 24,
+                  color: color,
+                ),
+              ),
+              if (count > 0) ...[
+                const SizedBox(width: 5),
+                Text(
+                  compactCount(count),
+                  style: TextStyle(
+                    fontSize: UiTokens.textMeta,
+                    fontWeight: FontWeight.w600,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                    color: color,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+    // A long press opens the reactions instead of the tooltip, which stays for
+    // the mouse and for screen readers.
+    return Tooltip(
+      message: tooltip,
+      triggerMode: onLongPress == null ? null : TooltipTriggerMode.manual,
+      child: button,
+    );
+  }
+}
