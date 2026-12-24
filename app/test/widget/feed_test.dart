@@ -350,4 +350,52 @@ void main() {
     expect(styles(dom.Element.tag('a')),
         {'color': '#${rgb.toRadixString(16).padLeft(6, '0')}'});
   });
+
+  testWidgets('a filter that hides every post looks for older ones',
+      (tester) async {
+    await setUpPumpEnv(tester);
+    _phone(tester);
+    final cfg = buildTestConfig();
+    final me = '${cfg.publicBaseUrl}/users/${cfg.username}';
+    Map<String, dynamic> post(String text, {String? mention}) {
+      final post = _post(text, minute: 1);
+      (post['object'] as Map)['tag'] = [
+        if (mention != null) {'type': 'Mention', 'href': mention},
+      ];
+      return post;
+    }
+
+    final client = FakeHttpClient();
+    client.handler = (request) async {
+      if (request.url.path != '/_fedi3/timeline/unified') {
+        return FakeHttpResponse(body: '{"items":[]}');
+      }
+      // The post that mentions the user is on the eighth page.
+      final page = int.parse(request.url.queryParameters['cursor'] ?? '0');
+      return FakeHttpResponse(
+        body: jsonEncode({
+          'items': [
+            if (page == 7) post('for me', mention: me),
+            for (var i = 0; i < 20; i++)
+              post('page$page-$i', mention: 'https://other.example/users/eve'),
+          ],
+          if (page < 8) 'next': '${page + 1}',
+        }),
+      );
+    };
+    CoreHttp.useTestClient(client);
+    addTearDown(CoreHttp.reset);
+    await pumpScreen(tester, TimelinesScreen(appState: await _runningApp()));
+    await tester.pumpAndSettle();
+    expect(_text('for me'), findsNothing);
+
+    await tester.tap(find.byIcon(Icons.tune_rounded));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Mentions of you'));
+    await tester.tap(find.text('Mentions of you'));
+    await tester.pumpAndSettle();
+    expect(_text('for me'), findsOneWidget);
+    expect(_text('page'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
 }

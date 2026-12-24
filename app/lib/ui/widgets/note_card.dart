@@ -34,6 +34,7 @@ import 'account_moderation.dart';
 import 'actor_hover_card.dart';
 import 'double_tap_heart.dart';
 import 'inline_media_tile.dart';
+import 'feed_order.dart';
 import 'instance_badge.dart';
 import 'link_preview_card.dart';
 import 'mention_pill.dart';
@@ -442,6 +443,8 @@ class _NoteCardState extends State<_NoteCardBody> {
                             _toggleFlag(context, 'pin', note.id);
                           case 'mute':
                             _toggleFlag(context, 'mute', note.id);
+                          case 'why':
+                            showRankReasons(context, widget.rawActivity!);
                           case 'raw':
                             setState(() => _showRaw = !_showRaw);
                         }
@@ -464,6 +467,11 @@ class _NoteCardState extends State<_NoteCardBody> {
                           PopupMenuItem(
                             value: 'link',
                             child: Text(context.l10n.noteCopyLink),
+                          ),
+                        if (hasRankReasons(widget.rawActivity))
+                          PopupMenuItem(
+                            value: 'why',
+                            child: Text(context.l10n.rankWhy),
                           ),
                         PopupMenuItem(
                           value: 'pin',

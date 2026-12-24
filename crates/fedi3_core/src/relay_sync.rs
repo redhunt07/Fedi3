@@ -113,7 +113,8 @@ pub async fn sync_once(state: &ApState) -> anyhow::Result<()> {
 
     // Fetch relay lists from known peers (best-effort).
     let actors = state.social.list_actor_meta_fedi3(50).unwrap_or_default();
-    for actor_url in actors {
+    let me = crate::ap::canonical_actor_url(&state.cfg);
+    for actor_url in actors.into_iter().filter(|actor| *actor != me) {
         let info = match state.delivery.resolve_actor_info(&actor_url).await {
             Ok(v) => v,
             Err(_) => continue,
@@ -222,7 +223,7 @@ pub fn parse_directory_items(body: &[u8]) -> Vec<(String, Option<String>)> {
     out
 }
 
-async fn fetch_directory_once(state: &ApState) {
+pub(crate) async fn fetch_directory_once(state: &ApState) {
     let urls = relay_directory_urls();
     for url in urls {
         let req = state.http.get(&url).timeout(Duration::from_secs(10));

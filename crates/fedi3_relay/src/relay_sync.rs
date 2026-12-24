@@ -11,6 +11,9 @@ pub(super) struct RelaySyncNotesQuery {
     pub(super) limit: Option<u32>,
     pub(super) since: Option<i64>,
     pub(super) cursor: Option<i64>,
+    /// Only the posts of this relay's own accounts. A page can then hold fewer posts, or
+    /// none, and still have a next one.
+    pub(super) home: Option<bool>,
 }
 
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
@@ -51,6 +54,7 @@ pub(super) async fn relay_sync_notes(
         Ok(v) => v,
         Err(e) => return db_unavailable(&e),
     };
+    let home = q.home.unwrap_or(false).then(|| relay_self_base(&state.cfg));
     let items = page
         .items
         .into_iter()
@@ -58,6 +62,12 @@ pub(super) async fn relay_sync_notes(
             serde_json::from_str::<serde_json::Value>(&note_json)
                 .ok()
                 .filter(note_visibility::is_public)
+                .filter(|note| {
+                    home.as_deref().is_none_or(|home| {
+                        note_visibility::note_id(note)
+                            .is_some_and(|id| note_visibility::relay_hosts_note(home, &id))
+                    })
+                })
                 .map(|note| RelaySyncNoteItem {
                     note,
                     created_at_ms,

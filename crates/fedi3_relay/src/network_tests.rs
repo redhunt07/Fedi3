@@ -295,3 +295,62 @@ async fn relay_sync_asks_for_smaller_pages_when_the_posts_are_long() {
         .unwrap()
         .is_some());
 }
+
+#[tokio::test]
+async fn the_posts_of_who_is_offline_are_indexed_from_the_cached_outbox() {
+    let state = state_with_users(&["alice"]).await;
+    let author = format!("{}/users/alice", user_base_url(&state.cfg, "alice"));
+    let create = |id: &str| {
+        let mut note = note(id);
+        note["id"] = format!("{author}/objects/{id}").into();
+        note["attributedTo"] = author.clone().into();
+        serde_json::json!({"type": "Create", "actor": author, "object": note})
+    };
+    let outbox = serde_json::json!({
+        "type": "OrderedCollectionPage", "orderedItems": [create("kept"), create("deleted")]
+    });
+    state
+        .db
+        .upsert_collection_cache("alice", "outbox", &outbox.to_string())
+        .await
+        .unwrap();
+    let peer = note_to_index(&note("peer")).unwrap();
+    state.db.upsert_relay_note(&peer, false).await.unwrap();
+    let deleted = note_to_index(&create("deleted")["object"]).unwrap();
+    state.db.upsert_relay_note(&deleted, true).await.unwrap();
+    let delete = serde_json::json!({"type": "Delete", "object": deleted.note_id}).to_string();
+    note_visibility::apply_signed_delete(&state, &author, &Bytes::from(delete))
+        .await
+        .unwrap();
+
+    outbox_index::index_user(&state, "alice").await.unwrap();
+
+    let read = |home: Option<bool>| {
+        let state = state.clone();
+        async move {
+            let query = RelaySyncNotesQuery {
+                limit: None,
+                since: None,
+                cursor: None,
+                home,
+            };
+            let peer = ConnectInfo("127.0.0.1:1".parse().unwrap());
+            let answer = relay_sync_notes(State(state), peer, HeaderMap::new(), Query(query))
+                .await
+                .into_response();
+            let body = axum::body::to_bytes(answer.into_body(), usize::MAX)
+                .await
+                .unwrap();
+            let page: RelaySyncNotesResponse = serde_json::from_slice(&body).unwrap();
+            let mut texts: Vec<String> = page
+                .items
+                .iter()
+                .map(|item| item.note["content"].as_str().unwrap().to_string())
+                .collect();
+            texts.sort();
+            texts
+        }
+    };
+    assert_eq!(read(None).await, ["kept", "peer"]);
+    assert_eq!(read(Some(true)).await, ["kept"]);
+}

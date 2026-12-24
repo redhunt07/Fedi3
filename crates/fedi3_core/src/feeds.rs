@@ -8,11 +8,17 @@ use crate::social_db::{now_ms, CollectionPage, FollowingStatus, GlobalFeedItem, 
 use anyhow::Result;
 use rusqlite::{params, Connection};
 
+const FEDI3_ACTORS: &str = "SELECT actor_id FROM actor_meta WHERE is_fedi3=1";
+
 /// Where a timeline takes its activities from.
 #[derive(Clone, Copy)]
 enum Source {
     Global,
     Federated,
+    /// The part of `Federated` written by Fedi3 accounts and not already in `Global`.
+    FederatedFedi3,
+    /// The part of `Federated` that comes from other servers.
+    Fediverse,
     /// Received from the accounts this one follows.
     Followed,
     Own,
@@ -22,7 +28,7 @@ impl Source {
     fn table(self) -> &'static str {
         match self {
             Self::Global => "global_feed",
-            Self::Federated => "federated_feed",
+            Self::Federated | Self::FederatedFedi3 | Self::Fediverse => "federated_feed",
             Self::Followed => "inbox_items",
             Self::Own => "outbox_items",
         }
@@ -41,6 +47,11 @@ impl Source {
                 "actor_id IN (SELECT actor_id FROM following WHERE status={})",
                 FollowingStatus::Accepted as u32
             ),
+            Self::FederatedFedi3 => format!(
+                "actor_id IN ({FEDI3_ACTORS}) AND NOT EXISTS
+                 (SELECT 1 FROM global_feed g WHERE g.activity_id=federated_feed.activity_id)"
+            ),
+            Self::Fediverse => format!("(actor_id IS NULL OR actor_id NOT IN ({FEDI3_ACTORS}))"),
             _ => "1".to_string(),
         }
     }
@@ -74,20 +85,22 @@ pub(crate) fn create_indexes(conn: &Connection) -> Result<()> {
 }
 
 impl SocialDb {
+    /// Public posts of the Fedi3 accounts, however they arrived.
     pub fn list_global_feed(
         &self,
         limit: u32,
         cursor_ms: Option<i64>,
     ) -> Result<CollectionPage<GlobalFeedItem>> {
-        self.list_feed(&[Source::Global], limit, cursor_ms)
+        self.list_feed(&[Source::Global, Source::FederatedFedi3], limit, cursor_ms)
     }
 
+    /// Public posts of the other servers of the fediverse.
     pub fn list_federated_feed(
         &self,
         limit: u32,
         cursor_ms: Option<i64>,
     ) -> Result<CollectionPage<GlobalFeedItem>> {
-        self.list_feed(&[Source::Federated], limit, cursor_ms)
+        self.list_feed(&[Source::Fediverse], limit, cursor_ms)
     }
 
     pub fn list_home_feed(
@@ -304,6 +317,60 @@ mod tests {
         assert_eq!(home.total, 3);
         assert_eq!(ids(&db.list_global_feed(1, None).unwrap()), ["g2"]);
         assert_eq!(ids(&db.list_federated_feed(9, None).unwrap()), ["f1"]);
+    }
+
+    #[test]
+    fn fedi3_accounts_are_told_apart_from_the_other_servers() {
+        let dir = TempDir::new("feeds-fedi3");
+        let db = filled(&dir);
+        db.insert_federated_feed_item("f2", Some(FRIEND), b"{}".to_vec())
+            .unwrap();
+        db.insert_federated_feed_item("g1", Some(FRIEND), b"{}".to_vec())
+            .unwrap();
+        db.insert_federated_feed_item("f3", None, b"{}".to_vec())
+            .unwrap();
+        db.mark_fedi3_actors(&[FRIEND.to_string()]).unwrap();
+        assert_eq!(
+            ids(&db.list_global_feed(9, None).unwrap()),
+            ["f2", "g2", "g1"]
+        );
+        assert_eq!(ids(&db.list_federated_feed(9, None).unwrap()), ["f3", "f1"]);
+        // A profile without the mark does not turn it into another server's account.
+        db.upsert_actor_meta(FRIEND, false).unwrap();
+        assert_eq!(db.list_global_feed(9, None).unwrap().total, 3);
+    }
+
+    #[test]
+    fn posts_read_from_relays_enter_once_and_leave_when_deleted() {
+        let dir = TempDir::new("feeds-network");
+        let db = SocialDb::open(dir.path().join("social.db")).unwrap();
+        let create = |id: &str, object: &str| serde_json::json!({"id": id, "type": "Create", "actor": FRIEND, "object": {"id": object}});
+        let post = |object: &str, at: i64| crate::social_db::NetworkPost {
+            object_id: object.to_string(),
+            activity_id: crate::ap::note_activity_id(object),
+            actor_id: FRIEND.to_string(),
+            published_ms: at,
+            activity_json: create(&crate::ap::note_activity_id(object), object)
+                .to_string()
+                .into_bytes(),
+        };
+        db.insert_federated_feed_item(
+            "real",
+            Some(FRIEND),
+            create("real", "o1").to_string().into(),
+        )
+        .unwrap();
+        db.mark_object_deleted("o2").unwrap();
+        let posts = [post("o1", 1), post("o2", 2), post("o3", 3), post("o4", 4)];
+        assert_eq!(db.store_network_posts(&posts, &[]).unwrap(), 2);
+        assert_eq!(db.store_network_posts(&posts, &[]).unwrap(), 0);
+        assert_eq!(
+            ids(&db.list_global_feed(9, None).unwrap()),
+            ["real", "o4#search", "o3#search"]
+        );
+        db.remove_network_copy(&create("a3", "o3")).unwrap();
+        db.store_network_posts(&[], &["o4".to_string()]).unwrap();
+        assert_eq!(ids(&db.list_global_feed(9, None).unwrap()), ["real"]);
     }
 
     /// The conditions of the indexes and of the queries are written separately: this

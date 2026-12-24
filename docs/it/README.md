@@ -35,6 +35,7 @@ un'[edizione inglese](../README.md). Se è la prima volta, comincia dai
 | [Rete P2P](p2p_network.md) | Scoperta, trasporto e mailbox |
 | [Resilienza della rete](network_resilience.md) | Comportamento quando relay o peer non rispondono |
 | [Crittografia post-quantum](post_quantum.md) | Chiavi ibride delle chat, formati e limiti |
+| [Ordine del feed](feed_ranking.md) | In evidenza e Più recenti, la formula, cosa non si usa mai |
 | [Account multi-dispositivo](multi_device_sync.md) | Collegamento dei dispositivi e sincronizzazione |
 | [Ricevute push-forward](push_forward_receipts.md) | Ricevute di consegna e risveglio dei telefoni |
 | [Codec dei media](media_codec.md) | Compressione, anteprime e profili di chiamata |

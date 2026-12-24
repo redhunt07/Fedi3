@@ -9,6 +9,10 @@ use std::path::{Path, PathBuf};
 use tokio::sync::watch;
 use tracing::{info, warn};
 
+/// The posts of the Fedi3 accounts are few and read from the relays: a week of them would
+/// leave out who writes now and then.
+pub const GLOBAL_FEED_TTL_DAYS: u32 = 90;
+
 #[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
 pub struct StorageConfig {
     pub gc_interval_secs: Option<u64>,
@@ -61,7 +65,7 @@ impl Default for StorageConfig {
             inbox_max_items: Some(2000),
             inbox_seen_ttl_days: Some(30),
             global_feed_max_items: Some(5000),
-            global_feed_ttl_days: Some(7),
+            global_feed_ttl_days: Some(GLOBAL_FEED_TTL_DAYS),
             global_feed_prune_batch: Some(1000),
             federated_feed_max_items: Some(5000),
             federated_feed_ttl_days: Some(14),

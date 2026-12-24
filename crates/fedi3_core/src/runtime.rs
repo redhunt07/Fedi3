@@ -1042,6 +1042,7 @@ fn run_core(
             conference,
             devices: Arc::default(),
             stories_seen: Arc::default(),
+            ranked: Arc::default(),
             sync: Arc::default(),
             live,
             notes: Arc::new(crate::note_record::NoteRecorder::new(
@@ -1156,6 +1157,11 @@ fn run_core(
                     .await;
             }
         }
+
+        shutdown_handles.push(crate::ap::network_feed::start_worker(
+            state.clone(),
+            shutdown_rx.clone(),
+        ));
 
         shutdown_handles.push(crate::legacy_sync::start_legacy_sync_worker(
             state.clone(),

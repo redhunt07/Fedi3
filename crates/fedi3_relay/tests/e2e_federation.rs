@@ -187,6 +187,7 @@ where
 async fn two_cores_federate_through_the_relay() {
     // Loopback-only test: allow federation fetches to private addresses in this process.
     std::env::set_var("FEDI3_ALLOW_PRIVATE_ACTOR_FETCH", "true");
+    std::env::set_var("FEDI3_RELAY_DIRECTORY_URLS", "");
 
     let relay = TestRelay::start_with_env(&[("RUST_LOG", "info")]).await;
     let relay_ws = relay.ws_url("");

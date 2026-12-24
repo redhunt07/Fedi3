@@ -752,6 +752,9 @@ class AppLocalizationsEn extends AppLocalizations {
       'Follow people or explore the Fediverse to fill this timeline.';
 
   @override
+  String get timelineEmptyFilterHint => 'No post matches the filters in use.';
+
+  @override
   String get listNoItems => 'No items';
 
   @override
@@ -2752,7 +2755,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get timelineFilterBoost => 'Boost';
 
   @override
-  String get timelineFilterMention => 'Mention';
+  String get timelineFilterMention => 'Mentions of you';
 
   @override
   String get mediaDownload => 'Download';
@@ -3775,7 +3778,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get feedSourceFedi3Hint =>
-      'Public posts shared directly between Fedi3 users';
+      'Public posts of all Fedi3 users, also those you do not follow';
 
   @override
   String get feedSourceFediverse => 'Federated';
@@ -3953,6 +3956,53 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get appLockNext => 'Continue';
+
+  @override
+  String get feedOrder => 'Order';
+
+  @override
+  String get feedOrderHighlights => 'Highlights';
+
+  @override
+  String get feedOrderHighlightsHint =>
+      'Recent posts, the popular ones first. The same rules for everyone, without studying what you do';
+
+  @override
+  String get feedOrderRecent => 'Most recent';
+
+  @override
+  String get feedOrderRecentHint => 'Only by time';
+
+  @override
+  String get rankWhy => 'Why am I seeing this';
+
+  @override
+  String get rankTime => 'It starts from the time it was published';
+
+  @override
+  String get rankFollowed => 'You follow who shares it';
+
+  @override
+  String get rankPopularity => 'Popular among the posts of these days';
+
+  @override
+  String get rankReply => 'It is a reply';
+
+  @override
+  String get rankBurst => 'The same account has newer posts';
+
+  @override
+  String get rankTrial =>
+      'Drawn by lot among the reels that few people have seen';
+
+  @override
+  String rankHours(String hours) {
+    return '$hours h';
+  }
+
+  @override
+  String get rankPrivacy =>
+      'What you watch, like or search never changes the order.';
 
   @override
   String get backupExportShare => 'Share backup file';

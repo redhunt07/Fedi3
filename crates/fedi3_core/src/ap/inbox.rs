@@ -1123,6 +1123,7 @@ pub(super) fn store_generic_activity(
     // inbox records and applied to the feeds by `apply_activity_object_semantics`.
     let timeline_item = matches!(ty, Some("Create") | Some("Announce"));
     if timeline_item && is_public_activity(activity) {
+        let _ = state.social.remove_network_copy(activity);
         let already_present = if ty == Some("Create") {
             activity_object_ref_id(activity)
                 .map(|obj_id| {

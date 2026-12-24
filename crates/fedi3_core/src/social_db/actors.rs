@@ -17,6 +17,8 @@ pub struct ActorMeta {
 pub(super) const PRESENCE_TTL_MS: i64 = 150_000;
 
 impl SocialDb {
+    /// An account stays known as Fedi3: the copy of its profile that a relay serves while
+    /// it is offline does not always say it.
     pub fn upsert_actor_meta(&self, actor_id: &str, is_fedi3: bool) -> Result<()> {
         let conn = self.connect()?;
         conn.execute(
@@ -24,11 +26,24 @@ impl SocialDb {
             INSERT INTO actor_meta(actor_id, is_fedi3, last_seen_ms)
             VALUES (?1, ?2, ?3)
             ON CONFLICT(actor_id) DO UPDATE SET
-              is_fedi3=excluded.is_fedi3,
+              is_fedi3=MAX(is_fedi3, excluded.is_fedi3),
               last_seen_ms=excluded.last_seen_ms
             "#,
             params![actor_id, if is_fedi3 { 1 } else { 0 }, now_ms()],
         )?;
+        Ok(())
+    }
+
+    /// Marks accounts seen on a Fedi3 relay, which is not a sign that they are online.
+    pub fn mark_fedi3_actors(&self, actors: &[String]) -> Result<()> {
+        let conn = self.connect()?;
+        let mut mark = conn.prepare_cached(
+            "INSERT INTO actor_meta(actor_id, is_fedi3, last_seen_ms) VALUES (?1, 1, 0)
+             ON CONFLICT(actor_id) DO UPDATE SET is_fedi3=1",
+        )?;
+        for actor in actors {
+            mark.execute([actor])?;
+        }
         Ok(())
     }
 

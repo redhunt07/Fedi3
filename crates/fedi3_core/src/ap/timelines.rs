@@ -109,6 +109,7 @@ pub(super) async fn global_ingest(state: &ApState, req: Request<Body>) -> Respon
         activity_id.to_string()
     };
 
+    let _ = state.social.remove_network_copy(&activity);
     if let Err(e) = state
         .social
         .insert_global_feed_item(&id, Some(actor_id), bytes)
@@ -167,6 +168,10 @@ pub(super) fn timeline_values(state: &ApState, raw_items: Vec<Vec<u8>>) -> Vec<s
                 continue;
             }
         }
+        // Only this core says why a post is where it is.
+        if let Some(activity) = v.as_object_mut() {
+            activity.remove("fedi3Rank");
+        }
         hydrate_activity(state, &mut v, &mut cache);
         if v.get("object").is_some_and(visual_story_expired) || hidden.activity(&v) {
             continue;
@@ -197,6 +202,9 @@ pub(super) async fn global_timeline(state: &ApState, req: Request<Body>) -> Resp
         return resp;
     }
     let query = parts.uri.query().unwrap_or("");
+    if let Some(page) = ranked_page(state, query, Feed::Global).await {
+        return page;
+    }
     let limit = query_number::<u32>(query, "limit").unwrap_or(50).min(200);
     let cursor = query_number::<i64>(query, "cursor");
 
@@ -222,6 +230,9 @@ pub(super) async fn discover_timeline(state: &ApState, req: Request<Body>) -> Re
         return resp;
     }
     let query = parts.uri.query().unwrap_or("");
+    if let Some(page) = ranked_page(state, query, Feed::Discover).await {
+        return page;
+    }
     let limit = query_number::<u32>(query, "limit")
         .unwrap_or(50)
         .clamp(1, 200);
@@ -263,6 +274,9 @@ pub(super) async fn timeline_federated(state: &ApState, req: Request<Body>) -> R
         return resp;
     }
     let query = parts.uri.query().unwrap_or("");
+    if let Some(page) = ranked_page(state, query, Feed::Federated).await {
+        return page;
+    }
     let limit = query_number::<u32>(query, "limit").unwrap_or(50).min(200);
     let cursor = query_number::<i64>(query, "cursor");
 
@@ -288,6 +302,9 @@ pub(super) async fn timeline_home(state: &ApState, req: Request<Body>) -> Respon
         return resp;
     }
     let query = parts.uri.query().unwrap_or("");
+    if let Some(page) = ranked_page(state, query, Feed::Home).await {
+        return page;
+    }
     let limit = query_number::<u32>(query, "limit").unwrap_or(50).min(200);
     let cursor = query_number::<i64>(query, "cursor");
 
@@ -313,6 +330,9 @@ pub(super) async fn timeline_unified(state: &ApState, req: Request<Body>) -> Res
         return resp;
     }
     let query = parts.uri.query().unwrap_or("");
+    if let Some(page) = ranked_page(state, query, Feed::Unified).await {
+        return page;
+    }
     let limit = query_number::<u32>(query, "limit").unwrap_or(50).min(200);
     let cursor = query_number::<i64>(query, "cursor");
 

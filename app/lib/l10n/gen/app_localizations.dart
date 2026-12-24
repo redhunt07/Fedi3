@@ -1514,6 +1514,12 @@ abstract class AppLocalizations {
   /// **'Follow people or explore the Fediverse to fill this timeline.'**
   String get timelineEmptyHint;
 
+  /// No description provided for @timelineEmptyFilterHint.
+  ///
+  /// In en, this message translates to:
+  /// **'No post matches the filters in use.'**
+  String get timelineEmptyFilterHint;
+
   /// No description provided for @listNoItems.
   ///
   /// In en, this message translates to:
@@ -5099,7 +5105,7 @@ abstract class AppLocalizations {
   /// No description provided for @timelineFilterMention.
   ///
   /// In en, this message translates to:
-  /// **'Mention'**
+  /// **'Mentions of you'**
   String get timelineFilterMention;
 
   /// No description provided for @mediaDownload.
@@ -6875,7 +6881,7 @@ abstract class AppLocalizations {
   /// No description provided for @feedSourceFedi3Hint.
   ///
   /// In en, this message translates to:
-  /// **'Public posts shared directly between Fedi3 users'**
+  /// **'Public posts of all Fedi3 users, also those you do not follow'**
   String get feedSourceFedi3Hint;
 
   /// No description provided for @feedSourceFediverse.
@@ -7171,6 +7177,90 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Continue'**
   String get appLockNext;
+
+  /// No description provided for @feedOrder.
+  ///
+  /// In en, this message translates to:
+  /// **'Order'**
+  String get feedOrder;
+
+  /// No description provided for @feedOrderHighlights.
+  ///
+  /// In en, this message translates to:
+  /// **'Highlights'**
+  String get feedOrderHighlights;
+
+  /// No description provided for @feedOrderHighlightsHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Recent posts, the popular ones first. The same rules for everyone, without studying what you do'**
+  String get feedOrderHighlightsHint;
+
+  /// No description provided for @feedOrderRecent.
+  ///
+  /// In en, this message translates to:
+  /// **'Most recent'**
+  String get feedOrderRecent;
+
+  /// No description provided for @feedOrderRecentHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Only by time'**
+  String get feedOrderRecentHint;
+
+  /// No description provided for @rankWhy.
+  ///
+  /// In en, this message translates to:
+  /// **'Why am I seeing this'**
+  String get rankWhy;
+
+  /// No description provided for @rankTime.
+  ///
+  /// In en, this message translates to:
+  /// **'It starts from the time it was published'**
+  String get rankTime;
+
+  /// No description provided for @rankFollowed.
+  ///
+  /// In en, this message translates to:
+  /// **'You follow who shares it'**
+  String get rankFollowed;
+
+  /// No description provided for @rankPopularity.
+  ///
+  /// In en, this message translates to:
+  /// **'Popular among the posts of these days'**
+  String get rankPopularity;
+
+  /// No description provided for @rankReply.
+  ///
+  /// In en, this message translates to:
+  /// **'It is a reply'**
+  String get rankReply;
+
+  /// No description provided for @rankBurst.
+  ///
+  /// In en, this message translates to:
+  /// **'The same account has newer posts'**
+  String get rankBurst;
+
+  /// No description provided for @rankTrial.
+  ///
+  /// In en, this message translates to:
+  /// **'Drawn by lot among the reels that few people have seen'**
+  String get rankTrial;
+
+  /// No description provided for @rankHours.
+  ///
+  /// In en, this message translates to:
+  /// **'{hours} h'**
+  String rankHours(String hours);
+
+  /// No description provided for @rankPrivacy.
+  ///
+  /// In en, this message translates to:
+  /// **'What you watch, like or search never changes the order.'**
+  String get rankPrivacy;
 
   /// No description provided for @backupExportShare.
   ///

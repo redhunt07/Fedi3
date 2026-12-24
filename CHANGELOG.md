@@ -5,11 +5,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
-- Missed calls: a notification says who called and when, and a tap opens the chat. It also comes when this account was in another call, and when the phone was off or without a network, unless another device answered. A call that you refused no longer rings again when you leave the app right after.
-- Calls connect faster after the answer. The relay reads the key of who sends a signal once instead of each time, which took seconds and made relays refuse their own requests (`429`); this needs an updated relay. The app sends a refused call signal again at once instead of after two seconds.
-
 ## [0.12.14] - 2026-12-24
 
+- Feed: **Fedi3 network** shows the public posts of every Fedi3 account, also those you do not follow. The app reads them from all the relays it knows, instead of keeping only what arrived while it was connected to their devices.
+- Feed: **Federated** no longer repeats the posts of Fedi3 accounts, **Mentions of you** keeps the posts that mention you instead of anybody, and a filter that hides most posts goes on looking for older ones by itself.
+- Relay: the public posts of who is seldom online no longer leave the index for good when they expire.
+- Home and Reels open with **Highlights**: recent posts, the popular ones first. The more posts arrive, the more popularity counts; with few posts the order is almost by time. The rules are the same for everyone and nothing you watch, like or search changes them. **Most recent** is one tap away and stays chosen.
+- Posts and reels: **Why am I seeing this**, in their menu, says what moved them up or down.
+- Public posts declare how many people reacted, without names, in the same fields as Mastodon.
+- Missed calls: a notification says who called and when, and a tap opens the chat. It also comes when this account was in another call, and when the phone was off or without a network, unless another device answered. A call that you refused no longer rings again when you leave the app right after.
+- Calls connect faster after the answer. The relay reads the key of who sends a signal once instead of each time, which took seconds and made relays refuse their own requests (`429`); this needs an updated relay. The app sends a refused call signal again at once instead of after two seconds.
 - New computer without a webcam: **Log in → Log in with QR** now shows a code on the computer, and the phone where you are signed in scans it from **Settings → Link a new device → Scan the code of a computer**. You can also copy the code on one device and paste it on the other. No keys to type. Update both devices.
 - Backup: the file now holds the keys of your account, encrypted with your passphrase, so importing it on another device signs you in. The sign-in page asks for the passphrase and no longer refuses encrypted backups. Backups made with earlier versions have no keys: make a new one.
 - Backup on Android: **Save backup file** asks where to put the file, and a backup received by mail or chat can be chosen when importing.
