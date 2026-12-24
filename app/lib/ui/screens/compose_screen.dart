@@ -117,9 +117,10 @@ class _ComposeScreenState extends State<ComposeScreen> {
     _hasText = text.isNotEmpty;
     _cw.text = noteHtmlToPlainText(post.note.summary);
     _cwEnabled = _cw.text.isNotEmpty;
-    _sensitive = post.note.sensitive;
     _visibility = post.visibility;
     _media.addAll(post.attachments.map(_PickedMedia.ofPost).nonNulls);
+    // A warning alone marks the post as well, without a choice of the author.
+    _sensitive = post.note.sensitive && (_media.isNotEmpty || !_cwEnabled);
     _unchanged = _contents;
   }
 
@@ -485,7 +486,7 @@ class _ComposeScreenState extends State<ComposeScreen> {
                     ],
                     if (!_mediaFixed)
                       button(Icons.close_rounded, l10n.composeRemoveMedia,
-                          () => setState(() => _media.removeAt(i))),
+                          () => _removeMedia(i)),
                   ],
                 ),
                 MediaCaptionField(
@@ -852,6 +853,12 @@ class _ComposeScreenState extends State<ComposeScreen> {
           ),
     );
   }
+
+  void _removeMedia(int i) => setState(() {
+        _media.removeAt(i);
+        // The choice was about the media.
+        if (_media.isEmpty) _sensitive = false;
+      });
 
   void _swapMedia(int a, int b) {
     if (a < 0 || b < 0 || a >= _media.length || b >= _media.length) return;
