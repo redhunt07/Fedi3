@@ -1,0 +1,1 @@
+I video di YouTube, PeerTube e siti di notizie tornano a funzionare, come i videomessaggi. Le chiamate arrivano a schermo spento e si collegano prima, i post si scrivono e modificano a tutta pagina, e vedi l'avanzamento quando colleghi un dispositivo.
