@@ -6,7 +6,9 @@
 import 'package:fedi3/core/core_http.dart';
 import 'package:fedi3/state/app_state.dart';
 import 'package:fedi3/state/config_store.dart';
+import 'package:fedi3/ui/app_root.dart';
 import 'package:fedi3/ui/screens/edit_config_screen.dart';
+import 'package:fedi3/ui/screens/first_run_screen.dart';
 import 'package:fedi3/ui/screens/networking_settings_screen.dart';
 import 'package:fedi3/ui/screens/privacy_settings_screen.dart';
 import 'package:fedi3/ui/screens/settings_screen.dart';
@@ -20,6 +22,35 @@ import '../support/pump_app.dart';
 import '../support/test_config.dart';
 
 void main() {
+  testWidgets('removing the account from the settings opens the first page',
+      (tester) async {
+    await setUpPumpEnv(tester);
+    tester.view.physicalSize = const Size(500, 3200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    CoreHttp.useTestClient(
+        FakeHttpClient(defaultResponse: FakeHttpResponse(body: '{}')));
+    addTearDown(CoreHttp.reset);
+    final app = buildTestAppState(config: buildTestConfig());
+    await tester.pumpWidget(AppRoot(appState: app));
+    await settleWithIo(tester);
+
+    // On a phone the settings are a page above the home.
+    tester.state<NavigatorState>(find.byType(Navigator).first).push(
+        MaterialPageRoute<void>(builder: (_) => SettingsScreen(appState: app)));
+    await settleWithIo(tester);
+    final remove = find.text('Remove account from this device');
+    await tester.tap(remove);
+    await settleWithIo(tester);
+    await tester.tap(find.widgetWithText(TextButton, 'Remove account'));
+    await settleWithIo(tester);
+
+    expect(tester.takeException(), isNull);
+    expect(app.config, isNull);
+    expect(find.byType(SettingsScreen, skipOffstage: false), findsNothing);
+    expect(find.byType(FirstRunScreen).hitTestable(), findsOneWidget);
+  });
+
   testWidgets(
       'AW-10 saving the account screen restarts the core (replaceConfig)',
       (tester) async {
