@@ -341,6 +341,51 @@ mod inbox_claim_tests {
     }
 
     #[test]
+    fn boosts_of_activities_are_forgotten_once() {
+        let dir = crate::test_support::TempDir::new("boosts-of-activities");
+        let path = dir.path().join("social.db");
+        let db = SocialDb::open(&path).unwrap();
+        let group = "https://lemmy.test/c/news";
+        for (id, object) in [
+            ("broken", "https://lemmy.test/activities/create/1"),
+            ("post", "https://lemmy.test/post/1"),
+        ] {
+            let boost = serde_json::json!({"type": "Announce", "actor": group, "object": object});
+            let bytes = serde_json::to_vec(&boost).unwrap();
+            db.store_inbox_activity(id, Some(group), Some("Announce"), bytes.clone())
+                .unwrap();
+            db.insert_federated_feed_item(id, Some(group), bytes)
+                .unwrap();
+            db.upsert_reaction_with_content(id, "Announce", group, object, None)
+                .unwrap();
+        }
+        db.connect()
+            .unwrap()
+            .execute(
+                "DELETE FROM local_meta WHERE key='boosts_of_activities_v1'",
+                [],
+            )
+            .unwrap();
+        drop(db);
+        let db = SocialDb::open(&path).unwrap();
+        let conn = db.connect().unwrap();
+        for (table, column) in [
+            ("inbox_items", "activity_id"),
+            ("federated_feed", "activity_id"),
+            ("reactions", "reaction_id"),
+        ] {
+            let left: String = conn
+                .query_row(
+                    &format!("SELECT group_concat({column}) FROM {table}"),
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert_eq!(left, "post", "{table}");
+        }
+    }
+
+    #[test]
     fn profile_history_survives_reopen_and_does_not_depend_on_feed_head() {
         let dir = crate::test_support::TempDir::new("profile-history");
         let path = dir.path().join("social.db");

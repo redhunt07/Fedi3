@@ -613,8 +613,39 @@ pub(crate) async fn process_inbox_activity(
     state: &ApState,
     activity: &serde_json::Value,
 ) -> anyhow::Result<()> {
+    // A community of Lemmy boosts whole activities. Of those only a post or a comment is
+    // something to show; for an edit or a deletion its own server is asked again.
+    let relayed = relayed_activity(activity).cloned();
+    if let Some(relayed) = &relayed {
+        match relayed.get("type").and_then(Value::as_str) {
+            Some("Create") => {}
+            Some("Update" | "Delete") => {
+                if let Some(id) = extract_object_id(relayed) {
+                    if state.social.get_object_json(&id)?.is_some() {
+                        let _ = fetch_and_store_object(state, &id).await;
+                    }
+                }
+                return Ok(());
+            }
+            _ => return Ok(()),
+        }
+    }
     let activity = &without_boosted_content(activity);
+    if already_boosted(state, activity) {
+        return Ok(());
+    }
     process_inbox_activity_inner(state, activity).await?;
+    // Comments are listed under their post, after a check with what their server says.
+    if let Some(parent) = relayed
+        .as_ref()
+        .and_then(|create| create.pointer("/object/inReplyTo"))
+        .and_then(Value::as_str)
+    {
+        let _ =
+            state
+                .social
+                .upsert_note_reply(parent, &stored_activity_id(state, activity), now_ms());
+    }
     let me = canonical_actor_url(&state.cfg);
     let handle = format!("@{}@{}", state.cfg.username, state.cfg.domain);
     let stored: Option<Vec<u8>> = state
@@ -646,6 +677,34 @@ pub(crate) async fn process_inbox_activity(
     Ok(())
 }
 
+/// The activity inside a boost, as in the `Announce{Create{Page}}` of Lemmy.
+fn relayed_activity(activity: &Value) -> Option<&Value> {
+    let object = activity.get("object")?;
+    (activity.get("type").and_then(Value::as_str) == Some("Announce")
+        && object.get("actor").is_some()
+        && object.get("object").is_some())
+    .then_some(object)
+}
+
+/// Whether the same account already boosted the same post with another activity. Lemmy sends
+/// each post in two forms, and gives new ids to its outbox every time it is read.
+fn already_boosted(state: &ApState, activity: &Value) -> bool {
+    if activity.get("type").and_then(Value::as_str) != Some("Announce") {
+        return false;
+    }
+    let id = activity.get("id").and_then(Value::as_str).unwrap_or("");
+    let (Some(actor), Some(object)) = (activity_actor(activity), extract_object_id(activity))
+    else {
+        return false;
+    };
+    state
+        .social
+        .list_reactions_for_actor_object(actor, &object, 100)
+        .unwrap_or_default()
+        .iter()
+        .any(|(known, ty, _)| ty == "Announce" && known != id)
+}
+
 /// Keeps only the address of a boosted post: its content comes from its own server, not
 /// from the account that boosts it.
 pub(crate) fn without_boosted_content(activity: &serde_json::Value) -> serde_json::Value {
@@ -653,7 +712,10 @@ pub(crate) fn without_boosted_content(activity: &serde_json::Value) -> serde_jso
     if activity.get("type").and_then(|v| v.as_str()) == Some("Announce")
         && activity.get("object").is_some_and(|v| v.is_object())
     {
-        if let Some(id) = extract_object_id(&activity) {
+        let relayed = relayed_activity(&activity)
+            .filter(|v| v.get("type").and_then(Value::as_str) == Some("Create"))
+            .and_then(extract_object_id);
+        if let Some(id) = relayed.or_else(|| extract_object_id(&activity)) {
             activity["object"] = id.into();
         }
     }

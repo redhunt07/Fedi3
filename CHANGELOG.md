@@ -5,6 +5,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+- Lemmy communities: their posts are shown with title, author and picture, once each, instead of cards with only technical addresses. Comments are listed under their post, and votes no longer appear in the feed. The unreadable cards already saved go away by themselves.
 - Link previews and posts: titles are no longer cut at the first apostrophe, and codes such as `&nbsp;` or `&#x27;` show as the character they stand for.
 - Dark theme on phones: the bar with the system buttons follows the theme of the app, and links have its color instead of a dark purple.
 - Android: the Back button returns to the home from the other sections, instead of closing the app.
