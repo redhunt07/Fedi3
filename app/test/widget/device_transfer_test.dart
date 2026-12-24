@@ -120,6 +120,9 @@ void main() {
     expect(started['identity_private_key_pem'], 'account-private-key');
     expect(started['chat_identity_secret_b64'], 'chat-secret');
     expect(started['internal_token'], isNot(old.config!.internalToken));
+    // The page of the synchronization follows, and nothing old alerts.
+    await _until(tester, () => newDevice.isRunning);
+    expect(newDevice.prefs.deviceSyncPending, isTrue);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 

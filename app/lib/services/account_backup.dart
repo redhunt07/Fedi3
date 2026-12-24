@@ -7,6 +7,7 @@ import '../core/core_api.dart';
 import '../model/core_config.dart';
 import '../state/app_state.dart';
 import 'backup_codec.dart';
+import 'initial_sync.dart';
 
 /// The keys of the account cannot be read, so a backup would not open it.
 class BackupIdentityUnavailable implements Exception {
@@ -50,7 +51,10 @@ class AccountBackup {
   /// Backups written up to 0.12.13 hold no keys: they only open an account whose
   /// keys are already on this device.
   static bool needsLocalKeys(AppState app, BackupBundle bundle) {
-    if (hasIdentity(bundle.config)) return false;
+    return !hasIdentity(bundle.config) && _isNewHere(app, bundle);
+  }
+
+  static bool _isNewHere(AppState app, BackupBundle bundle) {
     final current = app.config;
     return current == null ||
         current.username != bundle.config.username ||
@@ -61,20 +65,32 @@ class AccountBackup {
   static Future<void> restore(AppState app, BackupBundle bundle) async {
     final previous = app.config;
     final previousPrefs = app.prefs;
-    // The address of the core, its password and the audio devices belong to
-    // each device.
-    await app.replaceConfig(bundle.config.copyWith(
-      bind: previous?.bind ?? CoreConfig.defaultBind,
-      internalToken: previous?.internalToken ?? CoreConfig.randomToken(),
-    ));
     try {
-      await app.savePrefs(bundle.prefs.copyWith(
+      var prefs = bundle.prefs.copyWith(
         audioInputDeviceId: previousPrefs.audioInputDeviceId,
         audioOutputDeviceId: previousPrefs.audioOutputDeviceId,
+        deviceSyncPending: false,
+      );
+      if (_isNewHere(app, bundle)) {
+        // Before the core starts: the app shows the copy of the account.
+        await InitialSync.begin(app, InitialSync.chatsRead(bundle.prefs));
+        prefs = prefs.copyWith(
+          deviceSyncPending: true,
+          lastChatSeenMs: app.prefs.lastChatSeenMs,
+          lastNotificationsSeenMs: app.prefs.lastNotificationsSeenMs,
+          chatThreadSeenMs: app.prefs.chatThreadSeenMs,
+          chatSeenBaselineMs: app.prefs.chatSeenBaselineMs,
+        );
+      }
+      await app.savePrefs(prefs);
+      // The address of the core and its password belong to each device.
+      await app.replaceConfig(bundle.config.copyWith(
+        bind: previous?.bind ?? CoreConfig.defaultBind,
+        internalToken: previous?.internalToken ?? CoreConfig.randomToken(),
       ));
     } catch (_) {
+      // replaceConfig puts the previous account back by itself.
       await app.savePrefs(previousPrefs);
-      if (previous != null) await app.replaceConfig(previous);
       rethrow;
     }
   }

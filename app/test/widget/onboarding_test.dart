@@ -191,8 +191,17 @@ void main() {
         await tester.tap(find.text('Connect'));
         await Future<void>.delayed(const Duration(milliseconds: 100));
       });
+      await tester.pump();
+      for (var i = 0; i < 40 && core.startCalls == 0; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await tester.pump(const Duration(milliseconds: 20));
+      }
       await tester.pumpAndSettle();
 
+      // The account already exists: it is copied before the home opens.
+      expect(app.prefs.deviceSyncPending, isTrue);
       expect(
         app.config,
         isNotNull,

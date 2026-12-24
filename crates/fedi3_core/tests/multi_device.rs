@@ -376,8 +376,8 @@ async fn self_sync_message_is_applied_by_linked_client_poller_and_emits_ui_event
             match response.chunk().await {
                 Ok(Some(chunk)) => {
                     buffer.push_str(&String::from_utf8_lossy(&chunk));
-                    if buffer.contains(&sse_thread)
-                        && buffer.contains("\"activity_type\":\"message\"")
+                    // Written on another device of the account: nobody is alerted.
+                    if buffer.contains(&sse_thread) && buffer.contains("\"activity_type\":\"sync\"")
                     {
                         return buffer;
                     }
@@ -1185,4 +1185,84 @@ async fn a_verified_contact_is_verified_on_the_other_device_too() {
     .await;
     let threads: Value = b.get("/_fedi3/chat/threads").await.json().await.unwrap();
     assert_eq!(threads["items"], json!([]));
+}
+
+/// The posts of who the account follows are read again on a new device, mentions included.
+#[tokio::test]
+async fn a_mention_older_than_the_device_is_listed_without_an_alert() {
+    let core = TestCore::new().unwrap();
+    let bob = MockActorServer::new("bob").await.unwrap();
+    let bob_signer = Signer::new(bob.key_id.clone());
+    let mention = |id: &str, published: &str| {
+        let mut note = create_note(
+            &bob.actor_url,
+            &format!("{}/notes/{id}", bob.actor_url),
+            "hi",
+        );
+        note["object"]["tag"] = json!([{"type": "Mention", "href": core.actor_url()}]);
+        note["object"]["to"] = json!([core.actor_url()]);
+        note["to"] = json!([core.actor_url()]);
+        note["published"] = json!(published);
+        note["object"]["published"] = json!(published);
+        note
+    };
+    let claim = || async {
+        let response = core
+            .post_internal("/_fedi3/notifications/claim", b"{}")
+            .await;
+        let alerts: Value = response.json().await.unwrap();
+        alerts["items"].as_array().unwrap().len()
+    };
+    let old = mention("old", "2020-05-01T10:00:00Z");
+    let new = mention("new", "2099-05-01T10:00:00Z");
+    for (activity, alerts) in [(&old, 0), (&new, 1)] {
+        let response = core
+            .post_inbox_signed(&bob_signer, &json_body(activity))
+            .await;
+        assert!(response.status().is_success(), "{}", response.status());
+        assert_eq!(claim().await, alerts, "{activity}");
+    }
+    let listed: Value = core
+        .get("/_fedi3/notifications")
+        .await
+        .json()
+        .await
+        .unwrap();
+    let items = listed["items"].as_array().unwrap();
+    assert_eq!(items.len(), 2, "{listed}");
+    assert_eq!(items[1]["ts"], 1_588_327_200_000_i64);
+
+    // Linked again: what is waiting belongs to the past too.
+    let late = mention("late", "2099-05-02T10:00:00Z");
+    core.post_inbox_signed(&bob_signer, &json_body(&late)).await;
+    let response = core.post_internal("/_fedi3/sync/initial", b"{}").await;
+    assert!(response.status().is_success());
+    assert_eq!(claim().await, 0);
+}
+
+#[tokio::test]
+async fn a_linked_device_receives_the_watched_stories_and_reports_its_progress() {
+    let relay = MockRelay::new().await;
+    let export = export_identity(&fresh_account(&relay)).await;
+    let pc = start_linked_core(&relay, &export, None);
+    let phone = start_linked_core(&relay, &export, Some(RELAY_TOKEN));
+    let story = "https://other.test/users/bob/s/1";
+    post(&pc, "/_fedi3/stories/seen", json!({"ids": [story]})).await;
+    let snapshot: Value = pc.get("/_fedi3/chat/snapshot").await.json().await.unwrap();
+    let (status, _) = post(&phone, "/_fedi3/chat/snapshot", snapshot).await;
+    assert!(status.is_success());
+    let seen: Value = phone
+        .get("/_fedi3/stories/seen")
+        .await
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(seen["items"], json!([story]));
+    // This relay has no account state: the copy is not complete, and the reason is given.
+    let sync = wait_json(&phone, "/_fedi3/sync/initial", "chat copied", |v| {
+        v["chat"]["done"] == true && v["error"].is_string()
+    })
+    .await;
+    assert_eq!(sync["done"], false);
+    assert_eq!(sync["account"]["done"], false);
 }
