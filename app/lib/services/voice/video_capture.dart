@@ -66,14 +66,21 @@ abstract class VideoCapture {
 class CameraVideoCapture implements VideoCapture {
   CameraController? _camera;
   List<CameraDescription> _cameras = const [];
+  Future<void>? _starting;
+  DateTime? _startedAt;
   bool _recording = false;
   bool _closed = false;
+
+  /// CameraX never ends a recording whose camera the system took away.
+  static const _closeWithin = Duration(seconds: 5);
 
   @override
   String get extension => 'mp4';
 
   @override
-  Future<void> start() async {
+  Future<void> start() => _starting = _start();
+
+  Future<void> _start() async {
     try {
       _cameras = await availableCameras();
       if (_cameras.isEmpty) {
@@ -92,6 +99,7 @@ class CameraVideoCapture implements VideoCapture {
       _camera = camera;
       await camera.initialize();
       if (_closed) return;
+      _startedAt = DateTime.now();
       await camera.startVideoRecording();
       _recording = true;
     } on CameraException catch (error) {
@@ -140,7 +148,8 @@ class CameraVideoCapture implements VideoCapture {
   Future<Uint8List?> stop() async {
     if (!_recording) return null;
     _recording = false;
-    final file = await _camera?.stopVideoRecording();
+    final file = await _camera?.stopVideoRecording().timeout(_closeWithin);
+    _startedAt = null;
     return file == null ? null : NoteFile(file.path).take();
   }
 
@@ -148,6 +157,8 @@ class CameraVideoCapture implements VideoCapture {
   Future<void> dispose() async {
     _closed = true;
     try {
+      // A recording that is just starting would go on without the camera.
+      await _starting?.timeout(_closeWithin);
       // Also deletes the file.
       await stop();
     } catch (error) {
@@ -156,6 +167,9 @@ class CameraVideoCapture implements VideoCapture {
     final camera = _camera;
     _camera = null;
     await camera?.dispose();
+    final startedAt = _startedAt;
+    _startedAt = null;
+    if (startedAt != null) await NoteFile.deleteCameraFiles(startedAt);
   }
 }
 

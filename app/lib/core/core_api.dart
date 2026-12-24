@@ -1679,15 +1679,17 @@ class CoreApi {
     });
   }
 
+  /// Publishes a changed post. The [attachments] take the forms that [postNote]
+  /// sends, or stay as they were in the post.
   Future<void> editNote({
     required String objectId,
     required String content,
     required List<String> to,
     List<String>? cc,
-    String? summary,
-    bool sensitive = false,
+    required String summary,
+    required bool sensitive,
+    required List<dynamic> attachments,
     String? inReplyTo,
-    List<dynamic>? attachments,
   }) async {
     final toList = to.where((v) => v.trim().isNotEmpty).toList();
     final ccList = (cc ?? const []).where((v) => v.trim().isNotEmpty).toList();
@@ -1699,19 +1701,13 @@ class CoreApi {
       'type': 'Note',
       'id': objectId,
       'content': content,
+      // The core keeps what an edit leaves out: what was removed is said.
+      'summary': summary.trim(),
+      'sensitive': sensitive,
+      'attachment': attachments,
+      if (inReplyTo != null && inReplyTo.trim().isNotEmpty)
+        'inReplyTo': inReplyTo.trim(),
     };
-    if (summary != null && summary.trim().isNotEmpty) {
-      object['summary'] = summary.trim();
-    }
-    if (sensitive) {
-      object['sensitive'] = true;
-    }
-    if (inReplyTo != null && inReplyTo.trim().isNotEmpty) {
-      object['inReplyTo'] = inReplyTo.trim();
-    }
-    if (attachments != null && attachments.isNotEmpty) {
-      object['attachment'] = attachments;
-    }
 
     await _postOutbox({
       '@context': 'https://www.w3.org/ns/activitystreams',

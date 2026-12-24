@@ -1,17 +1,53 @@
 import 'dart:convert';
 
 import 'package:fedi3/core/core_http.dart';
+import 'package:fedi3/model/chat_models.dart';
+import 'package:fedi3/services/app_activity.dart';
+import 'package:fedi3/services/incoming_call_notifications.dart';
 import 'package:fedi3/ui/widgets/call/incoming_call_prompt.dart';
 import 'package:fedi3/ui/shell.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/fake_core.dart';
 import '../support/fake_http.dart';
+import '../support/on_lock.dart';
 import '../support/pump_app.dart';
 import '../support/test_config.dart';
 
 void main() {
+  testWidgets('a call hides the whole app on a tablet, not on a computer',
+      (tester) async {
+    await setUpPumpEnv(tester);
+    tester.view
+      ..physicalSize = const Size(1200, 800)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await pumpScreen(
+      tester,
+      IncomingCallDialog(
+        call: IncomingCall(ChatCallSignal(
+          id: 1,
+          fromActor: 'https://remote.test/users/bob',
+          toActor: null,
+          callId: 'call',
+          action: 'invite',
+          data: const {'media': 'audio'},
+          createdAtMs: 0,
+        )),
+        onAnswer: (_) {},
+      ),
+    );
+    final page = find.descendant(
+        of: find.byType(Dialog), matching: find.byType(DecoratedBox));
+    final whole = tester.getSize(page.first) == const Size(1200, 800);
+    expect(whole, defaultTargetPlatform == TargetPlatform.android);
+    await tester.pumpWidget(const SizedBox());
+  },
+      variant: const TargetPlatformVariant(
+          {TargetPlatform.android, TargetPlatform.linux}));
+
   testWidgets('a call in another chat rings while a pushed screen is open',
       (tester) async {
     await setUpPumpEnv(tester);
@@ -113,10 +149,64 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('a call rings once the hidden app is back, not before',
+      (tester) async {
+    await setUpPumpEnv(tester);
+    final onLock = recordOnLock();
+    var ready = false;
+    final client = FakeHttpClient();
+    client.handler = (request) => FakeHttpResponse(
+            body: jsonEncode({
+          'items': ready && request.url.path == '/_fedi3/chat/call/signals'
+              ? [
+                  {
+                    'id': 7,
+                    'thread_id': 'chat',
+                    'thread_title': 'Bob',
+                    'from_actor': 'https://remote.test/users/bob',
+                    'call_id': 'locked',
+                    'action': 'invite',
+                    'data': {'media': 'audio'},
+                    'created_at_ms': DateTime.now().millisecondsSinceEpoch,
+                  }
+                ]
+              : []
+        }));
+    CoreHttp.useTestClient(client);
+    addTearDown(CoreHttp.reset);
+    addTearDown(() => AppActivity.update(AppLifecycleState.resumed));
+    final app =
+        buildTestAppState(config: buildTestConfig(), core: FakeCoreRuntime());
+    await app.startCore();
+    await pumpScreen(tester, Shell(appState: app));
+    await tester.pumpAndSettle();
+    Future<void> passes() async {
+      for (var i = 0; i < 24; i++) {
+        await tester.pump(const Duration(milliseconds: 250));
+      }
+    }
+
+    AppActivity.update(AppLifecycleState.hidden);
+    ready = true;
+    await passes();
+    expect(find.byType(IncomingCallDialog), findsNothing);
+    expect(onLock, isEmpty, reason: 'the service rings');
+    await app.stopCore();
+    await tester.pump();
+    AppActivity.update(AppLifecycleState.resumed);
+    await app.startCore();
+    await passes();
+    expect(find.byType(IncomingCallDialog), findsOneWidget);
+    expect(onLock, contains('showOnLock'));
+    expect(onLock, isNot(contains('leaveLock')));
+    await tester.pumpWidget(const SizedBox());
+  });
+
   for (final action in ['accept', 'decline']) {
     testWidgets('ringing stops when another device sends $action',
         (tester) async {
       await setUpPumpEnv(tester);
+      final onLock = recordOnLock();
       final now = DateTime.now().millisecondsSinceEpoch;
       final config = buildTestConfig();
       final self = '${config.publicBaseUrl}/users/${config.username}';
@@ -171,6 +261,8 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
       expect(ringing(), isFalse);
       expect(sent, isEmpty, reason: 'the call is not declined again');
+      expect(onLock.toSet(), {'showOnLock', 'leaveLock'});
+      expect(onLock.last, 'leaveLock');
       await tester.pumpWidget(const SizedBox());
     });
   }

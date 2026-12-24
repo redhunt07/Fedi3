@@ -1086,6 +1086,40 @@ where
     }
 }
 
+/// A phone that wakes up or changes network keeps connections that look open and
+/// answer nothing. After this time the same request also goes over a new one; the
+/// receiver recognizes the copy.
+const STALE_CONNECTION: Duration = Duration::from_secs(2);
+
+/// Client that opens a connection for each request.
+fn fresh_client() -> &'static reqwest::Client {
+    static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+    CLIENT.get_or_init(|| {
+        fedi3_protocol::net::guard_client(
+            reqwest::Client::builder(),
+            crate::net_policy::allow_private_fetch(),
+        )
+        .pool_max_idle_per_host(0)
+        .redirect(crate::net_policy::redirect_policy())
+        .user_agent(concat!("fedi3/", env!("CARGO_PKG_VERSION")))
+        .build()
+        .expect("valid HTTP client configuration")
+    })
+}
+
+async fn post_envelope(
+    http: &reqwest::Client,
+    url: &str,
+    bytes: &[u8],
+) -> reqwest::Result<reqwest::Response> {
+    http.post(url)
+        .timeout(Duration::from_secs(8))
+        .header("content-type", "application/json")
+        .body(bytes.to_vec())
+        .send()
+        .await
+}
+
 async fn send_envelope_over_http(
     state: &ApState,
     actor_id: &str,
@@ -1093,14 +1127,22 @@ async fn send_envelope_over_http(
 ) -> Result<ChatSendOutcome> {
     let url = format!("{}/_fedi3/chat/inbox", actor_id.trim_end_matches('/'));
     crate::net_policy::check_url_allowed(&url).await?;
-    let resp = state
-        .http
-        .post(&url)
-        .timeout(Duration::from_secs(8))
-        .header("content-type", "application/json")
-        .body(bytes.to_vec())
-        .send()
-        .await?;
+    let pooled = post_envelope(&state.http, &url, bytes);
+    let fresh = async {
+        tokio::time::sleep(STALE_CONNECTION).await;
+        post_envelope(fresh_client(), &url, bytes).await
+    };
+    tokio::pin!(pooled, fresh);
+    let resp = tokio::select! {
+        resp = &mut pooled => match resp {
+            Ok(resp) => resp,
+            Err(_) => fresh.await?,
+        },
+        resp = &mut fresh => match resp {
+            Ok(resp) => resp,
+            Err(_) => pooled.await?,
+        },
+    };
     if resp.status().is_success() {
         debug!(actor=%actor_id, "chat delivered over relay HTTP");
         let background = resp

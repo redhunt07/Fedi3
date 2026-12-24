@@ -3,6 +3,9 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import 'package:html/dom.dart' as dom;
+import 'package:html/parser.dart' as html;
+
 /// Converts a Markdown/MFM subset into sanitized HTML for ActivityPub.
 /// Supported blocks: headings, quotes, bullet/numbered lists, fenced code,
 /// dividers and paragraphs. Inline: bold, italic, strike, code, links and a
@@ -93,6 +96,104 @@ class MfmCodec {
     }
     return out.join();
   }
+
+  /// The text that [toHtml] makes [source] from, to edit a published post.
+  /// Tags of other programs that have no marker leave only their text.
+  static String fromHtml(String source) {
+    final blocks = <String>[];
+    // Text outside of any block is a paragraph of its own.
+    final loose = StringBuffer();
+    void flush() {
+      final text = _trimLines(loose.toString());
+      if (text.isNotEmpty) blocks.add(text);
+      loose.clear();
+    }
+
+    for (final node in html.parseFragment(source).nodes) {
+      final block = node is dom.Element ? _block(node) : null;
+      if (block == null) {
+        loose.write(_markers(node));
+        continue;
+      }
+      flush();
+      if (block.isNotEmpty) blocks.add(block);
+    }
+    flush();
+    return blocks.join('\n\n');
+  }
+
+  /// Null when [element] is not a block.
+  static String? _block(dom.Element element) {
+    String inside() => _trimLines(element.nodes.map(_markers).join());
+    Iterable<String> items() => element.children
+        .where((e) => e.localName == 'li')
+        .map((e) => _trimLines(e.nodes.map(_markers).join())
+            .replaceAll(RegExp(r'\n+'), ' '));
+    switch (element.localName) {
+      case 'p':
+        return inside();
+      case 'h1':
+        return '# ${inside()}';
+      case 'h2':
+        return '## ${inside()}';
+      case 'h3' || 'h4' || 'h5' || 'h6':
+        return '### ${inside()}';
+      case 'hr':
+        return '---';
+      case 'pre':
+        return '```\n${element.text.trimRight()}\n```';
+      case 'ul':
+        return items().map((item) => '- $item').join('\n');
+      case 'ol':
+        return items().indexed.map((e) => '${e.$1 + 1}. ${e.$2}').join('\n');
+      case 'blockquote':
+        return fromHtml(element.innerHtml)
+            .split('\n')
+            .map((line) => line.isEmpty ? '>' : '> $line')
+            .join('\n');
+      case 'div' || 'section' || 'article':
+        return fromHtml(element.innerHtml);
+    }
+    return null;
+  }
+
+  static String _markers(dom.Node node) {
+    if (node is dom.Text) return node.text.replaceAll('\n', ' ');
+    if (node is! dom.Element) return '';
+    final text = node.nodes.map(_markers).join();
+    if (node.localName == 'br') return '\n';
+    if (node.localName == 'img') return node.attributes['alt'] ?? '';
+    if (text.trim().isEmpty) return text;
+    return switch (node.localName) {
+      'strong' || 'b' => '**$text**',
+      'em' || 'i' => '*$text*',
+      'del' || 's' || 'strike' => '~~$text~~',
+      'code' => '`$text`',
+      'a' => switch (node.attributes['href']) {
+          final href? when href.isNotEmpty => '[$text]($href)',
+          _ => text,
+        },
+      'span' => _styled(node.attributes['style'] ?? '', text),
+      _ => text,
+    };
+  }
+
+  static String _styled(String style, String text) {
+    final token = RegExp(r'font-size:([0-9.]+)em|'
+            r'font-family:(serif|monospace|sans-serif)|'
+            r'text-align:(center|left|right)')
+        .firstMatch(style);
+    if (token == null) return text;
+    final name = token[1] != null
+        ? 'x${token[1]}'
+        : token[2] != null
+            ? 'font.${token[2]}'
+            : token[3];
+    return '\$[$name $text]';
+  }
+
+  static String _trimLines(String text) =>
+      text.split('\n').map((line) => line.trim()).join('\n').trim();
 
   static bool hasMarkers(String input) {
     final s = input;

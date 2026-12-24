@@ -27,7 +27,17 @@ class BiometricUnlock {
     }
   }
 
-  /// False when it was cancelled or failed: the PIN always remains.
+  /// Takes the question away without an answer.
+  Future<void> stop() async {
+    try {
+      await LocalAuthentication().stopAuthentication();
+    } catch (_) {
+      // Nothing was asked.
+    }
+  }
+
+  /// False when it was cancelled or failed, or the app was left: the PIN
+  /// always remains.
   Future<bool> authenticate({
     required String reason,
     required String cancel,
@@ -43,7 +53,6 @@ class BiometricUnlock {
           ),
         ],
         biometricOnly: !Platform.isWindows,
-        persistAcrossBackgrounding: true,
       );
     } on LocalAuthException catch (e) {
       debugPrint('[app lock] biometrics: ${e.code.name}');

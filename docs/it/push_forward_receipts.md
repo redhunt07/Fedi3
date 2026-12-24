@@ -145,10 +145,14 @@ wakeup in uscita.
 
 Android include anche una modalità integrata che non richiede alcun distributore:
 il foreground service dell'app funziona in modalità solo-push. Invece di tenere
-vivi il core locale e lo swarm P2P, il servizio interroga lo spool chat del relay
-via HTTPS autenticato ogni 15 secondi (`GET /_fedi3/chat/spool` con il Bearer
-token dell'account) e ricorda l'ultimo id visto in `relay_spool.json`. Quando il
-poll restituisce nuovi elementi il servizio avvia il core on-demand, lo adotta,
+vivi il core locale e lo swarm P2P, il servizio tiene aperta una richiesta allo
+spool chat del relay via HTTPS autenticato (`GET /_fedi3/chat/spool?wait=50` con
+il Bearer token dell'account) e ricorda l'ultimo id visto in `relay_spool.json`.
+Il relay risponde appena arriva qualcosa, e questo sveglia il telefono anche a
+schermo spento, quando Android ha fermato i timer dell'app. Un relay che non tiene
+aperte le richieste viene interrogato ogni 15 secondi. La richiesta viene rifatta
+quando il telefono cambia rete. Quando arrivano nuovi elementi il servizio tiene
+acceso il processore per 30 secondi al massimo, poi avvia il core on-demand, lo adotta,
 svuota lo spool, mostra le notifiche di chat, chiamate e timeline, e ferma di
 nuovo il core dopo 30 secondi di quiete. In idle non ci sono core, tunnel relay
 né swarm P2P; su un Xiaomi 2201123G (Android 15) la CPU in idle del servizio è
@@ -160,6 +164,11 @@ viene chiusa dal timer di quiete. Tornando alla UI il core riparte normalmente.
 Gli account solo-P2P (senza tunnel relay) tengono il core attivo, perché non c'è
 uno spool relay da interrogare. Il percorso UnifiedPush / gateway descritto sopra
 resta disponibile e opzionale; le due modalità possono coesistere.
+
+Android può comunque ritardare il servizio per risparmiare batteria e, da Android
+14, può impedire a una chiamata in arrivo di accendere lo schermo. Quando uno di
+questi limiti è attivo, **Impostazioni → Sicurezza**, sotto **Notifiche in
+background**, lo segnala e apre la pagina del sistema per toglierlo.
 
 ## Build dei client mobile
 

@@ -243,17 +243,14 @@ async fn encrypted_message_exact_receipt_presence_and_call_reach_other_core() {
             && s["data"]["media"] == "audio"));
 }
 
-/// The published keys belong to another device of the account than the one that is
-/// addressed, and that one is switched off.
-#[tokio::test]
-async fn a_switched_off_device_does_not_delay_a_call() {
-    let a = core();
-    // Stands in for the relay, which takes messages below the address of the account.
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let public_base = format!("http://{}", listener.local_addr().unwrap());
-    let b = core_with(|cfg| cfg.public_base_url = public_base.clone());
-    let actor = format!("{public_base}/users/alice");
-    let target = b.base_url.clone();
+/// A core reached below the address of its account through what stands in for the relay.
+/// Once `dead` is set, the connections opened before swallow everything, like those of a
+/// phone that changed network; new ones work.
+async fn core_behind_relay(dead: Option<tokio::sync::watch::Receiver<bool>>) -> (TestCore, String) {
+    let gate = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let public_base = format!("http://{}", gate.local_addr().unwrap());
+    let core = core_with(|cfg| cfg.public_base_url = public_base.clone());
+    let target = core.base_url.clone();
     let relay = axum::Router::new().fallback(
         move |method: axum::http::Method, uri: axum::http::Uri, body: axum::body::Bytes| async move {
             let path = uri.path();
@@ -271,19 +268,40 @@ async fn a_switched_off_device_does_not_delay_a_call() {
             (response.status(), response.bytes().await.unwrap().to_vec())
         },
     );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let inner = listener.local_addr().unwrap();
     tokio::spawn(async move { axum::serve(listener, relay).await.unwrap() });
-    let sent = post(
-        &a,
-        "/_fedi3/chat/send",
-        json!({"recipients": [actor], "text": "First contact"}),
-    )
-    .await;
-    assert_eq!(sent["sent"], 1);
-    let conn = rusqlite::Connection::open(a.db_path()).unwrap();
+    tokio::spawn(async move {
+        while let Ok((mut outside, _)) = gate.accept().await {
+            let mut dead = dead.clone().filter(|dead| !*dead.borrow());
+            tokio::spawn(async move {
+                let mut inside = tokio::net::TcpStream::connect(inner).await.unwrap();
+                let died = async {
+                    match dead.as_mut() {
+                        Some(dead) => drop(dead.wait_for(|dead| *dead).await),
+                        None => std::future::pending().await,
+                    }
+                };
+                tokio::select! {
+                    _ = tokio::io::copy_bidirectional(&mut outside, &mut inside) => return,
+                    () = died => {}
+                }
+                // Open for the other side, but nobody reads or answers.
+                std::future::pending::<()>().await;
+            });
+        }
+    });
+    (core, format!("{public_base}/users/alice"))
+}
+
+/// Makes `core` believe that the only device of `actor` is one that takes connections and
+/// never answers, as long as the listener lives.
+fn unpublish_device(core: &TestCore, actor: &str) -> std::net::TcpListener {
+    let conn = rusqlite::Connection::open(core.db_path()).unwrap();
     let bytes: Vec<u8> = conn
         .query_row(
             "SELECT actor_json FROM chat_actor_cache WHERE actor_id=?1",
-            [&actor],
+            [actor],
             |row| row.get(0),
         )
         .unwrap();
@@ -300,9 +318,26 @@ async fn a_switched_off_device_does_not_delay_a_call() {
     doc["endpoints"]["fedi3PeerId"] = json!(off);
     conn.execute(
         "UPDATE chat_actor_cache SET actor_json=?1 WHERE actor_id=?2",
-        rusqlite::params![serde_json::to_vec(&doc).unwrap(), &actor],
+        rusqlite::params![serde_json::to_vec(&doc).unwrap(), actor],
     )
     .unwrap();
+    silent
+}
+
+/// The published keys belong to another device of the account than the one that is
+/// addressed, and that one is switched off.
+#[tokio::test]
+async fn a_switched_off_device_does_not_delay_a_call() {
+    let a = core();
+    let (_b, actor) = core_behind_relay(None).await;
+    let sent = post(
+        &a,
+        "/_fedi3/chat/send",
+        json!({"recipients": [actor], "text": "First contact"}),
+    )
+    .await;
+    assert_eq!(sent["sent"], 1);
+    let _silent = unpublish_device(&a, &actor);
 
     let started = std::time::Instant::now();
     let call = post(
@@ -315,6 +350,41 @@ async fn a_switched_off_device_does_not_delay_a_call() {
     )
     .await;
     assert_eq!(call["sent"], 1, "{call}");
+    assert!(
+        started.elapsed() < Duration::from_secs(5),
+        "the signal took {:?}",
+        started.elapsed()
+    );
+}
+
+/// The phone wakes up on another network: the open connections look fine and are dead.
+#[tokio::test]
+async fn a_call_signal_leaves_although_the_old_connections_are_dead() {
+    let (die, dead) = tokio::sync::watch::channel(false);
+    let a = core();
+    let (_b, actor) = core_behind_relay(Some(dead)).await;
+    let sent = post(
+        &a,
+        "/_fedi3/chat/send",
+        json!({"recipients": [actor], "text": "First contact"}),
+    )
+    .await;
+    assert_eq!(sent["sent"], 1);
+    // Only the relay reaches the other core from here on.
+    unpublish_device(&a, &actor);
+    let signal = |call: &str| {
+        json!({
+            "thread_id": sent["thread_id"], "call_id": call, "action": "accept",
+            "to": actor, "data": {},
+        })
+    };
+    let before = post(&a, "/_fedi3/chat/call/signal", signal("before")).await;
+    assert_eq!(before["sent"], 1, "{before}");
+    die.send(true).unwrap();
+
+    let started = std::time::Instant::now();
+    let after = post(&a, "/_fedi3/chat/call/signal", signal("after")).await;
+    assert_eq!(after["sent"], 1, "{after}");
     assert!(
         started.elapsed() < Duration::from_secs(5),
         "the signal took {:?}",

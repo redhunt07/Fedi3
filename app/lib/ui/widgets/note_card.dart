@@ -19,6 +19,7 @@ import '../../services/actor_repository.dart';
 import '../../services/object_repository.dart';
 import '../../services/translation_service.dart';
 import '../../state/app_state.dart';
+import '../screens/compose_screen.dart';
 import '../screens/profile_screen.dart';
 import '../screens/search_screen.dart';
 import '../screens/note_detail_screen.dart';
@@ -921,12 +922,6 @@ class _NoteCardState extends State<_NoteCardBody> {
     return Localizations.localeOf(context).languageCode;
   }
 
-  String _htmlFromPlain(String text) {
-    final escaped = _escape(text);
-    final withBreaks = escaped.replaceAll('\n', '<br>');
-    return '<p>$withBreaks</p>';
-  }
-
   String _injectCustomEmoji(String html, List<NoteEmoji> emojis) {
     var out = html;
     for (final e in emojis) {
@@ -986,16 +981,6 @@ class _NoteCardState extends State<_NoteCardBody> {
     return const [];
   }
 
-  List<dynamic>? _attachmentsForUpdate(
-      Note note, Map<String, dynamic>? objectMap) {
-    final raw = objectMap?['attachment'];
-    if (raw is List && raw.isNotEmpty) {
-      return raw;
-    }
-    if (note.attachments.isEmpty) return null;
-    return note.attachments.map((a) => a.toJson()).toList();
-  }
-
   Future<_NoteAudience?> _resolveAudience(CoreApi api, Note note) async {
     final to = <String>[];
     final cc = <String>[];
@@ -1047,115 +1032,38 @@ class _NoteCardState extends State<_NoteCardBody> {
   }
 
   Future<void> _editNote(BuildContext context, CoreApi api, Note note) async {
-    final contentCtrl =
-        TextEditingController(text: noteHtmlToPlainText(note.contentHtml));
-    final summaryCtrl =
-        TextEditingController(text: noteHtmlToPlainText(note.summary));
-    var sensitive = note.sensitive;
-    final result = await showDialog<bool>(
-      context: context,
-      builder: (context) {
-        return StatefulBuilder(
-          builder: (context, setState) {
-            return AlertDialog(
-              title: Text(context.l10n.noteEditTitle),
-              content: SizedBox(
-                width: 420,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    TextField(
-                      controller: contentCtrl,
-                      minLines: 3,
-                      maxLines: 8,
-                      decoration: InputDecoration(
-                          hintText: context.l10n.noteEditContentHint),
-                    ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: summaryCtrl,
-                      minLines: 1,
-                      maxLines: 3,
-                      decoration: InputDecoration(
-                          hintText: context.l10n.noteEditSummaryHint),
-                    ),
-                    CheckboxListTile(
-                      value: sensitive,
-                      onChanged: (value) =>
-                          setState(() => sensitive = value ?? false),
-                      title: Text(context.l10n.noteSensitiveLabel),
-                      controlAffinity: ListTileControlAffinity.leading,
-                      contentPadding: EdgeInsets.zero,
-                    ),
-                  ],
-                ),
-              ),
-              actions: [
-                TextButton(
-                    onPressed: () => Navigator.of(context).pop(false),
-                    child: Text(context.l10n.activityCancel)),
-                FilledButton(
-                  onPressed: () => Navigator.of(context).pop(true),
-                  child: Text(context.l10n.noteEditSave),
-                ),
-              ],
-            );
-          },
-        );
-      },
-    );
-    if (result != true) {
-      contentCtrl.dispose();
-      summaryCtrl.dispose();
-      return;
+    // The copy of the page may be older than an edit made elsewhere.
+    Map<String, dynamic>? current;
+    try {
+      current = await api.fetchCachedObject(note.id);
+    } on CoreApiException catch (error) {
+      debugPrint('Post to edit not read: $error');
     }
-    final content = contentCtrl.text.trim();
-    final summary = summaryCtrl.text.trim();
-    contentCtrl.dispose();
-    summaryCtrl.dispose();
-    if (content.isEmpty) return;
     final audience = await _resolveAudience(api, note);
+    if (!context.mounted) return;
     if (audience == null) {
-      if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(context.l10n.noteEditMissingAudience)));
       return;
     }
-    try {
-      await api.editNote(
-        objectId: note.id,
-        content: content,
-        to: audience.to,
-        cc: audience.cc,
-        summary: summary.isEmpty ? null : summary,
-        sensitive: sensitive || summary.isNotEmpty,
-        inReplyTo: note.inReplyTo,
-        attachments: _attachmentsForUpdate(note, audience.objectMap),
-      );
-      if (!mounted) return;
-      NoteEdits.add(
-        note,
-        Note(
-          id: note.id,
-          attributedTo: note.attributedTo,
-          contentHtml: _htmlFromPlain(content),
-          summary: summary.isEmpty ? note.summary : _htmlFromPlain(summary),
-          sensitive: sensitive || summary.isNotEmpty,
-          published: note.published,
-          inReplyTo: note.inReplyTo,
-          attachments: note.attachments,
-          emojis: note.emojis,
-          hashtags: note.hashtags,
-        ),
-      );
-      if (!context.mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(context.l10n.settingsOk)));
-    } catch (e) {
-      if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(context.l10n.settingsErr(e.toString()))));
+    final latest = current == null ? null : Note.tryParse(current);
+    if (latest != null && latest.contentHtml != note.contentHtml) {
+      NoteEdits.add(note, latest);
     }
+    final attachments =
+        (latest == null ? audience.objectMap : current)?['attachment'] ??
+            [for (final a in note.attachments) a.toJson()];
+    await Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => ComposeScreen(
+        appState: widget.appState,
+        editing: PostToEdit(
+          note: latest ?? note,
+          to: audience.to,
+          cc: audience.cc,
+          attachments: attachments is List ? attachments : [attachments],
+        ),
+      ),
+    ));
   }
 
   Future<void> _deleteNote(BuildContext context, CoreApi api, Note note) async {

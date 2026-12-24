@@ -66,17 +66,19 @@ impl Drop for PooledConnection {
 }
 
 pub(super) fn open_pooled(path: &Path) -> Result<Connection> {
-    let conn = Connection::open(path).with_context(|| format!("open db: {}", path.display()))?;
+    let mut conn =
+        Connection::open(path).with_context(|| format!("open db: {}", path.display()))?;
+    // SQLITE_BUSY is expected under concurrent writers; wait instead of failing immediately.
     conn.busy_timeout(std::time::Duration::from_secs(5))?;
+    // A transaction that reads before it writes fails at once, without waiting, when another
+    // connection wrote in between. Taking the write lock at the start makes it wait.
+    conn.set_transaction_behavior(rusqlite::TransactionBehavior::Immediate);
     conn.execute_batch("PRAGMA synchronous=NORMAL;")?;
     Ok(conn)
 }
 
 pub(super) fn open_with_pragmas(path: &Path) -> Result<Connection> {
-    let conn = Connection::open(path).with_context(|| format!("open db: {}", path.display()))?;
-    // SQLITE_BUSY is expected under concurrent writers; wait instead of failing immediately.
-    conn.busy_timeout(std::time::Duration::from_secs(5))?;
-    conn.execute_batch("PRAGMA synchronous=NORMAL;")?;
+    let conn = open_pooled(path)?;
     // H-19: SQLite creates the database with the process umask (usually 0644). Restrict it to
     // the owner as soon as the file exists; WAL/SHM siblings are handled by
     // `secure_db_permissions` after the journal mode is enabled.
@@ -175,5 +177,28 @@ mod pool_tests {
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
             .unwrap();
         tx.commit().unwrap();
+    }
+
+    /// An edit or a deletion of a post looks for its copies before it changes them.
+    #[test]
+    fn a_transaction_that_reads_first_survives_another_writer() {
+        let dir = crate::test_support::TempDir::new("pool-read-first");
+        let db = SocialDb::open(dir.path().join("social.db")).unwrap();
+        db.set_local_meta("a", "1").unwrap();
+        let mut conn = db.connect().unwrap();
+        let tx = conn.transaction().unwrap();
+        tx.query_row("SELECT count(*) FROM local_meta", [], |r| {
+            r.get::<_, i64>(0)
+        })
+        .unwrap();
+        let writer = {
+            let db = db.clone();
+            std::thread::spawn(move || db.set_local_meta("b", "2").unwrap())
+        };
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        tx.execute("DELETE FROM local_meta WHERE key='a'", [])
+            .unwrap();
+        tx.commit().unwrap();
+        writer.join().unwrap();
     }
 }
