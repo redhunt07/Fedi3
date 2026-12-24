@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 - Linked devices: a phone or computer that you just linked first shows how much of the account is still to be copied and how long it takes, and opens the app when everything is there. What happened before does not ring, does not fill the notifications and is not unread again: chats read on the other device stay read, and stories already watched stay watched.
 - Linked devices: a message that you write on one device no longer alerts you on the others.
+- Chat: the conversations have the same order on all your devices, by the date of their last message.
 - Lemmy communities: their posts are shown with title, author and picture, once each, instead of cards with only technical addresses. Comments are listed under their post, and votes no longer appear in the feed. The unreadable cards already saved go away by themselves.
 - Link previews and posts: titles are no longer cut at the first apostrophe, and codes such as `&nbsp;` or `&#x27;` show as the character they stand for.
 - Dark theme on phones: the bar with the system buttons follows the theme of the app, and links have its color instead of a dark purple.

@@ -322,6 +322,58 @@ fn h40_add_member_system_message_creates_group_thread_on_the_new_member() {
     assert_eq!(created.last_message_action.as_deref(), Some("add_member"));
 }
 
+#[test]
+fn the_list_of_chats_follows_the_last_message_and_not_the_last_change_here() {
+    let (_dir, db) = test_db("chat-list-order");
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as i64;
+    let future = now + 24 * 60 * 60 * 1000;
+    for (thread, at) in [
+        ("urn:chat:old", Some(1_000)),
+        ("urn:chat:recent", Some(3_000)),
+        ("urn:chat:future", Some(future)),
+        ("urn:chat:empty", None),
+    ] {
+        db.create_chat_thread(thread, "dm", None).unwrap();
+        if let Some(at) = at {
+            let mut env = envelope(thread, "https://remote.test/users/bob", &format!("m-{at}"));
+            env.created_at_ms = at;
+            let payload = message_payload("hi");
+            let local = "https://local.test/users/alice";
+            db.upsert_chat_member(thread, &env.sender_actor, "member")
+                .unwrap();
+            fedi3_core::chat::store_incoming_payload_db(&db, local, &env, &payload).unwrap();
+        }
+    }
+    // A device that replays old messages, or a reaction, touches a chat at any time.
+    db.touch_chat_thread("urn:chat:old").unwrap();
+    // The future one counts as of now, later than the empty one.
+    std::thread::sleep(std::time::Duration::from_millis(5));
+
+    let ids = |limit, cursor| {
+        let page = db.list_chat_threads(limit, cursor).unwrap();
+        let ids: Vec<String> = page.items.into_iter().map(|t| t.thread_id).collect();
+        (ids, page.next)
+    };
+    let (all, _) = ids(10, None);
+    assert_eq!(
+        all,
+        [
+            "urn:chat:future",
+            "urn:chat:empty",
+            "urn:chat:recent",
+            "urn:chat:old"
+        ]
+    );
+    // The next page starts after the last chat of the one before.
+    let (first, next) = ids(3, None);
+    assert_eq!(first, all[..3]);
+    let (rest, _) = ids(3, next.and_then(|n| n.parse().ok()));
+    assert_eq!(rest, ["urn:chat:old"]);
+}
+
 // ---------------------------------------------------------------------------
 // Who may change a chat thread.
 // ---------------------------------------------------------------------------

@@ -224,42 +224,27 @@ impl SocialDb {
         let total: i64 = conn.query_row("SELECT COUNT(*) FROM chat_threads", [], |r| r.get(0))?;
         let total = total as u64;
         let limit = limit.min(200).max(1);
-        let (sql, params_vec): (String, Vec<rusqlite::types::Value>) = if let Some(c) = cursor {
-            (
-                r#"
-                SELECT t.thread_id, t.kind, t.title, t.created_at_ms, t.updated_at_ms,
-                       m.created_at_ms, m.body_json
-                FROM chat_threads t
-                LEFT JOIN chat_messages m ON m.message_id = (
-                    SELECT message_id FROM chat_messages WHERE thread_id=t.thread_id ORDER BY created_at_ms DESC LIMIT 1
-                )
-                WHERE t.updated_at_ms < ?1
-                ORDER BY t.updated_at_ms DESC
-                LIMIT ?2
-                "#
-                .to_string(),
-                vec![c.into(), (limit as i64).into()],
+        // The date of the last message, not of the last change made here: it is the same on
+        // every device of the account. A date in the future does not hold the first place.
+        let mut stmt = conn.prepare(
+            r#"
+            SELECT * FROM (
+              SELECT t.thread_id, t.kind, t.title, t.created_at_ms, t.updated_at_ms,
+                     m.created_at_ms, m.body_json,
+                     MIN(COALESCE(m.created_at_ms, t.created_at_ms), ?1) AS position
+              FROM chat_threads t
+              LEFT JOIN chat_messages m ON m.message_id = (
+                  SELECT message_id FROM chat_messages WHERE thread_id=t.thread_id ORDER BY created_at_ms DESC LIMIT 1
+              )
             )
-        } else {
-            (
-                r#"
-                SELECT t.thread_id, t.kind, t.title, t.created_at_ms, t.updated_at_ms,
-                       m.created_at_ms, m.body_json
-                FROM chat_threads t
-                LEFT JOIN chat_messages m ON m.message_id = (
-                    SELECT message_id FROM chat_messages WHERE thread_id=t.thread_id ORDER BY created_at_ms DESC LIMIT 1
-                )
-                ORDER BY t.updated_at_ms DESC
-                LIMIT ?1
-                "#
-                .to_string(),
-                vec![(limit as i64).into()],
-            )
-        };
-        let mut stmt = conn.prepare(&sql)?;
-        let mut rows = stmt.query(rusqlite::params_from_iter(params_vec))?;
+            WHERE ?2 IS NULL OR position < ?2
+            ORDER BY position DESC, thread_id
+            LIMIT ?3
+            "#,
+        )?;
+        let mut rows = stmt.query(params![now_ms(), cursor, limit])?;
         let mut items = Vec::new();
-        let mut last_updated: Option<i64> = None;
+        let mut last_position: Option<i64> = None;
         while let Some(row) = rows.next()? {
             let thread_id: String = row.get(0)?;
             let kind: String = row.get(1)?;
@@ -268,7 +253,7 @@ impl SocialDb {
             let updated_at_ms: i64 = row.get(4)?;
             let last_message_ms: Option<i64> = row.get(5)?;
             let last_body: Option<String> = row.get(6)?;
-            last_updated = Some(updated_at_ms);
+            last_position = Some(row.get(7)?);
             let last =
                 last_body.and_then(|body| serde_json::from_str::<serde_json::Value>(&body).ok());
             let text = |key: &str| Some(last.as_ref()?.get(key)?.as_str()?.to_string());
@@ -288,7 +273,7 @@ impl SocialDb {
         Ok(CollectionPage {
             total,
             items,
-            next: last_updated.map(|v| v.to_string()),
+            next: last_position.map(|v| v.to_string()),
         })
     }
 
