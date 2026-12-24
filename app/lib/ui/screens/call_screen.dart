@@ -18,6 +18,7 @@ import '../theme/misskey_theme.dart';
 import '../theme/ui_tokens.dart';
 import '../widgets/call/call_controls.dart';
 import '../widgets/call/call_labels.dart';
+import '../widgets/call/call_layer.dart';
 import '../widgets/call/call_person.dart';
 import '../widgets/call/call_tile.dart';
 import '../widgets/call/corner_tile.dart';
@@ -83,7 +84,8 @@ class CallScreen extends StatefulWidget {
   static Future<void> open(BuildContext context, CallScreen call) {
     final running = CallSession.current.value;
     if (running != null && _visible.value) return Future.value();
-    return Navigator.of(context, rootNavigator: true).push(
+    return CallLayer.push(
+      context,
       MaterialPageRoute<void>(
         builder: (_) =>
             running == null ? call : CallScreen.resume(session: running),

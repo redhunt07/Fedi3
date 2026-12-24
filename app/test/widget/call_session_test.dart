@@ -9,6 +9,7 @@ import 'package:fedi3/model/chat_models.dart';
 import 'package:fedi3/ui/screens/call_screen.dart';
 import 'package:fedi3/ui/widgets/call/call_bar.dart';
 import 'package:fedi3/ui/widgets/call/call_labels.dart';
+import 'package:fedi3/ui/widgets/call/call_layer.dart';
 import 'package:fedi3/ui/widgets/call/corner_tile.dart';
 import 'package:fedi3/ui/widgets/call/incoming_call_prompt.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
@@ -36,28 +37,24 @@ Future<FakeCall> pumpCaller(WidgetTester tester,
   final fake = FakeCall();
   final state = buildTestAppState(config: buildTestConfig());
   if (incoming) fake.callId = 'theirs';
-  final navigator = GlobalKey<NavigatorState>();
   await pumpScreen(
     tester,
-    CallBarHost(
-      navigator: navigator,
-      child: Navigator(
-        key: navigator,
-        onGenerateRoute: (_) => MaterialPageRoute<void>(
-          builder: (context) => Scaffold(
-            body: TextButton(
-              onPressed: () => navigator.currentState!.push(
-                MaterialPageRoute<void>(
-                  builder: (_) => CallScreen(
-                    appState: state,
-                    threadId: 'thread',
-                    title: group ? 'Friends' : 'Bob',
-                    mediaType: media,
-                    isGroup: group,
-                    incoming: incoming,
-                    callId: incoming ? 'theirs' : null,
-                    remoteActor: incoming ? FakeCall.bob : null,
-                  ),
+    Stack(children: [
+      CallBarHost(
+        child: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => CallScreen.open(
+                context,
+                CallScreen(
+                  appState: state,
+                  threadId: 'thread',
+                  title: group ? 'Friends' : 'Bob',
+                  mediaType: media,
+                  isGroup: group,
+                  incoming: incoming,
+                  callId: incoming ? 'theirs' : null,
+                  remoteActor: incoming ? FakeCall.bob : null,
                 ),
               ),
               child: const Text('Start'),
@@ -65,7 +62,8 @@ Future<FakeCall> pumpCaller(WidgetTester tester,
           ),
         ),
       ),
-    ),
+      const CallLayer(),
+    ]),
   );
   await tester.tap(find.text('Start'));
   await passes(tester, 1);

@@ -64,12 +64,18 @@ class NotificationService {
     }
   }
 
-  static Future<void> requestPermission() async {
-    if (Platform.isAndroid) {
-      await _plugin
-          .resolvePlatformSpecificImplementation<
-              AndroidFlutterLocalNotificationsPlugin>()
-          ?.requestNotificationsPermission();
+  /// Asks Android to show notifications. True when it does.
+  static Future<bool> requestPermission() async {
+    if (!Platform.isAndroid) return true;
+    try {
+      return await _plugin
+              .resolvePlatformSpecificImplementation<
+                  AndroidFlutterLocalNotificationsPlugin>()
+              ?.requestNotificationsPermission() ??
+          false;
+    } catch (error) {
+      debugPrint('Notifications not asked for: $error');
+      return false;
     }
   }
 

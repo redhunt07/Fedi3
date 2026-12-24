@@ -10,6 +10,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import android.provider.Settings
 import android.view.WindowManager
 import io.flutter.embedding.android.FlutterFragmentActivity
@@ -29,6 +30,7 @@ class MainActivity : FlutterFragmentActivity() {
     private val stopKeepAlive = Runnable { KeepAliveService.stop(this) }
     private var resumed = false
     private var inCall = false
+    private var openedByCallAt: Long? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -54,6 +56,7 @@ class MainActivity : FlutterFragmentActivity() {
         if (!again && intent?.action == "SELECT_NOTIFICATION" &&
             intent.getIntExtra("notificationId", 0) == CALL_NOTIFICATION_ID
         ) {
+            openedByCallAt = SystemClock.elapsedRealtime()
             expectCall()
         }
     }
@@ -154,7 +157,12 @@ class MainActivity : FlutterFragmentActivity() {
                     expectCall()
                     result.success(null)
                 }
+                "comesNow" -> result.success(
+                    openedByCallAt?.let { SystemClock.elapsedRealtime() - it < CALL_COMES_MS }
+                        ?: false
+                )
                 "showOnLock" -> {
+                    openedByCallAt = null
                     overLock.show()
                     result.success(null)
                 }
@@ -220,9 +228,12 @@ class MainActivity : FlutterFragmentActivity() {
         if (KeepAliveService.isEnabled(this)) KeepAliveService.start(this, null)
     }
 
-    /** What Android holds back while the screen is off. */
+    /** What keeps calls and messages from the user while the app is closed. */
     private fun limits(): List<String> = buildList {
         val power = getSystemService(PowerManager::class.java)
+        if (!getSystemService(NotificationManager::class.java).areNotificationsEnabled()) {
+            add("notifications")
+        }
         if (!power.isIgnoringBatteryOptimizations(packageName)) add("battery")
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
             !getSystemService(NotificationManager::class.java).canUseFullScreenIntent()
@@ -235,6 +246,10 @@ class MainActivity : FlutterFragmentActivity() {
     private fun liftLimit(name: String?) {
         val app = Uri.parse("package:$packageName")
         val page = when {
+            name == "notifications" && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O ->
+                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+            name == "notifications" -> Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, app)
             name == "battery" ->
                 Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, app)
             name == "fullScreen" &&
@@ -264,6 +279,7 @@ class MainActivity : FlutterFragmentActivity() {
         /** The notification of an incoming call, see NotificationService in Dart. */
         private const val CALL_NOTIFICATION_ID = 1004
         private const val STAYS_OPEN_MS = 1_500L
+        private const val CALL_COMES_MS = 10_000L
         private var current: MainActivity? = null
 
         /**

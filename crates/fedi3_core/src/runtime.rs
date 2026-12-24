@@ -1558,7 +1558,7 @@ fn run_core(
         let mut joined = 0usize;
         for (index, handle) in shutdown_handles.into_iter().enumerate() {
             let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
-            if remaining.is_zero() {
+            if remaining.is_zero() && !handle.is_finished() {
                 handle.abort();
                 warn!("shutdown deadline reached: aborting worker {index}");
                 continue;

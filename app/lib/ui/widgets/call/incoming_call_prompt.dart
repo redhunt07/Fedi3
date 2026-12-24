@@ -20,6 +20,7 @@ import '../../../state/app_state.dart';
 import '../../screens/call_screen.dart';
 import '../../theme/misskey_theme.dart';
 import '../../theme/ui_tokens.dart';
+import 'call_layer.dart';
 import 'call_person.dart';
 
 /// Rings for the calls of every chat, wherever the user is in the app.
@@ -145,7 +146,7 @@ class IncomingCallListener {
     final timeout = Timer(const Duration(seconds: 60), () {
       if (identical(_prompt, prompt)) _close();
     });
-    final answer = Navigator.of(context, rootNavigator: true).push(prompt);
+    final answer = CallLayer.push(context, prompt);
     prompt.animation?.addStatusListener((_) => _uncover(prompt));
     final uncover = Timer.periodic(
         const Duration(milliseconds: 500), (_) => _uncover(prompt));

@@ -1260,7 +1260,49 @@ class AppLocalizationsEn extends AppLocalizations {
   String get backgroundServiceIdle => 'Service paused (app in foreground)';
 
   @override
-  String get backgroundLimitsTitle => 'Android holds back your calls';
+  String get backgroundSetupTitle => 'Don\'t miss calls and messages';
+
+  @override
+  String get backgroundSetupBody =>
+      'Fedi3 has no Google server that wakes your phone, so Android needs your permission to let it receive calls and messages while it is closed.';
+
+  @override
+  String get backgroundSetupNotifications => 'Notifications';
+
+  @override
+  String get backgroundSetupNotificationsHint =>
+      'Shows new messages and who is calling.';
+
+  @override
+  String get backgroundSetupServiceHint =>
+      'Waits for news while the app is closed.';
+
+  @override
+  String get backgroundSetupBattery => 'No battery limits';
+
+  @override
+  String get backgroundSetupBatteryHint =>
+      'Calls and messages arrive at once, also with the screen off.';
+
+  @override
+  String get backgroundSetupFullScreen => 'Calls on the locked screen';
+
+  @override
+  String get backgroundSetupFullScreenHint =>
+      'A call turns the screen on and you answer without unlocking.';
+
+  @override
+  String get backgroundSetupAllow => 'Allow';
+
+  @override
+  String get backgroundSetupDone => 'Allowed';
+
+  @override
+  String get backgroundNotificationsTitle => 'Allow notifications';
+
+  @override
+  String get backgroundNotificationsHint =>
+      'Android does not let Fedi3 show notifications, so you see neither messages nor calls. Tap to allow them.';
 
   @override
   String get backgroundBatteryTitle => 'Allow calls with the screen off';

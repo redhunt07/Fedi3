@@ -1265,7 +1265,49 @@ class AppLocalizationsIt extends AppLocalizations {
   String get backgroundServiceIdle => 'Servizio in pausa (app in primo piano)';
 
   @override
-  String get backgroundLimitsTitle => 'Android trattiene le tue chiamate';
+  String get backgroundSetupTitle => 'Non perdere chiamate e messaggi';
+
+  @override
+  String get backgroundSetupBody =>
+      'Fedi3 non usa un server di Google per svegliare il telefono: Android ha bisogno del tuo permesso per fargli ricevere chiamate e messaggi quando è chiuso.';
+
+  @override
+  String get backgroundSetupNotifications => 'Notifiche';
+
+  @override
+  String get backgroundSetupNotificationsHint =>
+      'Mostra i nuovi messaggi e chi ti chiama.';
+
+  @override
+  String get backgroundSetupServiceHint =>
+      'Aspetta le novità mentre l\'app è chiusa.';
+
+  @override
+  String get backgroundSetupBattery => 'Nessun limite della batteria';
+
+  @override
+  String get backgroundSetupBatteryHint =>
+      'Chiamate e messaggi arrivano subito, anche a schermo spento.';
+
+  @override
+  String get backgroundSetupFullScreen => 'Chiamate a schermo bloccato';
+
+  @override
+  String get backgroundSetupFullScreenHint =>
+      'Una chiamata accende lo schermo e rispondi senza sbloccare.';
+
+  @override
+  String get backgroundSetupAllow => 'Consenti';
+
+  @override
+  String get backgroundSetupDone => 'Consentito';
+
+  @override
+  String get backgroundNotificationsTitle => 'Consenti le notifiche';
+
+  @override
+  String get backgroundNotificationsHint =>
+      'Android non permette a Fedi3 di mostrare notifiche, quindi non vedi né messaggi né chiamate. Tocca per consentirle.';
 
   @override
   String get backgroundBatteryTitle => 'Consenti le chiamate a schermo spento';

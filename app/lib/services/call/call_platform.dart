@@ -64,6 +64,17 @@ class CallPlatform {
   /// The page of the call is gone: the phone locks the app out again.
   static Future<void> leaveLock() => _onLock('leaveLock');
 
+  /// True right after the notification of a call opened the app, while the
+  /// page of that call is not there yet.
+  static Future<bool> comesNow() async {
+    if (!_supported) return false;
+    try {
+      return await _channel.invokeMethod<bool>('comesNow') ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   static Future<void> _onLock(String method) async {
     if (_supported) await _invoke(method);
   }

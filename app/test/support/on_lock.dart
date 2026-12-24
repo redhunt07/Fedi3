@@ -7,14 +7,16 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// What the page of a call asks of a locked phone.
-List<String> recordOnLock() {
+///
+/// [comesNow] says whether the notification of a call just opened the app.
+List<String> recordOnLock({bool Function()? comesNow}) {
   const channel = MethodChannel('org.fedi3.client/call');
   final messenger =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
   final asked = <String>[];
   messenger.setMockMethodCallHandler(channel, (call) async {
     if (call.method.contains('Lock')) asked.add(call.method);
-    return null;
+    return call.method == 'comesNow' ? comesNow?.call() : null;
   });
   addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
   return asked;

@@ -6,9 +6,9 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/l10n_ext.dart';
-import 'background_limits.dart';
 import 'settings_group.dart';
 import '../../services/background_service.dart';
+import '../../services/limits_notice.dart';
 
 /// Android-only toggle for the foreground keep-alive service that keeps
 /// notifications flowing while the app is in the background.
@@ -59,6 +59,8 @@ class _BackgroundServiceSettingsState extends State<BackgroundServiceSettings> {
       value,
       statusText: context.l10n.backgroundServiceNotificationBody,
     );
+    // Who turns it off here knows it: no page has to tell.
+    await LimitsNotice.due(await BackgroundService.limits());
     final running = await BackgroundService.isRunning();
     if (!mounted) return;
     setState(() {
@@ -80,7 +82,35 @@ class _BackgroundServiceSettingsState extends State<BackgroundServiceSettings> {
           value: _enabled,
           onChanged: _busy ? null : _change,
         ),
-        if (_enabled) BackgroundLimitRows(limits: _limits),
+        for (final (limit, icon, title, hint) in [
+          (
+            'notifications',
+            Icons.notifications_off_rounded,
+            context.l10n.backgroundNotificationsTitle,
+            context.l10n.backgroundNotificationsHint
+          ),
+          (
+            'battery',
+            Icons.battery_alert_rounded,
+            context.l10n.backgroundBatteryTitle,
+            context.l10n.backgroundBatteryHint
+          ),
+          (
+            'fullScreen',
+            Icons.phone_locked_rounded,
+            context.l10n.backgroundFullScreenTitle,
+            context.l10n.backgroundFullScreenHint
+          ),
+        ])
+          if (_enabled && _limits.contains(limit))
+            SettingsRow(
+              icon: icon,
+              title: title,
+              subtitle: hint,
+              onTap: () async {
+                if (await BackgroundService.liftLimit(limit)) await _load();
+              },
+            ),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
           child: Row(
