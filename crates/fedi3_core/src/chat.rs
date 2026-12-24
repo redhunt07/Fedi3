@@ -426,7 +426,10 @@ pub async fn store_incoming_payload(
                 return Ok(());
             }
             if crate::conference::ConferenceWire::is_conference(action) {
-                if now_ms().saturating_sub(env.created_at_ms) > 60_000 {
+                if now_ms().saturating_sub(env.created_at_ms) > RING_MS {
+                    if action == crate::conference::ACTION_START {
+                        store_incoming_payload_db(&state.social, &local_actor, env, payload)?;
+                    }
                     return Ok(());
                 }
                 if let Err(e) = handle_inbound_conference(state, env, payload).await {
@@ -814,13 +817,24 @@ pub fn store_incoming_payload_db(
         // still useful. Dropping those after a minute left calls connected on
         // signaling yet without media.
         let rings = matches!(action, "invite" | crate::conference::ACTION_START);
-        let max_age_ms = if rings { 60_000 } else { 600_000 };
-        if now_ms().saturating_sub(env.created_at_ms) > max_age_ms {
+        let age_ms = now_ms().saturating_sub(env.created_at_ms);
+        // Calls, like messages, require an existing thread and a member sender.
+        let sender_is_local = sender.trim_end_matches('/') == local_actor.trim_end_matches('/');
+        let max_age_ms = if rings || (sender_is_local && is_call_state(action)) {
+            // The call may have been answered on another device long ago.
+            MISSED_CALL_MS
+        } else {
+            600_000
+        };
+        if age_ms > max_age_ms {
+            return Ok(());
+        }
+        tracing::info!(action, age_ms, "call signal received");
+        let missed = rings && age_ms > RING_MS;
+        if missed && (sender_is_local || env.created_at_ms < crate::notifications::epoch(social)) {
             return Ok(());
         }
         let to = payload.targets.as_ref().and_then(|t| t.first());
-        // Calls, like messages, require an existing thread and a member sender.
-        let sender_is_local = sender.trim_end_matches('/') == local_actor.trim_end_matches('/');
         let to = if sender_is_local {
             // Copy of a signal another device of this account sent to somebody
             // else. The call state (answered, declined, left) matters here:
@@ -840,6 +854,10 @@ pub fn store_incoming_payload_db(
         // The wire payload wraps signaling data alongside call metadata. The UI
         // consumes the inner SDP/ICE/media object from the signals endpoint.
         let data = raw.get("data").unwrap_or(&raw);
+        if missed {
+            social.insert_missed_call(thread_id, sender, call_id, data, env.created_at_ms)?;
+            return Ok(());
+        }
         social.insert_chat_call_signal(
             thread_id,
             sender,
@@ -1392,6 +1410,13 @@ fn schedule_hybrid_rescan(state: &ApState) -> Result<()> {
     state.social.set_local_meta(HYBRID_RESCAN_META, &consumed)?;
     state.social.set_local_meta(CHAT_SPOOL_AFTER_META, "0")
 }
+
+/// Nobody waits longer than this for an answer.
+const RING_MS: i64 = 60_000;
+
+/// An invitation that comes later than it rings, because this device was off or
+/// without a network, still tells of a missed call.
+const MISSED_CALL_MS: i64 = 7 * 24 * 3_600_000;
 
 /// Signals that say whether a call rings, was answered or is over. The others
 /// set up the media and only matter to the two devices that talk.

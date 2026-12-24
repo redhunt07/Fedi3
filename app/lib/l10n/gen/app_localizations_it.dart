@@ -443,6 +443,12 @@ class AppLocalizationsIt extends AppLocalizations {
   String get callIncoming => 'Chiamata in arrivo';
 
   @override
+  String get callMissed => 'Chiamata persa';
+
+  @override
+  String get callMissedVideo => 'Videochiamata persa';
+
+  @override
   String get callIncomingVideo => 'Videochiamata';
 
   @override

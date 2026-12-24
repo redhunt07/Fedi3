@@ -172,6 +172,8 @@
   "callAudio": "Audio call",
   "callVideo": "Video call",
   "callIncoming": "Incoming call",
+  "callMissed": "Missed call",
+  "callMissedVideo": "Missed video call",
   "callIncomingVideo": "Video call",
   "callIncomingAudio": "Audio call",
   "callAccept": "Accept",

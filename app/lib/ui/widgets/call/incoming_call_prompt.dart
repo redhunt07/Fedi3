@@ -15,6 +15,7 @@ import '../../../services/call/call_platform.dart';
 import '../../../services/call/call_session.dart';
 import '../../../services/incoming_call_notifications.dart';
 import '../../../services/notification_service.dart';
+import '../../../services/settled_calls.dart';
 import '../../../services/sound_service.dart';
 import '../../../state/app_state.dart';
 import '../../screens/call_screen.dart';
@@ -45,6 +46,7 @@ class IncomingCallListener {
       selfActor: '$base/users/${config.username.trim()}',
       onInvite: (call) async => unawaited(_onInvite(call)),
       onEnded: () async => _close(),
+      onMissed: NotificationService.showMissedCall,
       paused: () => appState.leftToService,
     )..start();
     debugPrint('[call] listening');
@@ -84,10 +86,14 @@ class IncomingCallListener {
         'busy=${current != null}');
     if (current != null) {
       final answer = current.crosses(call.signal);
+      if (answer != null) unawaited(SettledCalls.settle(call.callId));
       if (answer == true) return current.answerInstead(call.signal);
       // A group goes on without this account, which can join it afterwards.
       if (answer == null && !call.isGroup && call.callId != current.callId) {
         await _decline(call, reason: 'busy');
+        if (await SettledCalls.settle(call.callId)) {
+          await NotificationService.showMissedCall(call);
+        }
       }
       return;
     }
@@ -104,6 +110,7 @@ class IncomingCallListener {
     }
     final accepted = await _ask(context, call);
     if (accepted == null) return;
+    unawaited(SettledCalls.settle(call.callId));
     unawaited(NotificationService.cancelCallNotification());
     if (!accepted) return _decline(call);
     if (!context.mounted) return;

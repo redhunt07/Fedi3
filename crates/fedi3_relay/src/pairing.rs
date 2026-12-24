@@ -70,25 +70,28 @@ pub(super) async fn validate_chat_spool_envelope(state: &AppState, body: &Bytes)
         .and_then(|mut p| p.next_back())
         .unwrap_or("");
     let cached = state.db.get_actor_cache(user).await?;
-    let actor_json = match cached.filter(|raw| {
+    let signed_text = serde_json::to_string(&env)?;
+    let signed = |doc: &str| {
+        let actor: serde_json::Value = serde_json::from_str(doc)?;
+        anyhow::ensure!(
+            actor["id"] == env.sender_actor && actor["publicKey"]["owner"] == env.sender_actor,
+            "actor binding mismatch"
+        );
+        let pem = user_public_key_pem(doc).ok_or_else(|| anyhow::anyhow!("missing actor key"))?;
+        Ok(verify_signature_rsa_sha256(&pem, &signed_text, &signature))
+    };
+    let own = cached.filter(|raw| {
         serde_json::from_str::<serde_json::Value>(raw)
             .ok()
             .is_some_and(|v| v["id"] == env.sender_actor)
-    }) {
-        Some(raw) => raw,
-        None => fetch_actor_document(state, &env.sender_actor).await?,
+    });
+    let valid = match own {
+        Some(raw) => signed(&raw)?,
+        None => signer_document(state, &env.sender_actor, signed)
+            .await?
+            .is_some(),
     };
-    let actor: serde_json::Value = serde_json::from_str(&actor_json)?;
-    anyhow::ensure!(
-        actor["id"] == env.sender_actor && actor["publicKey"]["owner"] == env.sender_actor,
-        "actor binding mismatch"
-    );
-    let pem =
-        user_public_key_pem(&actor_json).ok_or_else(|| anyhow::anyhow!("missing actor key"))?;
-    anyhow::ensure!(
-        verify_signature_rsa_sha256(&pem, &serde_json::to_string(&env)?, &signature),
-        "invalid signature"
-    );
+    anyhow::ensure!(valid, "invalid signature");
     Ok(String::from_utf8(body.to_vec())?)
 }
 

@@ -171,6 +171,8 @@
   "callAudio": "Chiamata audio",
   "callVideo": "Chiamata video",
   "callIncoming": "Chiamata in arrivo",
+  "callMissed": "Chiamata persa",
+  "callMissedVideo": "Videochiamata persa",
   "callIncomingVideo": "Videochiamata",
   "callIncomingAudio": "Chiamata audio",
   "callAccept": "Accetta",

@@ -9,7 +9,9 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
+import '../l10n/l10n_ext.dart';
 import 'call/call_platform.dart';
+import 'incoming_call_notifications.dart';
 import 'rung_call.dart';
 
 class NotificationService {
@@ -175,6 +177,36 @@ class NotificationService {
       await _plugin.show(1004, title, body, details);
     } catch (e) {
       debugPrint('[bg] showCall error: $e');
+    }
+  }
+
+  /// Tells of a call that nobody answered. The tap opens its chat.
+  static Future<void> showMissedCall(IncomingCall call) async {
+    if (!_ready) return;
+    final l10n = systemLocalizations();
+    final details = NotificationDetails(
+      android: AndroidNotificationDetails(
+        'fedi3_missed_call',
+        'Missed calls',
+        channelDescription: 'Calls that were not answered',
+        importance: Importance.high,
+        priority: Priority.high,
+        category: AndroidNotificationCategory.missedCall,
+        // One for each chat: the last call takes the place of the one before.
+        tag: call.threadId,
+        when: call.at.millisecondsSinceEpoch,
+        sound: const RawResourceAndroidNotificationSound('fedi3_activity'),
+      ),
+      linux: const LinuxNotificationDetails(),
+      macOS: const DarwinNotificationDetails(),
+      iOS: const DarwinNotificationDetails(),
+    );
+    try {
+      await _plugin.show(1005, call.title,
+          call.isVideo ? l10n.callMissedVideo : l10n.callMissed, details,
+          payload: call.threadId);
+    } catch (error) {
+      debugPrint('[call] missed call not shown: $error');
     }
   }
 
