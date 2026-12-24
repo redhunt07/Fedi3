@@ -44,7 +44,9 @@ class AppRoot extends StatefulWidget {
 }
 
 class _AppRootState extends State<AppRoot> with WidgetsBindingObserver {
-  final _navigator = GlobalKey<NavigatorState>();
+  /// Replaced when the account is removed, see [_onAccount].
+  var _navigator = GlobalKey<NavigatorState>();
+  late bool _hasAccount;
   late final AppLifecycleListener _lifecycle;
   AppState get appState => widget.appState;
 
@@ -73,6 +75,16 @@ class _AppRootState extends State<AppRoot> with WidgetsBindingObserver {
   Future<bool> didPushRouteInformation(RouteInformation information) async =>
       InviteInbox.instance.offer(information.uri.toString());
 
+  /// The pages above the home belong to the account. Once it is removed they
+  /// have nothing to show and would hide the first-run screen, so a new
+  /// navigator drops them all at once. Popping them would build them again,
+  /// without an account, while they slide away.
+  void _onAccount() {
+    final hasAccount = appState.config != null;
+    if (_hasAccount && !hasAccount) _navigator = GlobalKey<NavigatorState>();
+    _hasAccount = hasAccount;
+  }
+
   /// With an account, an invitation opens the profile of who sent it. Without
   /// one, the first-run screen uses it.
   void _onInvite() {
@@ -91,6 +103,9 @@ class _AppRootState extends State<AppRoot> with WidgetsBindingObserver {
     super.initState();
     // Before MaterialApp registers its own observer, to be asked first.
     WidgetsBinding.instance.addObserver(this);
+    _hasAccount = appState.config != null;
+    // Before the AnimatedBuilder below, which then builds with the new key.
+    appState.addListener(_onAccount);
     UserActivity.watch();
     BackgroundPresence.answer(PeerPresenceStore.instance.backgroundStatus);
     InviteInbox.instance.addListener(_onInvite);
@@ -152,6 +167,7 @@ class _AppRootState extends State<AppRoot> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    appState.removeListener(_onAccount);
     UserActivity.unwatch();
     BackgroundPresence.close();
     InviteInbox.instance.removeListener(_onInvite);
