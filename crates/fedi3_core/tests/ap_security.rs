@@ -729,6 +729,140 @@ async fn i17e_a_boost_does_not_carry_the_content_of_the_note() {
     assert!(!timeline.contains("hijacked"));
 }
 
+/// A Lemmy server: its posts and comments, and 410 for the deleted ones.
+async fn lemmy(
+    objects: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, serde_json::Value>>>,
+) -> (String, tokio::task::JoinHandle<()>) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let server = tokio::spawn(async move {
+        let app = axum::Router::new().fallback(axum::routing::get(move |uri: axum::http::Uri| {
+            let object = objects.lock().unwrap().get(uri.path()).cloned();
+            async move {
+                match object {
+                    Some(serde_json::Value::Null) => Err(axum::http::StatusCode::GONE),
+                    Some(object) => Ok(axum::Json(object)),
+                    None => Err(axum::http::StatusCode::BAD_REQUEST),
+                }
+            }
+        }));
+        axum::serve(listener, app).await.ok();
+    });
+    (base, server)
+}
+
+#[tokio::test]
+async fn i17f_posts_and_comments_of_a_lemmy_community_are_shown() {
+    let core = TestCore::new().unwrap();
+    let group = MockActorServer::new("news").await.unwrap();
+    let signer = Signer::new(group.key_id.clone());
+    let objects = std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new()));
+    let (base, server) = lemmy(objects.clone()).await;
+    let author = format!("{base}/u/carol");
+    let page = serde_json::json!({
+        "id": format!("{base}/post/1"), "type": "Page", "attributedTo": author,
+        "name": "The title", "content": "from its server"
+    });
+    let comment = serde_json::json!({
+        "id": format!("{base}/comment/1"), "type": "Note", "attributedTo": author,
+        "inReplyTo": page["id"], "content": "a comment"
+    });
+    objects.lock().unwrap().extend([
+        ("/post/1".to_string(), page.clone()),
+        ("/comment/1".to_string(), comment.clone()),
+    ]);
+    let relayed = |kind: &str, n: u32, object: serde_json::Value| {
+        let inner = serde_json::json!({
+            "id": format!("{base}/activities/{}/{n}", kind.to_lowercase()),
+            "type": kind, "actor": author, "object": object,
+        });
+        json_body(&claimed_note(&group.actor_url, "Announce", n, inner))
+    };
+    let mut claimed = page.clone();
+    claimed["content"] = "hijacked".into();
+    let mut stray = comment.clone();
+    stray["inReplyTo"] = format!("{base}/post/2").into();
+    for body in [
+        relayed("Create", 1, claimed),
+        // The same post again: with other ids, as in the outbox, and as a plain boost.
+        relayed("Create", 2, page.clone()),
+        json_body(&claimed_note(
+            &group.actor_url,
+            "Announce",
+            3,
+            page["id"].clone(),
+        )),
+        relayed("Create", 4, comment.clone()),
+        relayed("Like", 5, page["id"].clone()),
+        relayed("Undo", 6, serde_json::json!({"type": "Like"})),
+    ] {
+        let resp = core.post_inbox_signed(&signer, &body).await;
+        assert_eq!(resp.status(), StatusCode::ACCEPTED);
+    }
+    let timeline = timeline_json(&core, "federated").await;
+    let mut shown: Vec<_> = timeline["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a["object"]["content"].as_str().unwrap_or("?"))
+        .collect();
+    shown.sort();
+    assert_eq!(shown, ["a comment", "from its server"]);
+
+    let replies = |post: String| {
+        let core = &core;
+        async move {
+            let resp = core.get(&format!("/_fedi3/note/replies?note={post}")).await;
+            let page: serde_json::Value = serde_json::from_str(&text(resp).await).unwrap();
+            page["items"].as_array().unwrap().clone()
+        }
+    };
+    let listed = replies(format!("{base}/post/1")).await;
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0]["type"], "Create");
+    assert_eq!(listed[0]["actor"], author);
+    // The community cannot move a comment under another post.
+    stray["id"] = format!("{base}/comment/2").into();
+    let mut real = stray.clone();
+    real["inReplyTo"] = page["id"].clone();
+    objects
+        .lock()
+        .unwrap()
+        .insert("/comment/2".to_string(), real);
+    core.post_inbox_signed(&signer, &relayed("Create", 7, stray))
+        .await;
+    assert!(replies(format!("{base}/post/2")).await.is_empty());
+
+    // Edits and deletions are read from the server of the post.
+    let mut edited = page.clone();
+    edited["content"] = "second version".into();
+    objects
+        .lock()
+        .unwrap()
+        .insert("/post/1".to_string(), edited);
+    core.post_inbox_signed(&signer, &relayed("Update", 8, page.clone()))
+        .await;
+    let timeline = timeline_json(&core, "federated").await.to_string();
+    assert!(timeline.contains("second version") && !timeline.contains("from its server"));
+    core.post_inbox_signed(&signer, &relayed("Delete", 9, page["id"].clone()))
+        .await;
+    assert!(timeline_json(&core, "federated")
+        .await
+        .to_string()
+        .contains("second version"));
+    objects
+        .lock()
+        .unwrap()
+        .insert("/post/1".to_string(), serde_json::Value::Null);
+    core.post_inbox_signed(&signer, &relayed("Delete", 10, page["id"].clone()))
+        .await;
+    assert!(!timeline_json(&core, "federated")
+        .await
+        .to_string()
+        .contains("second version"));
+    server.abort();
+}
+
 #[tokio::test]
 async fn i13d_only_the_followed_account_can_reject_a_follow() {
     let core = TestCore::new().unwrap();

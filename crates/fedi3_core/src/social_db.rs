@@ -467,6 +467,7 @@ impl SocialDb {
         ensure_columns(&conn, "outbox_items", &[("visibility", "TEXT NULL")])?;
         migrate(&mut conn)?;
         backfill_chat_message_log(&mut conn)?;
+        forget_boosts_of_activities(&mut conn)?;
         secure_db_permissions(&path);
         let pool = std::sync::Arc::new(ConnPool::default());
         pool.put(conn);
@@ -546,6 +547,44 @@ fn backfill_chat_message_log(conn: &mut Connection) -> Result<()> {
         tx.execute(
             "INSERT OR IGNORE INTO chat_message_log(message_id)
              SELECT message_id FROM chat_messages ORDER BY created_at_ms",
+            [],
+        )?;
+    }
+    tx.commit()?;
+    Ok(())
+}
+
+/// Versions before 0.12.14 stored the boosts of Lemmy communities with the address of the
+/// activity instead of the post, which nobody can open, and again at every reading of the
+/// outbox. They go away once: the communities still followed send their posts again.
+fn forget_boosts_of_activities(conn: &mut Connection) -> Result<()> {
+    let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let claimed = tx.execute(
+        "INSERT OR IGNORE INTO local_meta(key, value) VALUES ('boosts_of_activities_v1', '1')",
+        [],
+    )?;
+    if claimed == 1 {
+        for table in ["inbox_items", "federated_feed"] {
+            tx.execute(
+                &format!(
+                    "DELETE FROM {table} WHERE CASE
+                       WHEN json_valid(CAST(activity_json AS TEXT))
+                       THEN json_extract(CAST(activity_json AS TEXT), '$.type')='Announce'
+                        AND json_type(CAST(activity_json AS TEXT), '$.object')='text'
+                        AND json_extract(CAST(activity_json AS TEXT), '$.object')
+                            LIKE 'http%/activities/create/%'
+                       ELSE 0 END"
+                ),
+                [],
+            )?;
+        }
+        tx.execute(
+            "DELETE FROM reactions WHERE type='Announce'
+             AND object_id LIKE 'http%/activities/create/%'",
+            [],
+        )?;
+        tx.execute(
+            "DELETE FROM object_fetch_jobs WHERE object_url LIKE 'http%/activities/create/%'",
             [],
         )?;
     }
