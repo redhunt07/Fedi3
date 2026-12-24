@@ -259,6 +259,13 @@ write('sitemap.xml', sitemap);
 
 const feedEntries = [
   {
+    title: 'Fedi3 0.12.14: video dai siti, chiamate dalla schermata di blocco e post da modificare a tutta pagina',
+    link: `${REPO}/releases/tag/v0.12.14`,
+    date: '2026-12-24',
+    updated: '2026-12-24T12:30:00Z',
+    summary: 'I video di YouTube, PeerTube e dei siti di notizie si vedono nell\'app quando il sito lo permette. Chiamate più rapide, a cui si risponde anche a telefono bloccato, videomessaggi corretti, modifica dei post a tutta pagina, ordine In evidenza, filtro Rete Fedi3 e collegamento di un computer senza webcam.',
+  },
+  {
     title: 'Fedi3 0.12.13: nuovo aspetto, chiamate che non cadono e videomessaggi',
     link: `${REPO}/releases/tag/v0.12.13`,
     date: '2026-12-23',
