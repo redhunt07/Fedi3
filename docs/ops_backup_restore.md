@@ -62,18 +62,21 @@ cat crates/fedi3_relay/sql/postgres_schema.sql | \
 
 ## App settings backup (client)
 
-The app's **Backup** screen exports configuration and UI preferences. Backup
-format v2 encrypts the JSON with AES-GCM and PBKDF2-SHA256; the passphrase must
-be at least 12 characters and is not stored in the file, so keep it separately.
-A modified file or a wrong passphrase prevents import. Legacy v1 JSON files
-remain importable and must be treated as plaintext secrets.
+The app's **Backup** screen exports the settings, the UI preferences and the keys
+of the account (RSA signing key and chat identity), so the file signs in on
+another device: **Log in → Import a backup file**. Backup format v2 encrypts the
+JSON with AES-GCM and PBKDF2-SHA256; the passphrase must be at least 12
+characters and is not stored in the file, so keep it separately. Whoever has both
+can use the account. A modified file or a wrong passphrase prevents import.
+Legacy v1 JSON files remain importable and must be treated as plaintext secrets.
 
-This export does not contain RSA/libp2p keys, the message database or media. To
-migrate the same identity between computers, stop the client and also keep an
-encrypted copy of the core data directory (`FEDI3_DATA_DIR`). The config JSON
-alone is not enough: the tokens of the current configuration reside in the
-system keyring and the file contains only a reference. The encrypted export
-from the app includes the necessary settings values for the transfer.
+The export does not contain libp2p keys, the message database or media: a new
+device gets them from the relay and from the other devices of the account. For a
+complete copy, stop the client and keep an encrypted copy of the core data
+directory (`FEDI3_DATA_DIR`) too.
+
+Backups made up to 0.12.13 hold no account keys. The app warns before importing
+one where the keys are missing; it is only useful next to the core data directory.
 
 ## S3/WebDAV media backends
 

@@ -121,6 +121,14 @@ snapshot), seals it with the QR secret and uploads it under the hashed locator t
 is not logged in yet scans the QR, fetches the sealed package, decrypts it and
 starts its core with the transferred identity and chat snapshot.
 
+A new computer needs no camera. It shows `fedi3://link?code=<code>` with its own
+random 128-bit secret and asks the relays of the directory, plus one typed by the
+user, for `GET /_fedi3/pair/<hash of the code>` every three seconds. The logged-in
+phone scans that QR, asks for confirmation, seals its package with the code and
+uploads it to the relay of the account, as above. The relays only see the hash, and a
+package that does not open with the code is ignored. The logged-in client can also
+copy its `fedi3://pair` code, to paste on the computer.
+
 ### Chat delivery spool
 
 - `POST /users/:user/_fedi3/chat/inbox` (the existing chat envelope endpoint):

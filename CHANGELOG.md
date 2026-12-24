@@ -5,6 +5,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+- New computer without a webcam: **Log in → Log in with QR** now shows a code on the computer, and the phone where you are signed in scans it from **Settings → Link a new device → Scan the code of a computer**. You can also copy the code on one device and paste it on the other. No keys to type. Update both devices.
+- Backup: the file now holds the keys of your account, encrypted with your passphrase, so importing it on another device signs you in. The sign-in page asks for the passphrase and no longer refuses encrypted backups. Backups made with earlier versions have no keys: make a new one.
+- Backup on Android: **Save backup file** asks where to put the file, and a backup received by mail or chat can be chosen when importing.
 - Lemmy communities: their posts are shown with title, author and picture, once each, instead of cards with only technical addresses. Comments are listed under their post, and votes no longer appear in the feed. The unreadable cards already saved go away by themselves.
 - Link previews and posts: titles are no longer cut at the first apostrophe, and codes such as `&nbsp;` or `&#x27;` show as the character they stand for.
 - Dark theme on phones: the bar with the system buttons follows the theme of the app, and links have its color instead of a dark purple.
