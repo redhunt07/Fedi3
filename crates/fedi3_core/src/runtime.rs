@@ -1042,6 +1042,7 @@ fn run_core(
             conference,
             devices: Arc::default(),
             stories_seen: Arc::default(),
+            ranked: Arc::default(),
             sync: Arc::default(),
             live,
             notes: Arc::new(crate::note_record::NoteRecorder::new(

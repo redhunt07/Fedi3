@@ -4,6 +4,7 @@
  */
 
 import 'package:fedi3/core/core_http.dart';
+import 'package:fedi3/model/ui_prefs.dart';
 import 'package:fedi3/state/story_seen_store.dart';
 import 'package:fedi3/ui/screens/reels_screen.dart';
 import 'package:fedi3/ui/widgets/comments_panel.dart';
@@ -160,6 +161,38 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(CommentsPanel), findsNothing);
     expect(tester.getRect(find.byType(PageView)).height, 800);
+    await tester.pumpWidget(const SizedBox());
+    app.dispose();
+  });
+
+  testWidgets('reels open with the popular ones and can go by time',
+      (tester) async {
+    await setUpPumpEnv(tester);
+    final client = FakeHttpClient()
+      ..json('GET', '/_fedi3/timeline/reels', {'items': []});
+    CoreHttp.useTestClient(client);
+    addTearDown(CoreHttp.reset);
+    final app =
+        buildTestAppState(config: buildTestConfig(), core: FakeCoreRuntime());
+    await app.startCore();
+    await pumpScreen(tester, ReelsScreen(appState: app));
+    await tester.pumpAndSettle();
+    expect(client.lastRequest.url.queryParameters['order'], 'ranked');
+
+    await tester.tap(find.byTooltip('Order'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Most recent'));
+    // The choice is written to a file before it takes effect.
+    for (var i = 0; i < 20 && app.prefs.reelsOrder != FeedOrder.recent; i++) {
+      await settleWithIo(tester);
+    }
+    await settleWithIo(tester);
+    final asked = client.requestsFor('GET', '/_fedi3/timeline/reels');
+    expect(asked, hasLength(2));
+    expect(asked.last.url.queryParameters.containsKey('order'), isFalse);
+    // The home keeps its own order.
+    expect(app.prefs.reelsOrder, FeedOrder.recent);
+    expect(app.prefs.feedOrder, FeedOrder.highlights);
     await tester.pumpWidget(const SizedBox());
     app.dispose();
   });

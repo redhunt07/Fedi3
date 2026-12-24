@@ -239,6 +239,11 @@ pub(super) async fn timeline_visual(
         return resp;
     }
     let query = parts.uri.query().unwrap_or("");
+    if kind == "reel" {
+        if let Some(page) = ranked_page(state, query, Feed::Reels).await {
+            return page;
+        }
+    }
     let limit = query_number::<u32>(query, "limit")
         .unwrap_or(30)
         .clamp(1, 100);

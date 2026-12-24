@@ -157,9 +157,8 @@ The configuration is saved atomically in the app data directory, with `600` perm
 - It supports reactions, files, GIFs and read status.
 - The notification service declares `remoteMessaging` on Android 14+ (falling back to
   `dataSync` below): Android 15 caps `dataSync` foreground services at six hours per day.
-- On Android the settings backup is written to a temporary JSON file and handed
-  to the system share sheet (Files, Drive, mail); the clipboard stays as a
-  fallback when sharing is unavailable.
+- On Android the backup is saved with the system page that asks where to put a file
+  (`DocumentSaver.kt`); it can also be shared or copied.
 - Following someone also backfills their recent public posts into the home
   timeline; Fedi3 peers are polled through the relay like classic servers.
 - Chat envelopes for a member that is offline are queued in the sender core and
@@ -210,7 +209,7 @@ The configuration is saved atomically in the app data directory, with `600` perm
 - **Privacy**: telemetry consent (optional), media cache, per-domain blocking.
 - **Moderation**: blocked accounts, muted accounts and blocked servers, each with the button that takes the choice back. Block, mute and report are in the menu of every post, profile, reel and direct chat. A block ends both follows and stops posts, messages and calls; a mute only hides posts and alerts. A report goes to the administrators of your relay and, for accounts of other servers, to theirs.
 - **Remove account from this device**: asks for confirmation. Save the recovery key first (**Settings > Security**).
-- **Backup**: export and import configuration and preferences as an encrypted JSON file (AES-GCM, passphrase of at least 12 characters). The backup does **not** contain the private key: that lives in the core data directory and must be saved separately if you want to be able to migrate.
+- **Backup**: export and import the settings, the preferences and the keys of the account as an encrypted JSON file (AES-GCM, passphrase of at least 12 characters). On another device: **Log in → Import a backup file**. Messages and media are not included.
 - **Language**: Italian and English.
 
 Every change to the configuration restarts the core and waits for it to be ready. If the new value does not work, the app restores the previous configuration.

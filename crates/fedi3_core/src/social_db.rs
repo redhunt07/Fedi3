@@ -23,6 +23,7 @@ mod moderation;
 mod objects;
 mod outbox;
 mod pool;
+mod popularity;
 mod prune;
 mod reactions;
 mod relays;
@@ -39,6 +40,7 @@ pub use moderation::*;
 pub use objects::*;
 use outbox::*;
 pub(crate) use pool::*;
+pub use popularity::*;
 pub use prune::*;
 pub use relays::*;
 pub(crate) use search::*;
@@ -379,6 +381,15 @@ impl SocialDb {
               note_id TEXT PRIMARY KEY,
               seen_at_ms INTEGER NOT NULL,
               announced INTEGER NOT NULL DEFAULT 0
+            );
+
+            -- Reactions to a post as declared by its server: numbers, never names.
+            CREATE TABLE IF NOT EXISTS object_counts (
+              object_id TEXT PRIMARY KEY,
+              likes INTEGER NOT NULL,
+              shares INTEGER NOT NULL,
+              replies INTEGER NOT NULL,
+              checked_at_ms INTEGER NOT NULL
             );
 
             CREATE TABLE IF NOT EXISTS blocked_domains (

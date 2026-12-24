@@ -7,7 +7,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/gen/app_localizations.dart';
 import '../../l10n/l10n_ext.dart';
+import '../../model/ui_prefs.dart';
 import '../utils/app_sheet.dart';
+import 'feed_order.dart';
 
 /// Where the posts of the home feed come from. Each source is a feed the core
 /// already pages on its own, so choosing one never hides posts that are only
@@ -86,6 +88,8 @@ class FeedFilters {
 Future<void> showFeedFilters(
   BuildContext context, {
   required ValueNotifier<FeedFilters> filters,
+  required FeedOrder order,
+  required ValueChanged<FeedOrder> onOrder,
   required VoidCallback? onSync,
 }) {
   return showAppSheet<void>(
@@ -129,6 +133,37 @@ Future<void> showFeedFilters(
                           ? () => filters.value = const FeedFilters()
                           : null,
                       child: Text(l.feedFiltersReset),
+                    ),
+                  ],
+                ),
+              ),
+              section(l.feedOrder),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 4, 20, 4),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    SegmentedButton<FeedOrder>(
+                      showSelectedIcon: false,
+                      segments: [
+                        for (final value in FeedOrder.values)
+                          ButtonSegment(
+                            value: value,
+                            icon: Icon(value.icon),
+                            label: Text(value.label(l)),
+                          ),
+                      ],
+                      selected: {order},
+                      onSelectionChanged: (picked) {
+                        Navigator.of(context).pop();
+                        onOrder(picked.first);
+                      },
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      order.hint(l),
+                      style: text.bodySmall
+                          ?.copyWith(color: scheme.onSurfaceVariant),
                     ),
                   ],
                 ),

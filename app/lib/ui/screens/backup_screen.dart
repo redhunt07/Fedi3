@@ -13,8 +13,11 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../l10n/l10n_ext.dart';
+import '../../services/account_backup.dart';
 import '../../services/backup_codec.dart';
+import '../../services/document_saver.dart';
 import '../../state/app_state.dart';
+import '../utils/backup_import.dart';
 import '../widgets/settings_group.dart';
 
 class BackupScreen extends StatefulWidget {
@@ -28,29 +31,14 @@ class BackupScreen extends StatefulWidget {
 
 class _BackupScreenState extends State<BackupScreen> {
   final _import = TextEditingController();
-  final _passphrase = TextEditingController();
   bool _busy = false;
+  bool _failed = false;
   String? _status;
 
-  static const XTypeGroup _jsonTypeGroup = XTypeGroup(
-    label: 'JSON',
-    extensions: ['json'],
-    mimeTypes: ['application/json'],
-    uniformTypeIdentifiers: ['public.json'],
-  );
-
-  Future<String> _buildBackupText() async {
-    final cfg = widget.appState.config;
-    if (cfg == null) throw StateError('missing config');
-    return BackupCodec.encodeEncrypted(
-        config: cfg,
-        prefs: widget.appState.prefs,
-        passphrase: _passphrase.text);
-  }
+  bool get _phone => Platform.isAndroid || Platform.isIOS;
 
   @override
   void dispose() {
-    _passphrase.dispose();
     _import.dispose();
     super.dispose();
   }
@@ -61,6 +49,11 @@ class _BackupScreenState extends State<BackupScreen> {
       appBar: AppBar(title: Text(context.l10n.backupTitle)),
       body: SettingsPage(
         children: [
+          if (_busy)
+            const Padding(
+              padding: EdgeInsets.fromLTRB(4, 0, 4, 16),
+              child: LinearProgressIndicator(),
+            ),
           if (_status != null)
             Padding(
               padding: const EdgeInsets.fromLTRB(4, 0, 4, 16),
@@ -68,39 +61,29 @@ class _BackupScreenState extends State<BackupScreen> {
                 _status!,
                 style: TextStyle(
                     fontWeight: FontWeight.w600,
-                    color: _status!.startsWith('OK')
-                        ? null
-                        : Theme.of(context).colorScheme.error),
+                    color:
+                        _failed ? Theme.of(context).colorScheme.error : null),
               ),
             ),
           SettingsGroup(
-            hint: context.l10n.backupScopeWarning,
-            children: [
-              SettingsBody(
-                child: TextField(
-                  controller: _passphrase,
-                  obscureText: true,
-                  enableSuggestions: false,
-                  autocorrect: false,
-                  decoration:
-                      InputDecoration(labelText: context.l10n.backupPassphrase),
-                ),
-              ),
-            ],
-          ),
-          SettingsGroup(
             title: context.l10n.backupExportTitle,
-            hint: context.l10n.backupExportHint,
+            hint: context.l10n.backupScopeWarning,
             children: [
               SettingsRow(
                 icon: Icons.save_alt_rounded,
                 title: context.l10n.backupExportSave,
-                onTap: _busy ? null : _exportToFile,
+                onTap: _busy ? null : () => _export(_saveFile),
               ),
+              if (_phone)
+                SettingsRow(
+                  icon: Icons.share_rounded,
+                  title: context.l10n.backupExportShare,
+                  onTap: _busy ? null : () => _export(_shareFile),
+                ),
               SettingsRow(
                 icon: Icons.copy_rounded,
                 title: context.l10n.backupExportCopy,
-                onTap: _busy ? null : _exportToClipboard,
+                onTap: _busy ? null : () => _export(_copy),
               ),
             ],
           ),
@@ -110,7 +93,7 @@ class _BackupScreenState extends State<BackupScreen> {
               SettingsRow(
                 icon: Icons.upload_file_rounded,
                 title: context.l10n.backupImportFile,
-                onTap: _busy ? null : _importFromFile,
+                onTap: _busy ? null : () => _restore(null),
               ),
               SettingsBody(
                 child: Column(
@@ -128,7 +111,7 @@ class _BackupScreenState extends State<BackupScreen> {
                     FilledButton(
                       onPressed: _busy || _import.text.trim().isEmpty
                           ? null
-                          : _importFromText,
+                          : () => _restore(_import.text),
                       child: Text(context.l10n.backupImportApply),
                     ),
                   ],
@@ -141,150 +124,84 @@ class _BackupScreenState extends State<BackupScreen> {
     );
   }
 
-  Future<void> _exportToFile() async {
+  void _setBusy(bool busy) {
+    if (mounted) setState(() => _busy = busy);
+  }
+
+  void _show(String? status, {bool failed = false}) {
+    if (!mounted) return;
     setState(() {
-      _busy = true;
-      _status = null;
+      _status = status;
+      _failed = failed;
     });
+  }
+
+  /// [deliver] gives the message to show, or null when the user went back.
+  Future<void> _export(
+      Future<String?> Function(String text, String name) deliver) async {
+    final config = widget.appState.config;
+    if (config == null) return;
+    _show(null);
+    final passphrase = await askBackupPassphrase(context, create: true);
+    if (passphrase == null || !mounted) return;
+    _setBusy(true);
     try {
-      // file_selector has no save dialog on Android/iOS, so hand the file to the
-      // system share sheet (Files, Drive, mail) and keep the clipboard as a
-      // fallback when sharing is unavailable.
-      if (Platform.isAndroid || Platform.isIOS) {
-        final text = await _buildBackupText();
-        final cfg = widget.appState.config;
-        final name = cfg == null
-            ? 'fedi3-backup.json'
-            : BackupCodec.suggestedFileName(cfg);
-        try {
-          final dir = await getTemporaryDirectory();
-          final file = File('${dir.path}/$name');
-          await file.writeAsString(text);
-          await Share.shareXFiles(
-            [XFile(file.path, mimeType: 'application/json', name: name)],
-          );
-          if (!mounted) return;
-          setState(() => _status = context.l10n.backupExportSaved);
-          return;
-        } catch (_) {
-          await Clipboard.setData(ClipboardData(text: text));
-          if (!mounted) return;
-          setState(() => _status = context.l10n.backupExportOk);
-          return;
-        }
-      }
-
-      final cfg = widget.appState.config;
-      if (cfg == null) throw StateError('missing config');
-      final text = await _buildBackupText();
-
-      final result = await getSaveLocation(
-        acceptedTypeGroups: [_jsonTypeGroup],
-        suggestedName: BackupCodec.suggestedFileName(cfg),
-      );
-      if (result == null) return;
-
-      final bytes = Uint8List.fromList(utf8.encode(text));
-      final xf = XFile.fromData(bytes,
-          mimeType: 'application/json',
-          name: BackupCodec.suggestedFileName(cfg));
-      await xf.saveTo(result.path);
-
-      if (!mounted) return;
-      setState(() => _status = context.l10n.backupExportSaved);
+      final text = await AccountBackup.export(widget.appState, passphrase);
+      _show(await deliver(text, BackupCodec.suggestedFileName(config)));
     } catch (e) {
-      if (mounted) {
-        setState(() => _status = context.l10n.backupErr(e.toString()));
-      }
+      if (mounted) _show(backupErrorText(context, e), failed: true);
     } finally {
-      if (mounted) setState(() => _busy = false);
+      _setBusy(false);
     }
   }
 
-  Future<void> _exportToClipboard() async {
-    setState(() {
-      _busy = true;
-      _status = null;
-    });
-    try {
-      final text = await _buildBackupText();
-      await Clipboard.setData(ClipboardData(text: text));
-      if (!mounted) return;
-      setState(() => _status = context.l10n.backupExportOk);
-    } catch (e) {
-      if (mounted) {
-        setState(() => _status = context.l10n.backupErr(e.toString()));
-      }
-    } finally {
-      if (mounted) setState(() => _busy = false);
+  Future<String?> _saveFile(String text, String name) async {
+    final done = context.l10n.backupExportSaved;
+    if (Platform.isAndroid) {
+      return await DocumentSaver.save(name: name, text: text) ? done : null;
     }
+    // iOS saves to Files from the share sheet.
+    if (Platform.isIOS) return _shareFile(text, name);
+    final place = await getSaveLocation(
+      acceptedTypeGroups: [
+        XTypeGroup(label: context.l10n.fileTypeJson, extensions: const ['json'])
+      ],
+      suggestedName: name,
+    );
+    if (place == null) return null;
+    await File(place.path).writeAsString(text, flush: true);
+    return done;
   }
 
-  /// H-57/D3: apply a backup with rollback. replaceConfig already restores the
-  /// previous config and restarts the core if the new one fails to start.
-  Future<void> _applyBundle(BackupBundle bundle) async {
-    final prevCfg = widget.appState.config;
-    final prevPrefs = widget.appState.prefs;
-    await widget.appState.replaceConfig(bundle.config);
-    try {
-      await widget.appState.savePrefs(bundle.prefs);
-    } catch (e) {
-      await widget.appState.savePrefs(prevPrefs);
-      if (prevCfg != null) {
-        await widget.appState.replaceConfig(prevCfg);
-      }
-      rethrow;
-    }
+  Future<String?> _shareFile(String text, String name) async {
+    final dir = await getTemporaryDirectory();
+    final file = File('${dir.path}/$name');
+    await file.writeAsBytes(utf8.encode(text), flush: true);
+    await Share.shareXFiles(
+      [XFile(file.path, mimeType: 'application/json', name: name)],
+    );
+    return null;
   }
 
-  Future<void> _importFromText() async {
-    setState(() {
-      _busy = true;
-      _status = null;
-    });
-    try {
-      final bundle = await BackupCodec.decodeEncrypted(_import.text,
-          passphrase: _passphrase.text);
-      await _applyBundle(bundle);
-
-      if (!mounted) return;
-      setState(() {
-        _import.clear();
-        _status = context.l10n.backupImportOk;
-      });
-    } catch (e) {
-      if (mounted) {
-        setState(() => _status = context.l10n.backupErr(e.toString()));
-      }
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
+  Future<String?> _copy(String text, String name) async {
+    final done = context.l10n.backupExportOk;
+    await Clipboard.setData(ClipboardData(text: text));
+    return done;
   }
 
-  Future<void> _importFromFile() async {
-    setState(() {
-      _busy = true;
-      _status = null;
-    });
+  /// Imports [text], or a file chosen by the user.
+  Future<void> _restore(String? text) async {
+    _show(null);
     try {
-      final file = await openFile(acceptedTypeGroups: [_jsonTypeGroup]);
-      if (file == null) return;
-      final raw = await file.readAsString();
-      final bundle =
-          await BackupCodec.decodeEncrypted(raw, passphrase: _passphrase.text);
-      await _applyBundle(bundle);
-
-      if (!mounted) return;
-      setState(() {
-        _import.clear();
-        _status = context.l10n.backupImportOk;
-      });
+      final raw = text ?? await pickBackup(context);
+      if (raw == null || !mounted) return;
+      final done =
+          await importBackup(context, widget.appState, raw, onBusy: _setBusy);
+      if (!done || !mounted) return;
+      _import.clear();
+      _show(context.l10n.backupImportOk);
     } catch (e) {
-      if (mounted) {
-        setState(() => _status = context.l10n.backupErr(e.toString()));
-      }
-    } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) _show(backupErrorText(context, e), failed: true);
     }
   }
 }

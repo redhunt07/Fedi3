@@ -377,7 +377,7 @@ class IdentitySync {
       publicBaseUrl: publicBaseUrl,
       relayWs: relayWs,
       relayToken: relayToken,
-      bind: '127.0.0.1:8788',
+      bind: CoreConfig.defaultBind,
       internalToken: CoreConfig.randomToken(),
       p2pEnable: true,
       apRelays: strings(config['apRelays']),

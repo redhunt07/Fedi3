@@ -35,6 +35,7 @@ Guides for people who use Fedi3, run a relay or work on the code. Every guide ha
 | [P2P network](p2p_network.md) | Discovery, transport and mailbox |
 | [Network resilience](network_resilience.md) | Behaviour when relays or peers fail |
 | [Post-quantum encryption](post_quantum.md) | Hybrid chat keys, formats and limits |
+| [Order of the feed](feed_ranking.md) | Highlights and Most recent, the formula, what is never used |
 | [Multi-device accounts](multi_device_sync.md) | Linking devices and synchronization |
 | [Push-forward receipts](push_forward_receipts.md) | Delivery receipts and mobile wakeups |
 | [Media codec](media_codec.md) | Compression, previews and call profiles |

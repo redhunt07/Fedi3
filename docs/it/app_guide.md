@@ -163,9 +163,8 @@ La configurazione viene salvata in modo atomico nella directory dati dell'app, c
 - Supporta reazioni, file, GIF e stato di lettura.
 - Il servizio notifiche dichiara `remoteMessaging` su Android 14+ (con fallback a `dataSync`
   sotto): Android 15 limita i foreground service `dataSync` a sei ore al giorno.
-- Su Android il backup delle impostazioni viene scritto in un file JSON temporaneo
-  e passato al pannello di condivisione di sistema (File, Drive, mail); gli appunti
-  restano come fallback quando la condivisione non è disponibile.
+- Su Android il backup si salva con la pagina di sistema che chiede dove mettere un
+  file (`DocumentSaver.kt`); si può anche condividere o copiare.
 - Seguire qualcuno importa anche i suoi post pubblici recenti nella timeline home;
   i peer Fedi3 vengono interrogati tramite il relay come i server classici.
 - Gli envelope di chat per un membro offline vengono accodati nel core del mittente
@@ -218,7 +217,7 @@ La configurazione viene salvata in modo atomico nella directory dati dell'app, c
 - **Privacy**: consenso alla telemetria (opzionale), cache dei media, blocco per dominio.
 - **Moderazione**: account bloccati, account silenziati e server bloccati, ognuno con il pulsante per annullare la scelta. Blocca, silenzia e segnala sono nel menu di ogni post, profilo, reel e chat diretta. Il blocco chiude i follow nei due sensi e ferma post, messaggi e chiamate; il silenziamento nasconde solo post e avvisi. La segnalazione arriva agli amministratori del tuo relay e, per gli account di altri server, anche ai loro.
 - **Rimuovi l'account da questo dispositivo**: chiede conferma. Salva prima la chiave di recupero (**Impostazioni > Sicurezza**).
-- **Backup**: esporta e importa configurazione e preferenze come file JSON cifrato (AES-GCM, passphrase di almeno 12 caratteri). Il backup **non** contiene la chiave privata: quella vive nella directory dati del core e va salvata separatamente se vuoi poter migrare.
+- **Backup**: esporta e importa impostazioni, preferenze e chiavi dell'account come file JSON cifrato (AES-GCM, passphrase di almeno 12 caratteri). Su un altro dispositivo: **Login → Importa un file di backup**. Messaggi e media non sono inclusi.
 - **Lingua**: italiano e inglese.
 
 Ogni modifica alla configurazione riavvia il core e attende che sia pronto. Se il nuovo valore non funziona, l'app ripristina la configurazione precedente.

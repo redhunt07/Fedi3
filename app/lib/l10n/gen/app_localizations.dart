@@ -2189,13 +2189,13 @@ abstract class AppLocalizations {
   /// No description provided for @onboardingLoginIntro.
   ///
   /// In en, this message translates to:
-  /// **'Enter your existing setup fields. The core will start automatically after saving.'**
+  /// **'Use a device where you are already signed in: with a QR code, or with a backup file. No keys to type.'**
   String get onboardingLoginIntro;
 
   /// No description provided for @onboardingImportBackup.
   ///
   /// In en, this message translates to:
-  /// **'Import backup JSON'**
+  /// **'Import a backup file'**
   String get onboardingImportBackup;
 
   /// No description provided for @onboardingRelaySelect.
@@ -3551,7 +3551,7 @@ abstract class AppLocalizations {
   /// No description provided for @backupHint.
   ///
   /// In en, this message translates to:
-  /// **'Export/import your Fedi3 profile and settings'**
+  /// **'Move your account to another device with a file'**
   String get backupHint;
 
   /// No description provided for @backupExportTitle.
@@ -3559,12 +3559,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Export'**
   String get backupExportTitle;
-
-  /// No description provided for @backupExportHint.
-  ///
-  /// In en, this message translates to:
-  /// **'Creates a JSON backup (config + UI prefs).'**
-  String get backupExportHint;
 
   /// No description provided for @backupExportSave.
   ///
@@ -3599,7 +3593,7 @@ abstract class AppLocalizations {
   /// No description provided for @backupImportHint.
   ///
   /// In en, this message translates to:
-  /// **'Paste a previously exported JSON backup here.'**
+  /// **'Paste a previously copied backup here.'**
   String get backupImportHint;
 
   /// No description provided for @backupImportApply.
@@ -5453,7 +5447,7 @@ abstract class AppLocalizations {
   /// No description provided for @backupScopeWarning.
   ///
   /// In en, this message translates to:
-  /// **'Encrypted settings backup: does not include cryptographic identity, messages or media. Transferring the same identity also requires a protected copy of the core data folder. Keep the passphrase separately.'**
+  /// **'The file opens your account on another device: it holds your settings and the keys of your account, encrypted with a passphrase. Whoever has both the file and the passphrase can use your account, so keep them apart. Messages and media are not included: they arrive from your other devices.'**
   String get backupScopeWarning;
 
   /// No description provided for @backupPassphrase.
@@ -5735,13 +5729,13 @@ abstract class AppLocalizations {
   /// No description provided for @pairingTitle.
   ///
   /// In en, this message translates to:
-  /// **'Show QR for another device'**
+  /// **'Link another device'**
   String get pairingTitle;
 
   /// No description provided for @pairingIntro.
   ///
   /// In en, this message translates to:
-  /// **'This device exports the account already signed in here. On the other device, open Login → Log in with QR to scan this code. It expires after 10 minutes. Do not create another account.'**
+  /// **'On the other device open Log in → Log in with QR. A phone scans this code; for a computer, scan the code it shows. Do not create another account.'**
   String get pairingIntro;
 
   /// No description provided for @pairingRegenerate.
@@ -5861,13 +5855,13 @@ abstract class AppLocalizations {
   /// No description provided for @linkDeviceExpired.
   ///
   /// In en, this message translates to:
-  /// **'This QR code expired. Ask the logged-in device for a new one.'**
+  /// **'This code expired. Ask the logged-in device for a new one.'**
   String get linkDeviceExpired;
 
   /// No description provided for @linkDeviceInvalidCode.
   ///
   /// In en, this message translates to:
-  /// **'This QR code is not a Fedi3 pairing code.'**
+  /// **'This is not a Fedi3 pairing code.'**
   String get linkDeviceInvalidCode;
 
   /// No description provided for @linkDeviceError.
@@ -5875,12 +5869,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Could not log in: {error}'**
   String linkDeviceError(String error);
-
-  /// No description provided for @linkDeviceUnsupported.
-  ///
-  /// In en, this message translates to:
-  /// **'Camera scanning is available on Android and iOS only.'**
-  String get linkDeviceUnsupported;
 
   /// No description provided for @settingsLinkDevice.
   ///
@@ -7189,6 +7177,270 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Continue'**
   String get appLockNext;
+
+  /// No description provided for @feedOrder.
+  ///
+  /// In en, this message translates to:
+  /// **'Order'**
+  String get feedOrder;
+
+  /// No description provided for @feedOrderHighlights.
+  ///
+  /// In en, this message translates to:
+  /// **'Highlights'**
+  String get feedOrderHighlights;
+
+  /// No description provided for @feedOrderHighlightsHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Recent posts, the popular ones first. The same rules for everyone, without studying what you do'**
+  String get feedOrderHighlightsHint;
+
+  /// No description provided for @feedOrderRecent.
+  ///
+  /// In en, this message translates to:
+  /// **'Most recent'**
+  String get feedOrderRecent;
+
+  /// No description provided for @feedOrderRecentHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Only by time'**
+  String get feedOrderRecentHint;
+
+  /// No description provided for @rankWhy.
+  ///
+  /// In en, this message translates to:
+  /// **'Why am I seeing this'**
+  String get rankWhy;
+
+  /// No description provided for @rankTime.
+  ///
+  /// In en, this message translates to:
+  /// **'It starts from the time it was published'**
+  String get rankTime;
+
+  /// No description provided for @rankFollowed.
+  ///
+  /// In en, this message translates to:
+  /// **'You follow who shares it'**
+  String get rankFollowed;
+
+  /// No description provided for @rankPopularity.
+  ///
+  /// In en, this message translates to:
+  /// **'Popular among the posts of these days'**
+  String get rankPopularity;
+
+  /// No description provided for @rankReply.
+  ///
+  /// In en, this message translates to:
+  /// **'It is a reply'**
+  String get rankReply;
+
+  /// No description provided for @rankBurst.
+  ///
+  /// In en, this message translates to:
+  /// **'The same account has newer posts'**
+  String get rankBurst;
+
+  /// No description provided for @rankTrial.
+  ///
+  /// In en, this message translates to:
+  /// **'Drawn by lot among the reels that few people have seen'**
+  String get rankTrial;
+
+  /// No description provided for @rankHours.
+  ///
+  /// In en, this message translates to:
+  /// **'{hours} h'**
+  String rankHours(String hours);
+
+  /// No description provided for @rankPrivacy.
+  ///
+  /// In en, this message translates to:
+  /// **'What you watch, like or search never changes the order.'**
+  String get rankPrivacy;
+
+  /// No description provided for @backupExportShare.
+  ///
+  /// In en, this message translates to:
+  /// **'Share backup file'**
+  String get backupExportShare;
+
+  /// No description provided for @backupPassphraseTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Backup passphrase'**
+  String get backupPassphraseTitle;
+
+  /// No description provided for @backupPassphraseNew.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a passphrase for this file. You will type it on the other device: without it the backup cannot be opened.'**
+  String get backupPassphraseNew;
+
+  /// No description provided for @backupPassphraseOpen.
+  ///
+  /// In en, this message translates to:
+  /// **'Type the passphrase you chose when you made this backup.'**
+  String get backupPassphraseOpen;
+
+  /// No description provided for @backupPassphraseWrong.
+  ///
+  /// In en, this message translates to:
+  /// **'Wrong passphrase, or the file is damaged. Try again.'**
+  String get backupPassphraseWrong;
+
+  /// No description provided for @backupPassphraseShow.
+  ///
+  /// In en, this message translates to:
+  /// **'Show or hide'**
+  String get backupPassphraseShow;
+
+  /// No description provided for @backupInvalidFile.
+  ///
+  /// In en, this message translates to:
+  /// **'This is not a Fedi3 backup, or it comes from a newer version of the app.'**
+  String get backupInvalidFile;
+
+  /// No description provided for @backupKeysUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'The keys of your account cannot be read right now. Wait until the app is connected and try again.'**
+  String get backupKeysUnavailable;
+
+  /// No description provided for @backupNoKeysTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Backup without keys'**
+  String get backupNoKeysTitle;
+
+  /// No description provided for @backupNoKeysBody.
+  ///
+  /// In en, this message translates to:
+  /// **'This backup was made by an older version and does not hold the keys of your account. Update Fedi3 on the device where you are signed in and make a new backup. Go on only if the data folder of this account is already on this device.'**
+  String get backupNoKeysBody;
+
+  /// No description provided for @backupNoKeysAnyway.
+  ///
+  /// In en, this message translates to:
+  /// **'Import anyway'**
+  String get backupNoKeysAnyway;
+
+  /// No description provided for @pairingScanComputer.
+  ///
+  /// In en, this message translates to:
+  /// **'Scan the code of a computer'**
+  String get pairingScanComputer;
+
+  /// No description provided for @pairingScanComputerHint.
+  ///
+  /// In en, this message translates to:
+  /// **'On the computer open Fedi3 → Log in → Log in with QR, then point the camera at the code on its screen.'**
+  String get pairingScanComputerHint;
+
+  /// No description provided for @pairingComputerConfirmTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Link this computer?'**
+  String get pairingComputerConfirmTitle;
+
+  /// No description provided for @pairingComputerConfirmBody.
+  ///
+  /// In en, this message translates to:
+  /// **'It will have full access to your account, chats included. Go on only if the code is on the screen of your own computer, never if someone sent it to you.'**
+  String get pairingComputerConfirmBody;
+
+  /// No description provided for @pairingComputerConfirm.
+  ///
+  /// In en, this message translates to:
+  /// **'Link'**
+  String get pairingComputerConfirm;
+
+  /// No description provided for @pairingSending.
+  ///
+  /// In en, this message translates to:
+  /// **'Sending your account to the computer…'**
+  String get pairingSending;
+
+  /// No description provided for @pairingWaitingComputer.
+  ///
+  /// In en, this message translates to:
+  /// **'Sent. The computer signs in within a few seconds.'**
+  String get pairingWaitingComputer;
+
+  /// No description provided for @pairingComputerRelay.
+  ///
+  /// In en, this message translates to:
+  /// **'If nothing happens, on the computer open \"Is your relay not in the list?\" and enter this address:'**
+  String get pairingComputerRelay;
+
+  /// No description provided for @pairingCopyCode.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy code'**
+  String get pairingCopyCode;
+
+  /// No description provided for @pairingCopyCodeHint.
+  ///
+  /// In en, this message translates to:
+  /// **'To paste on a computer. It gives full access to your account for 10 minutes: do not send it to anyone.'**
+  String get pairingCopyCodeHint;
+
+  /// No description provided for @pairingCodeCopied.
+  ///
+  /// In en, this message translates to:
+  /// **'Code copied'**
+  String get pairingCodeCopied;
+
+  /// No description provided for @linkDeviceScanTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Scan this code with your phone'**
+  String get linkDeviceScanTitle;
+
+  /// No description provided for @linkDeviceScanSteps.
+  ///
+  /// In en, this message translates to:
+  /// **'On the phone where you are signed in, open Settings → Link a new device → Scan the code of a computer. This computer needs no camera.'**
+  String get linkDeviceScanSteps;
+
+  /// No description provided for @linkDeviceOtherRelay.
+  ///
+  /// In en, this message translates to:
+  /// **'Is your relay not in the list?'**
+  String get linkDeviceOtherRelay;
+
+  /// No description provided for @linkDeviceOtherRelayHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Needed only for a private relay. Your phone shows the address after the scan.'**
+  String get linkDeviceOtherRelayHint;
+
+  /// No description provided for @linkDeviceRelayAdded.
+  ///
+  /// In en, this message translates to:
+  /// **'Also looking on {relay}'**
+  String linkDeviceRelayAdded(String relay);
+
+  /// No description provided for @linkDevicePasteTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Or paste a code'**
+  String get linkDevicePasteTitle;
+
+  /// No description provided for @linkDevicePasteHint.
+  ///
+  /// In en, this message translates to:
+  /// **'On the other device open Settings → Link a new device → Copy code.'**
+  String get linkDevicePasteHint;
+
+  /// No description provided for @linkDevicePasteField.
+  ///
+  /// In en, this message translates to:
+  /// **'Code (fedi3://pair…)'**
+  String get linkDevicePasteField;
 }
 
 class _AppLocalizationsDelegate
