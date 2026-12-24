@@ -2324,6 +2324,12 @@ abstract class AppLocalizations {
   /// **'Service paused (app in foreground)'**
   String get backgroundServiceIdle;
 
+  /// No description provided for @backgroundLimitsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Android holds back your calls'**
+  String get backgroundLimitsTitle;
+
   /// No description provided for @backgroundBatteryTitle.
   ///
   /// In en, this message translates to:

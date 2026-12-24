@@ -34,6 +34,8 @@ class IncomingCallListener {
   IncomingCallNotifications? _calls;
   DialogRoute<bool>? _prompt;
 
+  bool get ringing => _prompt != null;
+
   void start() {
     final config = appState.config;
     if (config == null || _calls != null) return;

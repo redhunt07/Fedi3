@@ -6,6 +6,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/l10n_ext.dart';
+import 'background_limits.dart';
 import 'settings_group.dart';
 import '../../services/background_service.dart';
 
@@ -79,20 +80,7 @@ class _BackgroundServiceSettingsState extends State<BackgroundServiceSettings> {
           value: _enabled,
           onChanged: _busy ? null : _change,
         ),
-        if (_enabled && _limits.contains('battery'))
-          SettingsRow(
-            icon: Icons.battery_alert_rounded,
-            title: context.l10n.backgroundBatteryTitle,
-            subtitle: context.l10n.backgroundBatteryHint,
-            onTap: () => BackgroundService.liftLimit('battery'),
-          ),
-        if (_enabled && _limits.contains('fullScreen'))
-          SettingsRow(
-            icon: Icons.phone_locked_rounded,
-            title: context.l10n.backgroundFullScreenTitle,
-            subtitle: context.l10n.backgroundFullScreenHint,
-            onTap: () => BackgroundService.liftLimit('fullScreen'),
-          ),
+        if (_enabled) BackgroundLimitRows(limits: _limits),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
           child: Row(

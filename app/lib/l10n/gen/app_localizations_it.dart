@@ -1265,6 +1265,9 @@ class AppLocalizationsIt extends AppLocalizations {
   String get backgroundServiceIdle => 'Servizio in pausa (app in primo piano)';
 
   @override
+  String get backgroundLimitsTitle => 'Android trattiene le tue chiamate';
+
+  @override
   String get backgroundBatteryTitle => 'Consenti le chiamate a schermo spento';
 
   @override

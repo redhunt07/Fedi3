@@ -1260,6 +1260,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get backgroundServiceIdle => 'Service paused (app in foreground)';
 
   @override
+  String get backgroundLimitsTitle => 'Android holds back your calls';
+
+  @override
   String get backgroundBatteryTitle => 'Allow calls with the screen off';
 
   @override

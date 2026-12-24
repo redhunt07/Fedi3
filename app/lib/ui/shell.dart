@@ -18,7 +18,9 @@ import '../state/peer_presence_store.dart';
 import '../l10n/l10n_ext.dart';
 import '../model/core_config.dart';
 import '../services/core_event_stream.dart';
+import '../services/background_service.dart';
 import '../services/client_update_service.dart';
+import '../services/limits_notice.dart';
 import 'screens/client_updates_screen.dart';
 import '../services/announcements_service.dart';
 import '../services/busy_activity.dart';
@@ -35,6 +37,7 @@ import 'screens/search_screen.dart';
 import 'screens/settings_screen.dart';
 import 'screens/timelines_screen.dart';
 import 'screens/chat_screen.dart';
+import 'widgets/background_limits.dart';
 import 'widgets/call/incoming_call_prompt.dart';
 import 'widgets/fedi3_ui.dart';
 import 'widgets/right_sidebar.dart';
@@ -63,6 +66,7 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
   CoreConfig? _chatStreamConfig;
   late bool _lastRunning;
   late final VoidCallback _appStateListener;
+  Timer? _limitsCheck;
   Timer? _updatesTimer;
   Timer? _updatesInitialCheck;
   bool _checkingUpdates = false;
@@ -95,8 +99,11 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
     BusyActivity.depth.addListener(_onBusyChanged);
     _notificationTaps = NotificationService.taps.listen(_openNotifiedThread);
     _activitySub = AppActivity.changes.listen((foreground) {
-      if (foreground) _incomingCalls.poll();
+      if (!foreground) return;
+      _incomingCalls.poll();
+      _checkLimitsSoon();
     });
+    _checkLimitsSoon();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final pending = NotificationService.pendingThread;
       if (pending != null) _openNotifiedThread(pending);
@@ -161,6 +168,29 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
         const Duration(hours: 6), (_) => _checkAnnouncements());
     _announcementsInitialCheck =
         Timer(const Duration(seconds: 4), _checkAnnouncements);
+  }
+
+  /// After what opened the app, such as a call, had its turn.
+  void _checkLimitsSoon() {
+    if (!Platform.isAndroid) return;
+    _limitsCheck?.cancel();
+    _limitsCheck = Timer(const Duration(seconds: 5), _checkLimits);
+  }
+
+  Future<void> _checkLimits() async {
+    if (!await BackgroundService.isEnabled()) return;
+    final limits = await BackgroundService.limits();
+    if (!mounted ||
+        !AppActivity.foreground ||
+        BusyActivity.busy ||
+        _incomingCalls.ringing) {
+      return;
+    }
+    if (!await LimitsNotice.due(limits) || !mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (_) => BackgroundLimitsDialog(limits: limits),
+    );
   }
 
   Future<void> _checkClientUpdates() async {
@@ -268,6 +298,7 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
     _activityDebounce?.cancel();
     _chatDebounce?.cancel();
     _chatRetry?.cancel();
+    _limitsCheck?.cancel();
     _updatesTimer?.cancel();
     _updatesInitialCheck?.cancel();
     _announcementsTimer?.cancel();
