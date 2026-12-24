@@ -1,9 +1,12 @@
 import 'dart:convert';
 
 import 'package:fedi3/core/core_http.dart';
+import 'package:fedi3/model/chat_models.dart';
+import 'package:fedi3/services/incoming_call_notifications.dart';
 import 'package:fedi3/ui/widgets/call/incoming_call_prompt.dart';
 import 'package:fedi3/ui/shell.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/fake_core.dart';
@@ -13,6 +16,37 @@ import '../support/pump_app.dart';
 import '../support/test_config.dart';
 
 void main() {
+  testWidgets('a call hides the whole app on a tablet, not on a computer',
+      (tester) async {
+    await setUpPumpEnv(tester);
+    tester.view
+      ..physicalSize = const Size(1200, 800)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await pumpScreen(
+      tester,
+      IncomingCallDialog(
+        call: IncomingCall(ChatCallSignal(
+          id: 1,
+          fromActor: 'https://remote.test/users/bob',
+          toActor: null,
+          callId: 'call',
+          action: 'invite',
+          data: const {'media': 'audio'},
+          createdAtMs: 0,
+        )),
+        onAnswer: (_) {},
+      ),
+    );
+    final page = find.descendant(
+        of: find.byType(Dialog), matching: find.byType(DecoratedBox));
+    final whole = tester.getSize(page.first) == const Size(1200, 800);
+    expect(whole, defaultTargetPlatform == TargetPlatform.android);
+    await tester.pumpWidget(const SizedBox());
+  },
+      variant: const TargetPlatformVariant(
+          {TargetPlatform.android, TargetPlatform.linux}));
+
   testWidgets('a call in another chat rings while a pushed screen is open',
       (tester) async {
     await setUpPumpEnv(tester);

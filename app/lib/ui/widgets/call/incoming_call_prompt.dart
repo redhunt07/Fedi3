@@ -6,6 +6,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/core_api.dart';
@@ -166,7 +167,7 @@ class IncomingCallListener {
   }
 }
 
-/// The whole screen of a phone, a card on a computer.
+/// The whole screen of a phone or tablet, a card on a computer.
 class IncomingCallDialog extends StatelessWidget {
   const IncomingCallDialog(
       {super.key, required this.call, required this.onAnswer});
@@ -176,7 +177,9 @@ class IncomingCallDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final phone = MediaQuery.sizeOf(context).width < UiTokens.desktopBreakpoint;
+    // Above the lock screen of a tablet a card would leave the app in view.
+    final phone = defaultTargetPlatform == TargetPlatform.android ||
+        MediaQuery.sizeOf(context).width < UiTokens.desktopBreakpoint;
     final body = _body(context, phone);
     return PopScope(
       // The back button must not silently refuse a call.
