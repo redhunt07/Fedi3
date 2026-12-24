@@ -27,6 +27,30 @@ impl SocialDb {
         Ok(())
     }
 
+    /// Keeps one `missed` signal for a call whose invitation came too late to
+    /// ring, unless this device already knows the call.
+    pub fn insert_missed_call(
+        &self,
+        thread_id: &str,
+        from_actor: &str,
+        call_id: &str,
+        data: &serde_json::Value,
+        called_at_ms: i64,
+    ) -> Result<()> {
+        let mut data = data.clone();
+        if let Some(data) = data.as_object_mut() {
+            data.insert("at".into(), called_at_ms.into());
+        }
+        self.connect()?.execute(
+            "INSERT INTO chat_call_signals (thread_id, from_actor, to_actor, call_id, action, data_json, created_at_ms)
+             SELECT ?1, ?2, NULL, ?3, 'missed', ?4, ?5
+             WHERE NOT EXISTS (SELECT 1 FROM chat_call_signals WHERE thread_id=?1 AND call_id=?3
+               AND action IN ('invite', 'conference_start', 'missed'))",
+            params![thread_id, from_actor, call_id, data.to_string(), now_ms()],
+        )?;
+        Ok(())
+    }
+
     /// Signals are useless once the call is over, and they hold the network
     /// addresses of the people in it.
     pub fn prune_chat_call_signals_before(&self, cutoff_ms: i64) -> Result<u64> {

@@ -322,7 +322,7 @@ pub(super) async fn verify_actor_signature_for_request(
     uri: &http::Uri,
     headers: &HeaderMap,
     body: Option<&[u8]>,
-) -> Result<(String, String)> {
+) -> Result<(String, Arc<str>)> {
     let sig = headers
         .get("Signature")
         .or_else(|| headers.get("signature"))
@@ -361,17 +361,18 @@ pub(super) async fn verify_actor_signature_for_request(
 
     let actor = actor_from_key_id(&params.key_id)
         .ok_or_else(|| anyhow::anyhow!("invalid keyId {:?}", params.key_id))?;
-    let actor_json = fetch_actor_document(state, &actor).await?;
-    let pem = extract_public_key_pem_from_actor_json(&actor_json)
-        .ok_or_else(|| anyhow::anyhow!("actor missing publicKeyPem"))?;
-    if !verify_signature_with_algorithm(
-        &pem,
-        &signing_string,
-        &params.signature,
-        params.algorithm.as_deref(),
-    ) {
-        anyhow::bail!("signature invalid");
-    }
+    let actor_json = signer_document(state, &actor, |doc| {
+        let pem = extract_public_key_pem_from_actor_json(doc)
+            .ok_or_else(|| anyhow::anyhow!("actor missing publicKeyPem"))?;
+        Ok(verify_signature_with_algorithm(
+            &pem,
+            &signing_string,
+            &params.signature,
+            params.algorithm.as_deref(),
+        ))
+    })
+    .await?
+    .ok_or_else(|| anyhow::anyhow!("signature invalid"))?;
     Ok((actor, actor_json))
 }
 

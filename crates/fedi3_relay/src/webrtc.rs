@@ -171,6 +171,8 @@ pub(super) async fn webrtc_signal_poll(
     };
     let actor_peer = extract_peer_id_from_actor_json(&actor_json).unwrap_or_default();
     if actor_peer != to_peer_id {
+        // Another device of the account may have published its document since.
+        state.signers.forget(&actor);
         return (StatusCode::FORBIDDEN, "peer mismatch").into_response();
     }
 
@@ -249,6 +251,8 @@ pub(super) async fn webrtc_signal_ack(
     };
     let actor_peer = extract_peer_id_from_actor_json(&actor_json).unwrap_or_default();
     if actor_peer != to_peer_id {
+        // Another device of the account may have published its document since.
+        state.signers.forget(&actor);
         return (StatusCode::FORBIDDEN, "peer mismatch").into_response();
     }
 

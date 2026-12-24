@@ -178,6 +178,8 @@ Future<void> backgroundMain() async {
   armQuiet = () {
     quiet?.cancel();
     quiet = Timer(const Duration(seconds: 30), () {
+      // The core tells whether the call was answered on another device.
+      if (calls?.waiting ?? false) return armQuiet();
       debugPrint('[bg] quiet fired');
       unawaited(stopBackgroundCore());
     });
@@ -256,6 +258,7 @@ Future<void> backgroundMain() async {
           callId: call.callId,
         ),
         onEnded: NotificationService.cancelCallNotification,
+        onMissed: NotificationService.showMissedCall,
       )..start();
       events ??= CoreEventStream(config: cfg)
           .stream(background: true, reconnect: true)
