@@ -324,6 +324,11 @@ class AppState extends ChangeNotifier {
   /// when the UI leaves the foreground, because call signaling runs in it.
   int _coreHold = 0;
   bool get coreHeld => _coreHold > 0;
+
+  /// In the background of Android the service starts and stops the core. The
+  /// hidden app must not start its own: both would ring for the same call.
+  bool get leftToService => AppActivity.shouldStopCore(
+      platform: defaultTargetPlatform, coreHeld: coreHeld);
   void holdCore() => _coreHold++;
   void releaseCore() {
     if (_coreHold > 0) _coreHold--;
@@ -440,6 +445,7 @@ class AppState extends ChangeNotifier {
       _coreHandle = null;
       _activeConfig = null;
       _lastError = e.toString();
+      debugPrint('[core] not started: $e');
       TelemetryService.record(
           'core_start_failed', _lastError ?? 'unknown error');
       _startWatchdog();
@@ -662,7 +668,7 @@ class AppState extends ChangeNotifier {
       await checkRelayToken();
 
   Future<void> _attemptRestart() async {
-    if (_disposed || !_watchdogEnabled || _restarting) return;
+    if (_disposed || !_watchdogEnabled || _restarting || leftToService) return;
     if (_config == null) return;
     if (_restartAttempt >= _restartMaxAttempts) {
       _restartAfter ??= DateTime.now().add(const Duration(minutes: 5));
@@ -680,7 +686,7 @@ class AppState extends ChangeNotifier {
       if (delay > Duration.zero) {
         await Future<void>.delayed(delay);
       }
-      if (_disposed) return;
+      if (_disposed || leftToService) return;
       await startCore();
     } finally {
       _restarting = false;

@@ -66,6 +66,28 @@ void main() {
       expect(MfmCodec.hasMarkers('solo testo'), isFalse);
     });
 
+    test('a published text comes back as it was written', () {
+      for (final text in [
+        'one\ntwo\n\nthree & <four>',
+        '# Title\n\n> quote\n> second line\n\n- one\n- **two**\n\n1. first\n2. second',
+        '```\nlet a = 1;\n\n  b\n```\n\n---\n\nend',
+        '**bold** *thin* ~~gone~~ `code` [site](https://a.test/?a=1&b=2)',
+        '\$[x1.5 large] \$[font.serif text] \$[center middle]',
+        'hello #tag @bob@a.test :blob: 5 * 3',
+      ]) {
+        expect(MfmCodec.fromHtml(MfmCodec.toHtml(text)), text);
+      }
+    });
+
+    test('a text of another program keeps its lines and links', () {
+      expect(
+          MfmCodec.fromHtml('<p>one<br/>two</p>\n<div><p>three</p></div>'
+              '<p>hi <a href="https://a.test/@bob"><span>@bob</span></a></p>'),
+          'one\ntwo\n\nthree\n\nhi [@bob](https://a.test/@bob)');
+      expect(MfmCodec.fromHtml('no tags &amp; more'), 'no tags & more');
+      expect(MfmCodec.fromHtml(''), '');
+    });
+
     test('AF-05 empty input yields an empty string, not an empty paragraph',
         () {
       expect(MfmCodec.toHtml(''), '');

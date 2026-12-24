@@ -7,8 +7,11 @@ class AppActivity {
   static final _changes = StreamController<bool>.broadcast(sync: true);
   static Stream<bool> get changes => _changes.stream;
   static void update(AppLifecycleState state) {
-    if (state == AppLifecycleState.inactive) return;
-    final next = state == AppLifecycleState.resumed;
+    // Without the focus the app is still in view, for example below the
+    // question for the fingerprint. It may never get further than this when
+    // it comes back.
+    final next = state == AppLifecycleState.resumed ||
+        state == AppLifecycleState.inactive;
     if (next == foreground) return;
     foreground = next;
     _changes.add(next);

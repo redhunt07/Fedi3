@@ -52,8 +52,9 @@ impl PollingDevice {
 
 /// Keep-alive pollers only look for news and never read an envelope.
 const KEEP_ALIVE: &str = "keepalive";
-/// Keep-alive pollers ask every 15 seconds, later when the phone dozes.
-const BACKGROUND_TTL: Duration = Duration::from_secs(90);
+/// Keep-alive pollers hold their request up to 50 seconds and ask later when the phone
+/// sleeps.
+const BACKGROUND_TTL: Duration = Duration::from_secs(180);
 
 pub(super) struct AccountEvents {
     started: Instant,

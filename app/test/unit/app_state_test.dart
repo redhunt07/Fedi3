@@ -8,6 +8,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:async';
 import 'package:fedi3/core/fedi3_core.dart';
+import 'package:fedi3/services/app_activity.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleState;
 
 import 'package:fedi3/state/app_state.dart';
 import 'package:fedi3/state/config_store.dart';
@@ -225,6 +227,24 @@ void main() {
       expect(core.startCalls, 2, reason: 'watchdog must restart the dead core');
       expect(app.isRunning, isTrue);
       expect(app.lastError, isNull);
+    });
+
+    test('a hidden app leaves the core to the service of Android', () async {
+      final core = FakeCoreRuntime();
+      final app = buildTestAppState(
+        config: buildTestConfig(),
+        core: core,
+        watchdogEnabled: true,
+        restartBaseDelay: Duration.zero,
+      );
+      addTearDown(app.dispose);
+      addTearDown(() => AppActivity.update(AppLifecycleState.resumed));
+      AppActivity.update(AppLifecycleState.hidden);
+      await app.runWatchdogOnce();
+      expect(core.startCalls, 0);
+      app.holdCore();
+      await app.runWatchdogOnce();
+      expect(core.startCalls, 1, reason: 'a call needs its core');
     });
 
     test('watchdog stops retrying after max attempts', () async {

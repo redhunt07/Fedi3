@@ -245,4 +245,56 @@ void main() {
       expect((await polled.future).queryParameters['presence'], status);
     }
   });
+
+  test('the relay holds the request, and news is followed by the next one',
+      () async {
+    final asked = <Uri>[];
+    final held = <Completer<http.Response>>[];
+    var wakes = 0;
+    http.Response answer(int id, {bool news = false}) => http.Response(
+        jsonEncode({
+          'latest_id': id,
+          'items': [
+            if (news) {'id': id}
+          ],
+        }),
+        200);
+    final poller = RelaySpoolPoller(
+      config: _config(),
+      directory: dir,
+      interval: const Duration(hours: 1),
+      onNewItems: () async => wakes++,
+      client: MockClient((request) {
+        asked.add(request.url);
+        if (asked.length == 1) return Future.value(answer(0));
+        held.add(Completer());
+        return held.last.future;
+      }),
+    );
+    Future<void> waitForRequests(int count) async {
+      for (var i = 0; i < 250 && asked.length < count; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+      expect(asked.length, count);
+    }
+
+    // The first answer must not wait.
+    await poller.start();
+    expect(asked.single.queryParameters, isNot(contains('wait')));
+    await waitForRequests(2);
+    expect(asked.last.queryParameters['wait'], '50');
+    held.last.complete(answer(5, news: true));
+    // No pause after news.
+    await waitForRequests(3);
+    expect(wakes, 1);
+    expect(asked.last.queryParameters['after'], '5');
+    // An answer that did not wait: this relay does not hold requests.
+    held.last.complete(answer(5));
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    expect(asked.length, 3);
+    poller.networkChanged();
+    await waitForRequests(4);
+    await poller.stop();
+    held.last.complete(answer(5));
+  });
 }

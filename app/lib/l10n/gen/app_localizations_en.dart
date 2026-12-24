@@ -865,16 +865,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get noteDeleted => 'Note deleted';
 
   @override
-  String get noteEditTitle => 'Edit note';
-
-  @override
-  String get noteEditContentHint => 'Edit content';
-
-  @override
-  String get noteEditSummaryHint => 'Content warning (optional)';
-
-  @override
-  String get noteSensitiveLabel => 'Sensitive content';
+  String get noteEditTitle => 'Edit post';
 
   @override
   String get noteEditSave => 'Save';
@@ -1267,6 +1258,65 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get backgroundServiceIdle => 'Service paused (app in foreground)';
+
+  @override
+  String get backgroundSetupTitle => 'Don\'t miss calls and messages';
+
+  @override
+  String get backgroundSetupBody =>
+      'Fedi3 has no Google server that wakes your phone, so Android needs your permission to let it receive calls and messages while it is closed.';
+
+  @override
+  String get backgroundSetupNotifications => 'Notifications';
+
+  @override
+  String get backgroundSetupNotificationsHint =>
+      'Shows new messages and who is calling.';
+
+  @override
+  String get backgroundSetupServiceHint =>
+      'Waits for news while the app is closed.';
+
+  @override
+  String get backgroundSetupBattery => 'No battery limits';
+
+  @override
+  String get backgroundSetupBatteryHint =>
+      'Calls and messages arrive at once, also with the screen off.';
+
+  @override
+  String get backgroundSetupFullScreen => 'Calls on the locked screen';
+
+  @override
+  String get backgroundSetupFullScreenHint =>
+      'A call turns the screen on and you answer without unlocking.';
+
+  @override
+  String get backgroundSetupAllow => 'Allow';
+
+  @override
+  String get backgroundSetupDone => 'Allowed';
+
+  @override
+  String get backgroundNotificationsTitle => 'Allow notifications';
+
+  @override
+  String get backgroundNotificationsHint =>
+      'Android does not let Fedi3 show notifications, so you see neither messages nor calls. Tap to allow them.';
+
+  @override
+  String get backgroundBatteryTitle => 'Allow calls with the screen off';
+
+  @override
+  String get backgroundBatteryHint =>
+      'Android limits Fedi3 to save battery, so calls and messages can arrive late. Tap to lift the limit.';
+
+  @override
+  String get backgroundFullScreenTitle => 'Show calls on the locked screen';
+
+  @override
+  String get backgroundFullScreenHint =>
+      'Android does not let an incoming call turn the screen on. Tap to allow it.';
 
   @override
   String get backgroundServiceNotificationBody => 'Checking for new activity';

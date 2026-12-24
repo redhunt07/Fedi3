@@ -18,13 +18,16 @@ import '../state/peer_presence_store.dart';
 import '../l10n/l10n_ext.dart';
 import '../model/core_config.dart';
 import '../services/core_event_stream.dart';
+import '../services/background_service.dart';
 import '../services/client_update_service.dart';
+import '../services/limits_notice.dart';
 import 'screens/client_updates_screen.dart';
 import '../services/announcements_service.dart';
 import '../services/busy_activity.dart';
 import '../services/notification_service.dart';
 import '../services/sound_service.dart';
 import 'screens/announcements_screen.dart';
+import 'screens/background_setup_screen.dart';
 import 'screens/compose_screen.dart';
 import 'screens/notifications_screen.dart';
 import 'screens/chat_thread_screen.dart';
@@ -63,6 +66,8 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
   CoreConfig? _chatStreamConfig;
   late bool _lastRunning;
   late final VoidCallback _appStateListener;
+  Timer? _limitsCheck;
+  bool _setupOpen = false;
   Timer? _updatesTimer;
   Timer? _updatesInitialCheck;
   bool _checkingUpdates = false;
@@ -95,17 +100,16 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
     BusyActivity.depth.addListener(_onBusyChanged);
     _notificationTaps = NotificationService.taps.listen(_openNotifiedThread);
     _activitySub = AppActivity.changes.listen((foreground) {
-      if (foreground) _incomingCalls.poll();
+      if (!foreground) return;
+      _incomingCalls.poll();
+      _checkLimitsSoon();
     });
+    unawaited(_checkLimits());
+    // Some phones take a permission away a few seconds after an update.
+    _checkLimitsSoon(const Duration(seconds: 15));
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final pending = NotificationService.pendingThread;
       if (pending != null) _openNotifiedThread(pending);
-      // The startup request can run before the plugin has an activity and is
-      // then dropped silently; ask again once the UI is attached so Android 13+
-      // actually shows the grant dialog.
-      if (Platform.isAndroid) {
-        unawaited(NotificationService.requestPermission());
-      }
     });
     _pages = <Widget>[
       TimelinesScreen(
@@ -161,6 +165,29 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
         const Duration(hours: 6), (_) => _checkAnnouncements());
     _announcementsInitialCheck =
         Timer(const Duration(seconds: 4), _checkAnnouncements);
+  }
+
+  /// After what brought the app back, such as a call, had its turn.
+  void _checkLimitsSoon([Duration wait = const Duration(seconds: 5)]) {
+    _limitsCheck?.cancel();
+    _limitsCheck = Timer(wait, _checkLimits);
+  }
+
+  /// The first page of a new installation, and of an update that needs more
+  /// from Android than the user gave it.
+  Future<void> _checkLimits() async {
+    if (!BackgroundService.supported || _setupOpen) return;
+    final limits = await BackgroundService.limits();
+    if (!mounted || !AppActivity.foreground) return;
+    if (BusyActivity.busy || _incomingCalls.ringing) return _checkLimitsSoon();
+    if (!await LimitsNotice.due(limits) || !mounted) return;
+    _setupOpen = true;
+    await Navigator.of(context, rootNavigator: true)
+        .push(PageRouteBuilder<void>(
+      pageBuilder: (_, __, ___) => BackgroundSetupScreen(limits: limits),
+      transitionDuration: Duration.zero,
+    ));
+    _setupOpen = false;
   }
 
   Future<void> _checkClientUpdates() async {
@@ -268,6 +295,7 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
     _activityDebounce?.cancel();
     _chatDebounce?.cancel();
     _chatRetry?.cancel();
+    _limitsCheck?.cancel();
     _updatesTimer?.cancel();
     _updatesInitialCheck?.cancel();
     _announcementsTimer?.cancel();

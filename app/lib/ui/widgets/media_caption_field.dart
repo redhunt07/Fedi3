@@ -45,9 +45,17 @@ class MediaCaptionField extends StatelessWidget {
 /// Small preview of an attached file, so each caption goes to the right photo.
 class MediaThumb extends StatelessWidget {
   const MediaThumb(
-      {super.key, required this.bytes, required this.name, this.size = 44});
+      {super.key,
+      required this.bytes,
+      required this.name,
+      this.url,
+      this.size = 44});
 
-  final Uint8List bytes;
+  /// Null for a file that is already published at [url].
+  final Uint8List? bytes;
+
+  /// Picture of a published file.
+  final String? url;
   final String name;
   final double size;
 
@@ -58,15 +66,24 @@ class MediaThumb extends StatelessWidget {
   Widget build(BuildContext context) {
     final fallback = SizedBox.square(
         dimension: size, child: const Icon(Icons.attach_file_rounded));
-    if (!_image.hasMatch(name)) return fallback;
+    final cacheWidth =
+        (size * 2 * MediaQuery.devicePixelRatioOf(context)).round();
+    final bytes = this.bytes;
+    final ImageProvider picture;
+    if (bytes == null) {
+      if (url == null) return fallback;
+      picture = NetworkImage(url!);
+    } else {
+      if (!_image.hasMatch(name)) return fallback;
+      picture = MemoryImage(bytes);
+    }
     return ClipRRect(
       borderRadius: BorderRadius.circular(8),
-      child: Image.memory(
-        bytes,
+      child: Image(
+        image: ResizeImage(picture, width: cacheWidth),
         width: size,
         height: size,
         fit: BoxFit.cover,
-        cacheWidth: (size * 2 * MediaQuery.devicePixelRatioOf(context)).round(),
         excludeFromSemantics: true,
         errorBuilder: (_, __, ___) => fallback,
       ),

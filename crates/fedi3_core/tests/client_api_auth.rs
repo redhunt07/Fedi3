@@ -70,9 +70,9 @@ async fn client_token_lifecycle_scopes_and_allowlist() {
     assert_eq!(v["auth"], "client_token");
     assert_eq!(v["token"]["id"], read_id);
     assert_eq!(v["token"]["scopes"], json!(["read"]));
-    assert!(!v
-        .to_string()
-        .contains(read_token.rsplit('_').next().unwrap()));
+    // The secret may contain the separator too.
+    let secret = read_token.strip_prefix(&format!("f3c_{read_id}_")).unwrap();
+    assert!(!v.to_string().contains(secret));
 
     // Read scope reaches read endpoints.
     let resp = bearer(
