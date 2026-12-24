@@ -868,16 +868,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get noteDeleted => 'Nota eliminata';
 
   @override
-  String get noteEditTitle => 'Modifica nota';
-
-  @override
-  String get noteEditContentHint => 'Modifica contenuto';
-
-  @override
-  String get noteEditSummaryHint => 'Avviso contenuto (opzionale)';
-
-  @override
-  String get noteSensitiveLabel => 'Contenuto sensibile';
+  String get noteEditTitle => 'Modifica post';
 
   @override
   String get noteEditSave => 'Salva';
@@ -1272,6 +1263,24 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get backgroundServiceIdle => 'Servizio in pausa (app in primo piano)';
+
+  @override
+  String get backgroundLimitsTitle => 'Android trattiene le tue chiamate';
+
+  @override
+  String get backgroundBatteryTitle => 'Consenti le chiamate a schermo spento';
+
+  @override
+  String get backgroundBatteryHint =>
+      'Android limita Fedi3 per risparmiare batteria, quindi chiamate e messaggi possono arrivare tardi. Tocca per togliere il limite.';
+
+  @override
+  String get backgroundFullScreenTitle =>
+      'Mostra le chiamate a schermo bloccato';
+
+  @override
+  String get backgroundFullScreenHint =>
+      'Android non permette a una chiamata in arrivo di accendere lo schermo. Tocca per consentirlo.';
 
   @override
   String get backgroundServiceNotificationBody => 'Controllo nuove attività';

@@ -865,16 +865,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get noteDeleted => 'Note deleted';
 
   @override
-  String get noteEditTitle => 'Edit note';
-
-  @override
-  String get noteEditContentHint => 'Edit content';
-
-  @override
-  String get noteEditSummaryHint => 'Content warning (optional)';
-
-  @override
-  String get noteSensitiveLabel => 'Sensitive content';
+  String get noteEditTitle => 'Edit post';
 
   @override
   String get noteEditSave => 'Save';
@@ -1267,6 +1258,23 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get backgroundServiceIdle => 'Service paused (app in foreground)';
+
+  @override
+  String get backgroundLimitsTitle => 'Android holds back your calls';
+
+  @override
+  String get backgroundBatteryTitle => 'Allow calls with the screen off';
+
+  @override
+  String get backgroundBatteryHint =>
+      'Android limits Fedi3 to save battery, so calls and messages can arrive late. Tap to lift the limit.';
+
+  @override
+  String get backgroundFullScreenTitle => 'Show calls on the locked screen';
+
+  @override
+  String get backgroundFullScreenHint =>
+      'Android does not let an incoming call turn the screen on. Tap to allow it.';
 
   @override
   String get backgroundServiceNotificationBody => 'Checking for new activity';

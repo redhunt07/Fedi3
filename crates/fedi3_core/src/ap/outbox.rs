@@ -384,10 +384,20 @@ pub(super) async fn outbox_post(state: &ApState, req: Request<Body>) -> Response
                         obj_map.remove("published");
                     }
                     for (k, v) in existing_map {
-                        if k == "id" || k == "type" || k == "content" || k == "updated" {
+                        // `source` is the text before the edit.
+                        if matches!(k.as_str(), "id" | "type" | "content" | "updated" | "source") {
                             continue;
                         }
-                        obj_map.entry(k.clone()).or_insert_with(|| v.clone());
+                        let kept = match v {
+                            // Those of the new text are added below.
+                            serde_json::Value::Array(tags) if k == "tag" => tags
+                                .iter()
+                                .filter(|tag| tag["type"] != "Hashtag")
+                                .cloned()
+                                .collect(),
+                            _ => v.clone(),
+                        };
+                        obj_map.entry(k.clone()).or_insert(kept);
                     }
                 }
             }

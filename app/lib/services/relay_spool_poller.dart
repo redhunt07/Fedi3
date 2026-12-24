@@ -13,13 +13,18 @@ import 'package:http/http.dart' as http;
 
 import '../model/core_config.dart';
 
+enum _Outcome { news, quiet, failed }
+
 /// Lightweight background wake source for the push-only keep-alive service.
 ///
-/// It polls the relay's chat spool cursor over HTTPS and asks the service to
-/// start the local core only when new items exist. The core then syncs and
-/// shows the real notifications (chat preview, calls, activity) and is stopped
-/// again after a short quiet period, so no Rust core and no P2P swarm stay
-/// alive while the phone is idle.
+/// It keeps a request open at the relay, which answers as soon as something
+/// arrives, and asks the service to start the local core only then. The core
+/// then syncs and shows the real notifications (chat preview, calls, activity)
+/// and is stopped again after a short quiet period, so no Rust core and no P2P
+/// swarm stay alive while the phone is idle.
+///
+/// Asking again and again would not do: with the screen off Android stops the
+/// timers of the app, while an answer from the network still wakes the phone.
 class RelaySpoolPoller {
   RelaySpoolPoller({
     required this.config,
@@ -28,8 +33,10 @@ class RelaySpoolPoller {
     this.onNewNotifications,
     this.presence,
     this.interval = const Duration(seconds: 15),
+    this.hold = const Duration(seconds: 50),
     http.Client? client,
-  }) : _client = client ?? http.Client();
+  })  : _client = client ?? http.Client(),
+        _ownsClient = client == null;
 
   final CoreConfig config;
   final Directory directory;
@@ -38,12 +45,21 @@ class RelaySpoolPoller {
 
   /// Status shown while the app is open in the background, null when closed.
   final Future<String?> Function()? presence;
-  final Duration interval;
-  final http.Client _client;
 
-  Timer? _timer;
+  /// Time between two requests that were not held: after a failure, or with a
+  /// relay that answers at once.
+  final Duration interval;
+
+  /// How long the relay may keep a request open.
+  final Duration hold;
+  http.Client _client;
+  final bool _ownsClient;
+
   bool _started = false;
-  bool _polling = false;
+  Completer<void>? _pause;
+
+  /// The open request was given up for one on another network.
+  bool _replaced = false;
   int _lastId = 0;
   int _notificationsCursor = 0;
 
@@ -53,22 +69,67 @@ class RelaySpoolPoller {
   bool get enabled =>
       config.relayWs.trim().isNotEmpty && config.relayToken.trim().isNotEmpty;
 
+  /// Returns after the first answer, which does not wait for news.
   Future<void> start() async {
     if (_started || !enabled) return;
     _started = true;
     _lastId = await _readCursor();
-    await _poll();
-    _timer = Timer.periodic(interval, (_) => unawaited(_poll()));
+    final first = await _poll(Duration.zero);
+    unawaited(_run(first));
+  }
+
+  Future<void> _run(_Outcome last) async {
+    var pause = last == _Outcome.failed ? interval : Duration.zero;
+    while (_started) {
+      if (pause > Duration.zero) await _sleep(pause);
+      if (!_started) return;
+      _replaced = false;
+      final asked = Stopwatch()..start();
+      final outcome = await _poll(hold);
+      pause = switch (outcome) {
+        _Outcome.news => Duration.zero,
+        // A request dropped for a new network is not worth a pause.
+        _Outcome.failed => _replaced ? Duration.zero : interval,
+        // A relay without held requests answers at once.
+        _Outcome.quiet => interval - asked.elapsed,
+      };
+    }
+  }
+
+  Future<void> _sleep(Duration time) async {
+    final pause = _pause = Completer<void>();
+    final timer = Timer(time, () {
+      if (!pause.isCompleted) pause.complete();
+    });
+    await pause.future;
+    timer.cancel();
+  }
+
+  /// The phone changed network: the open request can wait forever, so it is
+  /// replaced by a new one.
+  void networkChanged() {
+    if (!_started) return;
+    if (_ownsClient) {
+      final old = _client;
+      _replaced = true;
+      _client = http.Client();
+      old.close();
+    }
+    _wakeUp();
+  }
+
+  void _wakeUp() {
+    final pause = _pause;
+    if (pause != null && !pause.isCompleted) pause.complete();
   }
 
   Future<void> stop() async {
     _started = false;
-    _timer?.cancel();
-    _timer = null;
+    _wakeUp();
     _client.close();
   }
 
-  Uri _endpoint({String? presence}) {
+  Uri _endpoint({String? presence, Duration wait = Duration.zero}) {
     final ws = Uri.parse(config.relayWs.trim());
     final scheme = switch (ws.scheme) {
       'wss' || 'https' => 'https',
@@ -88,28 +149,27 @@ class RelaySpoolPoller {
         // client that cannot read post-quantum messages.
         'pq': 'keepalive',
         if (presence != null) 'presence': presence,
+        if (wait > Duration.zero) 'wait': '${wait.inSeconds}',
       },
     );
   }
 
-  Future<void> _poll() async {
-    if (_polling || !_started) return;
-    _polling = true;
+  Future<_Outcome> _poll(Duration wait) async {
     try {
       final status = await presence?.call();
       final response = await _client.get(
-        _endpoint(presence: status),
+        _endpoint(presence: status, wait: wait),
         headers: {
           'Authorization': 'Bearer ${config.relayToken}',
           'Accept': 'application/json',
         },
-      ).timeout(const Duration(seconds: 15));
+      ).timeout(wait + const Duration(seconds: 15));
       if (response.statusCode != 200) {
         debugPrint('[spool] poll status ${response.statusCode}');
-        return;
+        return _Outcome.failed;
       }
       final decoded = jsonDecode(response.body);
-      if (decoded is! Map) return;
+      if (decoded is! Map) return _Outcome.failed;
       final latest = decoded['latest_id'];
       final latestId = latest is num ? latest.toInt() : _lastId;
       final items = decoded['items'];
@@ -121,16 +181,17 @@ class RelaySpoolPoller {
       final hasNotifications = notificationCursor > _notificationsCursor;
       if (hasItems || hasNotifications) await onNewItems();
       if (hasNotifications) await onNewNotifications?.call(notificationCursor);
-      if (!_started) return;
+      if (!_started) return _Outcome.quiet;
       if (latestId > _lastId || hasNotifications) {
         _lastId = latestId;
         _notificationsCursor = notificationCursor;
         await _writeCursor(latestId);
+        return _Outcome.news;
       }
+      return _Outcome.quiet;
     } catch (e) {
       debugPrint('[spool] poll failed: $e');
-    } finally {
-      _polling = false;
+      return _Outcome.failed;
     }
   }
 

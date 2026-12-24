@@ -147,6 +147,7 @@ La configurazione viene salvata in modo atomico nella directory dati dell'app, c
 ## Pubblicare
 
 - Il composer accetta testo, media e visibilità (pubblico, non in elenco, follower, diretto). Chi può leggere il post è indicato sotto il tuo nome; la barra sopra la tastiera contiene foto, emoji, formato del testo, avviso sul contenuto e anteprima.
+- **Modifica** nel menu **…** di un tuo post apre la stessa pagina con testo, avviso e media. Chi può leggerlo non cambia, perché la modifica va a chi ha ricevuto il post.
 - Ogni media allegato può avere una didascalia fino a 1500 caratteri. Viene pubblicata come `name` ActivityPub dell'allegato, quindi le altre piattaforme la ricevono come descrizione del media (testo alternativo su Mastodon). Le descrizioni ricevute compaiono come didascalie, tranne quelle che ripetono solo il nome del file.
 - Il testo viene sempre convertito in HTML con escaping: i caratteri `<`, `>`, `&`, `"` e `'` non rompono il rendering né aprono injection.
 - La sintassi MFM (`**grassetto**`, `:emoji:`) è supportata.
@@ -177,7 +178,7 @@ La configurazione viene salvata in modo atomico nella directory dati dell'app, c
   pannello di notifica mentre l'utente è su un'altra scheda.
   (`res/raw/fedi3_activity`, `fedi3_chat`, `fedi3_call`).
 - Le chiamate in arrivo suonano in ogni sezione con un solo avviso (`incoming_call_notifications.dart`), e con una notifica di sistema mentre l'app è in background. Una chiamata accettata o rifiutata su un altro dispositivo smette di suonare.
-- Una chiamata appartiene all'app, non alla sua schermata (`services/call/call_session.dart`): si può ridurre a una barra e riaprire. Su Android `CallService` tiene attivi microfono e camera a schermo spento o in un'altra app; senza un servizio in primo piano Android li silenzia.
+- Una chiamata appartiene all'app, non alla sua schermata (`services/call/call_session.dart`): si può ridurre a una barra e riaprire. Su Android `CallService` tiene attivi microfono e camera a schermo spento o in un'altra app; senza un servizio in primo piano Android li silenzia. Una chiamata che arriva a telefono bloccato si apre sopra la schermata di blocco (`CallOverLock`): una copertura nasconde l'app finché la pagina della chiamata non riempie lo schermo, e ridurre o chiudere la chiamata riporta alla schermata di blocco.
 - Una chiamata tra poche persone collega ogni dispositivo agli altri (`mesh_transport.dart`). Una conferenza di gruppo usa una sola connessione verso il core del partecipante che la ospita, che inoltra i media di tutti (`conference_transport.dart`, `sfu.rs`). Quando chi ospita esce, gli altri ne scelgono un altro.
 - La condivisione schermo richiede un foreground service `mediaProjection` su Android.
   Android 14+ rifiuta l'avvio tipizzato finché l'app-op della proiezione non esiste,

@@ -6,11 +6,13 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/core_api.dart';
 import '../../../l10n/l10n_ext.dart';
 import '../../../services/app_activity.dart';
+import '../../../services/call/call_platform.dart';
 import '../../../services/call/call_session.dart';
 import '../../../services/incoming_call_notifications.dart';
 import '../../../services/notification_service.dart';
@@ -30,7 +32,9 @@ class IncomingCallListener {
   /// The shell's context, or null once it is gone.
   final BuildContext? Function() context;
   IncomingCallNotifications? _calls;
-  Route<bool>? _prompt;
+  DialogRoute<bool>? _prompt;
+
+  bool get ringing => _prompt != null;
 
   void start() {
     final config = appState.config;
@@ -53,6 +57,10 @@ class IncomingCallListener {
   /// Looks for calls now. In the background Android has a service for it.
   void poll() {
     if (Platform.isAndroid && !AppActivity.foreground) return;
+    // Back on a phone that was locked while this call rang.
+    if (_prompt?.animation?.isCompleted ?? false) {
+      unawaited(CallPlatform.showOnLock());
+    }
     unawaited(_calls?.poll());
   }
 
@@ -83,7 +91,7 @@ class IncomingCallListener {
       unawaited(NotificationService.showCallNotification(
         title: context.l10n.callIncoming,
         body: call.title,
-        threadId: call.threadId,
+        callId: call.callId,
       ));
     }
     final accepted = await _ask(context, call);
@@ -119,6 +127,8 @@ class IncomingCallListener {
         onAnswer: (accept) {
           // From here on nothing else may close the dialog.
           _prompt = null;
+          unawaited(
+              accept ? CallPlatform.hideOnLock() : CallPlatform.leaveLock());
           Navigator.of(context).pop(accept);
         },
       ),
@@ -128,10 +138,16 @@ class IncomingCallListener {
     final timeout = Timer(const Duration(seconds: 60), () {
       if (identical(_prompt, prompt)) _close();
     });
-    final accepted =
-        await Navigator.of(context, rootNavigator: true).push(prompt);
+    final answer = Navigator.of(context, rootNavigator: true).push(prompt);
+    prompt.animation?.addStatusListener((status) {
+      if (status.isCompleted) unawaited(CallPlatform.showOnLock());
+    });
+    final accepted = await answer;
     timeout.cancel();
-    if (_prompt == null) unawaited(SoundService.stopCall());
+    if (_prompt == null) {
+      unawaited(SoundService.stopCall());
+      if (accepted == null) unawaited(CallPlatform.leaveLock());
+    }
     return accepted;
   }
 
@@ -153,7 +169,7 @@ class IncomingCallListener {
   }
 }
 
-/// The whole screen of a phone, a card on a computer.
+/// The whole screen of a phone or tablet, a card on a computer.
 class IncomingCallDialog extends StatelessWidget {
   const IncomingCallDialog(
       {super.key, required this.call, required this.onAnswer});
@@ -163,7 +179,9 @@ class IncomingCallDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final phone = MediaQuery.sizeOf(context).width < UiTokens.desktopBreakpoint;
+    // Above the lock screen of a tablet a card would leave the app in view.
+    final phone = defaultTargetPlatform == TargetPlatform.android ||
+        MediaQuery.sizeOf(context).width < UiTokens.desktopBreakpoint;
     final body = _body(context, phone);
     return PopScope(
       // The back button must not silently refuse a call.

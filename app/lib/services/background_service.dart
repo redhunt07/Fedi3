@@ -8,7 +8,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 
 /// Android foreground service that keeps the app process alive while the UI is
-/// in the background. It polls the relay spool for new activity and starts the
+/// in the background. It waits for news from the relay and starts the
 /// local core only when there is something to deliver, so notifications keep
 /// arriving without a push provider and without an idle core or P2P swarm.
 class BackgroundService {
@@ -38,6 +38,26 @@ class BackgroundService {
           enabled;
     } catch (_) {
       return enabled;
+    }
+  }
+
+  /// What Android holds back while the screen is off: `battery` delays calls and
+  /// messages, `fullScreen` keeps an incoming call from turning the screen on.
+  static Future<Set<String>> limits() async {
+    if (!supported) return const {};
+    try {
+      return {...?await _channel.invokeListMethod<String>('limits')};
+    } catch (_) {
+      return const {};
+    }
+  }
+
+  /// Opens the page of the system where the user lifts [limit].
+  static Future<void> liftLimit(String limit) async {
+    try {
+      await _channel.invokeMethod<void>('liftLimit', limit);
+    } catch (_) {
+      // The row stays: the user can try again or go there by hand.
     }
   }
 

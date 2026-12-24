@@ -1721,26 +1721,8 @@ abstract class AppLocalizations {
   /// No description provided for @noteEditTitle.
   ///
   /// In en, this message translates to:
-  /// **'Edit note'**
+  /// **'Edit post'**
   String get noteEditTitle;
-
-  /// No description provided for @noteEditContentHint.
-  ///
-  /// In en, this message translates to:
-  /// **'Edit content'**
-  String get noteEditContentHint;
-
-  /// No description provided for @noteEditSummaryHint.
-  ///
-  /// In en, this message translates to:
-  /// **'Content warning (optional)'**
-  String get noteEditSummaryHint;
-
-  /// No description provided for @noteSensitiveLabel.
-  ///
-  /// In en, this message translates to:
-  /// **'Sensitive content'**
-  String get noteSensitiveLabel;
 
   /// No description provided for @noteEditSave.
   ///
@@ -2341,6 +2323,36 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Service paused (app in foreground)'**
   String get backgroundServiceIdle;
+
+  /// No description provided for @backgroundLimitsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Android holds back your calls'**
+  String get backgroundLimitsTitle;
+
+  /// No description provided for @backgroundBatteryTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Allow calls with the screen off'**
+  String get backgroundBatteryTitle;
+
+  /// No description provided for @backgroundBatteryHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Android limits Fedi3 to save battery, so calls and messages can arrive late. Tap to lift the limit.'**
+  String get backgroundBatteryHint;
+
+  /// No description provided for @backgroundFullScreenTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Show calls on the locked screen'**
+  String get backgroundFullScreenTitle;
+
+  /// No description provided for @backgroundFullScreenHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Android does not let an incoming call turn the screen on. Tap to allow it.'**
+  String get backgroundFullScreenHint;
 
   /// No description provided for @backgroundServiceNotificationBody.
   ///

@@ -29,6 +29,7 @@ import 'services/desktop_tray.dart';
 import 'services/incoming_call_notifications.dart';
 import 'services/notification_service.dart';
 import 'services/background_presence.dart';
+import 'services/background_wake.dart';
 import 'services/relay_spool_poller.dart';
 import 'state/peer_presence_store.dart';
 import 'services/mobile_push_service.dart';
@@ -232,6 +233,7 @@ Future<void> backgroundMain() async {
         debugPrint('[bg] core stop error: $e');
       }
       debugPrint('[bg] core stopped (idle)');
+      await BackgroundWake.release();
     }
   };
 
@@ -259,7 +261,7 @@ Future<void> backgroundMain() async {
         onInvite: (call) => NotificationService.showCallNotification(
           title: l10n.callIncoming,
           body: call.title,
-          threadId: call.threadId,
+          callId: call.callId,
         ),
         onEnded: NotificationService.cancelCallNotification,
       )..start();
@@ -334,7 +336,11 @@ Future<void> backgroundMain() async {
     config: cfg,
     directory: support,
     presence: BackgroundPresence.ask,
-    onNewItems: startBackgroundCore,
+    onNewItems: () async {
+      // Without this the phone sleeps again before the core has started.
+      await BackgroundWake.hold(const Duration(seconds: 30));
+      await startBackgroundCore();
+    },
     onNewNotifications: (cursor) async {
       final api = CoreApi(config: cfg);
       await api.refreshAccountState();
@@ -350,6 +356,7 @@ Future<void> backgroundMain() async {
     },
   );
   if (poller.enabled) {
+    BackgroundWake.onNetworkChanged(poller.networkChanged);
     await poller.start();
     debugPrint('[bg] push-only spool poller started');
     // Adopt a core left running by a previous engine, a call hold or a race
