@@ -9,6 +9,7 @@ import 'package:fedi3/core/core_http.dart';
 import 'package:fedi3/state/app_state.dart';
 import 'package:fedi3/ui/screens/timelines_screen.dart';
 import 'package:fedi3/ui/widgets/network_error_card.dart';
+import 'package:fedi3/ui/widgets/note_card.dart';
 import 'package:fedi3/ui/widgets/timeline_activity_card.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -225,6 +226,43 @@ void main() {
     await tester.tapAt(const Offset(10, 10));
     await tester.pumpAndSettle();
     expect(find.byType(TimelineActivityCard), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a boost whose post did not arrive shows no addresses',
+      (tester) async {
+    await setUpPumpEnv(tester);
+    final client = FakeHttpClient();
+    Map<String, dynamic> boost(String id, Object object) => {
+          'id': 'https://lemmy.test/a/$id',
+          'type': 'Announce',
+          'actor': 'https://lemmy.test/c/science',
+          'object': object,
+        };
+    _routeTimelines(client,
+        statusCode: 200,
+        body: jsonEncode({
+          'items': [
+            boost('missing', 'https://lemmy.test/post/1'),
+            boost('read', {
+              'id': 'https://lemmy.test/post/2',
+              'type': 'Page',
+              'attributedTo': 'https://lemmy.test/u/carol',
+              'name': 'The title',
+              'content': '<p>The text</p>',
+              'published': '2026-01-01T00:00:00Z',
+            }),
+          ]
+        }));
+    CoreHttp.useTestClient(client);
+    addTearDown(CoreHttp.reset);
+
+    final app = await _runningApp();
+    await pumpScreen(tester, TimelinesScreen(appState: app));
+    await tester.pumpAndSettle();
+    expect(find.text('Announce'), findsNothing);
+    expect(find.textContaining('lemmy.test/post/1'), findsNothing);
+    expect(find.byType(NoteCard), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 }
