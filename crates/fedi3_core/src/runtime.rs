@@ -1156,6 +1156,11 @@ fn run_core(
             }
         }
 
+        shutdown_handles.push(crate::ap::network_feed::start_worker(
+            state.clone(),
+            shutdown_rx.clone(),
+        ));
+
         shutdown_handles.push(crate::legacy_sync::start_legacy_sync_worker(
             state.clone(),
             state.delivery.clone(),

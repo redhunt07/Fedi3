@@ -5,6 +5,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+- Feed: **Fedi3 network** shows the public posts of every Fedi3 account, also those you do not follow. The app reads them from all the relays it knows, instead of keeping only what arrived while it was connected to their devices.
+- Feed: **Federated** no longer repeats the posts of Fedi3 accounts, **Mentions of you** keeps the posts that mention you instead of anybody, and a filter that hides most posts goes on looking for older ones by itself.
+- Relay: the public posts of who is seldom online no longer leave the index for good when they expire.
 - Lemmy communities: their posts are shown with title, author and picture, once each, instead of cards with only technical addresses. Comments are listed under their post, and votes no longer appear in the feed. The unreadable cards already saved go away by themselves.
 - Link previews and posts: titles are no longer cut at the first apostrophe, and codes such as `&nbsp;` or `&#x27;` show as the character they stand for.
 - Dark theme on phones: the bar with the system buttons follows the theme of the app, and links have its color instead of a dark purple.

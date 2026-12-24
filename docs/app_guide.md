@@ -125,14 +125,14 @@ The configuration is saved atomically in the app data directory, with `600` perm
 ## Timeline
 
 - Home is a single feed with every post that reaches you.
-- The filter button chooses the source: everything, accounts you follow, Discover (public posts from Fedi3 and the fediverse), the Fedi3 network only, or federated servers only. The same menu keeps only media, replies, boosts or mentions.
+- The filter button chooses the source: everything, accounts you follow, Discover (public posts from Fedi3 and the fediverse), the Fedi3 network (public posts of every Fedi3 account, read from all known relays, also from accounts you do not follow), or the other servers of the fediverse only. The same menu keeps only media, replies, boosts or posts that mention you.
 - The filters in use are shown above the posts; tap their **x** to remove them. The feed starts again from everything when the app restarts.
 - Older posts load while you scroll. New posts do not move the one you are reading: a button at the top says how many there are and takes you there. Tapping **Home** again also goes back to the top.
 - Tap a photo or a video twice to like the post; hold the heart to choose another reaction. Drag an open photo up or down to close it, or tap it twice to enlarge it.
 - On phones the video in view plays by itself without sound, one at a time, only on networks without a data limit. Turn it off in **Settings → Appearance & language → Play videos by themselves**.
 - The badge in the top right corner of a post shows the platform of the author's server, each with its own color, and the name of the instance. Hold it, or point at it with the mouse, for the version and the address. The app asks each server once for its public NodeInfo and keeps the answer on the device for 7 days; a server that does not answer has no badge.
 - Like, reply, boost, react and save are below the post; edit, delete, copy link and the actions on the author are in its **…** menu.
-- The Federated source polls public posts from followed accounts, including pending follow requests; the Following source shows them only after the follow is accepted.
+- The Federated source holds public posts from other servers, including those of pending follow requests; the Following source shows them only after the follow is accepted.
 - A profile has three tabs, **Posts**, **Replies** and **Media**: swipe or tap to change. Tap the picture to see it large and the address to copy it; **Message** opens the chat with a Fedi3 account you follow. **Edit profile** shows the page as the others see it: tap the cover or the picture to change it.
 - Profile pages keep the posts authored by that account and merge the public posts cached by the local core, ignoring activities from another identity.
 - Media open in the integrated viewer: swipe to navigate, tap to toggle audio. The caption is shown in full under the media.

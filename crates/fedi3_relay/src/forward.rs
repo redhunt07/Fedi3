@@ -441,12 +441,7 @@ pub(super) async fn forward_to_user_inner(
             } else if let Some(kind) = collection_kind_from_path(&user, path) {
                 if let Ok(Some(json)) = db.get_collection_cache(&user, kind).await {
                     let body = if kind == "outbox" {
-                        let base = user_base_url(&state.cfg, &user);
-                        let actor_url = format!("{}/users/{user}", base.trim_end_matches('/'));
-                        let visible = filter_expired_outbox(
-                            normalize_outbox_actors(&json, &actor_url).unwrap_or(json),
-                        );
-                        note_visibility::without_deleted_items(&state, visible).await
+                        visible_cached_outbox(&state, &user, json).await
                     } else {
                         json
                     };
@@ -955,6 +950,14 @@ pub(super) fn patch_actor_with_moved_to(actor_json: &str, moved_to_actor: &str) 
 #[cfg(test)]
 pub(super) async fn flush_spool_for_user(state: AppState, user: String) {
     spool_delivery::flush(state, user).await;
+}
+
+/// What anyone may read of the outbox copy kept for when the user is offline.
+pub(super) async fn visible_cached_outbox(state: &AppState, user: &str, json: String) -> String {
+    let base = user_base_url(&state.cfg, user);
+    let actor_url = format!("{}/users/{user}", base.trim_end_matches('/'));
+    let visible = filter_expired_outbox(normalize_outbox_actors(&json, &actor_url).unwrap_or(json));
+    note_visibility::without_deleted_items(state, visible).await
 }
 
 /// Migrated accounts can keep activities authored by their previous actor URL

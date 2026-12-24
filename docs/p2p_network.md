@@ -111,6 +111,14 @@ Explicit chat requests can still open connections.
 indicates a successful public bootstrap query, not a guarantee of connectivity
 or future availability.
 
+## Public posts of the network
+
+Public posts travel by gossip between the devices connected at that moment. To fill in what
+a device missed, the core also reads `/_fedi3/relay/sync/notes` from the relays it knows (at
+most 64, the own one and the shared directory first) at startup, every 5 to 30 minutes and
+when the feed is refreshed. A relay speaks only for the accounts it hosts: posts it reports
+for others are ignored. Posts are kept for 90 days, up to 5000.
+
 ## Reducing dependence on the HTTP relay
 
 Chat keeps in the DB up to 256 actor documents obtained from their HTTP

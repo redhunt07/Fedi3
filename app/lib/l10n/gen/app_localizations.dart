@@ -1502,6 +1502,12 @@ abstract class AppLocalizations {
   /// **'Follow people or explore the Fediverse to fill this timeline.'**
   String get timelineEmptyHint;
 
+  /// No description provided for @timelineEmptyFilterHint.
+  ///
+  /// In en, this message translates to:
+  /// **'No post matches the filters in use.'**
+  String get timelineEmptyFilterHint;
+
   /// No description provided for @listNoItems.
   ///
   /// In en, this message translates to:
@@ -5093,7 +5099,7 @@ abstract class AppLocalizations {
   /// No description provided for @timelineFilterMention.
   ///
   /// In en, this message translates to:
-  /// **'Mention'**
+  /// **'Mentions of you'**
   String get timelineFilterMention;
 
   /// No description provided for @mediaDownload.
@@ -6821,7 +6827,7 @@ abstract class AppLocalizations {
   /// No description provided for @feedSourceFedi3Hint.
   ///
   /// In en, this message translates to:
-  /// **'Public posts shared directly between Fedi3 users'**
+  /// **'Public posts of all Fedi3 users, also those you do not follow'**
   String get feedSourceFedi3Hint;
 
   /// No description provided for @feedSourceFediverse.

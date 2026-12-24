@@ -111,6 +111,14 @@ Le richieste esplicite di chat continuano a poter aprire connessioni.
 indica una query bootstrap pubblica riuscita, non una garanzia di connettività
 o disponibilità futura.
 
+## Post pubblici della rete
+
+I post pubblici viaggiano via gossip tra i dispositivi collegati in quel momento. Per
+recuperare ciò che un dispositivo ha perso, il core legge anche `/_fedi3/relay/sync/notes`
+dai relay che conosce (al massimo 64, prima il proprio e quelli dell'elenco condiviso)
+all'avvio, ogni 5-30 minuti e quando si aggiorna il feed. Un relay parla solo per gli account
+che ospita: i post che riporta per altri sono ignorati. I post restano 90 giorni, fino a 5000.
+
 ## Ridurre la dipendenza dal relay HTTP
 
 La chat conserva nel DB fino a 256 documenti degli attori ottenuti dalla loro

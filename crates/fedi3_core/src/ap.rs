@@ -56,6 +56,7 @@ mod live;
 mod media;
 mod migration;
 mod moderation;
+pub(crate) mod network_feed;
 mod notifications;
 mod objects;
 mod outbox;
@@ -604,6 +605,10 @@ async fn legacy_sync_trigger(state: &ApState, req: Request<Body>) -> Response<Bo
     let st = state.clone();
     tokio::spawn(async move {
         let _ = crate::legacy_sync::run_legacy_sync_now(&st, pages, items_per_actor).await;
+    });
+    let st = state.clone();
+    tokio::spawn(async move {
+        network_feed::sync_if_due(&st).await;
     });
 
     simple(StatusCode::ACCEPTED, "ok")

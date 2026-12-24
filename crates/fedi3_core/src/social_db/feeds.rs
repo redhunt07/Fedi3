@@ -14,7 +14,98 @@ pub struct GlobalFeedItem {
     pub activity_json: Vec<u8>,
 }
 
+/// A public post read from the relay that hosts its author.
+#[derive(Debug, Clone)]
+pub struct NetworkPost {
+    pub object_id: String,
+    pub activity_id: String,
+    pub actor_id: String,
+    pub published_ms: i64,
+    pub activity_json: Vec<u8>,
+}
+
 impl SocialDb {
+    /// Adds the posts that no feed has yet and drops the deleted ones from the Fedi3 feed.
+    /// Returns how many were added.
+    pub fn store_network_posts(&self, posts: &[NetworkPost], deleted: &[String]) -> Result<usize> {
+        if posts.is_empty() && deleted.is_empty() {
+            return Ok(0);
+        }
+        let mut conn = self.connect()?;
+        let tx = conn.transaction()?;
+        let mut added = 0;
+        {
+            // One pass over the feeds, instead of a search for each post.
+            let created = |table: &str| -> Result<Vec<(String, String)>> {
+                let rows = tx
+                    .prepare(&format!(
+                        "SELECT activity_id, json_extract(json, '$.object.id')
+                         FROM (SELECT activity_id, CAST(activity_json AS TEXT) AS json FROM {table})
+                         WHERE CASE WHEN json_valid(json)
+                           THEN json_extract(json, '$.type') = 'Create'
+                             AND json_type(json, '$.object.id') = 'text'
+                           ELSE 0 END"
+                    ))?
+                    .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+                    .collect::<rusqlite::Result<_>>()?;
+                Ok(rows)
+            };
+            let deleted: std::collections::HashSet<&str> =
+                deleted.iter().map(String::as_str).collect();
+            let mut known = std::collections::HashSet::new();
+            for (activity_id, object_id) in created("global_feed")? {
+                if deleted.contains(object_id.as_str()) {
+                    tx.execute(
+                        "DELETE FROM global_feed WHERE activity_id=?1",
+                        [activity_id],
+                    )?;
+                } else {
+                    known.insert(object_id);
+                }
+            }
+            known.extend(created("federated_feed")?.into_iter().map(|(_, id)| id));
+
+            let mut removed =
+                tx.prepare("SELECT 1 FROM objects WHERE object_id=?1 AND deleted=1")?;
+            let mut insert = tx.prepare(
+                "INSERT OR IGNORE INTO global_feed(activity_id, created_at_ms, actor_id, size_bytes, last_access_ms, activity_json)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            )?;
+            for post in posts {
+                if known.contains(&post.object_id) || removed.exists([&post.object_id])? {
+                    continue;
+                }
+                added += insert.execute(params![
+                    post.activity_id,
+                    post.published_ms,
+                    post.actor_id,
+                    post.activity_json.len() as i64,
+                    now_ms(),
+                    post.activity_json
+                ])?;
+            }
+        }
+        tx.commit()?;
+        let mut authors: Vec<String> = posts.iter().map(|p| p.actor_id.clone()).collect();
+        authors.sort();
+        authors.dedup();
+        self.mark_fedi3_actors(&authors)?;
+        Ok(added)
+    }
+
+    /// Drops the copy read from a relay when the activity of its author arrives.
+    pub fn remove_network_copy(&self, activity: &serde_json::Value) -> Result<()> {
+        if activity["type"] == "Create" {
+            if let Some(object_id) = activity["object"]["id"].as_str() {
+                self.connect()?.execute(
+                    "DELETE FROM global_feed WHERE activity_id=?1",
+                    [crate::ap::note_activity_id(object_id)],
+                )?;
+            }
+        }
+        Ok(())
+    }
+
     pub fn insert_global_feed_item(
         &self,
         activity_id: &str,
@@ -127,7 +218,7 @@ impl SocialDb {
         let limit = limit.min(2000).max(1) as i64;
         let mut stmt = conn.prepare(
             r#"
-            SELECT id, activity_json
+            SELECT id, activity_json, created_at_ms
             FROM outbox_items
             ORDER BY created_at_ms DESC
             LIMIT ?1
@@ -144,9 +235,15 @@ impl SocialDb {
             if !is_public_activity_value(&v) {
                 continue;
             }
-            if self.insert_global_feed_item(&id, None, bytes).is_ok() {
-                inserted = inserted.saturating_add(1);
-            }
+            // Dated when it was published: as of now, it would stand above the posts of others.
+            let created_at_ms: i64 = row.get(2)?;
+            conn.execute(
+                "INSERT INTO global_feed(activity_id, created_at_ms, actor_id, size_bytes, last_access_ms, activity_json)
+                 VALUES (?1, ?2, NULL, ?3, ?4, ?5)
+                 ON CONFLICT(activity_id) DO UPDATE SET created_at_ms=excluded.created_at_ms",
+                params![id, created_at_ms, bytes.len() as i64, now_ms(), bytes],
+            )?;
+            inserted = inserted.saturating_add(1);
         }
         Ok(inserted)
     }

@@ -164,10 +164,28 @@ pub(super) async fn index_user(state: &AppState, user: &str) -> Result<()> {
         // The pages this read did not reach are still as they were indexed.
         current.extend(known);
     }
+    if !was_online || failed {
+        index_cached_outbox(state, user).await;
+    }
     state.outbox_reads.store(user, current);
     let db = state.db.clone();
     let _ = db.upsert_outbox_index_state(user, true).await;
     Ok(())
+}
+
+/// Indexes the copy of the outbox kept for when the user is offline, without passing through
+/// the public address, which a relay cannot always reach from inside its own network. Without
+/// this the posts of who is seldom online leave the index when they expire, and never return.
+async fn index_cached_outbox(state: &AppState, user: &str) {
+    let Ok(Some(json)) = state.db.get_collection_cache(user, "outbox").await else {
+        return;
+    };
+    let visible = visible_cached_outbox(state, user, json).await;
+    if let Ok(page) = serde_json::from_str(&visible) {
+        note_visibility::OutboxScan::default()
+            .index_page(state, user, &page)
+            .await;
+    }
 }
 
 fn first_page_url(state: &AppState, user: &str) -> String {

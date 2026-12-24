@@ -27,6 +27,8 @@ pub fn ensure_test_env() {
     static ONCE: OnceLock<()> = OnceLock::new();
     ONCE.get_or_init(|| {
         std::env::set_var("FEDI3_ALLOW_PRIVATE_ACTOR_FETCH", "true");
+        // The public relays must not take part in the tests.
+        std::env::set_var("FEDI3_RELAY_DIRECTORY_URLS", "");
     });
 }
 

@@ -6,6 +6,7 @@ import '../../services/app_activity.dart';
 
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show setEquals;
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/core_api.dart';
@@ -658,7 +659,7 @@ class _TimelineListState extends State<_TimelineList> with VisiblePolling {
   /// Pages loaded in a row without filling the screen. A filter that leaves
   /// few posts must not read the whole timeline by itself.
   int _autoPages = 0;
-  static const _maxAutoPages = 4;
+  int get _maxAutoPages => widget.content.isEmpty ? 4 : 20;
 
   /// Older posts are asked for this many screens before the end.
   static const _loadAhead = 2.5;
@@ -714,6 +715,15 @@ class _TimelineListState extends State<_TimelineList> with VisiblePolling {
       _lastRunning = running;
     };
     widget.appState.addListener(_appStateListener);
+  }
+
+  @override
+  void didUpdateWidget(_TimelineList old) {
+    super.didUpdateWidget(old);
+    if (setEquals(old.content, widget.content)) return;
+    // Fewer posts are left, perhaps none: nobody can scroll to ask for more.
+    _autoPages = 0;
+    WidgetsBinding.instance.addPostFrameCallback((_) => _loadAheadIfNeeded());
   }
 
   @override
@@ -1032,16 +1042,21 @@ class _TimelineListState extends State<_TimelineList> with VisiblePolling {
           child: EmptyState(
             icon: Icons.dynamic_feed_rounded,
             title: context.l10n.listNoItems,
-            message: context.l10n.timelineEmptyHint,
-            action: FilledButton.icon(
-              onPressed: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => StarterPacksScreen(appState: widget.appState),
-                ),
-              ),
-              icon: const Icon(Icons.group_add_outlined),
-              label: Text(context.l10n.starterTitle),
-            ),
+            message: widget.content.isEmpty
+                ? context.l10n.timelineEmptyHint
+                : context.l10n.timelineEmptyFilterHint,
+            action: widget.content.isNotEmpty
+                ? null
+                : FilledButton.icon(
+                    onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) =>
+                            StarterPacksScreen(appState: widget.appState),
+                      ),
+                    ),
+                    icon: const Icon(Icons.group_add_outlined),
+                    label: Text(context.l10n.starterTitle),
+                  ),
           ),
         );
       }
@@ -1083,6 +1098,16 @@ class _TimelineListState extends State<_TimelineList> with VisiblePolling {
     );
   }
 
+  Set<String> get _selfActors {
+    final cfg = widget.appState.config;
+    if (cfg == null) return const {};
+    return {
+      for (final base in [cfg.publicBaseUrl, cfg.anchorActorUrl ?? ''])
+        if (base.trim().isNotEmpty)
+          '${base.trim().replaceAll(RegExp(r'/+$'), '')}/users/${cfg.username}',
+    };
+  }
+
   bool _matchesFilters(Map<String, dynamic> activity) {
     final wanted = widget.content;
     if (wanted.isEmpty) return true;
@@ -1106,11 +1131,13 @@ class _TimelineListState extends State<_TimelineList> with VisiblePolling {
     final attachments = noteMap?['attachment'];
     final hasMedia = attachments is List && attachments.isNotEmpty;
     final inReplyTo = (noteMap?['inReplyTo'] as String?)?.trim() ?? '';
-    final hasMentions = (noteMap?['tag'] is List)
-        ? (noteMap?['tag'] as List)
-            .whereType<Map>()
-            .any((m) => m['type'] == 'Mention')
-        : false;
+    // Mentions of the user: almost every reply mentions somebody.
+    final tags = noteMap?['tag'];
+    final hasMentions = wanted.contains(FeedContent.mentions) &&
+        tags is List &&
+        tags.whereType<Map>().any((m) =>
+            m['type'] == 'Mention' &&
+            _selfActors.contains((m['href'] as String?)?.trim()));
     final isBoost = type == 'Announce';
 
     if (wanted.contains(FeedContent.media) && !hasMedia) return false;

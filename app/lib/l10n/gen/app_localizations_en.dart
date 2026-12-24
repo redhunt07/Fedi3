@@ -746,6 +746,9 @@ class AppLocalizationsEn extends AppLocalizations {
       'Follow people or explore the Fediverse to fill this timeline.';
 
   @override
+  String get timelineEmptyFilterHint => 'No post matches the filters in use.';
+
+  @override
   String get listNoItems => 'No items';
 
   @override
@@ -2750,7 +2753,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get timelineFilterBoost => 'Boost';
 
   @override
-  String get timelineFilterMention => 'Mention';
+  String get timelineFilterMention => 'Mentions of you';
 
   @override
   String get mediaDownload => 'Download';
@@ -3738,7 +3741,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get feedSourceFedi3Hint =>
-      'Public posts shared directly between Fedi3 users';
+      'Public posts of all Fedi3 users, also those you do not follow';
 
   @override
   String get feedSourceFediverse => 'Federated';

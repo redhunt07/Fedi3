@@ -517,7 +517,7 @@ paths:
       security: [{internalToken: []}, {clientToken: []}]
       x-fedi3-client-scope: read
       tags: [core]
-      summary: Timeline federata
+      summary: Post pubblici degli altri server
       parameters:
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/Cursor'
@@ -529,7 +529,7 @@ paths:
       security: [{internalToken: []}, {clientToken: []}]
       x-fedi3-client-scope: read
       tags: [core]
-      summary: Timeline globale P2P
+      summary: Post pubblici degli account Fedi3
       parameters:
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/Cursor'
@@ -2076,6 +2076,10 @@ paths:
       summary: Sincronizzazione note per peer
       security: []
       parameters:
+        - name: home
+          in: query
+          description: Solo le note degli account ospitati da questo relay.
+          schema: {type: boolean, default: false}
         - $ref: '#/components/parameters/Cursor'
         - $ref: '#/components/parameters/Limit'
       responses:

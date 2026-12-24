@@ -109,6 +109,7 @@ pub(super) async fn global_ingest(state: &ApState, req: Request<Body>) -> Respon
         activity_id.to_string()
     };
 
+    let _ = state.social.remove_network_copy(&activity);
     if let Err(e) = state
         .social
         .insert_global_feed_item(&id, Some(actor_id), bytes)

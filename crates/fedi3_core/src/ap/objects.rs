@@ -709,6 +709,11 @@ pub(super) fn is_actor_value(v: &serde_json::Value) -> bool {
         .is_some_and(|ty| crate::social_db::ACTOR_TYPES.contains(&ty))
 }
 
+/// Id of the activity made here for a note that came without its own.
+pub(crate) fn note_activity_id(note_id: &str) -> String {
+    format!("{note_id}#search")
+}
+
 pub(super) fn activity_from_note(note: &serde_json::Value) -> Option<serde_json::Value> {
     let id = note.get("id").and_then(|v| v.as_str()).unwrap_or_default();
     if id.trim().is_empty() {
@@ -726,7 +731,7 @@ pub(super) fn activity_from_note(note: &serde_json::Value) -> Option<serde_json:
         .and_then(|v| v.as_str().or_else(|| v.get("id").and_then(Value::as_str)))
         .unwrap_or_default();
     Some(serde_json::json!({
-        "id": format!("{id}#search"),
+        "id": note_activity_id(id),
         "type": "Create",
         "actor": actor,
         "object": note.clone(),
