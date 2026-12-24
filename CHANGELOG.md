@@ -8,6 +8,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - Feed: **Fedi3 network** shows the public posts of every Fedi3 account, also those you do not follow. The app reads them from all the relays it knows, instead of keeping only what arrived while it was connected to their devices.
 - Feed: **Federated** no longer repeats the posts of Fedi3 accounts, **Mentions of you** keeps the posts that mention you instead of anybody, and a filter that hides most posts goes on looking for older ones by itself.
 - Relay: the public posts of who is seldom online no longer leave the index for good when they expire.
+
+## [0.12.14] - 2026-12-24
+
 - Linked devices: a phone or computer that you just linked first shows how much of the account is still to be copied and how long it takes, and opens the app when everything is there. What happened before does not ring, does not fill the notifications and is not unread again: chats read on the other device stay read, and stories already watched stay watched.
 - Linked devices: a message that you write on one device no longer alerts you on the others.
 - Settings: after you remove the account from a phone, the page to sign in or register opens, instead of an empty screen.
