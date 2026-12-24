@@ -68,6 +68,7 @@ pub fn start_device_sync_worker(
         .cloned();
     let did = did?;
 
+    state.sync.expect_history();
     Some(tokio::spawn(async move {
         loop {
             tokio::select! {
@@ -140,10 +141,13 @@ async fn sync_with_did_record(
         }
 
         if account_pull_due(self_peer, &p.peer_id) {
-            let _ = crate::account_sync::pull_peer(state, &p.peer_id, did).await;
-            if let Err(e) = crate::chat_history::pull_peer(state, &p.peer_id, did).await {
+            // The conversations first: a device that was just linked waits for them.
+            let history = crate::chat_history::pull_peer(state, &p.peer_id, did).await;
+            state.sync.history_finished(history.is_ok());
+            if let Err(e) = history {
                 tracing::debug!(peer=%p.peer_id, error=%e, "chat history not synced");
             }
+            let _ = crate::account_sync::pull_peer(state, &p.peer_id, did).await;
         }
 
         let since_key = format!("device_sync_since:{}", p.peer_id);
