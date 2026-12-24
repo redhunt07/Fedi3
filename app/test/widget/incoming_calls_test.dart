@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../support/fake_core.dart';
 import '../support/fake_http.dart';
+import '../support/on_lock.dart';
 import '../support/pump_app.dart';
 import '../support/test_config.dart';
 
@@ -117,6 +118,7 @@ void main() {
     testWidgets('ringing stops when another device sends $action',
         (tester) async {
       await setUpPumpEnv(tester);
+      final onLock = recordOnLock();
       final now = DateTime.now().millisecondsSinceEpoch;
       final config = buildTestConfig();
       final self = '${config.publicBaseUrl}/users/${config.username}';
@@ -171,6 +173,7 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
       expect(ringing(), isFalse);
       expect(sent, isEmpty, reason: 'the call is not declined again');
+      expect(onLock, ['showOnLock', 'leaveLock']);
       await tester.pumpWidget(const SizedBox());
     });
   }

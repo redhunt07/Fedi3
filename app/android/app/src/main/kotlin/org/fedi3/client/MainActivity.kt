@@ -6,6 +6,9 @@ import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
 import android.view.WindowManager
@@ -21,6 +24,44 @@ class MainActivity : FlutterFragmentActivity() {
     private val privacyChannelName = "org.fedi3.client/privacy"
     private var videoCompressor: VideoCompressor? = null
     private var photoConverter: PhotoConverter? = null
+    private val overLock = CallOverLock(this)
+    private val main = Handler(Looper.getMainLooper())
+    private val stopKeepAlive = Runnable { KeepAliveService.stop(this) }
+    private var resumed = false
+    private var inCall = false
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        current = this
+        if (savedInstanceState == null) onOpenedBy(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        onOpenedBy(intent)
+    }
+
+    override fun onDestroy() {
+        if (current === this) current = null
+        main.removeCallbacks(stopKeepAlive)
+        overLock.dispose()
+        super.onDestroy()
+    }
+
+    /** The notification of a call opens the app by itself on a locked phone. */
+    private fun onOpenedBy(intent: Intent?) {
+        val again = (intent?.flags ?: 0) and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        if (!again && intent?.action == "SELECT_NOTIFICATION" &&
+            intent.getIntExtra("notificationId", 0) == CALL_NOTIFICATION_ID
+        ) {
+            expectCall()
+        }
+    }
+
+    private fun expectCall() {
+        // The page of the call in progress must not be covered by another one.
+        if (!inCall) overLock.expect()
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -33,7 +74,7 @@ class MainActivity : FlutterFragmentActivity() {
                         val enabled = call.argument<Boolean>("enabled") ?: false
                         val text = call.argument<String>("text")
                         KeepAliveService.setEnabled(this, enabled, text)
-                        if (enabled && !hasWindowFocus()) {
+                        if (enabled && !resumed) {
                             KeepAliveService.start(this, text)
                         }
                         if (!enabled) KeepAliveService.stop(this)
@@ -99,12 +140,30 @@ class MainActivity : FlutterFragmentActivity() {
                         video = video,
                         nearEar = call.argument<Boolean>("nearEar") ?: false
                     )
+                    inCall = true
                     keepScreenOn(video)
                     result.success(null)
                 }
                 "stop" -> {
                     CallService.stop(this)
+                    inCall = false
                     keepScreenOn(false)
+                    result.success(null)
+                }
+                "expectOnLock" -> {
+                    expectCall()
+                    result.success(null)
+                }
+                "showOnLock" -> {
+                    overLock.show()
+                    result.success(null)
+                }
+                "hideOnLock" -> {
+                    overLock.hide()
+                    result.success(null)
+                }
+                "leaveLock" -> {
+                    overLock.leave()
                     result.success(null)
                 }
                 else -> result.notImplemented()
@@ -129,30 +188,36 @@ class MainActivity : FlutterFragmentActivity() {
         super.cleanUpFlutterEngine(flutterEngine)
     }
 
-    override fun onStart() {
-        super.onStart()
+    override fun onResume() {
+        super.onResume()
+        resumed = true
         // The UI is visible again: the activity's engine already delivers
-        // notifications, so the keep-alive service is not needed.
-        KeepAliveService.stop(this)
+        // notifications, so the keep-alive service is not needed. Under the
+        // lock screen Android can resume and pause the activity at once: the
+        // service must not start from scratch each time.
+        main.removeCallbacks(stopKeepAlive)
+        main.postDelayed(stopKeepAlive, STAYS_OPEN_MS)
     }
 
     override fun onPause() {
         // Start the foreground service while the app is still foreground, so
         // the five second startForeground window cannot be lost behind a slow
         // Flutter engine teardown in onStop.
-        if (KeepAliveService.isEnabled(this)) {
-            KeepAliveService.start(this, null)
-        }
+        resumed = false
+        startKeepAlive()
         super.onPause()
     }
 
     override fun onStop() {
         // Safety net when onPause was skipped (for example during a fast task
         // switch); starting an already running service is harmless.
-        if (KeepAliveService.isEnabled(this)) {
-            KeepAliveService.start(this, null)
-        }
+        startKeepAlive()
         super.onStop()
+    }
+
+    private fun startKeepAlive() {
+        main.removeCallbacks(stopKeepAlive)
+        if (KeepAliveService.isEnabled(this)) KeepAliveService.start(this, null)
     }
 
     /** What Android holds back while the screen is off. */
@@ -193,5 +258,21 @@ class MainActivity : FlutterFragmentActivity() {
             }
         }
         return false
+    }
+
+    companion object {
+        /** The notification of an incoming call, see NotificationService in Dart. */
+        private const val CALL_NOTIFICATION_ID = 1004
+        private const val STAYS_OPEN_MS = 1_500L
+        private var current: MainActivity? = null
+
+        /**
+         * A call reached the service while the activity is hidden. Android does
+         * not deliver an intent to an activity that may not appear, so it must
+         * be allowed to before the notification opens it.
+         */
+        fun expectCall() {
+            current?.expectCall()
+        }
     }
 }

@@ -50,6 +50,24 @@ class CallPlatform {
     await _invoke('stop');
   }
 
+  /// A call arrives on a phone that may be locked: the app can come above the
+  /// lock screen, behind a cover until [showOnLock].
+  static Future<void> expectOnLock() => _onLock('expectOnLock');
+
+  /// The page of the call fills the screen. Without a call that arrived on a
+  /// locked phone this and the next two do nothing.
+  static Future<void> showOnLock() => _onLock('showOnLock');
+
+  /// The page of the call gives way to the next one.
+  static Future<void> hideOnLock() => _onLock('hideOnLock');
+
+  /// The page of the call is gone: the phone locks the app out again.
+  static Future<void> leaveLock() => _onLock('leaveLock');
+
+  static Future<void> _onLock(String method) async {
+    if (_supported) await _invoke(method);
+  }
+
   static Future<void> _invoke(String method, [Object? arguments]) async {
     try {
       await _channel.invokeMethod<void>(method, arguments);

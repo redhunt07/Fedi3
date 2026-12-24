@@ -172,7 +172,7 @@ The configuration is saved atomically in the app data directory, with `600` perm
   notification shade while the user is on another tab.
   (`res/raw/fedi3_activity`, `fedi3_chat`, `fedi3_call`).
 - Incoming calls ring in every section with one prompt (`incoming_call_notifications.dart`), and with a system notification while the app is in the background. A call answered or refused on another device stops ringing.
-- A call belongs to the app, not to its screen (`services/call/call_session.dart`): it can be reduced to a bar and opened again. On Android `CallService` keeps microphone and camera working with the screen off or in another app; without a foreground service Android silences them.
+- A call belongs to the app, not to its screen (`services/call/call_session.dart`): it can be reduced to a bar and opened again. On Android `CallService` keeps microphone and camera working with the screen off or in another app; without a foreground service Android silences them. A call that arrives on a locked phone opens above the lock screen (`CallOverLock`): a cover hides the app until the page of the call fills the screen, and reducing or ending the call goes back to the lock screen.
 - A call between a few people connects each device to the others (`mesh_transport.dart`). A group conference uses one connection to the core of the participant that hosts it, which forwards the media of everybody (`conference_transport.dart`, `sfu.rs`). When the host leaves, the others choose a new one.
 - Screen sharing needs a `mediaProjection` foreground service on Android. Android 14+
   rejects the typed start until the projection app-op exists, so the app starts

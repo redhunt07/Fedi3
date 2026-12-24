@@ -16,6 +16,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../support/fake_call.dart';
+import '../support/on_lock.dart';
 import '../support/pump_app.dart';
 import '../support/test_config.dart';
 
@@ -307,6 +308,35 @@ void main() {
       expect(fake.actions.last, 'accept');
       expect(fake.callId, 'theirs');
       expect(session.ended, isFalse);
+      await end(tester);
+    });
+
+    testWidgets('above the lock screen there is only the call', (tester) async {
+      await setUpPumpEnv(tester);
+      final onLock = recordOnLock();
+      final fake = FakeCall();
+      await pumpScreen(tester, const Scaffold());
+      final page = tester.element(find.byType(Scaffold));
+      final listener = IncomingCallListener(
+          appState: buildTestAppState(config: buildTestConfig()),
+          context: () => page)
+        ..start();
+      addTearDown(() => CallSession.current.value = null);
+      fake.receive('invite', call: fake.callId = 'theirs');
+      listener.poll();
+      await passes(tester, 1);
+      expect(onLock, ['showOnLock']);
+      await tester.tap(find.byIcon(Icons.call_rounded));
+      await tester.pump();
+      expect(onLock.last, 'hideOnLock', reason: 'the app is below');
+      await passes(tester, 1);
+      expect(onLock.last, 'showOnLock');
+      expect(find.byType(CallScreen), findsOneWidget);
+      // Reduced to a bar, the call leaves the chats in view.
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+      expect(onLock.last, 'leaveLock');
+      listener.stop();
       await end(tester);
     });
 

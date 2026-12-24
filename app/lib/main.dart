@@ -261,7 +261,7 @@ Future<void> backgroundMain() async {
         onInvite: (call) => NotificationService.showCallNotification(
           title: l10n.callIncoming,
           body: call.title,
-          threadId: call.threadId,
+          callId: call.callId,
         ),
         onEnded: NotificationService.cancelCallNotification,
       )..start();

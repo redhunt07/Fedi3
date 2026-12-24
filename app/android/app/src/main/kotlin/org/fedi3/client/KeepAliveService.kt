@@ -66,6 +66,15 @@ class KeepAliveService : Service() {
                 else -> result.notImplemented()
             }
         }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CALL_CHANNEL_NAME)
+            .setMethodCallHandler { call, result ->
+                if (call.method == "expectOnLock") {
+                    MainActivity.expectCall()
+                    result.success(null)
+                } else {
+                    result.notImplemented()
+                }
+            }
         flutterEngine.dartExecutor.executeDartEntrypoint(entrypoint)
         engine = flutterEngine
         watchNetwork(channel)
@@ -179,6 +188,7 @@ class KeepAliveService : Service() {
     companion object {
         private const val CHANNEL_ID = "fedi3_keepalive"
         private const val CHANNEL_NAME = "org.fedi3.client/background"
+        private const val CALL_CHANNEL_NAME = "org.fedi3.client/call"
         private const val NOTIFICATION_ID = 1003
         private const val PREFS = "fedi3_keepalive"
         private const val KEY_ENABLED = "enabled"
