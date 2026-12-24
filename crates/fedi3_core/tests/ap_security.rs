@@ -1382,6 +1382,44 @@ async fn i21_remote_delete_stays_deleted_even_if_a_create_is_replayed() {
 }
 
 #[tokio::test]
+async fn an_edit_takes_away_the_warning_the_media_and_the_old_hashtags() {
+    let core = TestCore::new().unwrap();
+    let outbox = format!("/users/{}/outbox", core.username);
+    let public = "https://www.w3.org/ns/activitystreams#Public";
+    let create = serde_json::json!({
+        "type": "Create", "actor": core.actor_url(), "to": [public],
+        "object": {
+            "type": "Note", "content": "about #cats", "summary": "careful", "sensitive": true,
+            "attachment": [{"type": "Image", "mediaType": "image/png", "url": "https://a.test/1.png"}],
+        }
+    });
+    let sent = core.post_internal(&outbox, &json_body(&create)).await;
+    assert_eq!(sent.status(), StatusCode::ACCEPTED);
+    let page = outbox_page_json(&core).await;
+    let before = &page["orderedItems"][0]["object"];
+    assert_eq!(before["tag"][0]["name"], "#cats");
+
+    let update = serde_json::json!({
+        "type": "Update", "actor": core.actor_url(), "to": [public],
+        "object": {
+            "type": "Note", "id": before["id"], "content": "<p>about #dogs</p>",
+            "summary": "", "sensitive": false, "attachment": [],
+        }
+    });
+    let sent = core.post_internal(&outbox, &json_body(&update)).await;
+    assert_eq!(sent.status(), StatusCode::ACCEPTED);
+    let page = outbox_page_json(&core).await;
+    let after = &page["orderedItems"][0]["object"];
+    assert_eq!(after["content"], "<p>about #dogs</p>");
+    assert_eq!(after["summary"], "");
+    assert_eq!(after["sensitive"], false);
+    assert_eq!(after["attachment"], serde_json::json!([]));
+    assert_eq!(after["tag"].as_array().unwrap().len(), 1, "{after}");
+    assert_eq!(after["tag"][0]["name"], "#dogs");
+    assert!(after.get("source").is_none(), "{after}");
+}
+
+#[tokio::test]
 async fn o06_local_edit_and_delete_are_reflected_in_outbox_and_timeline() {
     let core = TestCore::new().unwrap();
     let followers = format!("{}/followers", core.actor_url());

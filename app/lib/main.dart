@@ -29,6 +29,7 @@ import 'services/desktop_tray.dart';
 import 'services/incoming_call_notifications.dart';
 import 'services/notification_service.dart';
 import 'services/background_presence.dart';
+import 'services/background_wake.dart';
 import 'services/relay_spool_poller.dart';
 import 'state/peer_presence_store.dart';
 import 'services/mobile_push_service.dart';
@@ -62,14 +63,6 @@ Future<void> main(List<String> args) async {
     if (kDebugMode) debugPrint('[startup] media_kit done');
     await NotificationService.init();
     if (kDebugMode) debugPrint('[startup] notifications done');
-    // Android 13+ requires a runtime grant before any notification is shown,
-    // including the foreground keep-alive service. Ask once at startup instead
-    // of waiting for the user to enable a push provider.
-    if (!headlessPush && Platform.isAndroid) {
-      try {
-        await NotificationService.requestPermission();
-      } catch (_) {}
-    }
     if (!Platform.isLinux && runWebViewTitleBarWidget(args)) return;
     // Android exposes no HOME directory, so both the config store and the Rust
     // core must be pointed at the app support directory explicitly.
@@ -232,6 +225,7 @@ Future<void> backgroundMain() async {
         debugPrint('[bg] core stop error: $e');
       }
       debugPrint('[bg] core stopped (idle)');
+      await BackgroundWake.release();
     }
   };
 
@@ -259,7 +253,7 @@ Future<void> backgroundMain() async {
         onInvite: (call) => NotificationService.showCallNotification(
           title: l10n.callIncoming,
           body: call.title,
-          threadId: call.threadId,
+          callId: call.callId,
         ),
         onEnded: NotificationService.cancelCallNotification,
       )..start();
@@ -334,7 +328,11 @@ Future<void> backgroundMain() async {
     config: cfg,
     directory: support,
     presence: BackgroundPresence.ask,
-    onNewItems: startBackgroundCore,
+    onNewItems: () async {
+      // Without this the phone sleeps again before the core has started.
+      await BackgroundWake.hold(const Duration(seconds: 30));
+      await startBackgroundCore();
+    },
     onNewNotifications: (cursor) async {
       final api = CoreApi(config: cfg);
       await api.refreshAccountState();
@@ -350,6 +348,7 @@ Future<void> backgroundMain() async {
     },
   );
   if (poller.enabled) {
+    BackgroundWake.onNetworkChanged(poller.networkChanged);
     await poller.start();
     debugPrint('[bg] push-only spool poller started');
     // Adopt a core left running by a previous engine, a call hold or a race

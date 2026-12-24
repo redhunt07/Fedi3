@@ -34,6 +34,9 @@ const DEFAULT_STUN_URLS: [&str; 2] = [
     "stun:stun.l.google.com:19302",
 ];
 
+/// How long a stopping core waits for its workers, the relay tunnel and the open requests.
+const SHUTDOWN_DEADLINE: Duration = Duration::from_secs(3);
+
 static HANDLE_SEQ: AtomicU64 = AtomicU64::new(1);
 
 struct RunningCore {
@@ -662,7 +665,7 @@ fn run_core(
         .build()
         .context("build tokio runtime")?;
 
-    rt.block_on(async move {
+    let result = rt.block_on(async move {
         let relay_ws_enabled = !cfg.relay_ws.trim().is_empty();
         // A relay tunnel can carry delivery while the UI is backgrounded, so
         // the P2P swarm may be suspended. A P2P-only account keeps it alive.
@@ -1551,33 +1554,38 @@ fn run_core(
 
         // H-42: join every registered worker before tearing down the runtime, with a global
         // deadline so a stuck worker cannot block the app exit forever. The shutdown watch has
-        // already been signalled, so workers observe it at their next select.
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+        // already been signalled, so workers observe it at their next select. The deadline is
+        // short because the next start waits for this stop: a call on a phone that was asleep.
+        // What is aborted waits for the network; database writes have no await inside.
+        let deadline = tokio::time::Instant::now() + SHUTDOWN_DEADLINE;
         let mut joined = 0usize;
-        for handle in shutdown_handles {
+        for (index, handle) in shutdown_handles.into_iter().enumerate() {
             let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
-            if remaining.is_zero() {
+            if remaining.is_zero() && !handle.is_finished() {
                 handle.abort();
-                warn!("shutdown deadline reached: aborting remaining workers");
+                warn!("shutdown deadline reached: aborting worker {index}");
                 continue;
             }
             match tokio::time::timeout(remaining, handle).await {
                 Ok(Ok(())) => joined += 1,
-                Ok(Err(e)) => warn!("worker join error: {e}"),
-                Err(_) => warn!("worker did not stop within the shutdown deadline"),
+                Ok(Err(e)) => warn!("worker {index} join error: {e}"),
+                Err(_) => warn!("worker {index} did not stop within the shutdown deadline"),
             }
         }
         debug!("joined {joined} background workers");
 
         if let Some(tunnel) = tunnel {
-            let _ = tokio::time::timeout(Duration::from_secs(5), tunnel).await;
+            let _ = tokio::time::timeout_at(deadline, tunnel).await;
         }
-        let _ = tokio::time::timeout(Duration::from_secs(5), server).await;
+        let _ = tokio::time::timeout_at(deadline, server).await;
 
         // Flush the SQLite WAL so an immediate restart never races the old writer.
         let _ = state.social.checkpoint();
         Ok::<(), anyhow::Error>(())
-    })
+    });
+    // Dropping the runtime would wait for blocking work without a limit.
+    rt.shutdown_timeout(Duration::from_secs(1));
+    result
 }
 
 async fn send_move_to_followers(

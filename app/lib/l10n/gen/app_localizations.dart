@@ -1721,26 +1721,8 @@ abstract class AppLocalizations {
   /// No description provided for @noteEditTitle.
   ///
   /// In en, this message translates to:
-  /// **'Edit note'**
+  /// **'Edit post'**
   String get noteEditTitle;
-
-  /// No description provided for @noteEditContentHint.
-  ///
-  /// In en, this message translates to:
-  /// **'Edit content'**
-  String get noteEditContentHint;
-
-  /// No description provided for @noteEditSummaryHint.
-  ///
-  /// In en, this message translates to:
-  /// **'Content warning (optional)'**
-  String get noteEditSummaryHint;
-
-  /// No description provided for @noteSensitiveLabel.
-  ///
-  /// In en, this message translates to:
-  /// **'Sensitive content'**
-  String get noteSensitiveLabel;
 
   /// No description provided for @noteEditSave.
   ///
@@ -2341,6 +2323,108 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Service paused (app in foreground)'**
   String get backgroundServiceIdle;
+
+  /// No description provided for @backgroundSetupTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Don\'t miss calls and messages'**
+  String get backgroundSetupTitle;
+
+  /// No description provided for @backgroundSetupBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Fedi3 has no Google server that wakes your phone, so Android needs your permission to let it receive calls and messages while it is closed.'**
+  String get backgroundSetupBody;
+
+  /// No description provided for @backgroundSetupNotifications.
+  ///
+  /// In en, this message translates to:
+  /// **'Notifications'**
+  String get backgroundSetupNotifications;
+
+  /// No description provided for @backgroundSetupNotificationsHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Shows new messages and who is calling.'**
+  String get backgroundSetupNotificationsHint;
+
+  /// No description provided for @backgroundSetupServiceHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Waits for news while the app is closed.'**
+  String get backgroundSetupServiceHint;
+
+  /// No description provided for @backgroundSetupBattery.
+  ///
+  /// In en, this message translates to:
+  /// **'No battery limits'**
+  String get backgroundSetupBattery;
+
+  /// No description provided for @backgroundSetupBatteryHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Calls and messages arrive at once, also with the screen off.'**
+  String get backgroundSetupBatteryHint;
+
+  /// No description provided for @backgroundSetupFullScreen.
+  ///
+  /// In en, this message translates to:
+  /// **'Calls on the locked screen'**
+  String get backgroundSetupFullScreen;
+
+  /// No description provided for @backgroundSetupFullScreenHint.
+  ///
+  /// In en, this message translates to:
+  /// **'A call turns the screen on and you answer without unlocking.'**
+  String get backgroundSetupFullScreenHint;
+
+  /// No description provided for @backgroundSetupAllow.
+  ///
+  /// In en, this message translates to:
+  /// **'Allow'**
+  String get backgroundSetupAllow;
+
+  /// No description provided for @backgroundSetupDone.
+  ///
+  /// In en, this message translates to:
+  /// **'Allowed'**
+  String get backgroundSetupDone;
+
+  /// No description provided for @backgroundNotificationsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Allow notifications'**
+  String get backgroundNotificationsTitle;
+
+  /// No description provided for @backgroundNotificationsHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Android does not let Fedi3 show notifications, so you see neither messages nor calls. Tap to allow them.'**
+  String get backgroundNotificationsHint;
+
+  /// No description provided for @backgroundBatteryTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Allow calls with the screen off'**
+  String get backgroundBatteryTitle;
+
+  /// No description provided for @backgroundBatteryHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Android limits Fedi3 to save battery, so calls and messages can arrive late. Tap to lift the limit.'**
+  String get backgroundBatteryHint;
+
+  /// No description provided for @backgroundFullScreenTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Show calls on the locked screen'**
+  String get backgroundFullScreenTitle;
+
+  /// No description provided for @backgroundFullScreenHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Android does not let an incoming call turn the screen on. Tap to allow it.'**
+  String get backgroundFullScreenHint;
 
   /// No description provided for @backgroundServiceNotificationBody.
   ///

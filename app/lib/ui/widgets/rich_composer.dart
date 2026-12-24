@@ -56,6 +56,7 @@ class _RichComposerState extends State<RichComposer> {
   @override
   void initState() {
     super.initState();
+    _lastText = widget.controller.text;
     widget.controller.addListener(_onText);
   }
 

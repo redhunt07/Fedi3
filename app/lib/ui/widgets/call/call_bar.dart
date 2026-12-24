@@ -9,15 +9,15 @@ import '../../../l10n/l10n_ext.dart';
 import '../../../services/call/call_session.dart';
 import '../../screens/call_screen.dart';
 import 'call_labels.dart';
+import 'call_layer.dart';
 
 /// The call in progress while its screen is closed: a tap goes back to it.
 ///
 /// It sits above [child], which is the whole app, so that the call can be
 /// ended from any screen.
 class CallBarHost extends StatelessWidget {
-  const CallBarHost({super.key, required this.navigator, required this.child});
+  const CallBarHost({super.key, required this.child});
 
-  final GlobalKey<NavigatorState> navigator;
   final Widget child;
 
   @override
@@ -28,7 +28,7 @@ class CallBarHost extends StatelessWidget {
           final shown = session != null && !CallScreen.visible.value;
           return Column(
             children: [
-              if (shown) _CallBar(session: session, navigator: navigator),
+              if (shown) _CallBar(session: session),
               Expanded(
                 // The bar already keeps clear of the status bar.
                 child: MediaQuery.removePadding(
@@ -45,15 +45,14 @@ class CallBarHost extends StatelessWidget {
 }
 
 class _CallBar extends StatelessWidget {
-  const _CallBar({required this.session, required this.navigator});
+  const _CallBar({required this.session});
 
   final CallSession session;
-  final GlobalKey<NavigatorState> navigator;
 
-  void _open() {
-    navigator.currentState?.push(MaterialPageRoute<void>(
-        builder: (_) => CallScreen.resume(session: session)));
-  }
+  void _open(BuildContext context) => CallLayer.push(
+      context,
+      MaterialPageRoute<void>(
+          builder: (_) => CallScreen.resume(session: session)));
 
   @override
   Widget build(BuildContext context) {
@@ -71,7 +70,7 @@ class _CallBar extends StatelessWidget {
                   button: true,
                   label: context.l10n.callReturn,
                   child: InkWell(
-                    onTap: _open,
+                    onTap: () => _open(context),
                     child: Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 14),
                       child: Row(

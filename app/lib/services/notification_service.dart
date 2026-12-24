@@ -9,6 +9,9 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
+import 'call/call_platform.dart';
+import 'rung_call.dart';
+
 class NotificationService {
   NotificationService._();
 
@@ -61,12 +64,18 @@ class NotificationService {
     }
   }
 
-  static Future<void> requestPermission() async {
-    if (Platform.isAndroid) {
-      await _plugin
-          .resolvePlatformSpecificImplementation<
-              AndroidFlutterLocalNotificationsPlugin>()
-          ?.requestNotificationsPermission();
+  /// Asks Android to show notifications. True when it does.
+  static Future<bool> requestPermission() async {
+    if (!Platform.isAndroid) return true;
+    try {
+      return await _plugin
+              .resolvePlatformSpecificImplementation<
+                  AndroidFlutterLocalNotificationsPlugin>()
+              ?.requestNotificationsPermission() ??
+          false;
+    } catch (error) {
+      debugPrint('Notifications not asked for: $error');
+      return false;
     }
   }
 
@@ -128,10 +137,16 @@ class NotificationService {
 
   /// Rings for an incoming call while the app is in the background. The tap
   /// brings the app forward and the shell then shows its call prompt.
+  ///
+  /// A call that rang already comes back without sound and does not open the
+  /// app: on a locked phone it would do so over and over.
   static Future<void> showCallNotification(
-      {required String title, required String body, String? threadId}) async {
+      {required String title,
+      required String body,
+      required String callId}) async {
     if (!_ready) return;
-    const details = NotificationDetails(
+    final again = await RungCall.again(callId);
+    final details = NotificationDetails(
       android: AndroidNotificationDetails(
         'fedi3_call_v3',
         'Calls',
@@ -140,12 +155,13 @@ class NotificationService {
         priority: Priority.max,
         category: AndroidNotificationCategory.call,
         timeoutAfter: 60000,
-        fullScreenIntent: true,
-        sound: RawResourceAndroidNotificationSound('fedi3_call'),
+        fullScreenIntent: !again,
+        silent: again,
+        sound: const RawResourceAndroidNotificationSound('fedi3_call'),
       ),
-      linux: LinuxNotificationDetails(),
-      macOS: DarwinNotificationDetails(),
-      iOS: DarwinNotificationDetails(),
+      linux: const LinuxNotificationDetails(),
+      macOS: const DarwinNotificationDetails(),
+      iOS: const DarwinNotificationDetails(),
     );
     try {
       if (Platform.isAndroid) {
@@ -155,7 +171,8 @@ class NotificationService {
             ?.areNotificationsEnabled();
         if (allowed == false) return;
       }
-      await _plugin.show(1004, title, body, details, payload: threadId);
+      if (!again) await CallPlatform.expectOnLock();
+      await _plugin.show(1004, title, body, details);
     } catch (e) {
       debugPrint('[bg] showCall error: $e');
     }

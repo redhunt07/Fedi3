@@ -11,6 +11,8 @@ import 'package:material_ui/material_ui.dart';
 import '../../l10n/l10n_ext.dart';
 import '../../services/app_lock.dart';
 import '../../services/biometric_unlock.dart';
+import '../../services/call/call_platform.dart';
+import 'call/call_layer.dart';
 import 'pin_pad.dart';
 
 /// Covers the whole app until the PIN is entered. The app underneath stays
@@ -20,7 +22,7 @@ class AppLockGate extends StatefulWidget {
     super.key,
     required this.lock,
     required this.active,
-    required this.inCall,
+    required this.isLive,
     required this.child,
   });
 
@@ -29,8 +31,9 @@ class AppLockGate extends StatefulWidget {
   /// False while there is no profile on this device.
   final bool active;
 
-  /// A call must stay usable when coming back to the app.
-  final bool Function() inCall;
+  /// A live must stay usable when coming back to the app. The pages of a call
+  /// are above this widget and need no exception.
+  final bool Function() isLive;
   final Widget child;
 
   @override
@@ -59,7 +62,7 @@ class _AppLockGateState extends State<AppLockGate> {
     if (state == AppLifecycleState.resumed) {
       final left = _leftAt;
       _leftAt = null;
-      if (left != null && !widget.inCall()) {
+      if (left != null && !widget.isLive()) {
         final away = DateTime.now().difference(left);
         // A clock set back must not keep the app open.
         if (away.isNegative || away >= Duration(minutes: lock.timeoutMinutes)) {
@@ -75,7 +78,7 @@ class _AppLockGateState extends State<AppLockGate> {
     if ((Platform.isAndroid || Platform.isIOS) &&
         lock.enabled &&
         !_covered &&
-        !widget.inCall()) {
+        !widget.isLive()) {
       setState(() => _covered = true);
     }
   }
@@ -129,18 +132,51 @@ class _LockScreenState extends State<_LockScreen> {
   bool _asking = false;
   bool _forgot = false;
 
+  Timer? _callComes;
+  late final AppLifecycleListener _lifecycle;
+
   @override
   void initState() {
     super.initState();
+    CallLayer.shown.addListener(_onCall);
+    // Android drops the question when the app is left.
+    _lifecycle =
+        AppLifecycleListener(onShow: () => unawaited(_startBiometric()));
     WidgetsBinding.instance
         .addPostFrameCallback((_) => unawaited(_startBiometric()));
+  }
+
+  @override
+  void dispose() {
+    _callComes?.cancel();
+    _lifecycle.dispose();
+    CallLayer.shown.removeListener(_onCall);
+    super.dispose();
+  }
+
+  void _onCall() {
+    _callComes?.cancel();
+    if (!CallLayer.shown.value) {
+      unawaited(_startBiometric());
+    } else if (_asking) {
+      unawaited(BiometricUnlock.instance.stop());
+    }
   }
 
   Future<void> _startBiometric() async {
     if (!widget.lock.biometric) return;
     if (!await BiometricUnlock.instance.available || !mounted) return;
     setState(() => _biometric = true);
-    await _askBiometric();
+    // The question of the system would cover the call: it comes afterwards,
+    // or when the call that opened the app is already over.
+    if (await CallPlatform.comesNow()) {
+      _callComes?.cancel();
+      _callComes = Timer(const Duration(seconds: 10), () {
+        if (mounted && !CallLayer.shown.value) unawaited(_askBiometric());
+      });
+      return;
+    }
+    if (mounted && !CallLayer.shown.value) await _askBiometric();
   }
 
   Future<void> _askBiometric() async {

@@ -11,12 +11,14 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/l10n_ext.dart';
 import '../../services/call/call_media.dart';
+import '../../services/call/call_platform.dart';
 import '../../services/call/call_session.dart';
 import '../../state/app_state.dart';
 import '../theme/misskey_theme.dart';
 import '../theme/ui_tokens.dart';
 import '../widgets/call/call_controls.dart';
 import '../widgets/call/call_labels.dart';
+import '../widgets/call/call_layer.dart';
 import '../widgets/call/call_person.dart';
 import '../widgets/call/call_tile.dart';
 import '../widgets/call/corner_tile.dart';
@@ -82,7 +84,8 @@ class CallScreen extends StatefulWidget {
   static Future<void> open(BuildContext context, CallScreen call) {
     final running = CallSession.current.value;
     if (running != null && _visible.value) return Future.value();
-    return Navigator.of(context, rootNavigator: true).push(
+    return CallLayer.push(
+      context,
       MaterialPageRoute<void>(
         builder: (_) =>
             running == null ? call : CallScreen.resume(session: running),
@@ -126,12 +129,29 @@ class _CallScreenState extends State<CallScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       CallScreen._visible.value = true;
+      _showOnLock(ModalRoute.of(context)?.animation);
       // A banner already on the screen would cover the call controls.
       ScaffoldMessenger.of(context).hideCurrentSnackBar();
     });
     // Not in the middle of a build: the call bar listens too.
     if (widget.session == null) scheduleMicrotask(_session.start);
     if (_session.ended) _onChanged();
+  }
+
+  /// The page below must not be seen above the lock screen of the phone.
+  void _showOnLock(Animation<double>? opening) {
+    if (opening == null || opening.isCompleted) {
+      unawaited(CallPlatform.showOnLock());
+      return;
+    }
+    opening.addStatusListener((status) {
+      if (status.isCompleted) unawaited(CallPlatform.showOnLock());
+    });
+  }
+
+  void _onPop(bool didPop) {
+    _minimized = didPop;
+    if (didPop) unawaited(CallPlatform.leaveLock());
   }
 
   @override
@@ -193,7 +213,7 @@ class _CallScreenState extends State<CallScreen> {
 
   @override
   Widget build(BuildContext context) => PopScope(
-        onPopInvokedWithResult: (didPop, _) => _minimized = didPop,
+        onPopInvokedWithResult: (didPop, _) => _onPop(didPop),
         child: Theme(
           data:
               MisskeyTheme.dark(accent: Theme.of(context).colorScheme.primary),

@@ -70,7 +70,8 @@ class IncomingCallNotifications {
       {required this.api,
       required this.selfActor,
       required this.onInvite,
-      required this.onEnded})
+      required this.onEnded,
+      this.paused})
       : _afterMs = DateTime.now().millisecondsSinceEpoch - _ringTime;
 
   /// Nobody waits longer than this for an answer.
@@ -82,6 +83,9 @@ class IncomingCallNotifications {
 
   /// The ringing call was settled elsewhere, or the caller gave up.
   final Future<void> Function() onEnded;
+
+  /// While it is true somebody else watches the calls.
+  final bool Function()? paused;
   final int _afterMs;
   int _afterId = 0;
   IncomingCall? _ringing;
@@ -116,7 +120,7 @@ class IncomingCallNotifications {
   }
 
   Future<void> poll() async {
-    if (_stopped) return;
+    if (_stopped || (paused?.call() ?? false)) return;
     if (_polling) {
       _pollAgain = true;
       return;

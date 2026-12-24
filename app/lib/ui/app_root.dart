@@ -24,7 +24,6 @@ import '../services/user_activity.dart';
 import '../state/app_state.dart';
 import '../state/peer_presence_store.dart';
 import '../l10n/gen/app_localizations.dart';
-import 'screens/call_screen.dart';
 import 'screens/first_run_screen.dart';
 import 'screens/initial_sync_screen.dart';
 import 'screens/profile_screen.dart';
@@ -33,6 +32,7 @@ import 'theme/misskey_theme.dart';
 import 'widgets/app_lock_gate.dart';
 import 'widgets/auto_start_core.dart';
 import 'widgets/call/call_bar.dart';
+import 'widgets/call/call_layer.dart';
 
 class AppRoot extends StatefulWidget {
   const AppRoot({super.key, required this.appState});
@@ -99,6 +99,7 @@ class _AppRootState extends State<AppRoot> with WidgetsBindingObserver {
     WidgetsBinding.instance.addPostFrameCallback((_) => _onInvite());
     _lifecycle = AppLifecycleListener(onStateChange: (state) {
       AppActivity.update(state);
+      debugPrint('[app] $state');
       MobilePushService.instance.setForeground(AppActivity.foreground);
       // The native core polls the network on a foreground cadence. Once the
       // UI is no longer visible, stretch it: on a phone the radio is the
@@ -112,6 +113,7 @@ class _AppRootState extends State<AppRoot> with WidgetsBindingObserver {
       // core on demand and stops it when idle. Leave an active call alone.
       if (AppActivity.foreground) {
         unawaited(appState.ensureCoreRunning().then((running) {
+          debugPrint('[core] running=$running');
           if (running) unawaited(PeerPresenceStore.instance.publish());
         }));
       } else if (AppActivity.shouldStopCore(
@@ -131,8 +133,15 @@ class _AppRootState extends State<AppRoot> with WidgetsBindingObserver {
   }
 
   /// The contacts learn that the user is away before the core stops.
+  ///
+  /// The core goes on for a moment: when a call turns the screen on, Android
+  /// can hide the app and show it again at once, and the call would wait for
+  /// the core to stop and start.
   Future<void> _leaveAndStopCore() async {
-    await PeerPresenceStore.instance.leave(PresenceStatus.afk);
+    await Future.wait([
+      PeerPresenceStore.instance.leave(PresenceStatus.afk),
+      Future<void>.delayed(const Duration(seconds: 3)),
+    ]);
     // The user may have come back, or answered a call, in the meantime.
     if (AppActivity.shouldStopCore(
         platform: defaultTargetPlatform, coreHeld: appState.coreHeld)) {
@@ -155,7 +164,7 @@ class _AppRootState extends State<AppRoot> with WidgetsBindingObserver {
   /// The back button must not close the pages hidden by the lock screen.
   @override
   Future<bool> didPopRoute() async =>
-      appState.config != null && AppLock.instance.locked;
+      CallLayer.back() || appState.config != null && AppLock.instance.locked;
 
   @override
   Widget build(BuildContext context) {
@@ -185,19 +194,22 @@ class _AppRootState extends State<AppRoot> with WidgetsBindingObserver {
             final mq = MediaQuery.of(context);
             final page = MediaQuery(
               data: mq.copyWith(textScaler: TextScaler.linear(prefs.textScale)),
-              child: AppLockGate(
-                lock: AppLock.instance,
-                active: appState.config != null,
-                // A call behind the call bar leaves the chats in view: they
-                // still have to lock.
-                inCall: () =>
-                    appState.coreHeld &&
-                    (CallSession.current.value == null ||
-                        CallScreen.visible.value),
-                child: CallBarHost(
-                  navigator: _navigator,
-                  child: child ?? const SizedBox.shrink(),
-                ),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  // A call is used without the PIN, the rest of the app not.
+                  CallBarHost(
+                    child: AppLockGate(
+                      lock: AppLock.instance,
+                      active: appState.config != null,
+                      isLive: () =>
+                          appState.coreHeld &&
+                          CallSession.current.value == null,
+                      child: child ?? const SizedBox.shrink(),
+                    ),
+                  ),
+                  const CallLayer(),
+                ],
               ),
             );
             final theme = Theme.of(context);

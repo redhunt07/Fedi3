@@ -3,12 +3,15 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import 'dart:async';
+
 import 'package:fedi3/model/chat_models.dart';
 import 'package:fedi3/services/voice/video_capture.dart';
 import 'package:fedi3/services/voice/voice_player.dart';
 import 'package:fedi3/services/voice/waveform.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../support/fake_camera.dart';
 import '../support/fake_voice.dart';
 
 void main() {
@@ -111,6 +114,43 @@ void main() {
       expect(player.playing, isTrue);
       await player.stop();
       expect(engine.calls.last, 'dispose');
+    });
+  });
+
+  group('CameraVideoCapture', () {
+    TestWidgetsFlutterBinding.ensureInitialized();
+
+    test('returns the recording and leaves no file', () async {
+      final camera = useFakeCamera();
+      final capture = CameraVideoCapture();
+      await capture.start();
+      expect(await capture.stop(), [1, 2, 3]);
+      await capture.dispose();
+      expect(camera.calls, ['start', 'stop', 'dispose']);
+      expect(camera.folder.listSync(), isEmpty);
+    });
+
+    test('thrown away while it starts, it ends the recording first', () async {
+      final camera = useFakeCamera()..firstPicture = Completer();
+      final capture = CameraVideoCapture();
+      final started = capture.start();
+      await pumpEventQueue();
+      final disposed = capture.dispose();
+      await pumpEventQueue();
+      camera.firstPicture.complete();
+      await started;
+      await disposed;
+      expect(camera.calls, ['start', 'stop', 'dispose']);
+      expect(camera.folder.listSync(), isEmpty);
+    });
+
+    test('gives the camera back when the recording never ends', () async {
+      final camera = useFakeCamera()..stuck = true;
+      final capture = CameraVideoCapture();
+      await capture.start();
+      await capture.dispose();
+      expect(camera.calls, ['start', 'stop', 'dispose']);
+      expect(camera.folder.listSync(), isEmpty);
     });
   });
 
