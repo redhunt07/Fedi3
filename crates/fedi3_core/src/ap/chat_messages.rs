@@ -136,7 +136,7 @@ pub(super) async fn chat_inbox_post(state: &ApState, req: Request<Body>) -> Resp
     if payload.op == "message" {
         let _ = state.ui_events.send(UiEvent::new(
             "chat",
-            Some("message".to_string()),
+            Some(chat::message_event(state, &env, "message").to_string()),
             Some(env.thread_id.clone()),
         ));
         // Storage succeeded: acknowledge it now. Receipt delivery must not
@@ -163,7 +163,7 @@ pub(super) async fn chat_inbox_post(state: &ApState, req: Request<Body>) -> Resp
     } else if payload.op == "system" {
         let _ = state.ui_events.send(UiEvent::new(
             "chat",
-            Some("system".to_string()),
+            Some(chat::message_event(state, &env, "system").to_string()),
             Some(env.thread_id.clone()),
         ));
     } else if payload.op == "receipt" {

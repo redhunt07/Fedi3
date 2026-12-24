@@ -31,6 +31,9 @@ const MAX_PAGE_BYTES: usize = 16 * 1024 * 1024;
 pub struct HistoryPage {
     pub after: i64,
     pub next: i64,
+    /// Newest position of the sender, to show how much is missing. Not sent before 0.12.14.
+    #[serde(default)]
+    pub last: i64,
     pub nonce_b64: String,
     pub ciphertext_b64: String,
 }
@@ -50,10 +53,14 @@ fn history_key(state: &ApState) -> Result<[u8; 32]> {
 
 pub fn page(state: &ApState, after: i64) -> Result<HistoryPage> {
     use rand::RngCore as _;
-    let (snapshot, next) =
-        state
-            .social
-            .chat_history_page(after.max(0), PAGE_MESSAGES, PAGE_BYTES)?;
+    let after = after.max(0);
+    let (mut snapshot, next) = state
+        .social
+        .chat_history_page(after, PAGE_MESSAGES, PAGE_BYTES)?;
+    if after == 0 {
+        // The first visit of a device: later ones reach it through the spool.
+        snapshot.stories_seen = crate::story_seen::snapshot(&state.social)?;
+    }
     let mut nonce = [0u8; 12];
     rand::rngs::OsRng.fill_bytes(&mut nonce);
     let sealed = crate::pq::aead_seal(
@@ -65,6 +72,7 @@ pub fn page(state: &ApState, after: i64) -> Result<HistoryPage> {
     Ok(HistoryPage {
         after,
         next,
+        last: state.social.chat_history_last()?,
         nonce_b64: B64.encode(nonce),
         ciphertext_b64: B64.encode(sealed),
     })
@@ -87,16 +95,31 @@ fn open(state: &ApState, after: i64, page: &HistoryPage) -> Result<ChatSnapshot>
     )?)?)
 }
 
-/// Applies a page received from a linked device. Returns the cursor for the next one.
-pub fn apply(state: &ApState, after: i64, page: &HistoryPage) -> Result<i64> {
+/// Applies a page received from a linked device. Returns the cursor for the next one and
+/// how many messages it carried.
+pub fn apply(state: &ApState, after: i64, page: &HistoryPage) -> Result<(i64, usize)> {
     let snapshot = open(state, after, page)?;
+    let items = snapshot.messages.len();
+    crate::story_seen::import(state, &snapshot.stories_seen)?;
+    // Messages of others that may still be news here, by conversation.
+    let mut news = std::collections::HashSet::new();
+    for message in &snapshot.messages {
+        if crate::chat::is_news(state, &message.sender_actor, message.created_at_ms) {
+            news.insert(message.thread_id.clone());
+        }
+    }
     let changed = state.social.import_chat_history(snapshot)?;
     for thread in changed {
+        let kind = if news.contains(&thread) {
+            "message"
+        } else {
+            crate::chat::SYNC_EVENT
+        };
         let _ = state
             .ui_events
-            .send(UiEvent::new("chat", Some("message".into()), Some(thread)));
+            .send(UiEvent::new("chat", Some(kind.into()), Some(thread)));
     }
-    Ok(page.next)
+    Ok((page.next, items))
 }
 
 /// Reads everything `peer` stored since the last visit.
@@ -117,11 +140,14 @@ pub async fn pull_peer(state: &ApState, peer: &str, did: &str) -> Result<()> {
         );
         let page: HistoryPage =
             serde_json::from_slice(&B64.decode(response.body_b64)?).context("chat history page")?;
+        let last = page.last;
         let worker = state.clone();
-        let next = tokio::task::spawn_blocking(move || apply(&worker, after, &page)).await??;
+        let (next, items) =
+            tokio::task::spawn_blocking(move || apply(&worker, after, &page)).await??;
         if next == after {
             return Ok(());
         }
+        state.sync.history_page(after, next, last, items);
         after = next;
         state
             .social

@@ -154,13 +154,32 @@ no client of the account is connected, the relay answers a presence envelope wit
 `X-Fedi3-Recipient-Presence: away`, so the phone is not woken. A closed app stops
 saying it and becomes offline within a few minutes.
 
+## First synchronization
+
+A device that was just linked, with the QR or with a manual login into an account whose
+identity is on the relay, shows the progress of the copy instead of the home.
+`POST /_fedi3/sync/initial` starts it and `GET` follows it: `percent`, and for `account`,
+`chat` and `history` whether they are `done` and how many `items` arrived. The account
+state and the chat spool must be complete. The history of the other devices is awaited
+for 20 seconds at most when none of them answers, because they may be off. After 15
+seconds, or without the relay, the user can open the app anyway: the copy goes on.
+
+What happened before the device was linked is history. Messages older than that, and
+those written by the account itself, reach the app as `chat` events of type `sync`, which
+refresh the open screens without an alert. A mention found in the older posts of a
+followed account takes the date of the post and does not alert.
+
+The pairing package carries `chats_read`, until when each conversation was read on the
+source device. Without it everything that is already there counts as read.
+
 ## Core endpoints
 
 - `GET /_fedi3/identity/export` (internal token): return
   `{"public_key_pem","private_key_pem","chat_identity_public_b64","chat_identity_secret_b64"}`.
 - `GET /_fedi3/chat/snapshot` (internal token): return the chat state used by
   the QR pairing package: `{"v":1,"threads":[],"members":[],"messages":[],
-  "statuses":[],"reactions":[],"pins":[],"call_signals":[],"truncated":false}`.
+  "statuses":[],"reactions":[],"pins":[],"call_signals":[],"truncated":false,
+  "stories_seen":[]}`.
   Messages are capped at the newest 10,000 entries (or about 8 MB of JSON);
   `truncated` reports when older messages were left out.
 - `POST /_fedi3/chat/snapshot` (internal token): import such a snapshot
@@ -249,6 +268,8 @@ chat message and never becomes part of a conversation. The others accept it only
 their own account; what could not be sent is retried, also after a restart. Clients
 older than this version ignore it. `GET /_fedi3/stories/seen` lists the watched notes,
 `POST` adds some, and the `stories_seen` UI event says that another client added some.
+A new device receives the whole list with the chat snapshot of the QR, and again with the
+first page of the history that it reads from another device.
 
 ## Media of the other clients
 
