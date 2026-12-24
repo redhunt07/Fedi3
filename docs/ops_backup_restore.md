@@ -75,7 +75,7 @@ device gets them from the relay and from the other devices of the account. For a
 complete copy, stop the client and keep an encrypted copy of the core data
 directory (`FEDI3_DATA_DIR`) too.
 
-Backups made up to 0.12.14 hold no account keys. The app warns before importing
+Backups made up to 0.12.13 hold no account keys. The app warns before importing
 one where the keys are missing; it is only useful next to the core data directory.
 
 ## S3/WebDAV media backends
