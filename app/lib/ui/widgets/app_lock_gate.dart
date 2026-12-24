@@ -22,7 +22,6 @@ class AppLockGate extends StatefulWidget {
     super.key,
     required this.lock,
     required this.active,
-    required this.isLive,
     required this.child,
   });
 
@@ -31,9 +30,7 @@ class AppLockGate extends StatefulWidget {
   /// False while there is no profile on this device.
   final bool active;
 
-  /// A live must stay usable when coming back to the app. The pages of a call
-  /// are above this widget and need no exception.
-  final bool Function() isLive;
+  /// Locked during a call too: its pages are above this widget.
   final Widget child;
 
   @override
@@ -62,7 +59,7 @@ class _AppLockGateState extends State<AppLockGate> {
     if (state == AppLifecycleState.resumed) {
       final left = _leftAt;
       _leftAt = null;
-      if (left != null && !widget.isLive()) {
+      if (left != null) {
         final away = DateTime.now().difference(left);
         // A clock set back must not keep the app open.
         if (away.isNegative || away >= Duration(minutes: lock.timeoutMinutes)) {
@@ -75,10 +72,7 @@ class _AppLockGateState extends State<AppLockGate> {
     if (state != AppLifecycleState.inactive) _leftAt ??= DateTime.now();
     // Hides the content in the list of recent apps. On a desktop the window
     // only lost the focus and is still in use.
-    if ((Platform.isAndroid || Platform.isIOS) &&
-        lock.enabled &&
-        !_covered &&
-        !widget.isLive()) {
+    if ((Platform.isAndroid || Platform.isIOS) && lock.enabled && !_covered) {
       setState(() => _covered = true);
     }
   }

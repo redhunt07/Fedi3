@@ -60,11 +60,9 @@ Future<void> _type(WidgetTester tester, String pin) async {
   }
 }
 
-Widget _gate(AppLock lock, {bool active = true, bool isLive = false}) =>
-    AppLockGate(
+Widget _gate(AppLock lock, {bool active = true}) => AppLockGate(
       lock: lock,
       active: active,
-      isLive: () => isLive,
       child: const Scaffold(body: TextField(autofocus: true)),
     );
 
@@ -133,18 +131,11 @@ void main() {
     expect(find.byType(PinPad), findsNothing);
   });
 
-  testWidgets('locks again after leaving the app, but not during a live',
-      (tester) async {
+  testWidgets('locks again after leaving the app', (tester) async {
     final lock = await _lock(tester, pin: '2580');
     lock
       ..setTimeoutMinutes(0)
       ..unlock();
-    await pumpScreen(tester, _gate(lock, isLive: true));
-    _background(tester);
-    _foreground(tester);
-    await tester.pump();
-    expect(lock.locked, isFalse);
-
     await pumpScreen(tester, _gate(lock));
     // Only losing the focus is not leaving.
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
@@ -173,7 +164,6 @@ void main() {
           child: AppLockGate(
             lock: lock,
             active: true,
-            isLive: () => false,
             child: TextButton(
                 onPressed: () => opened++, child: const Text('Chat')),
           ),
