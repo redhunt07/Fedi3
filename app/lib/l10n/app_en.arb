@@ -1852,5 +1852,26 @@
   "appLockForgot": "Forgot your PIN?",
   "appLockForgotBody": "For your safety the PIN cannot be reset. Reinstall Fedi3, then sign in with the recovery key or link this device from another one.",
   "appLockDelete": "Delete",
-  "appLockNext": "Continue"
+  "appLockNext": "Continue",
+  "feedOrder": "Order",
+  "feedOrderHighlights": "Highlights",
+  "feedOrderHighlightsHint": "Recent posts, the popular ones first. The same rules for everyone, without studying what you do",
+  "feedOrderRecent": "Most recent",
+  "feedOrderRecentHint": "Only by time",
+  "rankWhy": "Why am I seeing this",
+  "rankTime": "It starts from the time it was published",
+  "rankFollowed": "You follow who shares it",
+  "rankPopularity": "Popular among the posts of these days",
+  "rankReply": "It is a reply",
+  "rankBurst": "The same account has posted a lot today",
+  "rankTrial": "Drawn by lot among the reels that few people have seen",
+  "rankHours": "{hours} h",
+  "@rankHours": {
+    "placeholders": {
+      "hours": {
+        "type": "String"
+      }
+    }
+  },
+  "rankPrivacy": "What you watch, like or search never changes the order."
 }

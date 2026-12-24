@@ -513,7 +513,7 @@ pub(crate) async fn fetch_and_store_object(
 
 /// Asks for an ActivityPub object, signed as this account. The outer error is an address
 /// that must not be contacted, the inner one a server that does not answer.
-async fn request_object(
+pub(super) async fn request_object(
     state: &ApState,
     object_url: &str,
 ) -> anyhow::Result<anyhow::Result<reqwest::Response>> {

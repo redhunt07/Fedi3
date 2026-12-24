@@ -3916,4 +3916,51 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get appLockNext => 'Continue';
+
+  @override
+  String get feedOrder => 'Order';
+
+  @override
+  String get feedOrderHighlights => 'Highlights';
+
+  @override
+  String get feedOrderHighlightsHint =>
+      'Recent posts, the popular ones first. The same rules for everyone, without studying what you do';
+
+  @override
+  String get feedOrderRecent => 'Most recent';
+
+  @override
+  String get feedOrderRecentHint => 'Only by time';
+
+  @override
+  String get rankWhy => 'Why am I seeing this';
+
+  @override
+  String get rankTime => 'It starts from the time it was published';
+
+  @override
+  String get rankFollowed => 'You follow who shares it';
+
+  @override
+  String get rankPopularity => 'Popular among the posts of these days';
+
+  @override
+  String get rankReply => 'It is a reply';
+
+  @override
+  String get rankBurst => 'The same account has posted a lot today';
+
+  @override
+  String get rankTrial =>
+      'Drawn by lot among the reels that few people have seen';
+
+  @override
+  String rankHours(String hours) {
+    return '$hours h';
+  }
+
+  @override
+  String get rankPrivacy =>
+      'What you watch, like or search never changes the order.';
 }

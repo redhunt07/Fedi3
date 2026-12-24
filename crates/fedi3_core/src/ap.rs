@@ -60,6 +60,7 @@ mod notifications;
 mod objects;
 mod outbox;
 mod query;
+mod ranked;
 mod receipts;
 mod relays;
 mod search;
@@ -88,6 +89,8 @@ pub(crate) use notifications::*;
 pub(crate) use objects::*;
 use outbox::*;
 use query::*;
+pub use ranked::RankedFeeds;
+use ranked::*;
 use receipts::*;
 use relays::*;
 use search::*;
@@ -141,6 +144,8 @@ pub struct ApState {
     pub devices: Arc<crate::device_activity::DeviceActivities>,
     /// Wakes the worker that tells the other devices what was watched here.
     pub stories_seen: Arc<tokio::sync::Notify>,
+    /// Orders of the feeds that are open.
+    pub ranked: Arc<RankedFeeds>,
     pub cfg: ApConfig,
     pub private_key_pem: String,
     pub key_resolver: Arc<KeyResolver>,
@@ -679,12 +684,12 @@ fn object_visible_to(state: &ApState, object: &Value, requester: Option<&str>) -
 /// Serves a stored object. The caller has already verified the signature, if any.
 /// A private object answers like a missing one, so its existence is not revealed.
 fn object_response(state: &ApState, headers: &HeaderMap, object_url: &str) -> Response<Body> {
-    let bytes = match state.social.get_object_json(object_url) {
+    let mut bytes = match state.social.get_object_json(object_url) {
         Ok(Some(bytes)) => bytes,
         Ok(None) => return simple(StatusCode::NOT_FOUND, "not found"),
         Err(e) => return simple(StatusCode::BAD_GATEWAY, &format!("db error: {e}")),
     };
-    let object = serde_json::from_slice::<Value>(&bytes).ok();
+    let mut object = serde_json::from_slice::<Value>(&bytes).ok();
     if !is_internal(state, headers) {
         let requester = signature_requester_actor(headers);
         if !object
@@ -697,6 +702,11 @@ fn object_response(state: &ApState, headers: &HeaderMap, object_url: &str) -> Re
             Ok(false) => {}
             Ok(true) => return simple(StatusCode::GONE, "deleted"),
             Err(e) => return simple(StatusCode::BAD_GATEWAY, &format!("db error: {e}")),
+        }
+        if let Some(object) = object.as_mut() {
+            if add_totals(state, object) {
+                bytes = serde_json::to_vec(object).unwrap_or(bytes);
+            }
         }
     }
     if object.as_ref().is_some_and(visual_story_expired) {

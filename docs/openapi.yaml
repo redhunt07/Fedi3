@@ -456,6 +456,7 @@ paths:
       summary: Feed dei reel Fedi3
       description: Richiede X-Fedi3-Internal. Usa le sorgenti della timeline unificata e il normale trasporto Fedi3.
       parameters:
+        - $ref: '#/components/parameters/FeedOrder'
         - name: limit
           in: query
           schema: {type: integer, minimum: 1, maximum: 100, default: 30}
@@ -495,6 +496,7 @@ paths:
       tags: [core]
       summary: Timeline home locale
       parameters:
+        - $ref: '#/components/parameters/FeedOrder'
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/Cursor'
       responses:
@@ -507,6 +509,7 @@ paths:
       tags: [core]
       summary: Timeline unificata (locale + federata)
       parameters:
+        - $ref: '#/components/parameters/FeedOrder'
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/Cursor'
       responses:
@@ -519,6 +522,7 @@ paths:
       tags: [core]
       summary: Timeline federata
       parameters:
+        - $ref: '#/components/parameters/FeedOrder'
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/Cursor'
       responses:
@@ -531,6 +535,7 @@ paths:
       tags: [core]
       summary: Timeline globale P2P
       parameters:
+        - $ref: '#/components/parameters/FeedOrder'
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/Cursor'
       responses:
@@ -544,6 +549,7 @@ paths:
       summary: Scopri dai feed pubblici P2P e federati, deduplicati
       description: Richiede X-Fedi3-Internal. Esclude la cronologia privata inbox/outbox.
       parameters:
+        - $ref: '#/components/parameters/FeedOrder'
         - $ref: '#/components/parameters/Limit'
         - name: cursor
           in: query
@@ -4188,6 +4194,11 @@ components:
       scheme: bearer
       description: Token admin del relay.
   parameters:
+    FeedOrder:
+      name: order
+      in: query
+      schema: {type: string, enum: [ranked]}
+      description: ranked mette per primi i post recenti piu popolari (docs/feed_ranking.md); senza, l'ordine di tempo.
     MediaQuality:
       name: X-Fedi3-Quality
       in: header

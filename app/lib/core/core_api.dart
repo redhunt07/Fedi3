@@ -442,9 +442,10 @@ class CoreApi {
   // ---------------------------------------------------------------------------
 
   Future<Map<String, dynamic>> fetchTimeline(String kind,
-      {String? cursor, int limit = 50}) async {
+      {String? cursor, int limit = 50, bool ranked = false}) async {
     final uri = _internal('/_fedi3/timeline/$kind', {
       'limit': limit.toString(),
+      if (ranked) 'order': 'ranked',
       if (cursor != null && cursor.trim().isNotEmpty) 'cursor': cursor.trim(),
     });
     final resp =

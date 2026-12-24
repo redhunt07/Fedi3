@@ -18,6 +18,7 @@ import 'package:share_plus/share_plus.dart';
 import '../../core/core_api.dart';
 import '../../l10n/l10n_ext.dart';
 import '../../model/note_models.dart';
+import '../../model/ui_prefs.dart';
 import '../../services/actor_repository.dart';
 import '../../services/video_player.dart';
 import '../../state/app_state.dart';
@@ -27,6 +28,7 @@ import '../utils/app_sheet.dart';
 import '../widgets/account_moderation.dart';
 import '../widgets/comments_panel.dart';
 import '../widgets/double_tap_heart.dart';
+import '../widgets/feed_order.dart';
 import '../widgets/over_media.dart';
 import '../widgets/reel_progress.dart';
 import '../theme/ui_tokens.dart';
@@ -150,7 +152,7 @@ class _ReelsScreenState extends State<ReelsScreen>
       ];
 
   Future<void> _load({bool reset = false}) async {
-    if (_loading) return;
+    if (_loading && !reset) return;
     if (!reset && (_cursor == null || _exhausted)) return;
     final generation = ++_generation;
     setState(() {
@@ -171,12 +173,13 @@ class _ReelsScreenState extends State<ReelsScreen>
                 TimelineItem.tryFromActivity(a)?.note.id ?? '',
             };
       String? cursor = reset ? null : _cursor;
+      final ranked = widget.appState.prefs.reelsOrder == FeedOrder.highlights;
       var pages = 0;
       // A page can hold only entries without a playable video: keep going
       // until something shows up or the timeline ends.
       do {
-        final resp =
-            await api.fetchTimeline('reels', cursor: cursor, limit: 20);
+        final resp = await api.fetchTimeline('reels',
+            cursor: cursor, limit: 20, ranked: ranked);
         if (!mounted || generation != _generation) return;
         final raw = resp['items'];
         if (raw is List) {
@@ -221,6 +224,14 @@ class _ReelsScreenState extends State<ReelsScreen>
         });
       }
     }
+  }
+
+  Future<void> _pickOrder() async {
+    final app = widget.appState;
+    final order = await showFeedOrder(context, app.prefs.reelsOrder);
+    if (!mounted || order == null || order == app.prefs.reelsOrder) return;
+    await app.updatePrefs((prefs) => prefs.copyWith(reelsOrder: order));
+    if (mounted) await _load(reset: true);
   }
 
   CoreApi? get _api {
@@ -365,6 +376,12 @@ class _ReelsScreenState extends State<ReelsScreen>
             title: Text(l.reelsCopyLink),
             onTap: () => Navigator.of(context).pop('copy'),
           ),
+          if (hasRankReasons(activity))
+            ListTile(
+              leading: const Icon(Icons.help_outline_rounded),
+              title: Text(l.rankWhy),
+              onTap: () => Navigator.of(context).pop('why'),
+            ),
           ListTile(
             leading: const Icon(Icons.forum_outlined),
             title: Text(l.visualDiscussion),
@@ -393,6 +410,8 @@ class _ReelsScreenState extends State<ReelsScreen>
       case 'copy':
         await Clipboard.setData(ClipboardData(text: note.id));
         if (mounted) _snack(l.noteLinkCopied);
+      case 'why':
+        await showRankReasons(context, activity);
       case 'open':
         _openThread(activity);
       case 'profile':
@@ -712,6 +731,13 @@ class _ReelsScreenState extends State<ReelsScreen>
                                     strokeWidth: 2, color: Colors.white70),
                               ),
                             ),
+                          IconButton(
+                            tooltip: l.feedOrder,
+                            color: Colors.white,
+                            onPressed: _pickOrder,
+                            icon: Icon(widget.appState.prefs.reelsOrder.icon,
+                                size: 26),
+                          ),
                           if (_canPublishReels && widget.appState.isRunning)
                             IconButton(
                               tooltip: l.visualNewReel,

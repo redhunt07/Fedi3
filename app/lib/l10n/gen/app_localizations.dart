@@ -7117,6 +7117,90 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Continue'**
   String get appLockNext;
+
+  /// No description provided for @feedOrder.
+  ///
+  /// In en, this message translates to:
+  /// **'Order'**
+  String get feedOrder;
+
+  /// No description provided for @feedOrderHighlights.
+  ///
+  /// In en, this message translates to:
+  /// **'Highlights'**
+  String get feedOrderHighlights;
+
+  /// No description provided for @feedOrderHighlightsHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Recent posts, the popular ones first. The same rules for everyone, without studying what you do'**
+  String get feedOrderHighlightsHint;
+
+  /// No description provided for @feedOrderRecent.
+  ///
+  /// In en, this message translates to:
+  /// **'Most recent'**
+  String get feedOrderRecent;
+
+  /// No description provided for @feedOrderRecentHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Only by time'**
+  String get feedOrderRecentHint;
+
+  /// No description provided for @rankWhy.
+  ///
+  /// In en, this message translates to:
+  /// **'Why am I seeing this'**
+  String get rankWhy;
+
+  /// No description provided for @rankTime.
+  ///
+  /// In en, this message translates to:
+  /// **'It starts from the time it was published'**
+  String get rankTime;
+
+  /// No description provided for @rankFollowed.
+  ///
+  /// In en, this message translates to:
+  /// **'You follow who shares it'**
+  String get rankFollowed;
+
+  /// No description provided for @rankPopularity.
+  ///
+  /// In en, this message translates to:
+  /// **'Popular among the posts of these days'**
+  String get rankPopularity;
+
+  /// No description provided for @rankReply.
+  ///
+  /// In en, this message translates to:
+  /// **'It is a reply'**
+  String get rankReply;
+
+  /// No description provided for @rankBurst.
+  ///
+  /// In en, this message translates to:
+  /// **'The same account has posted a lot today'**
+  String get rankBurst;
+
+  /// No description provided for @rankTrial.
+  ///
+  /// In en, this message translates to:
+  /// **'Drawn by lot among the reels that few people have seen'**
+  String get rankTrial;
+
+  /// No description provided for @rankHours.
+  ///
+  /// In en, this message translates to:
+  /// **'{hours} h'**
+  String rankHours(String hours);
+
+  /// No description provided for @rankPrivacy.
+  ///
+  /// In en, this message translates to:
+  /// **'What you watch, like or search never changes the order.'**
+  String get rankPrivacy;
 }
 
 class _AppLocalizationsDelegate

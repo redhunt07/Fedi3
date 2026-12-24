@@ -75,6 +75,7 @@ flutter run
 - `docs/deploy_relay.md`: full relay config, TLS, monitoring.
 - `docs/deploy_core.md`: local core runtime and health endpoints.
 - `docs/app_guide.md`: app usage and Linux build steps.
+- `docs/feed_ranking.md`: order of Home and Reels (Highlights), its formula and what it never uses.
 - `docs/multi_device_sync.md`: multi-device identity, QR pairing and chat spool contract.
 - `docs/ops_backup_restore.md`: backup/restore guidance.
 - `docs/troubleshooting.md`: common issues.

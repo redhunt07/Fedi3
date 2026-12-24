@@ -3941,4 +3941,50 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get appLockNext => 'Continua';
+
+  @override
+  String get feedOrder => 'Ordine';
+
+  @override
+  String get feedOrderHighlights => 'In evidenza';
+
+  @override
+  String get feedOrderHighlightsHint =>
+      'I post recenti, i più popolari per primi. Le stesse regole per tutti, senza studiare quello che fai';
+
+  @override
+  String get feedOrderRecent => 'Più recenti';
+
+  @override
+  String get feedOrderRecentHint => 'Solo in ordine di tempo';
+
+  @override
+  String get rankWhy => 'Perché lo vedo';
+
+  @override
+  String get rankTime => 'Parte dall\'ora in cui è stato pubblicato';
+
+  @override
+  String get rankFollowed => 'Segui chi lo condivide';
+
+  @override
+  String get rankPopularity => 'Popolare tra i post di questi giorni';
+
+  @override
+  String get rankReply => 'È una risposta';
+
+  @override
+  String get rankBurst => 'Lo stesso account ha pubblicato molto oggi';
+
+  @override
+  String get rankTrial => 'Estratto a sorte tra i reel che pochi hanno visto';
+
+  @override
+  String rankHours(String hours) {
+    return '$hours h';
+  }
+
+  @override
+  String get rankPrivacy =>
+      'Ciò che guardi, ti piace o cerchi non cambia mai l\'ordine.';
 }

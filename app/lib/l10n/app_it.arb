@@ -1747,5 +1747,19 @@
   "appLockForgot": "PIN dimenticato?",
   "appLockForgotBody": "Per la tua sicurezza il PIN non si può reimpostare. Reinstalla Fedi3, poi accedi con la chiave di recupero o collega questo dispositivo da un altro.",
   "appLockDelete": "Cancella",
-  "appLockNext": "Continua"
+  "appLockNext": "Continua",
+  "feedOrder": "Ordine",
+  "feedOrderHighlights": "In evidenza",
+  "feedOrderHighlightsHint": "I post recenti, i più popolari per primi. Le stesse regole per tutti, senza studiare quello che fai",
+  "feedOrderRecent": "Più recenti",
+  "feedOrderRecentHint": "Solo in ordine di tempo",
+  "rankWhy": "Perché lo vedo",
+  "rankTime": "Parte dall'ora in cui è stato pubblicato",
+  "rankFollowed": "Segui chi lo condivide",
+  "rankPopularity": "Popolare tra i post di questi giorni",
+  "rankReply": "È una risposta",
+  "rankBurst": "Lo stesso account ha pubblicato molto oggi",
+  "rankTrial": "Estratto a sorte tra i reel che pochi hanno visto",
+  "rankHours": "{hours} h",
+  "rankPrivacy": "Ciò che guardi, ti piace o cerchi non cambia mai l'ordine."
 }

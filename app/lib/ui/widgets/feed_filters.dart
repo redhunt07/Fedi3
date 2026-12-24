@@ -7,7 +7,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/gen/app_localizations.dart';
 import '../../l10n/l10n_ext.dart';
+import '../../model/ui_prefs.dart';
 import '../utils/app_sheet.dart';
+import 'feed_order.dart';
 
 /// Where the posts of the home feed come from. Each source is a feed the core
 /// already pages on its own, so choosing one never hides posts that are only
@@ -86,6 +88,8 @@ class FeedFilters {
 Future<void> showFeedFilters(
   BuildContext context, {
   required ValueNotifier<FeedFilters> filters,
+  required FeedOrder order,
+  required ValueChanged<FeedOrder> onOrder,
   required VoidCallback? onSync,
 }) {
   return showAppSheet<void>(
@@ -132,6 +136,14 @@ Future<void> showFeedFilters(
                     ),
                   ],
                 ),
+              ),
+              section(l.feedOrder),
+              FeedOrderTiles(
+                value: order,
+                onPick: (picked) {
+                  Navigator.of(context).pop();
+                  onOrder(picked);
+                },
               ),
               section(l.feedFiltersSource),
               for (final source in FeedSource.values)

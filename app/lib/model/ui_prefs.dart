@@ -14,6 +14,9 @@ enum EmojiPickerStyle { image, text }
 /// How much photos and videos are reduced before they are sent.
 enum MediaQuality { standard, high }
 
+/// Order of the posts: by popularity and time, or only by time.
+enum FeedOrder { highlights, recent }
+
 enum TranslationProvider { deepl, deeplx }
 
 class UiPrefs {
@@ -34,6 +37,8 @@ class UiPrefs {
     required this.mediaAutoplay,
     required this.mediaMuted,
     required this.mediaQuality,
+    required this.feedOrder,
+    required this.reelsOrder,
     required this.emojiPickerScale,
     required this.emojiPickerColumns,
     required this.emojiPickerStyle,
@@ -63,6 +68,8 @@ class UiPrefs {
   final bool mediaAutoplay;
   final bool mediaMuted;
   final MediaQuality mediaQuality;
+  final FeedOrder feedOrder;
+  final FeedOrder reelsOrder;
   final double emojiPickerScale;
   final int emojiPickerColumns;
   final EmojiPickerStyle emojiPickerStyle;
@@ -94,6 +101,8 @@ class UiPrefs {
         mediaAutoplay: true,
         mediaMuted: false,
         mediaQuality: MediaQuality.standard,
+        feedOrder: FeedOrder.highlights,
+        reelsOrder: FeedOrder.highlights,
         emojiPickerScale: 1.0,
         emojiPickerColumns: 8,
         emojiPickerStyle: EmojiPickerStyle.image,
@@ -124,6 +133,8 @@ class UiPrefs {
     bool? mediaAutoplay,
     bool? mediaMuted,
     MediaQuality? mediaQuality,
+    FeedOrder? feedOrder,
+    FeedOrder? reelsOrder,
     double? emojiPickerScale,
     int? emojiPickerColumns,
     EmojiPickerStyle? emojiPickerStyle,
@@ -154,6 +165,8 @@ class UiPrefs {
       mediaAutoplay: mediaAutoplay ?? this.mediaAutoplay,
       mediaMuted: mediaMuted ?? this.mediaMuted,
       mediaQuality: mediaQuality ?? this.mediaQuality,
+      feedOrder: feedOrder ?? this.feedOrder,
+      reelsOrder: reelsOrder ?? this.reelsOrder,
       emojiPickerScale: emojiPickerScale ?? this.emojiPickerScale,
       emojiPickerColumns: emojiPickerColumns ?? this.emojiPickerColumns,
       emojiPickerStyle: emojiPickerStyle ?? this.emojiPickerStyle,
@@ -186,6 +199,8 @@ class UiPrefs {
         'mediaAutoplay': mediaAutoplay,
         'mediaMuted': mediaMuted,
         'mediaQuality': mediaQuality.name,
+        'feedOrder': feedOrder.name,
+        'reelsOrder': reelsOrder.name,
         'emojiPickerScale': emojiPickerScale,
         'emojiPickerColumns': emojiPickerColumns,
         'emojiPickerStyle': emojiPickerStyle.name,
@@ -304,6 +319,10 @@ class UiPrefs {
           : raw['mediaMuted'] == true,
       mediaQuality: MediaQuality.values.asNameMap()[raw['mediaQuality']] ??
           UiPrefs.defaults().mediaQuality,
+      feedOrder: FeedOrder.values.asNameMap()[raw['feedOrder']] ??
+          UiPrefs.defaults().feedOrder,
+      reelsOrder: FeedOrder.values.asNameMap()[raw['reelsOrder']] ??
+          UiPrefs.defaults().reelsOrder,
       emojiPickerScale: (raw['emojiPickerScale'] is num)
           ? (raw['emojiPickerScale'] as num).toDouble().clamp(0.7, 1.6)
           : UiPrefs.defaults().emojiPickerScale,

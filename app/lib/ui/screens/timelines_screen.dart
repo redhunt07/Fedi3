@@ -5,6 +5,7 @@ import '../../services/app_activity.dart';
  */
 
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
@@ -12,6 +13,7 @@ import '../../core/core_api.dart';
 import '../../l10n/l10n_ext.dart';
 import '../../model/core_config.dart';
 import '../../model/note_models.dart';
+import '../../model/ui_prefs.dart';
 import '../../services/actor_repository.dart';
 import '../../services/core_event_stream.dart';
 import '../../state/app_state.dart';
@@ -167,6 +169,9 @@ class _TimelinesScreenState extends State<TimelinesScreen> with ReselectAware {
                   onPressed: () => showFeedFilters(
                     context,
                     filters: _filters,
+                    order: widget.appState.prefs.feedOrder,
+                    onOrder: (order) => widget.appState.updatePrefs(
+                        (prefs) => prefs.copyWith(feedOrder: order)),
                     onSync: widget.appState.isRunning && !_syncing
                         ? () => _sync(api)
                         : null,
@@ -218,6 +223,7 @@ class _TimelinesScreenState extends State<TimelinesScreen> with ReselectAware {
                 appState: widget.appState,
                 api: api,
                 source: filters.source,
+                order: widget.appState.prefs.feedOrder,
                 content: filters.content,
                 onRefresh: () => setState(() => _storiesGeneration++),
                 // Out of the way while reading, back at the first move up.
@@ -621,6 +627,7 @@ class _TimelineList extends StatefulWidget {
     required this.appState,
     required this.api,
     required this.source,
+    required this.order,
     required this.content,
     required this.onRefresh,
     required this.appBar,
@@ -630,6 +637,7 @@ class _TimelineList extends StatefulWidget {
   final AppState appState;
   final CoreApi api;
   final FeedSource source;
+  final FeedOrder order;
   final Set<FeedContent> content;
 
   /// Called when the user pulls the feed down.
@@ -648,6 +656,13 @@ class _TimelineListState extends State<_TimelineList> with VisiblePolling {
   final _items = <Map<String, dynamic>>[];
   final _knownIds = <String>{};
   final _pending = <Map<String, dynamic>>[];
+
+  /// Latest arrivals when the highlights were ordered: further down in the list,
+  /// maybe not loaded yet, but not new.
+  final _ordered = <String>{};
+
+  /// Changes when the list starts again: answers for the previous one are dropped.
+  int _generation = 0;
   final _scroll = ScrollController();
   Timer? _poll;
   bool _polling = false;
@@ -716,6 +731,23 @@ class _TimelineListState extends State<_TimelineList> with VisiblePolling {
     widget.appState.addListener(_appStateListener);
   }
 
+  bool get _ranked => widget.order == FeedOrder.highlights;
+
+  @override
+  void didUpdateWidget(covariant _TimelineList oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.order == widget.order) return;
+    if (_scroll.hasClients) _scroll.jumpTo(0);
+    _items.clear();
+    _pending.clear();
+    _knownIds.clear();
+    _cursor = null;
+    _loading = false;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_refresh());
+    });
+  }
+
   @override
   void dispose() {
     _poll?.cancel();
@@ -760,24 +792,29 @@ class _TimelineListState extends State<_TimelineList> with VisiblePolling {
   Future<void> _load({bool reset = false}) async {
     if (_loading) return;
     if (!widget.appState.isRunning) return;
+    final generation = ++_generation;
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
       final resp = await widget.api.fetchTimeline(widget.source.timeline,
-          cursor: reset ? null : _cursor);
+          cursor: reset ? null : _cursor, ranked: _ranked);
       final items = (resp['items'] as List<dynamic>? ?? [])
           .whereType<Map>()
           .map((m) => m.cast<String, dynamic>())
           .where(_isTimelineItem)
           .toList();
-      if (!mounted) return;
+      if (!mounted || generation != _generation) return;
       setState(() {
         if (reset) {
           _items.clear();
           _pending.clear();
           _knownIds.clear();
+          _ordered
+            ..clear()
+            ..addAll(
+                (resp['newest'] as List<dynamic>? ?? []).whereType<String>());
         }
         for (final it in items) {
           final id = _activityId(it);
@@ -786,15 +823,15 @@ class _TimelineListState extends State<_TimelineList> with VisiblePolling {
           _items.add(it);
         }
         _cursor = (resp['next'] as String?)?.trim();
-        _sortActivities(_items);
+        if (!_ranked) _sortActivities(_items);
       });
     } catch (e) {
       final msg = e.toString();
-      if (!mounted) return;
+      if (!mounted || generation != _generation) return;
       setState(() => _error = msg);
       _scheduleRetryIfOffline(msg);
     } finally {
-      if (mounted) {
+      if (mounted && generation == _generation) {
         setState(() => _loading = false);
         WidgetsBinding.instance
             .addPostFrameCallback((_) => _loadAheadIfNeeded());
@@ -807,6 +844,7 @@ class _TimelineListState extends State<_TimelineList> with VisiblePolling {
     if (_loading || _polling) return;
     if (!widget.appState.isRunning) return;
     _polling = true;
+    final generation = _generation;
     try {
       final resp =
           await widget.api.fetchTimeline(widget.source.timeline, limit: 20);
@@ -815,13 +853,17 @@ class _TimelineListState extends State<_TimelineList> with VisiblePolling {
           .map((m) => m.cast<String, dynamic>())
           .where(_isTimelineItem)
           .toList();
-      if (!mounted || items.isEmpty) return;
+      if (!mounted || items.isEmpty || generation != _generation) return;
 
+      final newest = _newestMs;
       final fresh = <Map<String, dynamic>>[];
       for (final it in items) {
         final id = _activityId(it);
         if (id.isEmpty) continue;
-        if (_knownIds.contains(id)) continue;
+        if (_knownIds.contains(id) || _ordered.contains(id)) continue;
+        // An older post that arrives late has no place among the highlights
+        // until they are ordered again.
+        if (_ranked && _activityTimestampMs(it) <= newest) continue;
         _knownIds.add(id);
         fresh.add(it);
       }
@@ -832,7 +874,7 @@ class _TimelineListState extends State<_TimelineList> with VisiblePolling {
         _sortActivities(fresh);
         if (atTop) {
           _items.insertAll(0, fresh);
-          _sortActivities(_items);
+          if (!_ranked) _sortActivities(_items);
         } else {
           _pending.addAll(fresh);
           _sortActivities(_pending);
@@ -850,7 +892,7 @@ class _TimelineListState extends State<_TimelineList> with VisiblePolling {
     setState(() {
       _items.insertAll(0, _pending);
       _pending.clear();
-      _sortActivities(_items);
+      if (!_ranked) _sortActivities(_items);
     });
     if (_scroll.hasClients) unawaited(_glideToTop());
   }
@@ -903,6 +945,10 @@ class _TimelineListState extends State<_TimelineList> with VisiblePolling {
     return parsed?.millisecondsSinceEpoch ?? 0;
   }
 
+  /// Time of the latest post in the list, wherever it is.
+  int get _newestMs => _items.fold(
+      0, (newest, item) => math.max(newest, _activityTimestampMs(item)));
+
   void _sortActivities(List<Map<String, dynamic>> items) {
     items.sort((a, b) {
       final ta = _activityTimestampMs(a);
@@ -946,7 +992,7 @@ class _TimelineListState extends State<_TimelineList> with VisiblePolling {
     final filtered = _items.where(_matchesFilters).toList(growable: false);
     // Older posts that arrive late, after a synchronization, take their place in
     // the list: they are not news.
-    final newest = _items.isEmpty ? 0 : _activityTimestampMs(_items.first);
+    final newest = _pending.isEmpty ? 0 : _newestMs;
     final pendingCount = _pending
         .where((it) => _matchesFilters(it) && _activityTimestampMs(it) > newest)
         .length;
