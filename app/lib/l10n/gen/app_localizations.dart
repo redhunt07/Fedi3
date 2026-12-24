@@ -5768,6 +5768,66 @@ abstract class AppLocalizations {
   /// **'Could not prepare the QR code: {error}'**
   String pairingError(String error);
 
+  /// No description provided for @syncTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Copying your account'**
+  String get syncTitle;
+
+  /// No description provided for @syncIntro.
+  ///
+  /// In en, this message translates to:
+  /// **'Your profile, chats and notifications are coming to this device. Fedi3 opens by itself when everything is here.'**
+  String get syncIntro;
+
+  /// No description provided for @syncStepAccount.
+  ///
+  /// In en, this message translates to:
+  /// **'Profile, contacts and notifications'**
+  String get syncStepAccount;
+
+  /// No description provided for @syncStepChat.
+  ///
+  /// In en, this message translates to:
+  /// **'Chats and watched stories'**
+  String get syncStepChat;
+
+  /// No description provided for @syncStepHistory.
+  ///
+  /// In en, this message translates to:
+  /// **'Older chats from your other devices'**
+  String get syncStepHistory;
+
+  /// No description provided for @syncSecondsLeft.
+  ///
+  /// In en, this message translates to:
+  /// **'About {count} seconds left'**
+  String syncSecondsLeft(int count);
+
+  /// No description provided for @syncMinutesLeft.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{About 1 minute left} other{About {count} minutes left}}'**
+  String syncMinutesLeft(int count);
+
+  /// No description provided for @syncRelayUnreachable.
+  ///
+  /// In en, this message translates to:
+  /// **'The relay is not answering. Trying again by itself.'**
+  String get syncRelayUnreachable;
+
+  /// No description provided for @syncOpenNow.
+  ///
+  /// In en, this message translates to:
+  /// **'Open Fedi3 now'**
+  String get syncOpenNow;
+
+  /// No description provided for @syncOpenNowHint.
+  ///
+  /// In en, this message translates to:
+  /// **'The rest arrives while you use it, without alerts for what is old.'**
+  String get syncOpenNowHint;
+
   /// No description provided for @linkDeviceTitle.
   ///
   /// In en, this message translates to:
@@ -5779,12 +5839,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Scan the QR code shown by the device that is already logged in to this account.'**
   String get linkDeviceIntro;
-
-  /// No description provided for @linkDeviceSuccess.
-  ///
-  /// In en, this message translates to:
-  /// **'Logged in. Syncing…'**
-  String get linkDeviceSuccess;
 
   /// No description provided for @linkDeviceExpired.
   ///

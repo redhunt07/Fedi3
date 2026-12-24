@@ -8,6 +8,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - Home and Reels open with **Highlights**: recent posts, the popular ones first. The more posts arrive, the more popularity counts; with few posts the order is almost by time. The rules are the same for everyone and nothing you watch, like or search changes them. **Most recent** is one tap away and stays chosen.
 - Posts and reels: **Why am I seeing this**, in their menu, says what moved them up or down.
 - Public posts declare how many people reacted, without names, in the same fields as Mastodon.
+- Linked devices: a phone or computer that you just linked first shows how much of the account is still to be copied and how long it takes, and opens the app when everything is there. What happened before does not ring, does not fill the notifications and is not unread again: chats read on the other device stay read, and stories already watched stay watched.
+- Linked devices: a message that you write on one device no longer alerts you on the others.
 - Lemmy communities: their posts are shown with title, author and picture, once each, instead of cards with only technical addresses. Comments are listed under their post, and votes no longer appear in the feed. The unreadable cards already saved go away by themselves.
 - Link previews and posts: titles are no longer cut at the first apostrophe, and codes such as `&nbsp;` or `&#x27;` show as the character they stand for.
 - Dark theme on phones: the bar with the system buttons follows the theme of the app, and links have its color instead of a dark purple.

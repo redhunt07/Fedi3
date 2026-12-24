@@ -82,6 +82,7 @@ async fn main() -> anyhow::Result<()> {
         devices: Arc::default(),
         stories_seen: Arc::default(),
         ranked: Arc::default(),
+        sync: Arc::default(),
         live: Arc::new(fedi3_core::live::LiveManager::new(
             format!(
                 "{}/users/{}",

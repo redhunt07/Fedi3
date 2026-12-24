@@ -12,6 +12,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 import '../../core/core_api.dart';
 import '../../l10n/l10n_ext.dart';
 import '../../services/identity_sync.dart';
+import '../../services/initial_sync.dart';
 import '../../state/app_state.dart';
 import '../theme/ui_tokens.dart';
 import '../widgets/fedi3_ui.dart';
@@ -133,10 +134,12 @@ class _PairingScreenState extends State<PairingScreen> {
       } catch (_) {
         chatSnapshot = null;
       }
+      final chatsRead = InitialSync.chatsRead(widget.appState.prefs);
       final package = IdentitySync.buildPackage(
         config,
         exported,
         chatSnapshot: chatSnapshot,
+        chatsRead: chatsRead,
       );
       final envelope = await IdentitySync.seal(package, code);
       try {
@@ -155,7 +158,15 @@ class _PairingScreenState extends State<PairingScreen> {
             chatSnapshot.isEmpty) {
           rethrow;
         }
-        final fallbackPackage = IdentitySync.buildPackage(config, exported);
+        final stories = chatSnapshot['stories_seen'];
+        final fallbackPackage = IdentitySync.buildPackage(
+          config,
+          exported,
+          chatSnapshot: stories is List && stories.isNotEmpty
+              ? {'v': chatSnapshot['v'], 'stories_seen': stories}
+              : null,
+          chatsRead: chatsRead,
+        );
         final fallbackEnvelope = await IdentitySync.seal(fallbackPackage, code);
         await IdentitySync.uploadPairingPackage(
           relayBase: relayBase,

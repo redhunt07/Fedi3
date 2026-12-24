@@ -33,6 +33,8 @@ class UiPrefs {
     required this.lastNotificationsSeenMs,
     required this.lastChatSeenMs,
     required this.chatThreadSeenMs,
+    this.chatSeenBaselineMs = 0,
+    this.deviceSyncPending = false,
     required this.pinnedChatThreads,
     required this.mediaAutoplay,
     required this.mediaMuted,
@@ -64,6 +66,12 @@ class UiPrefs {
   final int lastNotificationsSeenMs;
   final int lastChatSeenMs;
   final Map<String, int> chatThreadSeenMs;
+
+  /// Messages up to this moment were read before this device was linked.
+  final int chatSeenBaselineMs;
+
+  /// This device was linked and has not copied the whole account yet.
+  final bool deviceSyncPending;
   final List<String> pinnedChatThreads;
   final bool mediaAutoplay;
   final bool mediaMuted;
@@ -129,6 +137,8 @@ class UiPrefs {
     int? lastNotificationsSeenMs,
     int? lastChatSeenMs,
     Map<String, int>? chatThreadSeenMs,
+    int? chatSeenBaselineMs,
+    bool? deviceSyncPending,
     List<String>? pinnedChatThreads,
     bool? mediaAutoplay,
     bool? mediaMuted,
@@ -161,6 +171,8 @@ class UiPrefs {
           lastNotificationsSeenMs ?? this.lastNotificationsSeenMs,
       lastChatSeenMs: lastChatSeenMs ?? this.lastChatSeenMs,
       chatThreadSeenMs: chatThreadSeenMs ?? this.chatThreadSeenMs,
+      chatSeenBaselineMs: chatSeenBaselineMs ?? this.chatSeenBaselineMs,
+      deviceSyncPending: deviceSyncPending ?? this.deviceSyncPending,
       pinnedChatThreads: pinnedChatThreads ?? this.pinnedChatThreads,
       mediaAutoplay: mediaAutoplay ?? this.mediaAutoplay,
       mediaMuted: mediaMuted ?? this.mediaMuted,
@@ -186,6 +198,12 @@ class UiPrefs {
     );
   }
 
+  /// Until when the messages of a conversation were read.
+  int threadSeenMs(String threadId) {
+    final seen = chatThreadSeenMs[threadId] ?? 0;
+    return seen > chatSeenBaselineMs ? seen : chatSeenBaselineMs;
+  }
+
   Map<String, dynamic> toJson() => {
         'themeMode': themeMode.name,
         'density': density.name,
@@ -195,6 +213,8 @@ class UiPrefs {
         'lastNotificationsSeenMs': lastNotificationsSeenMs,
         'lastChatSeenMs': lastChatSeenMs,
         'chatThreadSeenMs': chatThreadSeenMs,
+        'chatSeenBaselineMs': chatSeenBaselineMs,
+        'deviceSyncPending': deviceSyncPending,
         'pinnedChatThreads': pinnedChatThreads,
         'mediaAutoplay': mediaAutoplay,
         'mediaMuted': mediaMuted,
@@ -305,6 +325,10 @@ class UiPrefs {
           ? (raw['lastChatSeenMs'] as num).toInt()
           : 0,
       chatThreadSeenMs: seenMap,
+      chatSeenBaselineMs: (raw['chatSeenBaselineMs'] is num)
+          ? (raw['chatSeenBaselineMs'] as num).toInt()
+          : 0,
+      deviceSyncPending: raw['deviceSyncPending'] == true,
       pinnedChatThreads: (raw['pinnedChatThreads'] is List)
           ? (raw['pinnedChatThreads'] as List)
               .map((e) => e.toString())

@@ -146,6 +146,8 @@ pub struct ApState {
     pub stories_seen: Arc<tokio::sync::Notify>,
     /// Orders of the feeds that are open.
     pub ranked: Arc<RankedFeeds>,
+    /// How much of the account this device has copied since it started.
+    pub sync: Arc<crate::sync_progress::SyncProgress>,
     pub cfg: ApConfig,
     pub private_key_pem: String,
     pub key_resolver: Arc<KeyResolver>,
@@ -468,6 +470,22 @@ async fn route_request(state: &ApState, req: Request<Body>) -> Response<Body> {
             }
             state.social.account_notify.notify_one();
             simple(StatusCode::ACCEPTED, "scheduled")
+        }
+        ("GET", "/_fedi3/sync/initial") => {
+            if let Err(resp) = require_internal(state, req.headers()) {
+                return resp;
+            }
+            axum::Json(crate::sync_progress::status(state)).into_response()
+        }
+        // This device was just linked: what happened so far is history, not news.
+        ("POST", "/_fedi3/sync/initial") => {
+            if let Err(resp) = require_internal(state, req.headers()) {
+                return resp;
+            }
+            match crate::notifications::silence_past(&state.social) {
+                Ok(()) => axum::Json(crate::sync_progress::status(state)).into_response(),
+                Err(e) => simple(StatusCode::BAD_GATEWAY, &format!("initial sync: {e}")),
+            }
         }
         ("POST", "/_fedi3/sync/legacy") => legacy_sync_trigger(state, req).await,
         // Remote access: client tokens and CORS allowlist (management needs the internal token).

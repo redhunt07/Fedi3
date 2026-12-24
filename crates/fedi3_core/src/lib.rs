@@ -78,6 +78,7 @@ pub mod sfu;
 pub mod social_db;
 pub mod storage_gc;
 pub mod story_seen;
+pub mod sync_progress;
 pub mod tunnel;
 pub mod ui_events;
 pub mod webrtc_p2p;
