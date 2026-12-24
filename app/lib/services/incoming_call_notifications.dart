@@ -9,6 +9,7 @@ import 'package:flutter/foundation.dart';
 
 import '../core/core_api.dart';
 import '../model/chat_models.dart';
+import 'settled_calls.dart';
 
 String _clean(String? actor) =>
     (actor ?? '').trim().replaceFirst(RegExp(r'/$'), '');
@@ -31,14 +32,17 @@ bool stopsRinging(
   required String self,
 }) {
   if (callId == null || signal.callId != callId) return false;
-  final from = _clean(signal.fromActor);
-  if (from == _clean(self)) {
-    return signal.action == 'accept' ||
-        signal.action == 'conference_join' ||
-        endsCall(signal);
-  }
-  return from == _clean(caller) && endsCall(signal);
+  return _handles(signal, self) ||
+      _clean(signal.fromActor) == _clean(caller) && endsCall(signal);
 }
+
+/// True when [signal] says that the account [self] answered or refused a call
+/// on one of its devices.
+bool _handles(ChatCallSignal signal, String self) =>
+    _clean(signal.fromActor) == _clean(self) &&
+    (signal.action == 'accept' ||
+        signal.action == 'conference_join' ||
+        endsCall(signal));
 
 /// An incoming call, whichever way its media will travel.
 class IncomingCall {
@@ -50,6 +54,11 @@ class IncomingCall {
   String get threadId => signal.threadId;
   String get from => signal.fromActor;
   bool get isConference => signal.action == 'conference_start';
+
+  /// The core was not there while it rang.
+  bool get cameLate => signal.action == 'missed';
+  DateTime get at => DateTime.fromMillisecondsSinceEpoch(
+      (signal.data['at'] as num?)?.toInt() ?? signal.createdAtMs);
   bool get isVideo => signal.data['media']?.toString() == 'video';
   bool get isGroup =>
       isConference ||
@@ -71,11 +80,17 @@ class IncomingCallNotifications {
       required this.selfActor,
       required this.onInvite,
       required this.onEnded,
-      this.paused})
-      : _afterMs = DateTime.now().millisecondsSinceEpoch - _ringTime;
+      required this.onMissed,
+      this.paused,
+      this.answerTime = const Duration(seconds: 5)})
+      : _afterMs = DateTime.now().millisecondsSinceEpoch - _lookBack;
 
   /// Nobody waits longer than this for an answer.
   static const _ringTime = 60000;
+
+  /// A call can end while the app and the service hand over to each other.
+  static const _lookBack = 5 * _ringTime;
+  static const _pageSize = 200;
 
   final CoreApi api;
   final String selfActor;
@@ -84,14 +99,26 @@ class IncomingCallNotifications {
   /// The ringing call was settled elsewhere, or the caller gave up.
   final Future<void> Function() onEnded;
 
+  /// Nobody of this account answered or refused the call. Told once.
+  final Future<void> Function(IncomingCall) onMissed;
+
   /// While it is true somebody else watches the calls.
   final bool Function()? paused;
+
+  /// The signal that another device answered may come right after an old call.
+  final Duration answerTime;
   final int _afterMs;
   int _afterId = 0;
   IncomingCall? _ringing;
 
   /// Calls that rang already: the caller repeats the invitation.
   final Map<String, int> _known = {};
+
+  /// Calls without an answer so far, with the time when they count as missed.
+  final Map<String, (IncomingCall, int)> _unanswered = {};
+
+  /// A call is still going to be answered or missed.
+  bool get waiting => _unanswered.isNotEmpty;
   Timer? _timer;
   bool _polling = false;
   bool _pollAgain = false;
@@ -144,8 +171,9 @@ class IncomingCallNotifications {
 
   Future<void> _read() async {
     final signals = await api.fetchGlobalChatCallSignals(
-        afterId: _afterId, afterMs: _afterMs, limit: 200);
+        afterId: _afterId, afterMs: _afterMs, limit: _pageSize);
     if (_stopped) return;
+    if (signals.length >= _pageSize) _pollAgain = true;
     final now = DateTime.now().millisecondsSinceEpoch;
     _known.removeWhere((_, at) => now - at > 2 * _ringTime);
     bool settled(IncomingCall call) =>
@@ -160,24 +188,53 @@ class IncomingCallNotifications {
     IncomingCall? newest;
     for (final signal in signals) {
       if (signal.id > _afterId) _afterId = signal.id;
-      if (signal.action != 'invite' && signal.action != 'conference_start') {
+      // The answer of another device can be here before the call.
+      if (_handles(signal, selfActor)) _known[signal.callId] = now;
+      final call = IncomingCall(signal);
+      if (signal.action != 'invite' &&
+          signal.action != 'conference_start' &&
+          !call.cameLate) {
         continue;
       }
-      final call = IncomingCall(signal);
       if (_clean(call.from) == _clean(selfActor) ||
           _known.containsKey(call.callId)) {
         continue;
       }
-      if (now - signal.createdAtMs > _ringTime || settled(call)) {
+      // Answered or refused here, before this watcher started.
+      if (await SettledCalls.contains(call.callId)) {
+        _known[call.callId] = now;
+        continue;
+      }
+      final until = call.cameLate
+          ? now + answerTime.inMilliseconds
+          : signal.createdAtMs + _ringTime;
+      _unanswered[call.callId] = (call, until);
+      if (call.cameLate || now > until || settled(call)) {
         _known[call.callId] = now;
         continue;
       }
       newest = call;
     }
+    await _findMissed(signals, now);
     // Of several calls the last one rings; an older one may already be over.
     if (newest == null) return;
     _known[newest.callId] = now;
     _ringing = newest;
     await onInvite(newest);
+  }
+
+  Future<void> _findMissed(List<ChatCallSignal> signals, int now) async {
+    for (final (call, until) in [..._unanswered.values]) {
+      final here = signals.where((signal) => signal.callId == call.callId);
+      final handled = here.any((signal) => _handles(signal, selfActor));
+      final over = now >= until ||
+          here.any((signal) => stopsRinging(signal,
+              callId: call.callId, caller: call.from, self: selfActor));
+      if (!handled && !over) continue;
+      _unanswered.remove(call.callId);
+      if (await SettledCalls.settle(call.callId) && !handled) {
+        await onMissed(call);
+      }
+    }
   }
 }

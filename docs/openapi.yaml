@@ -970,6 +970,8 @@ paths:
         l'utente locale è membro, filtrati per destinatario e ordinati per ID.
         Usare after_id come cursore: due eventi nello stesso millisecondo
         non vengono persi. Con thread_id resta disponibile il polling per data.
+        L'azione `missed` è locale: un invito arrivato troppo tardi per squillare,
+        con l'ora della chiamata in `data.at`.
       parameters:
         - name: thread_id
           in: query

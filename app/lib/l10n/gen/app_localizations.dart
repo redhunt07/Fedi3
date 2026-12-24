@@ -914,6 +914,18 @@ abstract class AppLocalizations {
   /// **'Incoming call'**
   String get callIncoming;
 
+  /// No description provided for @callMissed.
+  ///
+  /// In en, this message translates to:
+  /// **'Missed call'**
+  String get callMissed;
+
+  /// No description provided for @callMissedVideo.
+  ///
+  /// In en, this message translates to:
+  /// **'Missed video call'**
+  String get callMissedVideo;
+
   /// No description provided for @callIncomingVideo.
   ///
   /// In en, this message translates to:

@@ -441,6 +441,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get callIncoming => 'Incoming call';
 
   @override
+  String get callMissed => 'Missed call';
+
+  @override
+  String get callMissedVideo => 'Missed video call';
+
+  @override
   String get callIncomingVideo => 'Video call';
 
   @override
