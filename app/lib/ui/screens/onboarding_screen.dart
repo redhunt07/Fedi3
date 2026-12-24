@@ -5,9 +5,6 @@
 
 import 'dart:async';
 
-import 'package:file_selector/file_selector.dart';
-import 'package:flutter/foundation.dart'
-    show TargetPlatform, defaultTargetPlatform;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
@@ -20,9 +17,9 @@ import '../../services/initial_sync.dart';
 import '../../services/invite_inbox.dart';
 import '../../services/relay_capabilities.dart';
 import '../../services/relay_directory_service.dart';
-import '../../services/backup_codec.dart';
 import '../../state/app_state.dart';
 import '../theme/ui_tokens.dart';
+import '../utils/backup_import.dart';
 import '../widgets/fedi3_ui.dart';
 import '../widgets/relay_latency_badge.dart';
 import 'link_device_screen.dart';
@@ -163,9 +160,21 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               ),
               const SizedBox(height: 20),
               if (widget.mode == OnboardingMode.loginExisting) ...[
+                FilledButton.icon(
+                  onPressed: _importing ? null : _openPairing,
+                  icon: const Icon(Icons.qr_code_2_rounded),
+                  label: Text(context.l10n.onboardingLoginWithQr),
+                ),
+                const SizedBox(height: 8),
                 FilledButton.tonalIcon(
                   onPressed: _importing ? null : _importBackupFile,
-                  icon: const Icon(Icons.upload_file),
+                  icon: _importing
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.upload_file),
                   label: Text(context.l10n.onboardingImportBackup),
                 ),
                 const SizedBox(height: 16),
@@ -195,25 +204,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                       ),
                       Align(
                         alignment: Alignment.centerLeft,
-                        child: Wrap(
-                          spacing: 4,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            TextButton(
-                              onPressed: () =>
-                                  setState(() => _manualLogin = true),
-                              child: Text(context.l10n.onboardingManualConfig),
-                            ),
-                            if (_qrSupported)
-                              TextButton.icon(
-                                onPressed: _openPairing,
-                                icon: const Icon(
-                                  Icons.qr_code_2_rounded,
-                                  size: 18,
-                                ),
-                                label: Text(context.l10n.onboardingLoginWithQr),
-                              ),
-                          ],
+                        child: TextButton(
+                          onPressed: () => setState(() => _manualLogin = true),
+                          child: Text(context.l10n.onboardingManualConfig),
                         ),
                       ),
                     ] else ...[
@@ -751,14 +744,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     }
   }
 
-  bool get _qrSupported =>
-      defaultTargetPlatform == TargetPlatform.android ||
-      defaultTargetPlatform == TargetPlatform.iOS;
-
   Future<void> _openPairing() async {
-    if (!_qrSupported) return;
-    // This device is the new one: it scans the QR shown by a client that is
-    // already logged in to the account.
+    // This device is the new one: a phone scans the QR of a client that is
+    // already logged in, a computer shows one to it.
     final paired = await Navigator.of(context).push<bool>(
       MaterialPageRoute(
         builder: (_) => LinkDeviceScreen(appState: widget.appState),
@@ -870,45 +858,20 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   }
 
   Future<void> _importBackupFile() async {
-    setState(() {
-      _importing = true;
-    });
     try {
-      final group = XTypeGroup(
-        label: context.l10n.fileTypeJson,
-        extensions: const ['json'],
-        mimeTypes: const ['application/json'],
-        uniformTypeIdentifiers: const ['public.json'],
-      );
-      final file = await openFile(acceptedTypeGroups: [group]);
-      if (file == null) return;
-      final raw = await file.readAsString();
-      final bundle = BackupCodec.decode(raw);
-
-      final prevCfg = widget.appState.config;
-      final prevPrefs = widget.appState.prefs;
-      await widget.appState.replaceConfig(bundle.config);
-      try {
-        await widget.appState.savePrefs(bundle.prefs);
-      } catch (e) {
-        await widget.appState.savePrefs(prevPrefs);
-        if (prevCfg != null) await widget.appState.replaceConfig(prevCfg);
-        rethrow;
-      }
-
-      if (!mounted) return;
+      final raw = await pickBackup(context);
+      if (raw == null || !mounted) return;
+      final done =
+          await importBackup(context, widget.appState, raw, onBusy: (busy) {
+        if (mounted) setState(() => _importing = busy);
+      });
+      if (!done || !mounted) return;
       Navigator.of(context).popUntil((r) => r.isFirst);
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.backupErr(e.toString()))),
+        SnackBar(content: Text(backupErrorText(context, e))),
       );
-    } finally {
-      if (mounted) {
-        setState(() {
-          _importing = false;
-        });
-      }
     }
   }
 }
