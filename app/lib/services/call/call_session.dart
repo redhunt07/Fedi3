@@ -443,13 +443,13 @@ class CallSession extends ChangeNotifier {
     unawaited(SoundService.stopRingback());
     if (phase == CallPhase.ringing) _setPhase(CallPhase.connecting);
     if (fresh) {
-      await _signal('roster', to: from, data: {
+      unawaited(_signal('roster', to: from, data: {
         'participants': [
           for (final actor in _participants.keys)
             if (actor != from) actor,
         ],
         'media': mediaType,
-      });
+      }));
     }
     // Not awaited: it takes a second, and the signals after this one wait. A
     // repeated accept means that the offer did not arrive.

@@ -73,11 +73,29 @@ pub(crate) async fn dispatch(
     payload: &ChatPayload,
     envelope_id: &str,
 ) -> ChatDispatch {
-    // One self-sync copy per payload, never per recipient.
-    if !chat::self_sync_chat_payload(state, thread_id, payload, envelope_id).await {
-        let own = canonical_actor_url(&state.cfg);
-        queue(state, thread_id, &own, envelope_id, payload);
-    }
+    // One self-sync copy per payload, never per recipient. The recipients do not wait
+    // for it.
+    let own_copy = async {
+        if !chat::self_sync_chat_payload(state, thread_id, payload, envelope_id).await {
+            let own = canonical_actor_url(&state.cfg);
+            queue(state, thread_id, &own, envelope_id, payload);
+        }
+    };
+    let (dispatch, ()) = tokio::join!(
+        send_to_members(state, thread_id, members, payload, envelope_id),
+        own_copy
+    );
+    dispatch
+}
+
+/// Sends to the recipients side by side and queues what could not be delivered.
+async fn send_to_members(
+    state: &ApState,
+    thread_id: &str,
+    members: &[String],
+    payload: &ChatPayload,
+    envelope_id: &str,
+) -> ChatDispatch {
     let sends = recipients(state, members, payload)
         .into_iter()
         .map(|actor| async move {
@@ -208,20 +226,30 @@ async fn deliver(
         // reaches the account.
         peers.push(String::new());
     }
-    let mut delivered = None;
-    let mut failure = anyhow::anyhow!("no chat device known");
-    for peer_id in peers {
+    let send = |peer_id: String| async move {
         let sent = async {
             let env = seal(state, &peer_id, actor, thread_id, payload, envelope_id).await?;
             chat::send_envelope_to_peer(state, &peer_id, actor, &env).await
         }
         .await;
+        sent.inspect_err(
+            |error| debug!(peer=%peer_id, %actor, "chat device not reached: {error:#}"),
+        )
+    };
+    // Side by side: a device that is switched off must not delay the others.
+    let parallel = match reach {
+        Reach::EveryDevice => peers.len(),
+        Reach::FirstDevice => 1,
+    };
+    let mut sends = futures_util::stream::iter(peers.into_iter().map(send)).buffered(parallel);
+    let mut delivered = None;
+    let mut failure = anyhow::anyhow!("no chat device known");
+    while let Some(sent) = sends.next().await {
         match sent {
             // An acknowledgement of any device counts more than a mailbox.
             Ok(ChatSendOutcome::Queued) if delivered.is_some() => {}
             Ok(outcome) => delivered = Some(outcome),
             Err(error) => {
-                debug!(peer=%peer_id, %actor, "chat device not reached: {error:#}");
                 failure = error;
                 continue;
             }
@@ -444,12 +472,17 @@ async fn fetch_chat_bundle(
     Ok(bundle_from(&doc, peer_id, actor_url))
 }
 
-/// Chat keys published in an actor document for one device.
+/// Chat keys published in an actor document that `peer_id` can read. All devices of an
+/// account share its chat identity, so the keys of one fit the others. Only the prekeys
+/// of old versions belong to a single device.
 fn bundle_from(doc: &Value, peer_id: &str, actor_url: &str) -> Option<ChatBundle> {
     doc.get("fedi3ChatBundle")
         .or_else(|| doc.get("endpoints").and_then(|e| e.get("fedi3ChatBundle")))
         .and_then(|v| serde_json::from_value::<ChatBundle>(v.clone()).ok())
-        .filter(|bundle| bundle.peer_id == peer_id && bundle.actor == actor_url)
+        .filter(|bundle| {
+            let shared = bundle.pq.is_some() || bundle.prekeys.is_empty();
+            bundle.actor == actor_url && (shared || bundle.peer_id == peer_id)
+        })
 }
 
 async fn fetch_chat_actor(state: &ApState, actor_url: &str) -> anyhow::Result<Value> {

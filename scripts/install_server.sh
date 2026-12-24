@@ -352,7 +352,7 @@ install_docker_debian() {
 }
 
 install_compose_binary() {
-  local arch version tmp target
+  local arch version tmp target url expected
   case "$(uname -m)" in
     x86_64|amd64) arch="x86_64" ;;
     aarch64|arm64) arch="aarch64" ;;
@@ -366,8 +366,11 @@ install_compose_binary() {
   info "Installing standalone Docker Compose $version ($arch)"
   as_root install -d "$(dirname "$target")"
   tmp="$(mktemp)"
-  curl -fsSL "https://github.com/docker/compose/releases/download/${version}/docker-compose-linux-${arch}" -o "$tmp" \
-    || die "Could not download Docker Compose $version"
+  url="https://github.com/docker/compose/releases/download/${version}/docker-compose-linux-${arch}"
+  curl --proto '=https' -fsSL "$url" -o "$tmp" || die "Could not download Docker Compose $version"
+  expected="$(curl --proto '=https' -fsSL "$url.sha256" | awk 'NR == 1 {print $1}')" \
+    || die "Could not download the checksum of Docker Compose $version"
+  echo "$expected  $tmp" | sha256sum -c --quiet - || die "Docker Compose $version does not match its checksum"
   as_root install -m 0755 "$tmp" "$target"
   rm -f "$tmp"
 }
@@ -931,6 +934,13 @@ Also allow the same ports in the cloud provider's security group/firewall.
 EOF
 }
 
+# Ports of the SSH server, so that enabling a firewall never shuts out the administrator.
+ssh_listen_ports() {
+  local found
+  found="$(as_root sshd -T 2>/dev/null | awk '$1 == "port" {print $2}' | sort -un || true)"
+  printf '%s\n' "${found:-22}"
+}
+
 configure_firewall() {
   if [[ $SKIP_FIREWALL -eq 1 || $DRY_RUN -eq 1 ]]; then
     print_firewall_ports
@@ -971,19 +981,20 @@ configure_firewall() {
   print_firewall_ports
 
   if [[ $ENABLE_FIREWALL -eq 1 ]]; then
+    local ssh_ports=()
+    mapfile -t ssh_ports < <(ssh_listen_ports)
     if command -v ufw >/dev/null 2>&1; then
-      info "Enabling ufw (SSH port 22 is allowed)"
-      as_root ufw allow 22/tcp >/dev/null
+      info "Enabling ufw (SSH is allowed on: ${ssh_ports[*]})"
       local entry
-      for entry in "${ports[@]}"; do
+      for entry in "${ssh_ports[@]/%//tcp}" "${ports[@]}"; do
         as_root ufw allow "$entry" >/dev/null
       done
       as_root ufw --force enable >/dev/null
     elif command -v firewall-cmd >/dev/null 2>&1; then
-      info "Enabling firewalld"
+      info "Enabling firewalld (SSH is allowed on: ${ssh_ports[*]})"
       as_root systemctl enable --now firewalld
       local entry
-      for entry in "${ports[@]}"; do
+      for entry in "${ssh_ports[@]/%//tcp}" "${ports[@]}"; do
         as_root firewall-cmd --permanent --add-port="${entry/:/-}" >/dev/null
       done
       as_root firewall-cmd --reload >/dev/null

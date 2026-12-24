@@ -86,15 +86,25 @@ install_flutter() {
     fi
     sudo_cmd rm -rf "$FLUTTER_DIR"
   fi
+  # A private directory: the archive is unpacked as root, so no other user of this
+  # computer may put a file in its place.
+  local release flutter_url flutter_sha256 work_dir
+  release="$(latest_flutter_stable)"
+  read -r flutter_url flutter_sha256 <<<"$release"
+  work_dir="$(mktemp -d)"
+  if ! curl --proto '=https' --tlsv1.2 -fL "$flutter_url" -o "$work_dir/flutter.tar.xz" ||
+    ! echo "$flutter_sha256  $work_dir/flutter.tar.xz" | sha256sum -c --quiet -; then
+    rm -rf "$work_dir"
+    echo "Could not download Flutter, or its checksum does not match."
+    exit 1
+  fi
   sudo_cmd mkdir -p "$FLUTTER_DIR"
-  local flutter_url
-  flutter_url="$(latest_flutter_stable_url)"
-  curl -L "$flutter_url" -o /tmp/flutter.tar.xz
-  sudo_cmd tar -xJf /tmp/flutter.tar.xz -C /opt
-  rm -f /tmp/flutter.tar.xz
+  sudo_cmd tar -xJf "$work_dir/flutter.tar.xz" -C /opt
+  rm -rf "$work_dir"
 }
 
-latest_flutter_stable_url() {
+# Prints the address and the SHA-256 of the archive.
+latest_flutter_stable() {
   python3 - <<'PY'
 import json
 import urllib.request
@@ -105,18 +115,14 @@ data = json.load(urllib.request.urlopen(
 base = data["base_url"].rstrip("/")
 stable_hash = data["current_release"]["stable"]
 release = next(r for r in data["releases"] if r["hash"] == stable_hash)
-print(f"{base}/{release['archive']}")
+print(f"{base}/{release['archive']}", release["sha256"])
 PY
 }
 
 flutter_has_modern_dart() {
   local dart_ver
-  dart_ver="$("${FLUTTER_DIR}/bin/flutter" --version --machine | python3 - <<'PY'
-import json, sys
-data = json.load(sys.stdin)
-print(data.get("dartSdkVersion","0.0.0"))
-PY
-)"
+  dart_ver="$("${FLUTTER_DIR}/bin/flutter" --version --machine |
+    python3 -c 'import json, sys; print(json.load(sys.stdin).get("dartSdkVersion", "0.0.0"))')"
   python3 - <<PY
 import re, sys
 def parse(v):

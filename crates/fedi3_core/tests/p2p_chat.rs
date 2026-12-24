@@ -3,10 +3,15 @@ mod common;
 
 use common::*;
 use fedi3_core::p2p::P2pConfig;
+use fedi3_core::runtime::CoreStartConfig;
 use serde_json::{json, Value};
 use std::time::Duration;
 
 fn core() -> TestCore {
+    core_with(|_| {})
+}
+
+fn core_with(change: impl Fn(&mut CoreStartConfig)) -> TestCore {
     let p2p_port = free_port();
     TestCore::with_config(|cfg| {
         cfg.p2p = Some(P2pConfig {
@@ -21,6 +26,7 @@ fn core() -> TestCore {
             device_sync_enable: Some(false),
             ..Default::default()
         });
+        change(cfg);
     })
     .unwrap()
 }
@@ -231,6 +237,85 @@ async fn encrypted_message_exact_receipt_presence_and_call_reach_other_core() {
             && s["from_actor"] == a.actor_url()
             && s["data"]["sdp"] == "test-signaling-only"
             && s["data"]["media"] == "audio"));
+}
+
+/// The published keys belong to another device of the account than the one that is
+/// addressed, and that one is switched off.
+#[tokio::test]
+async fn a_switched_off_device_does_not_delay_a_call() {
+    let a = core();
+    // Stands in for the relay, which takes messages below the address of the account.
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let public_base = format!("http://{}", listener.local_addr().unwrap());
+    let b = core_with(|cfg| cfg.public_base_url = public_base.clone());
+    let actor = format!("{public_base}/users/alice");
+    let target = b.base_url.clone();
+    let relay = axum::Router::new().fallback(
+        move |method: axum::http::Method, uri: axum::http::Uri, body: axum::body::Bytes| async move {
+            let path = uri.path();
+            let path = path.strip_prefix("/users/alice/").map_or_else(
+                || path.to_string(),
+                |rest| format!("/{rest}"),
+            );
+            let response = reqwest::Client::new()
+                .request(method, format!("{target}{path}"))
+                .header("content-type", "application/json")
+                .body(body)
+                .send()
+                .await
+                .unwrap();
+            (response.status(), response.bytes().await.unwrap().to_vec())
+        },
+    );
+    tokio::spawn(async move { axum::serve(listener, relay).await.unwrap() });
+    let sent = post(
+        &a,
+        "/_fedi3/chat/send",
+        json!({"recipients": [actor], "text": "First contact"}),
+    )
+    .await;
+    assert_eq!(sent["sent"], 1);
+    let conn = rusqlite::Connection::open(a.db_path()).unwrap();
+    let bytes: Vec<u8> = conn
+        .query_row(
+            "SELECT actor_json FROM chat_actor_cache WHERE actor_id=?1",
+            [&actor],
+            |row| row.get(0),
+        )
+        .unwrap();
+    let mut doc: Value = serde_json::from_slice(&bytes).unwrap();
+    let off = libp2p::identity::Keypair::generate_ed25519()
+        .public()
+        .to_peer_id()
+        .to_string();
+    // Its address takes connections and never answers.
+    let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("/ip4/127.0.0.1/tcp/{}", silent.local_addr().unwrap().port());
+    doc["endpoints"]["fedi3PeerAddrs"] = json!([address]);
+    doc["fedi3PeerId"] = json!(off);
+    doc["endpoints"]["fedi3PeerId"] = json!(off);
+    conn.execute(
+        "UPDATE chat_actor_cache SET actor_json=?1 WHERE actor_id=?2",
+        rusqlite::params![serde_json::to_vec(&doc).unwrap(), &actor],
+    )
+    .unwrap();
+
+    let started = std::time::Instant::now();
+    let call = post(
+        &a,
+        "/_fedi3/chat/call/signal",
+        json!({
+            "thread_id": sent["thread_id"], "call_id": "fast-call", "action": "offer",
+            "to": actor, "data": {"sdp": "test"},
+        }),
+    )
+    .await;
+    assert_eq!(call["sent"], 1, "{call}");
+    assert!(
+        started.elapsed() < Duration::from_secs(5),
+        "the signal took {:?}",
+        started.elapsed()
+    );
 }
 
 #[tokio::test]

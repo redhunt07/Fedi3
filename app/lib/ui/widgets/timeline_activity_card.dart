@@ -106,6 +106,11 @@ class _TimelineActivityCardState extends State<TimelineActivityCard> {
       return const SizedBox.shrink();
     }
 
+    // A boost whose post did not arrive, or cannot be read, has nothing to show but addresses.
+    if (item == null && a['type'] == 'Announce' && a['object'] is String) {
+      return const SizedBox.shrink();
+    }
+
     if (item == null) {
       final type = (a['type'] as String?)?.trim() ?? '';
       final actor = (a['actor'] as String?)?.trim() ?? '';
