@@ -39,6 +39,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - Posts: a published post is edited on the same page that writes a new one, with formatting, emoji, preview, captions, and media to add, remove or put in order. The formatting is no longer lost, and a content warning or a file can really be taken away.
 - Android with the screen off: calls and messages arrive at once instead of waiting for the next check, and whoever has the app in the background is shown as away more reliably. When Android limits Fedi3 to save battery or keeps calls from the locked screen, **Settings → Security** shows it and opens the page to change it.
 - Video messages: recording works on phones again. It ended with "nothing was recorded" or never ended when the keyboard closed as the camera opened, and the camera and microphone stayed on.
+- Android: a menu opened while you write no longer opens behind the keyboard.
+- Posts: an edit or a deletion made while the app saves something else is no longer lost on this device.
 - Calls: an answer given while the phone is still getting its network back is no longer lost.
 - Relay access: when the relay refuses the account token of a device, the app says so on every page and explains how to fix it, instead of showing "Online" and a technical error.
 
