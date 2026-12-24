@@ -288,6 +288,60 @@ fn h17_first_dm_call_invite_creates_thread_and_stores_signal() {
     assert_eq!(signals[0].1, sender);
 }
 
+/// The phone was off while somebody called: it must not ring for a call that is over, but tell
+/// of it once. What happened before the device was linked is not news.
+#[test]
+fn a_late_call_invite_becomes_one_missed_call() {
+    let (_dir, db) = test_db("late-call-invite");
+    let local = "http://local.test/users/alice";
+    let sender = "http://remote.test/users/bob";
+    db.create_chat_thread("t", "group", None).unwrap();
+    for actor in [local, sender] {
+        db.upsert_chat_member("t", actor, "member").unwrap();
+    }
+    let hour = 3_600_000;
+    let receive = |from: &str, call: &str, action: &str, age: i64| {
+        let mut payload = message_payload("");
+        payload.op = "call".into();
+        payload.message_id = Some(call.into());
+        payload.action = Some(action.into());
+        payload.text = Some(json!({"data": {"media": "video"}}).to_string());
+        let mut env = envelope("t", from, "signal");
+        env.created_at_ms = now_ms() - age;
+        fedi3_core::chat::store_incoming_payload_db(&db, local, &env, &payload).unwrap();
+    };
+    let signals = || {
+        db.list_global_chat_call_signals(local, 0, 0, 50)
+            .unwrap()
+            .iter()
+            .map(|s| format!("{} {}", s["call_id"], s["action"]).replace('"', ""))
+            .collect::<Vec<_>>()
+    };
+    let linked = |at: i64| {
+        db.set_local_meta("notification_alert_epoch", &at.to_string())
+            .unwrap()
+    };
+    linked(now_ms());
+    receive(sender, "before", "invite", hour);
+    assert!(signals().is_empty(), "older than the link of this device");
+    linked(now_ms() - 24 * hour);
+    receive(sender, "call", "invite", hour);
+    receive(sender, "call", "invite", hour - 3_000);
+    receive(sender, "old", "invite", 8 * 24 * hour);
+    receive(local, "mine", "invite", hour);
+    assert_eq!(signals(), ["call missed"]);
+    let rows = db.list_global_chat_call_signals(local, 0, 0, 50).unwrap();
+    assert_eq!(rows[0]["data"]["media"], "video");
+    assert!(rows[0]["data"]["at"].as_i64().unwrap() < now_ms() - hour + 1_000);
+
+    // Another device answered: this one has to know, however late.
+    receive(local, "call", "accept", hour);
+    assert_eq!(signals(), ["call missed", "call accept"]);
+    receive(sender, "rang", "invite", 0);
+    receive(sender, "rang", "invite", 2 * 60_000);
+    assert_eq!(signals().last().unwrap(), "rang invite");
+}
+
 #[test]
 fn h40_add_member_system_message_creates_group_thread_on_the_new_member() {
     let (_dir, db) = test_db("h40-group-invite");
@@ -320,6 +374,58 @@ fn h40_add_member_system_message_creates_group_thread_on_the_new_member() {
     assert_eq!(created.kind, "group");
     assert_eq!(created.title.as_deref(), Some("Team"));
     assert_eq!(created.last_message_action.as_deref(), Some("add_member"));
+}
+
+#[test]
+fn the_list_of_chats_follows_the_last_message_and_not_the_last_change_here() {
+    let (_dir, db) = test_db("chat-list-order");
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as i64;
+    let future = now + 24 * 60 * 60 * 1000;
+    for (thread, at) in [
+        ("urn:chat:old", Some(1_000)),
+        ("urn:chat:recent", Some(3_000)),
+        ("urn:chat:future", Some(future)),
+        ("urn:chat:empty", None),
+    ] {
+        db.create_chat_thread(thread, "dm", None).unwrap();
+        if let Some(at) = at {
+            let mut env = envelope(thread, "https://remote.test/users/bob", &format!("m-{at}"));
+            env.created_at_ms = at;
+            let payload = message_payload("hi");
+            let local = "https://local.test/users/alice";
+            db.upsert_chat_member(thread, &env.sender_actor, "member")
+                .unwrap();
+            fedi3_core::chat::store_incoming_payload_db(&db, local, &env, &payload).unwrap();
+        }
+    }
+    // A device that replays old messages, or a reaction, touches a chat at any time.
+    db.touch_chat_thread("urn:chat:old").unwrap();
+    // The future one counts as of now, later than the empty one.
+    std::thread::sleep(std::time::Duration::from_millis(5));
+
+    let ids = |limit, cursor| {
+        let page = db.list_chat_threads(limit, cursor).unwrap();
+        let ids: Vec<String> = page.items.into_iter().map(|t| t.thread_id).collect();
+        (ids, page.next)
+    };
+    let (all, _) = ids(10, None);
+    assert_eq!(
+        all,
+        [
+            "urn:chat:future",
+            "urn:chat:empty",
+            "urn:chat:recent",
+            "urn:chat:old"
+        ]
+    );
+    // The next page starts after the last chat of the one before.
+    let (first, next) = ids(3, None);
+    assert_eq!(first, all[..3]);
+    let (rest, _) = ids(3, next.and_then(|n| n.parse().ok()));
+    assert_eq!(rest, ["urn:chat:old"]);
 }
 
 // ---------------------------------------------------------------------------

@@ -13,7 +13,7 @@ use futures_util::StreamExt;
 use serde_json::Value;
 use std::collections::HashSet;
 use std::time::Duration;
-use tracing::{debug, warn};
+use tracing::{debug, info, warn};
 
 /// Members reached at the same time, so that one offline member does not hold the others.
 const PARALLEL_MEMBERS: usize = 8;
@@ -23,6 +23,9 @@ const ROUND_MAX: u32 = 40;
 /// payload's own fault and must not hold the ones after it.
 const ROUND_MAX_FAILURES: u32 = 2;
 const FIRST_RETRY_MS: i64 = 2_000;
+/// Somebody waits on the phone: a call signal that was refused goes out again at once,
+/// before it is queued like everything else.
+const CALL_AGAIN: [Duration; 2] = [Duration::from_millis(250), Duration::from_millis(750)];
 /// The recipient may be gone after this time.
 const GIVE_UP_MS: i64 = 24 * 60 * 60 * 1000;
 /// A call signal is useless later than this.
@@ -99,15 +102,33 @@ async fn send_to_members(
     let sends = recipients(state, members, payload)
         .into_iter()
         .map(|actor| async move {
-            let result = deliver(
-                state,
-                &actor,
-                thread_id,
-                payload,
-                envelope_id,
-                Reach::EveryDevice,
-            )
-            .await;
+            let send = || {
+                deliver(
+                    state,
+                    &actor,
+                    thread_id,
+                    payload,
+                    envelope_id,
+                    Reach::EveryDevice,
+                )
+            };
+            let started = std::time::Instant::now();
+            let mut result = send().await;
+            if payload.op == "call" {
+                for pause in CALL_AGAIN {
+                    if result.is_ok() {
+                        break;
+                    }
+                    tokio::time::sleep(pause).await;
+                    result = send().await;
+                }
+                info!(
+                    action = payload.action.as_deref().unwrap_or_default(),
+                    ms = started.elapsed().as_millis() as u64,
+                    delivered = result.is_ok(),
+                    "call signal sent"
+                );
+            }
             (actor, result)
         });
     let mut results = futures_util::stream::iter(sends).buffer_unordered(PARALLEL_MEMBERS);

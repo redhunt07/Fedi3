@@ -168,6 +168,11 @@ class CallSession extends ChangeNotifier {
   late final CoreApi _api = CoreApi(config: _config);
   final CallQuality _meter = CallQuality();
 
+  /// How long each step of a call takes, for the reports of slow ones.
+  final _clock = Stopwatch()..start();
+  void _log(String step) =>
+      debugPrint('[call] $step +${_clock.elapsedMilliseconds}ms');
+
   bool get ended => phase == CallPhase.ended;
 
   /// Nobody else is in the call yet.
@@ -347,6 +352,7 @@ class CallSession extends ChangeNotifier {
         to: to,
         data: data,
       );
+      if (action != 'ice') _log('sent $action');
       return true;
     } catch (error) {
       // Every signal that matters is repeated by who sends it.
@@ -388,6 +394,7 @@ class CallSession extends ChangeNotifier {
   Future<void> _onSignal(ChatCallSignal signal) async {
     final from = signal.fromActor.trim();
     if (from.isEmpty || _same(from, self)) return;
+    if (signal.action != 'ice') _log('received ${signal.action}');
     switch (signal.action) {
       case 'accept':
         await _onAccept(from);
@@ -687,9 +694,11 @@ class CallSession extends ChangeNotifier {
       relayHost: callRelayHost(_config.relayWs, _config.publicBaseUrl),
     );
     final known = {for (final server in servers) server['urls']};
+    final pool = await RelayCapabilities.turnPool(_config);
+    _log('${pool.length} TURN servers');
     return [
       ...servers,
-      for (final server in await RelayCapabilities.turnPool(_config))
+      for (final server in pool)
         if (known.add(server['urls'])) server,
     ];
   }
@@ -765,6 +774,7 @@ class CallSession extends ChangeNotifier {
   void _setPhase(CallPhase next) {
     if (phase == next || ended) return;
     phase = next;
+    _log(next.name);
     _schedulePoll();
     _changed();
   }

@@ -1,7 +1,9 @@
 import 'dart:convert';
+import 'dart:io';
 import 'package:fedi3/core/core_api.dart';
 import 'package:fedi3/core/core_http.dart';
 import 'package:fedi3/services/incoming_call_notifications.dart';
+import 'package:fedi3/services/settled_calls.dart';
 import 'package:flutter_test/flutter_test.dart';
 import '../support/fake_http.dart';
 import '../support/test_config.dart';
@@ -44,7 +46,8 @@ void main() {
         onInvite: (s) async => shown.add(s.callId),
         onEnded: () async {
           cancelled++;
-        });
+        },
+        onMissed: (_) async {});
     await calls.poll();
     await calls.poll();
     expect(shown, ['background-call']);
@@ -78,7 +81,8 @@ void main() {
         api: CoreApi(config: buildTestConfig()),
         selfActor: 'https://example.test/users/alice',
         onInvite: (_) async => shown++,
-        onEnded: () async => cancelled++);
+        onEnded: () async => cancelled++,
+        onMissed: (_) async {});
     final calls = watcher();
     await calls.poll();
     items = [signal(2, 'https://example.test/users/alice', 'accept')];
@@ -93,7 +97,9 @@ void main() {
   /// Feeds batches of `(sender, action, call, data)` to a watcher and records
   /// what it rings for.
   Future<List<String>> ringsFor(
-      List<List<(String, String, String, Map<String, Object>)>> batches) async {
+      List<List<(String, String, String, Map<String, Object>)>> batches,
+      {Duration age = Duration.zero,
+      Duration answerTime = Duration.zero}) async {
     final client = FakeHttpClient();
     CoreHttp.useTestClient(client);
     addTearDown(CoreHttp.reset);
@@ -111,7 +117,8 @@ void main() {
                 'from_actor': 'https://remote.test/users/$from',
                 'action': action,
                 'data': data,
-                'created_at_ms': DateTime.now().millisecondsSinceEpoch,
+                'created_at_ms':
+                    DateTime.now().subtract(age).millisecondsSinceEpoch,
               }
           ]
         }));
@@ -119,9 +126,12 @@ void main() {
     final calls = IncomingCallNotifications(
         api: CoreApi(config: buildTestConfig()),
         selfActor: 'https://remote.test/users/me',
+        answerTime: answerTime,
         onInvite: (call) async => events.add(
             'ring ${call.callId}${call.isConference ? ' conference' : ''}'),
-        onEnded: () async => events.add('stop'));
+        onEnded: () async => events.add('stop'),
+        onMissed: (call) async =>
+            events.add('missed ${call.callId}${call.isVideo ? ' video' : ''}'));
     for (batch in batches) {
       await calls.poll();
     }
@@ -170,7 +180,7 @@ void main() {
         await ringsFor([
           [start, ('bob', 'conference_end', 'room', {})],
         ]),
-        isEmpty);
+        ['missed room video']);
   });
 
   test('of several calls the newest one that is still open rings', () async {
@@ -183,6 +193,84 @@ void main() {
             ('dave', 'leave', 'c', {}),
           ],
         ]),
-        ['ring b']);
+        ['missed c', 'ring b']);
+  });
+
+  group('a missed call', () {
+    late Directory dir;
+    setUp(() async {
+      dir = await Directory.systemTemp.createTemp('fedi3_settled_calls_');
+      SettledCalls.useDirectory(dir);
+    });
+    tearDown(() async {
+      SettledCalls.useDirectory(null);
+      await dir.delete(recursive: true);
+    });
+    const invite = ('bob', 'invite', 'a', {'media': 'video'});
+
+    test('is told once, also when the app and the service both see it',
+        () async {
+      const calls = [
+        [invite],
+        [('bob', 'leave', 'a', <String, Object>{})],
+      ];
+      expect(await ringsFor(calls), ['ring a', 'stop', 'missed a video']);
+      expect(await ringsFor(calls), isEmpty);
+    });
+
+    test('is one that nobody answered in time', () async {
+      const age = Duration(seconds: 70);
+      expect(
+          await ringsFor([
+            [invite]
+          ], age: age),
+          ['missed a video']);
+      expect(
+          await ringsFor([
+            [
+              ('bob', 'invite', 'b', {}),
+              ('me', 'accept', 'b', {}),
+            ]
+          ], age: age),
+          isEmpty);
+    });
+
+    test('is not one that this account answered or refused', () async {
+      for (final (call, action) in [('a', 'accept'), ('b', 'decline')]) {
+        expect(
+            await ringsFor([
+              [('bob', 'invite', call, {})],
+              [('me', action, call, {})],
+              [('bob', 'leave', call, {})],
+            ]),
+            ['ring $call', 'stop']);
+      }
+      // On this device: there is no signal of its own to read.
+      expect(await SettledCalls.settle('c'), isTrue);
+      expect(await SettledCalls.settle('c'), isFalse);
+      expect(
+          await ringsFor([
+            [('bob', 'invite', 'c', {})],
+            [('bob', 'leave', 'c', {})],
+          ]),
+          isEmpty);
+    });
+
+    test('came while the phone was off, unless another device answered',
+        () async {
+      const missed = ('bob', 'missed', 'a', {'media': 'audio', 'at': 1000});
+      expect(
+          await ringsFor([
+            [missed],
+            [('me', 'accept', 'a', {})],
+          ], answerTime: const Duration(minutes: 1)),
+          isEmpty);
+      expect(
+          await ringsFor([
+            [('me', 'decline', 'b', {}), ('bob', 'missed', 'b', {})],
+            [('bob', 'missed', 'c', {})],
+          ]),
+          ['missed c']);
+    });
   });
 }

@@ -985,6 +985,7 @@ pub(super) async fn test_state(cfg: RelayConfig) -> (AppState, PathBuf) {
         limiter,
         push_tasks: Arc::new(Semaphore::new(8)),
         account_events: Default::default(),
+        signers: Default::default(),
         outbox_reads: Default::default(),
         spool_flush_locks: Arc::new(Mutex::new(HashMap::new())),
         spool_worker_limit: Arc::new(Semaphore::new(4)),
@@ -2079,6 +2080,60 @@ async fn signed_chat_fixture_in(state: &AppState, thread_id: &str) -> Bytes {
         ),
     );
     Bytes::from(serde_json::to_vec(&env).unwrap())
+}
+
+/// Every signal of a call is checked: reading the sender's document each time took seconds,
+/// and the relay at its home refused so many requests. A new key counts at once.
+#[tokio::test]
+async fn the_document_of_a_remote_sender_is_read_once_until_its_key_changes() {
+    use fedi3_protocol::chat::ChatEnvelope;
+    let private = include_str!("../../fedi3_protocol/tests/fixtures/legacy_rsa/private.pem");
+    let public = fedi3_protocol::crypto::rsa_public_pem(private).unwrap();
+    let mut cfg = test_cfg();
+    cfg.allow_private_actor_fetch = true;
+    let (state, _dir) = test_state(cfg).await;
+    let body = signed_chat_fixture(&state).await;
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let actor = format!("http://{}/users/bob", listener.local_addr().unwrap());
+    let reads = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    // The first key it shows is not the one that signs.
+    let shown = Arc::new(std::sync::Mutex::new("an older key".to_string()));
+    let app = {
+        let (reads, shown, actor) = (reads.clone(), shown.clone(), actor.clone());
+        Router::new().route(
+            "/users/bob",
+            get(move || async move {
+                reads.fetch_add(1, Ordering::Relaxed);
+                let key = shown.lock().unwrap().clone();
+                axum::Json(
+                    serde_json::json!({"id":actor,"publicKey":{"owner":actor,"publicKeyPem":key}}),
+                )
+            }),
+        )
+    };
+    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+    let mut env: ChatEnvelope = serde_json::from_slice(&body).unwrap();
+    env.sender_actor = actor.clone();
+    env.signature_b64 = None;
+    let signature =
+        fedi3_protocol::crypto::rsa_sign_sha256(private, &serde_json::to_vec(&env).unwrap());
+    env.signature_b64 = Some(B64.encode(signature.unwrap()));
+    let body = Bytes::from(serde_json::to_vec(&env).unwrap());
+
+    let check = || pairing::validate_chat_spool_envelope(&state, &body);
+    assert!(check().await.is_err());
+    *shown.lock().unwrap() = public;
+    for _ in 0..5 {
+        check().await.unwrap();
+    }
+    assert_eq!(reads.load(Ordering::Relaxed), 2);
+    // The known document does not fit any more: the signature decides, not the copy.
+    state.signers.forget(&actor);
+    *shown.lock().unwrap() = "a newer key".to_string();
+    assert!(check().await.is_err());
+    server.abort();
 }
 
 #[tokio::test]

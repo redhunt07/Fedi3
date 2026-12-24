@@ -233,3 +233,68 @@ pub(super) async fn fetch_actor_document(state: &AppState, url: &str) -> Result<
     let bytes = read_body_capped(resp, MAX_PEER_METADATA_BYTES).await?;
     Ok(String::from_utf8(bytes)?)
 }
+
+/// How long the document of a signer is used again. A changed key does not wait for
+/// it: a signature that does not fit makes the relay read the document anew.
+const SIGNER_TTL: Duration = Duration::from_secs(5 * 60);
+const MAX_SIGNERS: usize = 1024;
+const MAX_SIGNER_BYTES: usize = 64 * 1024;
+
+/// Actor documents whose keys signed a recent request.
+///
+/// The app asks for signals every second and a call sends dozens of them. Reading the
+/// signer's document for each one goes through the tunnel of that same person, and all
+/// these requests come from the address of the relay: its own rate limit refused them.
+#[derive(Default)]
+pub(super) struct SignerDocuments(std::sync::Mutex<HashMap<String, (Instant, Arc<str>)>>);
+
+impl SignerDocuments {
+    fn documents(&self) -> std::sync::MutexGuard<'_, HashMap<String, (Instant, Arc<str>)>> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn known(&self, actor: &str) -> Option<Arc<str>> {
+        self.documents()
+            .get(actor)
+            .filter(|(at, _)| at.elapsed() < SIGNER_TTL)
+            .map(|(_, doc)| doc.clone())
+    }
+
+    fn keep(&self, actor: &str, doc: Arc<str>) {
+        if doc.len() > MAX_SIGNER_BYTES {
+            return;
+        }
+        let mut documents = self.documents();
+        if documents.len() >= MAX_SIGNERS {
+            documents.retain(|_, (at, _)| at.elapsed() < SIGNER_TTL);
+        }
+        if documents.len() < MAX_SIGNERS || documents.contains_key(actor) {
+            documents.insert(actor.to_string(), (Instant::now(), doc));
+        }
+    }
+
+    /// The document turned out to be old.
+    pub(super) fn forget(&self, actor: &str) {
+        self.documents().remove(actor);
+    }
+}
+
+/// The document of `actor` for which `signed` is true: the known one or, when it does
+/// not fit, a fresh one. `None` when the signature fits neither.
+pub(super) async fn signer_document(
+    state: &AppState,
+    actor: &str,
+    signed: impl Fn(&str) -> Result<bool>,
+) -> Result<Option<Arc<str>>> {
+    if let Some(doc) = state.signers.known(actor) {
+        if signed(&doc).unwrap_or(false) {
+            return Ok(Some(doc));
+        }
+    }
+    let doc: Arc<str> = fetch_actor_document(state, actor).await?.into();
+    if !signed(&doc)? {
+        return Ok(None);
+    }
+    state.signers.keep(actor, doc.clone());
+    Ok(Some(doc))
+}

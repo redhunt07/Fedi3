@@ -5,14 +5,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
-- Home and Reels open with **Highlights**: recent posts, the popular ones first. The more posts arrive, the more popularity counts; with few posts the order is almost by time. The rules are the same for everyone and nothing you watch, like or search changes them. **Most recent** is one tap away and stays chosen.
-- Posts and reels: **Why am I seeing this**, in their menu, says what moved them up or down.
-- Public posts declare how many people reacted, without names, in the same fields as Mastodon.
+- Missed calls: a notification says who called and when, and a tap opens the chat. It also comes when this account was in another call, and when the phone was off or without a network, unless another device answered. A call that you refused no longer rings again when you leave the app right after.
+- Calls connect faster after the answer. The relay reads the key of who sends a signal once instead of each time, which took seconds and made relays refuse their own requests (`429`); this needs an updated relay. The app sends a refused call signal again at once instead of after two seconds.
 
 ## [0.12.14] - 2026-12-24
 
+- Home and Reels open with **Highlights**: recent posts, the popular ones first. The more posts arrive, the more popularity counts; with few posts the order is almost by time. The rules are the same for everyone and nothing you watch, like or search changes them. **Most recent** is one tap away and stays chosen.
+- Posts and reels: **Why am I seeing this**, in their menu, says what moved them up or down.
+- Public posts declare how many people reacted, without names, in the same fields as Mastodon.
 - Linked devices: a phone or computer that you just linked first shows how much of the account is still to be copied and how long it takes, and opens the app when everything is there. What happened before does not ring, does not fill the notifications and is not unread again: chats read on the other device stay read, and stories already watched stay watched.
 - Linked devices: a message that you write on one device no longer alerts you on the others.
+- Chat: the conversations have the same order on all your devices, by the date of their last message.
 - Settings: after you remove the account from a phone, the page to sign in or register opens, instead of an empty screen.
 - Lemmy communities: their posts are shown with title, author and picture, once each, instead of cards with only technical addresses. Comments are listed under their post, and votes no longer appear in the feed. The unreadable cards already saved go away by themselves.
 - Link previews and posts: titles are no longer cut at the first apostrophe, and codes such as `&nbsp;` or `&#x27;` show as the character they stand for.
