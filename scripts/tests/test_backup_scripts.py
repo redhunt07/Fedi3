@@ -42,6 +42,8 @@ elif 'tar' in args and '-xzf' in args:
                                check=True, capture_output=True, text=True)
             run("backup_relay_pg.sh")
             run("backup_relay_media.sh")
+            for archive in (root / "backups").iterdir():
+                self.assertEqual(archive.stat().st_mode & 0o077, 0, archive.name)
             run("restore_relay_pg.sh", next((root / "backups").glob("relay_pg_*.sql.gz")), "--yes")
             run("restore_relay_media.sh", next((root / "backups").glob("relay_media_*.tar.gz")), "--yes")
             self.assertEqual((root / "restored.sql").read_text(), "-- test SQL dump\n")
