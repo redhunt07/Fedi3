@@ -7,9 +7,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
-import '../../../core/core_api.dart';
 import '../../../l10n/l10n_ext.dart';
-import '../../../model/ui_prefs.dart';
 import '../../../services/voice/note_file.dart';
 import '../../../services/voice/video_capture.dart';
 import '../../../services/voice/voice_player.dart';
@@ -24,13 +22,15 @@ class VideoRecorder extends StatefulWidget {
 
   static const limit = Duration(seconds: 60);
 
+  /// The builder runs again when the keyboard closes or the phone turns, so
+  /// [capture] must not be made there: it would replace the one that records.
   static Future<RecordedNote?> show(
-          BuildContext context, CoreApi api, UiPrefs prefs) =>
+          BuildContext context, VideoCapture capture) =>
       showDialog<RecordedNote>(
         context: context,
         // A tap beside it must not throw away what was said.
         barrierDismissible: false,
-        builder: (_) => VideoRecorder(capture: VideoCapture(api, prefs)),
+        builder: (_) => VideoRecorder(capture: capture),
       );
 
   @override

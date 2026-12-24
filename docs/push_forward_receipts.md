@@ -136,10 +136,14 @@ relay's `FEDI3_RELAY_PUSH_VAPID_PUBLIC_KEY`.
 
 Android also ships an integrated mode that needs no distributor: the app's own
 foreground service runs in push-only mode. Instead of keeping the local core and
-the P2P swarm alive, the service polls the relay chat spool over authenticated
-HTTPS every 15 seconds (`GET /_fedi3/chat/spool` with the account's Bearer
-token) and remembers the last seen id in `relay_spool.json`. When the poll
-returns new items the service starts the core on demand, adopts it, drains the
+the P2P swarm alive, the service keeps one request open at the relay chat spool
+over authenticated HTTPS (`GET /_fedi3/chat/spool?wait=50` with the account's
+Bearer token) and remembers the last seen id in `relay_spool.json`. The relay
+answers as soon as something arrives, which wakes the phone also when the screen
+is off and Android has stopped the timers of the app. A relay that does not hold
+requests is asked every 15 seconds. The request is renewed when the phone changes
+network. When it returns new items the service keeps the processor on for up to
+30 seconds, then starts the core on demand, adopts it, drains the
 spool, shows chat, call and timeline notifications, and stops the core again
 after a 30-second quiet period. While idle there is no core, no relay tunnel and
 no P2P swarm; on a Xiaomi 2201123G (Android 15) the service's idle CPU is about
@@ -150,6 +154,11 @@ call started from a notification is not torn down by the quiet timer. Returning
 to the UI restarts the core normally. P2P-only accounts (no relay tunnel) keep
 the core running, because there is no relay spool to poll. The UnifiedPush /
 gateway path above remains available and optional; both modes can coexist.
+
+Android can still delay the service to save battery, and since Android 14 it can
+keep an incoming call from turning the screen on. When one of these limits is in
+place, **Settings → Security**, below **Background notifications**, shows it with a
+link to the system page that lifts it.
 
 ## Building mobile clients
 

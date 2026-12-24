@@ -9,6 +9,8 @@ import 'package:material_ui/material_ui.dart';
 /// bar. Android 15 draws apps edge to edge, so a sheet's last button otherwise
 /// sits under the three-button navigation bar. With the keyboard open the
 /// bottom padding is already consumed and nothing is added twice.
+///
+/// The keyboard closes first: the sheet would open behind it.
 Future<T?> showAppSheet<T>({
   required BuildContext context,
   required WidgetBuilder builder,
@@ -17,6 +19,9 @@ Future<T?> showAppSheet<T>({
   Color? backgroundColor,
   ShapeBorder? shape,
 }) {
+  if (View.of(context).viewInsets.bottom > 0) {
+    FocusManager.instance.primaryFocus?.unfocus();
+  }
   return showModalBottomSheet<T>(
     context: context,
     isScrollControlled: isScrollControlled,

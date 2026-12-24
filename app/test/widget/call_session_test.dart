@@ -9,6 +9,7 @@ import 'package:fedi3/model/chat_models.dart';
 import 'package:fedi3/ui/screens/call_screen.dart';
 import 'package:fedi3/ui/widgets/call/call_bar.dart';
 import 'package:fedi3/ui/widgets/call/call_labels.dart';
+import 'package:fedi3/ui/widgets/call/call_layer.dart';
 import 'package:fedi3/ui/widgets/call/corner_tile.dart';
 import 'package:fedi3/ui/widgets/call/incoming_call_prompt.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
@@ -16,6 +17,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../support/fake_call.dart';
+import '../support/on_lock.dart';
 import '../support/pump_app.dart';
 import '../support/test_config.dart';
 
@@ -35,28 +37,24 @@ Future<FakeCall> pumpCaller(WidgetTester tester,
   final fake = FakeCall();
   final state = buildTestAppState(config: buildTestConfig());
   if (incoming) fake.callId = 'theirs';
-  final navigator = GlobalKey<NavigatorState>();
   await pumpScreen(
     tester,
-    CallBarHost(
-      navigator: navigator,
-      child: Navigator(
-        key: navigator,
-        onGenerateRoute: (_) => MaterialPageRoute<void>(
-          builder: (context) => Scaffold(
-            body: TextButton(
-              onPressed: () => navigator.currentState!.push(
-                MaterialPageRoute<void>(
-                  builder: (_) => CallScreen(
-                    appState: state,
-                    threadId: 'thread',
-                    title: group ? 'Friends' : 'Bob',
-                    mediaType: media,
-                    isGroup: group,
-                    incoming: incoming,
-                    callId: incoming ? 'theirs' : null,
-                    remoteActor: incoming ? FakeCall.bob : null,
-                  ),
+    Stack(children: [
+      CallBarHost(
+        child: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => CallScreen.open(
+                context,
+                CallScreen(
+                  appState: state,
+                  threadId: 'thread',
+                  title: group ? 'Friends' : 'Bob',
+                  mediaType: media,
+                  isGroup: group,
+                  incoming: incoming,
+                  callId: incoming ? 'theirs' : null,
+                  remoteActor: incoming ? FakeCall.bob : null,
                 ),
               ),
               child: const Text('Start'),
@@ -64,7 +62,8 @@ Future<FakeCall> pumpCaller(WidgetTester tester,
           ),
         ),
       ),
-    ),
+      const CallLayer(),
+    ]),
   );
   await tester.tap(find.text('Start'));
   await passes(tester, 1);
@@ -307,6 +306,35 @@ void main() {
       expect(fake.actions.last, 'accept');
       expect(fake.callId, 'theirs');
       expect(session.ended, isFalse);
+      await end(tester);
+    });
+
+    testWidgets('above the lock screen there is only the call', (tester) async {
+      await setUpPumpEnv(tester);
+      final onLock = recordOnLock();
+      final fake = FakeCall();
+      await pumpScreen(tester, const Scaffold());
+      final page = tester.element(find.byType(Scaffold));
+      final listener = IncomingCallListener(
+          appState: buildTestAppState(config: buildTestConfig()),
+          context: () => page)
+        ..start();
+      addTearDown(() => CallSession.current.value = null);
+      fake.receive('invite', call: fake.callId = 'theirs');
+      listener.poll();
+      await passes(tester, 1);
+      expect(onLock.toSet(), {'showOnLock'});
+      await tester.tap(find.byIcon(Icons.call_rounded));
+      await tester.pump();
+      expect(onLock.last, 'hideOnLock', reason: 'the app is below');
+      await passes(tester, 1);
+      expect(onLock.last, 'showOnLock');
+      expect(find.byType(CallScreen), findsOneWidget);
+      // Reduced to a bar, the call leaves the chats in view.
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+      expect(onLock.last, 'leaveLock');
+      listener.stop();
       await end(tester);
     });
 

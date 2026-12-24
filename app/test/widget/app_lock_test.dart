@@ -9,11 +9,14 @@ import 'package:fedi3/services/app_lock.dart';
 import 'package:fedi3/services/biometric_unlock.dart';
 import 'package:fedi3/ui/widgets/app_lock_gate.dart';
 import 'package:fedi3/ui/widgets/app_lock_settings.dart';
+import 'package:fedi3/ui/widgets/call/call_bar.dart';
+import 'package:fedi3/ui/widgets/call/call_layer.dart';
 import 'package:fedi3/ui/widgets/pin_pad.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../support/on_lock.dart';
 import '../support/pump_app.dart';
 
 class _FakeBiometric extends BiometricUnlock {
@@ -37,6 +40,7 @@ class _FakeBiometric extends BiometricUnlock {
 
 Future<AppLock> _lock(WidgetTester tester, {String? pin}) async {
   final dir = await setUpPumpEnv(tester);
+  recordOnLock();
   final lock = AppLock(file: File('${dir.path}/lock.json'), iterations: 10);
   if (pin != null) await tester.runAsync(() => lock.setPin(pin));
   lock.load();
@@ -56,11 +60,9 @@ Future<void> _type(WidgetTester tester, String pin) async {
   }
 }
 
-Widget _gate(AppLock lock, {bool active = true, bool inCall = false}) =>
-    AppLockGate(
+Widget _gate(AppLock lock, {bool active = true}) => AppLockGate(
       lock: lock,
       active: active,
-      inCall: () => inCall,
       child: const Scaffold(body: TextField(autofocus: true)),
     );
 
@@ -129,18 +131,11 @@ void main() {
     expect(find.byType(PinPad), findsNothing);
   });
 
-  testWidgets('locks again after leaving the app, but not during a call',
-      (tester) async {
+  testWidgets('locks again after leaving the app', (tester) async {
     final lock = await _lock(tester, pin: '2580');
     lock
       ..setTimeoutMinutes(0)
       ..unlock();
-    await pumpScreen(tester, _gate(lock, inCall: true));
-    _background(tester);
-    _foreground(tester);
-    await tester.pump();
-    expect(lock.locked, isFalse);
-
     await pumpScreen(tester, _gate(lock));
     // Only losing the focus is not leaving.
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
@@ -149,6 +144,81 @@ void main() {
     _background(tester);
     _foreground(tester);
     await tester.pump();
+    expect(lock.locked, isTrue);
+  });
+
+  testWidgets('a call is used without the PIN and opens nothing else',
+      (tester) async {
+    final lock = await _lock(tester, pin: '2580');
+    lock.setBiometric(true);
+    var coming = true;
+    recordOnLock(comesNow: () => coming);
+    final finger = _FakeBiometric(false);
+    BiometricUnlock.instance = finger;
+    var answered = 0;
+    var opened = 0;
+    await pumpScreen(
+      tester,
+      Stack(fit: StackFit.expand, children: [
+        CallBarHost(
+          child: AppLockGate(
+            lock: lock,
+            active: true,
+            child: TextButton(
+                onPressed: () => opened++, child: const Text('Chat')),
+          ),
+        ),
+        const CallLayer(),
+      ]),
+    );
+    final context = tester.element(find.byType(CallBarHost));
+    Route<void> page() => MaterialPageRoute(
+        builder: (_) => Scaffold(
+            body: TextButton(
+                onPressed: () => answered++, child: const Text('Answer'))));
+
+    CallLayer.push(context, page());
+    coming = false;
+    await tester.pumpAndSettle();
+    expect(finger.asked, 0, reason: 'its question would cover the call');
+    await tester.tap(find.text('Answer'));
+    expect(answered, 1);
+
+    // Leaving the app and coming back changes nothing.
+    _background(tester);
+    _foreground(tester);
+    await tester.pumpAndSettle();
+    expect(find.text('Answer').hitTestable(), findsOneWidget);
+    expect(lock.locked, isTrue);
+
+    // Back, or the end of the call, leads to the lock screen.
+    expect(CallLayer.back(), isTrue);
+    await tester.pumpAndSettle();
+    expect(CallLayer.back(), isFalse);
+    expect(find.text('Answer'), findsNothing);
+    expect(lock.locked, isTrue);
+    expect(find.byType(PinPad).hitTestable(), findsOneWidget);
+    expect(find.text('Chat').hitTestable(), findsNothing);
+    expect(finger.asked, 1);
+    await _type(tester, '2580');
+    await tester.tap(find.text('Chat'));
+    expect(opened, 1);
+  });
+
+  testWidgets('a long call does not open the app without the PIN',
+      (tester) async {
+    final lock = await _lock(tester, pin: '2580');
+    lock
+      ..setTimeoutMinutes(0)
+      ..unlock();
+    await pumpScreen(tester, Stack(children: [_gate(lock), const CallLayer()]));
+    CallLayer.push(tester.element(find.byType(AppLockGate)),
+        MaterialPageRoute<void>(builder: (_) => const Text('Call')));
+    await tester.pumpAndSettle();
+    _background(tester);
+    _foreground(tester);
+    await tester.pumpAndSettle();
+    expect(find.text('Call'), findsOneWidget);
     expect(lock.locked, isTrue);
   });
 
