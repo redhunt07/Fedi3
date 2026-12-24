@@ -219,6 +219,9 @@ class CoreConfig {
 
   static const Object _unset = Object();
 
+  /// Where the core of a new device listens.
+  static const String defaultBind = '127.0.0.1:8788';
+
   static const String postDeliveryP2pRelay = 'p2p_relay';
   static const String postDeliveryP2pOnly = 'p2p_only';
 

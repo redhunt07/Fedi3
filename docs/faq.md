@@ -139,7 +139,8 @@ If you expose the port, enable TLS anyway and set
 
 See [ops_backup_restore.md](ops_backup_restore.md). The scripts read the
 configuration from `.env`, verify the archive and apply a retention. The app
-backup exports only configuration and preferences, not the private key.
+backup holds the settings and the keys of the account, encrypted with your
+passphrase, and signs in on another device; messages and media are not included.
 
 ## How do I update the client?
 

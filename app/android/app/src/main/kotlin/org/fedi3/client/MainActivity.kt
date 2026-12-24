@@ -26,6 +26,7 @@ class MainActivity : FlutterFragmentActivity() {
     private var videoCompressor: VideoCompressor? = null
     private var photoConverter: PhotoConverter? = null
     private val overLock = CallOverLock(this)
+    private val documentSaver = DocumentSaver(this)
     private val main = Handler(Looper.getMainLooper())
     private val stopKeepAlive = Runnable { KeepAliveService.stop(this) }
     private var resumed = false
@@ -70,6 +71,7 @@ class MainActivity : FlutterFragmentActivity() {
         super.configureFlutterEngine(flutterEngine)
         videoCompressor = VideoCompressor(this, flutterEngine.dartExecutor.binaryMessenger)
         photoConverter = PhotoConverter(flutterEngine.dartExecutor.binaryMessenger)
+        documentSaver.listen(flutterEngine.dartExecutor.binaryMessenger)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
             .setMethodCallHandler { call, result ->
                 when (call.method) {

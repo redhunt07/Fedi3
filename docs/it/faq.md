@@ -143,7 +143,9 @@ Se esponi la porta, abilita comunque TLS e imposta
 
 Vedi [ops_backup_restore.md](ops_backup_restore.md). Gli script leggono la
 configurazione da `.env`, verificano l'archivio e applicano una retention. Il
-backup dell'app esporta solo configurazione e preferenze, non la chiave privata.
+backup dell'app contiene le impostazioni e le chiavi dell'account, cifrate con la
+tua passphrase, e permette di entrare da un altro dispositivo; messaggi e media non
+sono inclusi.
 
 ## Come aggiorno il client?
 
