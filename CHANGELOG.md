@@ -5,6 +5,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.12.14] - 2026-12-24
+
 - Linked devices: a phone or computer that you just linked first shows how much of the account is still to be copied and how long it takes, and opens the app when everything is there. What happened before does not ring, does not fill the notifications and is not unread again: chats read on the other device stay read, and stories already watched stay watched.
 - Linked devices: a message that you write on one device no longer alerts you on the others.
 - Settings: after you remove the account from a phone, the page to sign in or register opens, instead of an empty screen.
