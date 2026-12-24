@@ -125,6 +125,15 @@ snapshot chat), lo sigilla con il codice e lo carica sul relay. Il dispositivo
 non ancora autenticato scansiona il QR, scarica il pacchetto sigillato, lo
 decifra e avvia il proprio core con l'identità trasferita e lo snapshot chat.
 
+Un nuovo computer non ha bisogno della fotocamera. Mostra `fedi3://link?code=<code>`
+con un proprio segreto casuale di 128 bit e chiede ogni tre secondi
+`GET /_fedi3/pair/<hash del codice>` ai relay dell'elenco, più uno scritto
+dall'utente. Il telefono già autenticato scansiona quel QR, chiede conferma, sigilla
+il pacchetto con il codice e lo carica sul relay dell'account, come sopra. I relay
+vedono solo l'hash, e un pacchetto che non si apre con il codice viene ignorato. Il
+client autenticato può anche copiare il suo codice `fedi3://pair`, da incollare sul
+computer.
+
 ### Spool di consegna chat
 
 - `POST /users/:user/_fedi3/chat/inbox` (l'endpoint esistente per gli envelope

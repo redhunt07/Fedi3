@@ -1181,10 +1181,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get onboardingLoginIntro =>
-      'Enter your existing setup fields. The core will start automatically after saving.';
+      'Use a device where you are already signed in: with a QR code, or with a backup file. No keys to type.';
 
   @override
-  String get onboardingImportBackup => 'Import backup JSON';
+  String get onboardingImportBackup => 'Import a backup file';
 
   @override
   String get onboardingRelaySelect => 'Relay selection';
@@ -1932,13 +1932,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get backupTitle => 'Backup';
 
   @override
-  String get backupHint => 'Export/import your Fedi3 profile and settings';
+  String get backupHint => 'Move your account to another device with a file';
 
   @override
   String get backupExportTitle => 'Export';
-
-  @override
-  String get backupExportHint => 'Creates a JSON backup (config + UI prefs).';
 
   @override
   String get backupExportSave => 'Save backup file';
@@ -1956,8 +1953,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get backupImportTitle => 'Import';
 
   @override
-  String get backupImportHint =>
-      'Paste a previously exported JSON backup here.';
+  String get backupImportHint => 'Paste a previously copied backup here.';
 
   @override
   String get backupImportApply => 'Import now';
@@ -2950,7 +2946,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get backupScopeWarning =>
-      'Encrypted settings backup: does not include cryptographic identity, messages or media. Transferring the same identity also requires a protected copy of the core data folder. Keep the passphrase separately.';
+      'The file opens your account on another device: it holds your settings and the keys of your account, encrypted with a passphrase. Whoever has both the file and the passphrase can use your account, so keep them apart. Messages and media are not included: they arrive from your other devices.';
 
   @override
   String get backupPassphrase => 'Passphrase (at least 12 characters)';
@@ -3109,11 +3105,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get onboardingLoginWithQr => 'Log in with QR';
 
   @override
-  String get pairingTitle => 'Show QR for another device';
+  String get pairingTitle => 'Link another device';
 
   @override
   String get pairingIntro =>
-      'This device exports the account already signed in here. On the other device, open Login → Log in with QR to scan this code. It expires after 10 minutes. Do not create another account.';
+      'On the other device open Log in → Log in with QR. A phone scans this code; for a computer, scan the code it shows. Do not create another account.';
 
   @override
   String get pairingRegenerate => 'New code';
@@ -3192,20 +3188,15 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get linkDeviceExpired =>
-      'This QR code expired. Ask the logged-in device for a new one.';
+      'This code expired. Ask the logged-in device for a new one.';
 
   @override
-  String get linkDeviceInvalidCode =>
-      'This QR code is not a Fedi3 pairing code.';
+  String get linkDeviceInvalidCode => 'This is not a Fedi3 pairing code.';
 
   @override
   String linkDeviceError(String error) {
     return 'Could not log in: $error';
   }
-
-  @override
-  String get linkDeviceUnsupported =>
-      'Camera scanning is available on Android and iOS only.';
 
   @override
   String get settingsLinkDevice => 'Link a new device';
@@ -4009,4 +4000,110 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get rankPrivacy =>
       'What you watch, like or search never changes the order.';
+
+  @override
+  String get backupExportShare => 'Share backup file';
+
+  @override
+  String get backupPassphraseTitle => 'Backup passphrase';
+
+  @override
+  String get backupPassphraseNew =>
+      'Choose a passphrase for this file. You will type it on the other device: without it the backup cannot be opened.';
+
+  @override
+  String get backupPassphraseOpen =>
+      'Type the passphrase you chose when you made this backup.';
+
+  @override
+  String get backupPassphraseWrong =>
+      'Wrong passphrase, or the file is damaged. Try again.';
+
+  @override
+  String get backupPassphraseShow => 'Show or hide';
+
+  @override
+  String get backupInvalidFile =>
+      'This is not a Fedi3 backup, or it comes from a newer version of the app.';
+
+  @override
+  String get backupKeysUnavailable =>
+      'The keys of your account cannot be read right now. Wait until the app is connected and try again.';
+
+  @override
+  String get backupNoKeysTitle => 'Backup without keys';
+
+  @override
+  String get backupNoKeysBody =>
+      'This backup was made by an older version and does not hold the keys of your account. Update Fedi3 on the device where you are signed in and make a new backup. Go on only if the data folder of this account is already on this device.';
+
+  @override
+  String get backupNoKeysAnyway => 'Import anyway';
+
+  @override
+  String get pairingScanComputer => 'Scan the code of a computer';
+
+  @override
+  String get pairingScanComputerHint =>
+      'On the computer open Fedi3 → Log in → Log in with QR, then point the camera at the code on its screen.';
+
+  @override
+  String get pairingComputerConfirmTitle => 'Link this computer?';
+
+  @override
+  String get pairingComputerConfirmBody =>
+      'It will have full access to your account, chats included. Go on only if the code is on the screen of your own computer, never if someone sent it to you.';
+
+  @override
+  String get pairingComputerConfirm => 'Link';
+
+  @override
+  String get pairingSending => 'Sending your account to the computer…';
+
+  @override
+  String get pairingWaitingComputer =>
+      'Sent. The computer signs in within a few seconds.';
+
+  @override
+  String get pairingComputerRelay =>
+      'If nothing happens, on the computer open \"Is your relay not in the list?\" and enter this address:';
+
+  @override
+  String get pairingCopyCode => 'Copy code';
+
+  @override
+  String get pairingCopyCodeHint =>
+      'To paste on a computer. It gives full access to your account for 10 minutes: do not send it to anyone.';
+
+  @override
+  String get pairingCodeCopied => 'Code copied';
+
+  @override
+  String get linkDeviceScanTitle => 'Scan this code with your phone';
+
+  @override
+  String get linkDeviceScanSteps =>
+      'On the phone where you are signed in, open Settings → Link a new device → Scan the code of a computer. This computer needs no camera.';
+
+  @override
+  String get linkDeviceOtherRelay => 'Is your relay not in the list?';
+
+  @override
+  String get linkDeviceOtherRelayHint =>
+      'Needed only for a private relay. Your phone shows the address after the scan.';
+
+  @override
+  String linkDeviceRelayAdded(String relay) {
+    return 'Also looking on $relay';
+  }
+
+  @override
+  String get linkDevicePasteTitle => 'Or paste a code';
+
+  @override
+  String get linkDevicePasteHint =>
+      'On the other device open Settings → Link a new device → Copy code.';
+
+  @override
+  String get linkDevicePasteField => 'Code (fedi3://pair…)';
 }

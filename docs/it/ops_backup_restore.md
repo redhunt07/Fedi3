@@ -63,19 +63,23 @@ cat crates/fedi3_relay/sql/postgres_schema.sql | \
 
 ## Backup delle impostazioni del client
 
-La schermata **Backup** dell'app esporta configurazione e preferenze dell'interfaccia.
-Il formato v2 cifra il JSON con AES-GCM e PBKDF2-SHA256; la passphrase deve
-essere di almeno 12 caratteri e non viene salvata nel file, quindi va conservata
-separatamente. Un file modificato o una passphrase errata impediscono
-l'importazione. I vecchi JSON v1 sono ancora importabili e devono essere trattati
-come segreti in chiaro.
+La schermata **Backup** dell'app esporta le impostazioni, le preferenze
+dell'interfaccia e le chiavi dell'account (chiave di firma RSA e identità chat),
+quindi il file permette di entrare da un altro dispositivo: **Login → Importa un
+file di backup**. Il formato v2 cifra il JSON con AES-GCM e PBKDF2-SHA256; la
+passphrase deve essere di almeno 12 caratteri e non viene salvata nel file, quindi
+va conservata separatamente. Chi ha entrambi può usare l'account. Un file
+modificato o una passphrase errata impediscono l'importazione. I vecchi JSON v1
+sono ancora importabili e devono essere trattati come segreti in chiaro.
 
-Questo export non contiene chiavi RSA/libp2p, database dei messaggi o media. Per
-migrare la stessa identità fra computer, arrestare il client e conservare anche
-una copia cifrata della directory dati del core (`FEDI3_DATA_DIR`). Non basta il
-solo JSON config: i token della configurazione corrente risiedono nel portachiavi
-del sistema e il file contiene soltanto un riferimento. L'export cifrato
-dall'app include i valori necessari delle impostazioni per il trasferimento.
+L'export non contiene chiavi libp2p, database dei messaggi o media: un nuovo
+dispositivo li riceve dal relay e dagli altri dispositivi dell'account. Per una
+copia completa, arrestare il client e conservare anche una copia cifrata della
+directory dati del core (`FEDI3_DATA_DIR`).
+
+I backup creati fino alla 0.12.13 non contengono le chiavi dell'account. L'app
+avvisa prima di importarne uno dove le chiavi mancano; serve solo insieme alla
+directory dati del core.
 
 ## Media su S3/WebDAV
 

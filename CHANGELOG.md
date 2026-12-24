@@ -13,6 +13,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - Home and Reels open with **Highlights**: recent posts, the popular ones first. The more posts arrive, the more popularity counts; with few posts the order is almost by time. The rules are the same for everyone and nothing you watch, like or search changes them. **Most recent** is one tap away and stays chosen.
 - Posts and reels: **Why am I seeing this**, in their menu, says what moved them up or down.
 - Public posts declare how many people reacted, without names, in the same fields as Mastodon.
+- New computer without a webcam: **Log in → Log in with QR** now shows a code on the computer, and the phone where you are signed in scans it from **Settings → Link a new device → Scan the code of a computer**. You can also copy the code on one device and paste it on the other. No keys to type. Update both devices.
+- Backup: the file now holds the keys of your account, encrypted with your passphrase, so importing it on another device signs you in. The sign-in page asks for the passphrase and no longer refuses encrypted backups. Backups made with earlier versions have no keys: make a new one.
+- Backup on Android: **Save backup file** asks where to put the file, and a backup received by mail or chat can be chosen when importing.
 - Linked devices: a phone or computer that you just linked first shows how much of the account is still to be copied and how long it takes, and opens the app when everything is there. What happened before does not ring, does not fill the notifications and is not unread again: chats read on the other device stay read, and stories already watched stay watched.
 - Linked devices: a message that you write on one device no longer alerts you on the others.
 - Chat: the conversations have the same order on all your devices, by the date of their last message.

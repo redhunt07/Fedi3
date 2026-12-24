@@ -17,4 +17,12 @@ class FakeFilePicker extends FileSelectorPlatform {
     String? confirmButtonText,
   }) async =>
       files;
+
+  @override
+  Future<XFile?> openFile({
+    List<XTypeGroup>? acceptedTypeGroups,
+    String? initialDirectory,
+    String? confirmButtonText,
+  }) async =>
+      files.firstOrNull;
 }

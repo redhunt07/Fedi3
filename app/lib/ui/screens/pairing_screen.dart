@@ -4,23 +4,30 @@
  */
 
 import 'dart:async';
-import 'dart:math';
 
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../core/core_api.dart';
 import '../../l10n/l10n_ext.dart';
 import '../../services/identity_sync.dart';
+import '../../services/pairing_links.dart';
 import '../../services/initial_sync.dart';
 import '../../state/app_state.dart';
 import '../theme/ui_tokens.dart';
 import '../widgets/fedi3_ui.dart';
+import '../widgets/pairing_qr.dart';
+import '../widgets/pairing_scanner.dart';
 
 /// Source side of the QR login flow: the already logged-in client shows a QR
 /// with a short-lived code, exports its account identity (and a chat snapshot),
 /// seals the package with that code and uploads it to the relay. The device that
 /// scans the QR fetches the package and starts with the same account.
+///
+/// A computer without a camera shows its own QR instead: this phone scans it and
+/// seals the package with that code.
 class PairingScreen extends StatefulWidget {
   const PairingScreen({super.key, required this.appState});
 
@@ -38,6 +45,9 @@ class _PairingScreenState extends State<PairingScreen> {
   Timer? _expiryTimer;
   Timer? _scanPoll;
   bool _scanned = false;
+
+  /// The package answers the QR of a computer, so there is no QR to show here.
+  bool _forComputer = false;
   bool _busy = false;
   bool _ready = false;
   String? _error;
@@ -59,22 +69,10 @@ class _PairingScreenState extends State<PairingScreen> {
     super.dispose();
   }
 
-  String _randomCode() {
-    final random = Random.secure();
-    final bytes = List<int>.generate(16, (_) => random.nextInt(256));
-    return bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
-  }
-
-  Uri get _qrUri => Uri(
-        scheme: 'fedi3',
-        host: 'pair',
-        queryParameters: {'relay': _relayBase ?? '', 'code': _code ?? ''},
-      );
-
   /// Exports this client's identity and publishes the sealed package under a
   /// fresh code, then reveals the QR. The QR is shown only after the upload
   /// succeeded, so a scan always finds the package on the relay.
-  Future<void> _startPairing() async {
+  Future<void> _startPairing({String? computerCode}) async {
     final config = widget.appState.config;
     if (config == null || !widget.appState.isRunning) {
       setState(() {
@@ -101,15 +99,18 @@ class _PairingScreenState extends State<PairingScreen> {
     _scanPoll?.cancel();
     _generation++;
     final generation = _generation;
-    final code = _randomCode();
+    final code = computerCode ?? PairingLinks.newCode();
     setState(() {
+      _forComputer = computerCode != null;
       _code = code;
       _relayBase = relayBase;
       _ready = false;
       _scanned = false;
       _busy = true;
       _error = null;
-      _status = context.l10n.pairingPreparing;
+      _status = computerCode == null
+          ? context.l10n.pairingPreparing
+          : context.l10n.pairingSending;
     });
     _expiryTimer = Timer(_sessionDuration, () {
       if (!mounted || generation != _generation) return;
@@ -181,7 +182,9 @@ class _PairingScreenState extends State<PairingScreen> {
       setState(() {
         _ready = true;
         _busy = false;
-        _status = context.l10n.pairingWaiting;
+        _status = computerCode == null
+            ? context.l10n.pairingWaiting
+            : context.l10n.pairingWaitingComputer;
       });
       _watchScan(relayBase, code);
     } catch (e) {
@@ -223,6 +226,46 @@ class _PairingScreenState extends State<PairingScreen> {
     });
   }
 
+  bool get _hasScanner =>
+      defaultTargetPlatform == TargetPlatform.android ||
+      defaultTargetPlatform == TargetPlatform.iOS;
+
+  Future<void> _scanComputer() async {
+    final code = await Navigator.of(context).push<String>(
+        MaterialPageRoute(builder: (_) => const _ComputerScanner()));
+    if (code == null || !mounted) return;
+    // Whoever shows the QR gets the whole account: a stranger could have sent
+    // the picture of theirs.
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(context.l10n.pairingComputerConfirmTitle),
+        content: Text(context.l10n.pairingComputerConfirmBody),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: Text(context.l10n.cancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: Text(context.l10n.pairingComputerConfirm),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true && mounted) await _startPairing(computerCode: code);
+  }
+
+  Future<void> _copyCode() async {
+    final text =
+        PairingLinks.offer(relayBase: _relayBase!, code: _code!).toString();
+    await Clipboard.setData(ClipboardData(text: text));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(context.l10n.pairingCodeCopied)),
+    );
+  }
+
   void _cancel() {
     _expiryTimer?.cancel();
     Navigator.of(context).pop(false);
@@ -247,6 +290,14 @@ class _PairingScreenState extends State<PairingScreen> {
                 style: TextStyle(color: scheme.onSurfaceVariant),
               ),
               const SizedBox(height: 18),
+              if (_hasScanner && !_scanned) ...[
+                FilledButton.tonalIcon(
+                  onPressed: _scanComputer,
+                  icon: const Icon(Icons.qr_code_scanner_rounded),
+                  label: Text(context.l10n.pairingScanComputer),
+                ),
+                const SizedBox(height: 18),
+              ],
               if (_scanned) ...[
                 const Icon(Icons.check_circle_rounded,
                     size: 72, color: Color(0xFF3DDC97)),
@@ -265,34 +316,12 @@ class _PairingScreenState extends State<PairingScreen> {
                   textAlign: TextAlign.center,
                   style: TextStyle(color: scheme.onSurfaceVariant),
                 ),
-              ] else if (_ready && _code != null && _relayBase != null)
-                Center(
-                  child: Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(18),
-                      boxShadow: [
-                        BoxShadow(
-                          color: scheme.primary.withAlpha(40),
-                          blurRadius: 24,
-                        ),
-                      ],
-                    ),
-                    child: QrImageView(
-                      data: _qrUri.toString(),
-                      size: 240,
-                      backgroundColor: Colors.white,
-                      eyeStyle: const QrEyeStyle(
-                        eyeShape: QrEyeShape.square,
-                        color: Colors.black,
-                      ),
-                      dataModuleStyle: const QrDataModuleStyle(
-                        dataModuleShape: QrDataModuleShape.square,
-                        color: Colors.black,
-                      ),
-                    ),
-                  ),
+              ] else if (_ready && _forComputer)
+                Icon(Icons.computer_rounded, size: 72, color: scheme.primary)
+              else if (_ready && _code != null && _relayBase != null)
+                PairingQr(
+                  data: PairingLinks.offer(relayBase: _relayBase!, code: _code!)
+                      .toString(),
                 )
               else if (_busy)
                 const Center(
@@ -302,8 +331,32 @@ class _PairingScreenState extends State<PairingScreen> {
                     child: Center(child: CircularProgressIndicator()),
                   ),
                 ),
+              if (_ready && !_forComputer && _code != null) ...[
+                const SizedBox(height: 12),
+                Center(
+                  child: TextButton.icon(
+                    onPressed: _copyCode,
+                    icon: const Icon(Icons.copy_rounded, size: 18),
+                    label: Text(context.l10n.pairingCopyCode),
+                  ),
+                ),
+                Text(
+                  context.l10n.pairingCopyCodeHint,
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context)
+                      .textTheme
+                      .bodySmall
+                      ?.copyWith(color: scheme.onSurfaceVariant),
+                ),
+              ],
               if (_ready && _relayBase != null) ...[
                 const SizedBox(height: 12),
+                if (_forComputer)
+                  Text(
+                    context.l10n.pairingComputerRelay,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: scheme.onSurfaceVariant),
+                  ),
                 Center(
                   child: Text(
                     _relayBase!,
@@ -358,6 +411,46 @@ class _PairingScreenState extends State<PairingScreen> {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Scans the QR that a computer shows on its sign-in page.
+class _ComputerScanner extends StatefulWidget {
+  const _ComputerScanner();
+
+  @override
+  State<_ComputerScanner> createState() => _ComputerScannerState();
+}
+
+class _ComputerScannerState extends State<_ComputerScanner> {
+  bool _found = false;
+
+  void _onCode(String raw) {
+    final code = PairingLinks.parseRequest(raw);
+    if (_found || code == null) return;
+    setState(() => _found = true);
+    Navigator.of(context).pop(code);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: Text(context.l10n.pairingScanComputer)),
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.all(UiTokens.padScreen),
+            child: Text(
+              context.l10n.pairingScanComputerHint,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant),
+            ),
+          ),
+          Expanded(child: PairingScanner(enabled: !_found, onCode: _onCode)),
+        ],
       ),
     );
   }
