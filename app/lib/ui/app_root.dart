@@ -202,9 +202,6 @@ class _AppRootState extends State<AppRoot> with WidgetsBindingObserver {
                     child: AppLockGate(
                       lock: AppLock.instance,
                       active: appState.config != null,
-                      isLive: () =>
-                          appState.coreHeld &&
-                          CallSession.current.value == null,
                       child: child ?? const SizedBox.shrink(),
                     ),
                   ),
