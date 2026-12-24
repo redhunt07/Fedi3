@@ -621,6 +621,11 @@ pub(super) async fn fetch_remote_object(state: &ApState, object_url: &str) -> an
             }
         };
 
+        // Lemmy answers so for a deleted post.
+        if resp.status() == StatusCode::GONE && same_origin(object_url, resp.url().as_str()) {
+            let _ = state.social.mark_object_deleted(object_url);
+            return Ok(());
+        }
         if !resp.status().is_success() {
             enqueue_object_fetch(state, object_url, &format!("http {}", resp.status()))?;
             return Ok(());

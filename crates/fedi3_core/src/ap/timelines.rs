@@ -121,7 +121,8 @@ pub(super) async fn global_ingest(state: &ApState, req: Request<Body>) -> Respon
 /// Filters and hydrates raw feed rows for a timeline response:
 /// - drops activities whose object has been tombstoned (deleted posts must not
 ///   come back after a refresh, even if a peer replays an old Create);
-/// - keeps only one Create row per object (edits/replays must not duplicate);
+/// - keeps only one Create row per object (edits/replays must not duplicate), and one
+///   boost of it per account;
 /// - replaces embedded objects with the latest stored version so edits are shown.
 pub(super) fn timeline_values(state: &ApState, raw_items: Vec<Vec<u8>>) -> Vec<serde_json::Value> {
     let mut parsed = Vec::new();
@@ -140,6 +141,7 @@ pub(super) fn timeline_values(state: &ApState, raw_items: Vec<Vec<u8>>) -> Vec<s
         .list_deleted_object_ids(&object_ids)
         .unwrap_or_default();
     let mut seen_create_objects = std::collections::HashSet::new();
+    let mut seen_boosts = std::collections::HashSet::new();
     let mut cache: std::collections::HashMap<String, serde_json::Value> =
         std::collections::HashMap::new();
     let hidden = crate::moderation::Hidden::load(state);
@@ -157,6 +159,11 @@ pub(super) fn timeline_values(state: &ApState, raw_items: Vec<Vec<u8>>) -> Vec<s
                 continue;
             }
             if ty == "Create" && !seen_create_objects.insert(id.to_string()) {
+                continue;
+            }
+            // The global and federated feeds can hold the same boost.
+            let actor = activity_actor(&v).unwrap_or("").to_string();
+            if ty == "Announce" && !seen_boosts.insert((actor, id.to_string())) {
                 continue;
             }
         }
@@ -346,9 +353,27 @@ pub(super) async fn note_replies_get(state: &ApState, req: Request<Body>) -> Res
     let mut cache: std::collections::HashMap<String, serde_json::Value> =
         std::collections::HashMap::new();
     let hidden = crate::moderation::Hidden::load(state);
+    let mut seen = std::collections::HashSet::new();
     for it in page.items {
         if let Ok(mut v) = serde_json::from_slice::<serde_json::Value>(&it.activity_json) {
             hydrate_activity(state, &mut v, &mut cache);
+            // A comment that came through its community: shown as written by its author,
+            // and only if its own server says that it answers this post.
+            if v.get("type").and_then(|t| t.as_str()) == Some("Announce") {
+                let comment = &v["object"];
+                if comment.get("inReplyTo").and_then(|r| r.as_str()) != Some(note_id.trim()) {
+                    continue;
+                }
+                let Some(create) = activity_from_note(comment) else {
+                    continue;
+                };
+                v = create;
+            }
+            if activity_object_ref_id(&v).is_some_and(|id| {
+                state.social.is_object_deleted(&id).unwrap_or(false) || !seen.insert(id)
+            }) {
+                continue;
+            }
             if !hidden.activity(&v) {
                 items.push(v);
             }
