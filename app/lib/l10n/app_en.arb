@@ -1882,7 +1882,7 @@
   "rankFollowed": "You follow who shares it",
   "rankPopularity": "Popular among the posts of these days",
   "rankReply": "It is a reply",
-  "rankBurst": "The same account has posted a lot today",
+  "rankBurst": "The same account has newer posts",
   "rankTrial": "Drawn by lot among the reels that few people have seen",
   "rankHours": "{hours} h",
   "@rankHours": {

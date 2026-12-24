@@ -4013,7 +4013,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get rankReply => 'È una risposta';
 
   @override
-  String get rankBurst => 'Lo stesso account ha pubblicato molto oggi';
+  String get rankBurst => 'Lo stesso account ha post più recenti';
 
   @override
   String get rankTrial => 'Estratto a sorte tra i reel che pochi hanno visto';

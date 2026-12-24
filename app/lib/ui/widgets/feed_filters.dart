@@ -138,12 +138,35 @@ Future<void> showFeedFilters(
                 ),
               ),
               section(l.feedOrder),
-              FeedOrderTiles(
-                value: order,
-                onPick: (picked) {
-                  Navigator.of(context).pop();
-                  onOrder(picked);
-                },
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 4, 20, 4),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    SegmentedButton<FeedOrder>(
+                      showSelectedIcon: false,
+                      segments: [
+                        for (final value in FeedOrder.values)
+                          ButtonSegment(
+                            value: value,
+                            icon: Icon(value.icon),
+                            label: Text(value.label(l)),
+                          ),
+                      ],
+                      selected: {order},
+                      onSelectionChanged: (picked) {
+                        Navigator.of(context).pop();
+                        onOrder(picked.first);
+                      },
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      order.hint(l),
+                      style: text.bodySmall
+                          ?.copyWith(color: scheme.onSurfaceVariant),
+                    ),
+                  ],
+                ),
               ),
               section(l.feedFiltersSource),
               for (final source in FeedSource.values)

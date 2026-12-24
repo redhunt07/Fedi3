@@ -7235,7 +7235,7 @@ abstract class AppLocalizations {
   /// No description provided for @rankBurst.
   ///
   /// In en, this message translates to:
-  /// **'The same account has posted a lot today'**
+  /// **'The same account has newer posts'**
   String get rankBurst;
 
   /// No description provided for @rankTrial.

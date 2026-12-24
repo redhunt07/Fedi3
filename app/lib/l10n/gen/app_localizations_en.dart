@@ -3989,7 +3989,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get rankReply => 'It is a reply';
 
   @override
-  String get rankBurst => 'The same account has posted a lot today';
+  String get rankBurst => 'The same account has newer posts';
 
   @override
   String get rankTrial =>
