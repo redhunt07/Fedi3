@@ -77,7 +77,7 @@ dispositivo li riceve dal relay e dagli altri dispositivi dell'account. Per una
 copia completa, arrestare il client e conservare anche una copia cifrata della
 directory dati del core (`FEDI3_DATA_DIR`).
 
-I backup creati fino alla 0.12.13 non contengono le chiavi dell'account. L'app
+I backup creati fino alla 0.12.14 non contengono le chiavi dell'account. L'app
 avvisa prima di importarne uno dove le chiavi mancano; serve solo insieme alla
 directory dati del core.
 

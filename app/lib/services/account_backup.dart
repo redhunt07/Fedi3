@@ -48,7 +48,7 @@ class AccountBackup {
   static bool hasIdentity(CoreConfig config) =>
       (config.identityPrivateKeyPem?.trim() ?? '').isNotEmpty;
 
-  /// Backups written up to 0.12.13 hold no keys: they only open an account whose
+  /// Backups written up to 0.12.14 hold no keys: they only open an account whose
   /// keys are already on this device.
   static bool needsLocalKeys(AppState app, BackupBundle bundle) {
     return !hasIdentity(bundle.config) && _isNewHere(app, bundle);
