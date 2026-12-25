@@ -10,8 +10,11 @@
 
 mod common;
 
-use fedi3_core::http_sig::KeyResolver;
+use fedi3_core::http_sig::{
+    build_signing_string, parse_signature_header, verify_signature_rsa_sha256, KeyResolver,
+};
 use fedi3_core::net_policy::{MAX_ACTOR_DOC_BYTES, MAX_OBJECT_DOC_BYTES};
+use fedi3_core::object_fetch::SignedFetchConfig;
 use serde_json::json;
 use std::sync::Arc;
 
@@ -89,6 +92,111 @@ async fn key_resolver_accepts_small_actor_document() {
         .expect("small actor document must resolve");
     assert_eq!(summary.key_id, format!("{url}#main-key"));
     assert!(!summary.public_key_pem.is_empty());
+}
+
+const LOCAL_KEY_ID: &str = "https://relay.example/users/alice#main-key";
+
+/// A server with authorized fetch: 401 unless the request carries a valid signature of
+/// the local account. Returns the actor URL and the number of requests received.
+async fn spawn_authorized_fetch() -> (String, Arc<std::sync::atomic::AtomicUsize>) {
+    use axum::http::{Request, StatusCode};
+    let port = common::free_port();
+    let url = format!("http://127.0.0.1:{port}/doc");
+    let doc = actor_doc(&url, 0);
+    let hits = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let seen = hits.clone();
+    let app = axum::Router::new().route(
+        "/doc",
+        axum::routing::get(move |req: Request<axum::body::Body>| async move {
+            seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let valid = req
+                .headers()
+                .get("Signature")
+                .and_then(|v| parse_signature_header(v.to_str().ok()?).ok())
+                .filter(|sig| sig.key_id == LOCAL_KEY_ID)
+                .and_then(|sig| {
+                    let signed =
+                        build_signing_string(req.method(), req.uri(), req.headers(), &sig.headers)
+                            .ok()?;
+                    verify_signature_rsa_sha256(
+                        &common::shared_public_pem(),
+                        &signed,
+                        &sig.signature,
+                    )
+                    .ok()
+                })
+                .is_some();
+            if valid {
+                (StatusCode::OK, doc)
+            } else {
+                (StatusCode::UNAUTHORIZED, String::new())
+            }
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", port))
+        .await
+        .expect("bind test server");
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+    (url, hits)
+}
+
+fn signing_resolver() -> KeyResolver {
+    KeyResolver::with_signer(SignedFetchConfig {
+        private_key_pem: common::shared_private_pem(),
+        key_id: LOCAL_KEY_ID.to_string(),
+    })
+}
+
+/// Without this, every activity from a Mastodon server in secure mode was refused,
+/// the Accept of a follow included, and the sender was blocked after ten attempts.
+#[tokio::test]
+async fn key_resolver_signs_when_the_server_requires_it() {
+    let _guard = lock_env(true).await;
+    let (url, hits) = spawn_authorized_fetch().await;
+    let key_id = format!("{url}#main-key");
+    KeyResolver::new()
+        .resolve_actor_summary_for_key_id(&key_id)
+        .await
+        .expect_err("an anonymous request must be refused by this server");
+    let resolver = signing_resolver();
+    for _ in 0..2 {
+        let summary = resolver
+            .resolve_actor_summary_for_key_id(&key_id)
+            .await
+            .expect("a signed request must resolve");
+        assert_eq!(summary.key_id, key_id);
+    }
+    // One anonymous failure, then anonymous + signed; the repeat comes from the cache.
+    assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 3);
+}
+
+/// A deleted account (410) is not a reason to identify ourselves.
+#[tokio::test]
+async fn key_resolver_does_not_sign_for_missing_actors() {
+    let _guard = lock_env(true).await;
+    let port = common::free_port();
+    let hits = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let seen = hits.clone();
+    let app = axum::Router::new().route(
+        "/doc",
+        axum::routing::get(move || async move {
+            seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            axum::http::StatusCode::GONE
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", port))
+        .await
+        .expect("bind test server");
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+    signing_resolver()
+        .resolve_actor_summary_for_key_id(&format!("http://127.0.0.1:{port}/doc#main-key"))
+        .await
+        .expect_err("a deleted actor must not resolve");
+    assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 1);
 }
 
 #[tokio::test]

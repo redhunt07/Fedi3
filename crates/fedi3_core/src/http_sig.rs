@@ -13,14 +13,20 @@ use sha2::{Digest, Sha256};
 use std::{collections::HashMap, sync::Arc, time::Duration};
 use tokio::sync::RwLock;
 
+use crate::object_fetch::SignedFetchConfig;
+
 /// Hard cap on the key cache so an attacker using endless `keyId` paths cannot grow it forever.
 const KEY_CACHE_MAX: usize = 10_000;
 /// Hard cap on the actor document size fetched while resolving a key.
 const MAX_ACTOR_DOC_BYTES: usize = crate::net_policy::MAX_ACTOR_DOC_BYTES;
 
+const ACTOR_ACCEPT: &str = "application/activity+json, application/ld+json; profile=\"https://www.w3.org/ns/activitystreams\"";
+
 #[derive(Clone)]
 pub struct KeyResolver {
     client: reqwest::Client,
+    /// Local identity used when a server only shows its actors to signed requests.
+    signer: Option<SignedFetchConfig>,
     cache: Arc<RwLock<HashMap<String, CachedActor>>>,
 }
 
@@ -40,8 +46,51 @@ impl KeyResolver {
         let client = crate::net_policy::federation_client();
         Self {
             client,
+            signer: None,
             cache: Arc::new(RwLock::new(HashMap::new())),
         }
+    }
+
+    /// A resolver that can also read actors from servers with authorized fetch
+    /// (Mastodon "secure mode"), which answer 401 to anonymous requests.
+    pub fn with_signer(signer: SignedFetchConfig) -> Self {
+        Self {
+            signer: Some(signer),
+            ..Self::new()
+        }
+    }
+
+    /// Anonymous first: a signature makes the other server fetch our own key, which is
+    /// wasted work where it is not required and could recurse between two such servers.
+    async fn fetch_actor(&self, actor_url: &str) -> Result<reqwest::Response> {
+        let resp = self
+            .client
+            .get(actor_url)
+            .header("Accept", ACTOR_ACCEPT)
+            .send()
+            .await
+            .with_context(|| format!("fetch actor: {actor_url}"))?;
+        let resp = match &self.signer {
+            Some(signer) if matches!(resp.status().as_u16(), 401 | 403) => {
+                let mut headers = HeaderMap::new();
+                headers.insert("Accept", http::HeaderValue::from_static(ACTOR_ACCEPT));
+                sign_request_rsa_sha256(
+                    &signer.private_key_pem,
+                    &signer.key_id,
+                    &Method::GET,
+                    &actor_url.parse().context("parse actor url")?,
+                    &mut headers,
+                    &[],
+                    &["(request-target)", "host", "date"],
+                )?;
+                crate::net_policy::get_checked(actor_url, headers)
+                    .await
+                    .with_context(|| format!("fetch actor (signed): {actor_url}"))?
+            }
+            _ => resp,
+        };
+        resp.error_for_status()
+            .with_context(|| format!("actor not ok: {actor_url}"))
     }
 
     pub async fn resolve_actor_summary_for_key_id(&self, key_id: &str) -> Result<ActorSummary> {
@@ -75,18 +124,7 @@ impl KeyResolver {
         // SSRF guard: the actor URL comes from an attacker-controlled keyId.
         crate::net_policy::check_url_allowed(&actor_url).await?;
 
-        let resp = self
-            .client
-            .get(&actor_url)
-            .header(
-                "Accept",
-                "application/activity+json, application/ld+json; profile=\"https://www.w3.org/ns/activitystreams\"",
-            )
-            .send()
-            .await
-            .with_context(|| format!("fetch actor: {actor_url}"))?
-            .error_for_status()
-            .with_context(|| format!("actor not ok: {actor_url}"))?;
+        let resp = self.fetch_actor(&actor_url).await?;
 
         // Canonical URL after redirects: the relay may redirect its own actor URL to the
         // identity anchor, so the identity check must use where the document actually came from.
