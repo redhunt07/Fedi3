@@ -5,6 +5,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+- Follows: accounts on servers that show their profiles only to signed requests, such as some Mastodon servers, can confirm a follow and send posts again. The app asked for their key without a signature, refused what they sent and then blocked them for an hour.
+
 ## [0.12.14] - 2026-12-24
 
 - Feed: **Fedi3 network** shows the public posts of every Fedi3 account, also those you do not follow. The app reads them from all the relays it knows, instead of keeping only what arrived while it was connected to their devices.
