@@ -5,6 +5,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.12.15] - 2026-12-26
+
 - Relay: a web administration panel at `/admin` with analytics, moderation and management — accounts, reports, posts, media, blocks, delivery queues, federation, a moderation log, self-service diagnosis, a live log and runtime settings. It is available in English and Italian, in a light and dark theme, and works on a phone. You sign in with the admin token, which is exchanged for a short-lived cookie that the browser cannot read.
 - Relay: a `relayctl` command-line tool for management and debugging, shipped inside the relay image, so `docker compose exec relay relayctl status` and `relayctl doctor` work with the container's own configuration. It never takes the admin token as a command-line argument.
 - Follows: accounts on servers that show their profiles only to signed requests, such as some Mastodon servers, can confirm a follow and send posts again. The app asked for their key without a signature, refused what they sent and then blocked them for an hour.
