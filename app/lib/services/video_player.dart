@@ -45,6 +45,10 @@ Player createVideoPlayer({
     native.onLoadHooks.add(() async {
       await set('video-rotate', 'no');
       await set('vf', '');
+      // media_kit draws from the thread that draws the whole app on Linux (it
+      // sets this by itself on Windows). By default libmpv holds that thread
+      // until each frame is due, which leaves no time to scroll or animate.
+      if (Platform.isLinux) await set('video-timing-offset', '0');
       if (observing) return;
       observing = true;
       await native.observeProperty(

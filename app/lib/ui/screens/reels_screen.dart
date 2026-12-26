@@ -74,6 +74,10 @@ class _ReelsScreenState extends State<ReelsScreen>
   bool _loaded = false;
   bool _exhausted = false;
   int _index = 0;
+
+  /// The reel where the last swipe ended. Players open and close around it, not
+  /// around [_index], which changes while the page is still moving.
+  int _settled = 0;
   int _generation = 0;
   late bool _muted = widget.appState.prefs.mediaMuted;
   bool _foreground = true;
@@ -205,7 +209,7 @@ class _ReelsScreenState extends State<ReelsScreen>
         if (reset) {
           _items.clear();
           _deleted.clear();
-          _index = 0;
+          _index = _settled = 0;
           if (_pages.hasClients) _pages.jumpToPage(0);
         }
         _items.addAll(fresh);
@@ -421,8 +425,8 @@ class _ReelsScreenState extends State<ReelsScreen>
       case final AccountAction choice:
         await runAccountAction(context, widget.appState, choice, target);
         if (mounted) {
-          setState(() =>
-              _index = math.min(_index, math.max(0, _visible.length - 1)));
+          setState(() => _index =
+              _settled = math.min(_index, math.max(0, _visible.length - 1)));
         }
     }
   }
@@ -466,7 +470,7 @@ class _ReelsScreenState extends State<ReelsScreen>
       if (!mounted) return;
       setState(() {
         _deleted.add(note.id);
-        _index = math.min(_index, math.max(0, _visible.length - 1));
+        _index = _settled = math.min(_index, math.max(0, _visible.length - 1));
       });
     } catch (e) {
       if (mounted) _snack(e.toString());
@@ -490,6 +494,16 @@ class _ReelsScreenState extends State<ReelsScreen>
         unawaited(StorySeenStore.add(note.id,
             api: cfg == null ? null : CoreApi(config: cfg)));
       });
+
+  bool _onScrollEnd(ScrollEndNotification end) {
+    // It can come while the pages are being laid out.
+    if (end.depth == 0) {
+      scheduleMicrotask(() {
+        if (mounted && _settled != _index) setState(() => _settled = _index);
+      });
+    }
+    return false;
+  }
 
   void _step(int delta) {
     if (!_pages.hasClients) return;
@@ -652,49 +666,55 @@ class _ReelsScreenState extends State<ReelsScreen>
                     backgroundColor: Colors.black87,
                     edgeOffset: topInset + 48,
                     onRefresh: () => _load(reset: true),
-                    child: PageView.builder(
-                      controller: _pages,
-                      scrollDirection: Axis.vertical,
-                      // Keeps the next reel built, so its video is already open.
-                      allowImplicitScrolling: true,
-                      physics: const _ReelPhysics(),
-                      itemCount: items.length,
-                      onPageChanged: (index) {
-                        setState(() => _index = index);
-                        if (index >= items.length - 3) unawaited(_load());
-                      },
-                      itemBuilder: (context, index) {
-                        final activity = items[index];
-                        final note =
-                            TimelineItem.tryFromActivity(activity)!.note;
-                        unawaited(_loadMyLike(note));
-                        if (playing && index == _index) _markSeen(note);
-                        return _ReelPage(
-                          key: ValueKey(note.id),
-                          appState: widget.appState,
-                          activity: activity,
-                          note: note,
-                          playing: playing && index == _index,
-                          preload: open && (index - _index).abs() <= 1,
-                          bare: _comments != null,
-                          muted: _muted,
-                          liked: _myLike[note.id] != null,
-                          likeCount: math.max(
-                              0,
-                              _likeCountOf(activity) +
-                                  (_likeDelta[note.id] ?? 0)),
-                          self: _owns(note),
-                          onToggleMute: () => setState(() => _muted = !_muted),
-                          onLike: () => _toggleLike(note),
-                          onDoubleTapLike: () =>
-                              _toggleLike(note, onlyLike: true),
-                          onComments: () => _openComments(activity),
-                          onShare: () => _share(note),
-                          onMore: () => _more(activity, note),
-                          onProfile: () => _openProfile(note.attributedTo),
-                        );
-                      },
-                    ),
+                    child: NotificationListener<ScrollEndNotification>(
+                        onNotification: _onScrollEnd,
+                        child: PageView.builder(
+                          controller: _pages,
+                          scrollDirection: Axis.vertical,
+                          // Keeps the next reel built, so its video is already open.
+                          allowImplicitScrolling: true,
+                          physics: const _ReelPhysics(),
+                          itemCount: items.length,
+                          onPageChanged: (index) {
+                            setState(() => _index = index);
+                            if (index >= items.length - 3) unawaited(_load());
+                          },
+                          itemBuilder: (context, index) {
+                            final activity = items[index];
+                            final note =
+                                TimelineItem.tryFromActivity(activity)!.note;
+                            unawaited(_loadMyLike(note));
+                            if (playing && index == _index) _markSeen(note);
+                            return _ReelPage(
+                              key: ValueKey(note.id),
+                              appState: widget.appState,
+                              activity: activity,
+                              note: note,
+                              playing: playing && index == _index,
+                              preload: open &&
+                                  (index == _index ||
+                                      (index - _settled).abs() <= 1),
+                              moving: _settled != _index,
+                              bare: _comments != null,
+                              muted: _muted,
+                              liked: _myLike[note.id] != null,
+                              likeCount: math.max(
+                                  0,
+                                  _likeCountOf(activity) +
+                                      (_likeDelta[note.id] ?? 0)),
+                              self: _owns(note),
+                              onToggleMute: () =>
+                                  setState(() => _muted = !_muted),
+                              onLike: () => _toggleLike(note),
+                              onDoubleTapLike: () =>
+                                  _toggleLike(note, onlyLike: true),
+                              onComments: () => _openComments(activity),
+                              onShare: () => _share(note),
+                              onMore: () => _more(activity, note),
+                              onProfile: () => _openProfile(note.attributedTo),
+                            );
+                          },
+                        )),
                   ))),
                 // Title bar floating over the video.
                 if (_comments == null)
@@ -881,6 +901,7 @@ class _ReelPage extends StatefulWidget {
     required this.note,
     required this.playing,
     required this.preload,
+    required this.moving,
     required this.bare,
     required this.muted,
     required this.liked,
@@ -902,6 +923,9 @@ class _ReelPage extends StatefulWidget {
 
   /// In front or next to it: its player is open.
   final bool preload;
+
+  /// A swipe between two reels is going on.
+  final bool moving;
 
   /// Shrunk above the comments: the video alone.
   final bool bare;
@@ -929,6 +953,9 @@ class _ReelPageState extends State<_ReelPage>
   bool _hasFrame = false;
   bool _buffering = false;
   bool _held = false;
+
+  /// Watched and left: it goes back to its beginning.
+  bool _rewind = false;
   bool _revealed = false;
   bool _captionOpen = false;
   late final AnimationController _muteBadge = AnimationController(
@@ -955,8 +982,15 @@ class _ReelPageState extends State<_ReelPage>
         oldWidget.muted != widget.muted) {
       _sync();
     }
-    if (oldWidget.playing && !widget.playing) {
-      // A reel watched again starts from the beginning.
+    if (widget.playing) {
+      _rewind = false;
+    } else if (oldWidget.playing) {
+      _rewind = true;
+    }
+    if (_rewind && !widget.moving) {
+      // A reel watched again starts from the beginning. Not before it is out of
+      // sight, where the jump would show.
+      _rewind = false;
       unawaited(_player?.seek(Duration.zero));
     }
   }

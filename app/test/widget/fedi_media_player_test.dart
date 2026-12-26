@@ -5,6 +5,7 @@
 
 import 'package:fedi3/ui/widgets/fedi_media_player.dart';
 import 'package:media_kit/media_kit.dart';
+import 'package:media_kit_video/media_kit_video.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -46,6 +47,45 @@ void main() {
     expect(find.byType(FediMediaPlayer, skipOffstage: false), findsNWidgets(2));
     expect(find.byIcon(Icons.fullscreen_exit, skipOffstage: false),
         findsOneWidget);
+  });
+
+  testWidgets('the player is not built again with every frame', (tester) async {
+    var told = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Material(
+          child: Center(
+            child: SizedBox(
+              width: 640,
+              height: 360,
+              child: FediMediaPlayer(
+                url: 'file:///tmp/fedi3-player-test.mp4',
+                autoplay: true,
+                onProgress: (_, __) => told++,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    final player = tester.widget<Video>(find.byType(Video)).controller.player;
+    // ignore: invalid_use_of_protected_member
+    final positions = player.platform!.positionController;
+    var builds = 0;
+    debugOnRebuildDirtyWidget = (element, _) {
+      if (element.widget is FediMediaPlayer) builds++;
+    };
+    for (var frame = 1; frame <= 120; frame++) {
+      positions.add(Duration(milliseconds: frame * 1000 ~/ 60));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    debugOnRebuildDirtyWidget = null;
+    expect(told, 120);
+    expect(builds, 0);
+    // The clock goes on.
+    expect(find.text('00:02 / 00:00'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('mute control toggles the volume icon', (tester) async {

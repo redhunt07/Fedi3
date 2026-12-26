@@ -46,6 +46,20 @@ void main() {
     await expectShown(('161', '240', '0'));
   });
 
+  test('drawing a frame does not wait for its time', () async {
+    MediaKit.ensureInitialized();
+    final player = createVideoPlayer();
+    addTearDown(player.dispose);
+    await player.open(fixture('portrait_50fps.webm'), play: false);
+    final native = player.platform! as NativePlayer;
+    Future<double?> offset() async =>
+        double.tryParse(await native.getProperty('video-timing-offset'));
+    for (var i = 0; i < 100 && await offset() != 0; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
+    expect(await offset(), 0);
+  });
+
   test('a file without video or sound is reported', () async {
     MediaKit.ensureInitialized();
     final folder = Directory.systemTemp.createTempSync();

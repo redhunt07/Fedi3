@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ## [Unreleased]
 
 - Follows: accounts on servers that show their profiles only to signed requests, such as some Mastodon servers, can confirm a follow and send posts again. The app asked for their key without a signature, refused what they sent and then blocked them for an hour.
+- Videos on Linux: the app stays smooth while a video plays. Each frame of the video stopped the drawing of the whole window until it was due, so scrolling and animations went no faster than the video.
+- Videos: the buttons of the player are no longer built again with every frame, and while they are hidden nothing is.
+- Reels: a swipe stays smooth, because the next video opens when the page has stopped, and the one you leave no longer jumps back to its beginning before it is out of sight.
+- Feed on phones: a video opens when the list has stopped, not while it scrolls.
 
 ## [0.12.14] - 2026-12-24
 
