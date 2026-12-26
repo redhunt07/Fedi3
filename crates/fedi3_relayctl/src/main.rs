@@ -935,6 +935,32 @@ fn stats(answer: &Value) -> String {
         ("Over the limit", "limited", sum("limited").to_string()),
         ("Activities received", "inbox", sum("inbox").to_string()),
         (
+            "Messages delivered",
+            "spool_delivered",
+            sum("spool_delivered").to_string(),
+        ),
+        (
+            "Messages queued",
+            "spool_queued",
+            sum("spool_queued").to_string(),
+        ),
+        (
+            "Queue-full refusals",
+            "spool_refused",
+            sum("spool_refused").to_string(),
+        ),
+        (
+            "Uploads refused",
+            "uploads_refused",
+            sum("uploads_refused").to_string(),
+        ),
+        ("Database busy", "db_busy", sum("db_busy").to_string()),
+        (
+            "Redis failures",
+            "redis_failures",
+            sum("redis_failures").to_string(),
+        ),
+        (
             "Accounts online",
             "online_users",
             format!("{} at most", peak("online_users")),

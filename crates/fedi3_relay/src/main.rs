@@ -408,7 +408,7 @@ async fn main() {
 
     tokio::spawn(operations::retry_push_worker(state.clone()));
     admin_settings::load(&state).await;
-    tokio::spawn(admin_stats::sample_forever(state.clone()));
+    admin_stats::start_sampler(&state);
     let purge_state = state.clone();
     tokio::spawn(async move {
         if let Err(e) = note_visibility::purge_private_notes(&purge_state).await {

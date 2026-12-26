@@ -40,6 +40,13 @@ const COUNTERS: &[(&str, &AtomicU64)] = &[
     ("from_devices_bytes", &TUNNEL_RESPONSE_BYTES),
     ("fetch_requests", &FETCH_REQUESTS),
     ("fetch_bytes", &FETCH_BYTES),
+    // Reliability counters added by the solidity work (also in metrics.prom).
+    ("spool_queued", &SPOOL_QUEUED),
+    ("spool_delivered", &SPOOL_DELIVERED),
+    ("spool_refused", &SPOOL_REFUSED),
+    ("uploads_refused", &UPLOADS_REFUSED),
+    ("db_busy", &DB_BUSY),
+    ("redis_failures", &REDIS_FAILURES),
 ];
 const GAUGES: &[(&str, Kind)] = &[
     ("online_users", Kind::Max),
@@ -159,16 +166,20 @@ impl Sampler {
     }
 }
 
-pub(super) async fn sample_forever(state: AppState) {
-    let mut sampler = Sampler::default();
-    let mut interval = tokio::time::interval(Duration::from_secs(60));
-    loop {
-        interval.tick().await;
-        if let Err(e) = sampler.sample(&state).await {
-            warn!("analytics not stored: {e:#}");
+/// Samples the counters into the hourly history once a minute, and reloads the runtime
+/// settings. Uses the shared `background::every`, so it stops cleanly with the relay; the
+/// per-sample state (last counter totals, the sample count) lives in the shared sampler.
+pub(super) fn start_sampler(state: &AppState) {
+    let sampler = Arc::new(tokio::sync::Mutex::new(Sampler::default()));
+    background::every(state, "analytics", Duration::from_secs(60), move |state| {
+        let sampler = sampler.clone();
+        async move {
+            if let Err(e) = sampler.lock().await.sample(&state).await {
+                warn!("analytics not stored: {e:#}");
+            }
+            admin_settings::load(&state).await;
         }
-        admin_settings::load(&state).await;
-    }
+    });
 }
 
 #[derive(Deserialize)]

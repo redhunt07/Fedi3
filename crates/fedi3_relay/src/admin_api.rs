@@ -980,10 +980,12 @@ async fn check_storage(state: &AppState, checks: &mut Checks) {
 async fn check_services(state: &AppState, checks: &mut Checks) {
     let title = ("Request limits", "Limiti delle richieste");
     let ping = match state.limiter.redis_handle() {
-        Some(redis) => Some(
-            in_time(async {
+        // Since the rate limiter moved to a connection manager, the handle is an owned,
+        // cloneable connection that needs no lock.
+        Some(mut redis) => Some(
+            in_time(async move {
                 redis::cmd("PING")
-                    .query_async::<String>(&mut *redis.lock().await)
+                    .query_async::<String>(&mut redis)
                     .await
                     .map_err(anyhow::Error::from)
             })
