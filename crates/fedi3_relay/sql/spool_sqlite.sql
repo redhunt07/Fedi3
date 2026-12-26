@@ -9,12 +9,16 @@ CREATE INDEX IF NOT EXISTS spool_ledger_user ON inbox_spool_ledger(username);
 CREATE TABLE IF NOT EXISTS inbox_spool_delivery (
  id INTEGER PRIMARY KEY, attempts INTEGER NOT NULL DEFAULT 0,
  next_attempt_ms INTEGER NOT NULL DEFAULT 0, last_attempt_ms INTEGER NULL,
- last_status INTEGER NULL, last_error TEXT NULL, delivered_at_ms INTEGER NULL
+ last_status INTEGER NULL, last_error TEXT NULL, delivered_at_ms INTEGER NULL,
+ -- Owner and size, so that a queue is read without its delivered history.
+ username TEXT NULL, body_len INTEGER NULL
 );
 CREATE INDEX IF NOT EXISTS spool_delivery_due ON inbox_spool_delivery(delivered_at_ms,next_attempt_ms,id);
-CREATE TRIGGER IF NOT EXISTS spool_preserve_insert AFTER INSERT ON inbox_spool BEGIN
+CREATE INDEX IF NOT EXISTS spool_delivery_pending ON inbox_spool_delivery(username,next_attempt_ms,id,body_len) WHERE delivered_at_ms IS NULL;
+DROP TRIGGER IF EXISTS spool_preserve_insert;
+CREATE TRIGGER spool_preserve_insert AFTER INSERT ON inbox_spool BEGIN
  INSERT OR IGNORE INTO inbox_spool_ledger VALUES(NEW.id,NEW.username,NEW.created_at_ms,NEW.method,NEW.path,NEW.query,NEW.headers_json,NEW.body_b64,NEW.body_len);
- INSERT OR IGNORE INTO inbox_spool_delivery(id,next_attempt_ms) VALUES(NEW.id,NEW.created_at_ms);
+ INSERT OR IGNORE INTO inbox_spool_delivery(id,next_attempt_ms,username,body_len) VALUES(NEW.id,NEW.created_at_ms,NEW.username,NEW.body_len);
 END;
 -- Protect original bytes even during a binary rollback to the old eviction policy.
 CREATE TRIGGER IF NOT EXISTS spool_preserve_delete BEFORE DELETE ON inbox_spool BEGIN
@@ -26,7 +30,16 @@ CREATE TRIGGER IF NOT EXISTS spool_owner_erasure BEFORE DELETE ON users BEGIN
  DELETE FROM inbox_spool WHERE username=OLD.username;
  DELETE FROM inbox_spool_ledger WHERE username=OLD.username;
 END;
-INSERT OR IGNORE INTO inbox_spool_ledger SELECT * FROM inbox_spool;
-INSERT OR IGNORE INTO inbox_spool SELECT l.* FROM inbox_spool_ledger l JOIN users u ON u.username=l.username;
-INSERT OR IGNORE INTO inbox_spool_delivery(id,next_attempt_ms) SELECT id,created_at_ms FROM inbox_spool;
+-- Only what is missing: copying whole queues again would slow down every start.
+INSERT INTO inbox_spool_ledger SELECT * FROM inbox_spool s
+ WHERE NOT EXISTS(SELECT 1 FROM inbox_spool_ledger l WHERE l.id=s.id);
+INSERT INTO inbox_spool SELECT l.* FROM inbox_spool_ledger l JOIN users u ON u.username=l.username
+ WHERE NOT EXISTS(SELECT 1 FROM inbox_spool s WHERE s.id=l.id);
+INSERT INTO inbox_spool_delivery(id,next_attempt_ms,username,body_len) SELECT id,created_at_ms,username,body_len FROM inbox_spool s
+ WHERE NOT EXISTS(SELECT 1 FROM inbox_spool_delivery d WHERE d.id=s.id);
+-- Rows written by an earlier version, also after a rollback to it.
+UPDATE inbox_spool_delivery SET
+ username=(SELECT l.username FROM inbox_spool_ledger l WHERE l.id=inbox_spool_delivery.id),
+ body_len=(SELECT l.body_len FROM inbox_spool_ledger l WHERE l.id=inbox_spool_delivery.id)
+ WHERE username IS NULL;
 COMMIT;
