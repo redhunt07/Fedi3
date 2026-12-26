@@ -6,6 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ## [Unreleased]
 
 - Follows: accounts on servers that show their profiles only to signed requests, such as some Mastodon servers, can confirm a follow and send posts again. The app asked for their key without a signature, refused what they sent and then blocked them for an hour.
+- P2P service of the relay: it no longer answers the public IPFS network. Unknown nodes used it as their server and filled its memory. Very old Fedi3 clients, which only know the IPFS protocol name, no longer find other devices through it.
 
 ## [0.12.14] - 2026-12-24
 

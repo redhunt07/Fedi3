@@ -74,9 +74,10 @@ si collegano e scambiano contatti; i nodi raggiungibili possono partecipare alla
 DHT Fedi3. Un normale client non viene trasformato in un server TURN o in un
 circuit relay per terzi.
 
-Il servizio `fedi3_p2p_infra` supporta il nuovo protocollo e il nome
-DHT precedente per consentire l'aggiornamento progressivo. Va aggiornato insieme
-ai nuovi client per mantenere il servizio dei record della rete Fedi3.
+Il servizio `fedi3_p2p_infra` serve solo `/fedi3/kad/1`. Non risponde al nome
+IPFS `/ipfs/kad/1.0.0`, altrimenti i nodi della rete pubblica lo userebbero come
+server DHT. I client precedenti alla 0.10.0, che conoscono solo quel nome, non
+trovano altri dispositivi tramite il servizio e vanno aggiornati.
 
 ## Impostazioni
 
