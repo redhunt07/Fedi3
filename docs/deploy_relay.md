@@ -172,6 +172,7 @@ Host hardening checklist (verified on the reference VPS, see
 - [VPS deployment](deploy_vps.md) — reference deployment on `fedi3.redhunt07.ovh`
 - [backup and restore](ops_backup_restore.md) — PostgreSQL and media backups
 - [promotion and launch kit](promotion.md) — directory submissions and fediverse presence
+- [relay administration](relay_admin.md) — the web panel at `/admin` and the `relayctl` tool
 
 ### P2P through HTTPS (v0.12.5)
 

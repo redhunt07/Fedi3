@@ -56,6 +56,12 @@ use subtle::ConstantTimeEq;
 mod account_sync;
 mod accounts;
 mod admin;
+mod admin_api;
+mod admin_logs;
+mod admin_panel;
+mod admin_session;
+mod admin_settings;
+mod admin_stats;
 mod auth;
 mod background;
 mod client_ip;
@@ -165,6 +171,7 @@ struct RelayBlockRow {
     value: String,
     reason: Option<String>,
     expires_at_ms: Option<i64>,
+    created_at_ms: i64,
 }
 
 struct SpoolItem {
@@ -261,12 +268,7 @@ async fn main() {
     let _ = STARTED_AT.set(Instant::now());
     // Offers X25519MLKEM768 first on outbound HTTPS.
     let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::from_default_env()
-                .add_directive("info".parse().unwrap()),
-        )
-        .init();
+    admin_logs::init();
 
     let mut cfg = load_config().unwrap_or_else(|e| {
         eprintln!("fedi3_relay config error: {e:#}");
@@ -405,6 +407,8 @@ async fn main() {
     );
 
     tokio::spawn(operations::retry_push_worker(state.clone()));
+    admin_settings::load(&state).await;
+    admin_stats::start_sampler(&state);
     let purge_state = state.clone();
     tokio::spawn(async move {
         if let Err(e) = note_visibility::purge_private_notes(&purge_state).await {
@@ -507,7 +511,46 @@ async fn main() {
                 .post(admin_add_block)
                 .delete(admin_delete_block),
         )
-        .route("/admin/users", get(admin_list_users))
+        .route("/admin", get(admin_panel::page))
+        .route("/admin/", get(admin_panel::page))
+        .route("/admin/assets/:name", get(admin_panel::asset))
+        .route(
+            "/admin/session",
+            post(admin_session::login).delete(admin_session::logout),
+        )
+        .route("/admin/overview", get(admin_api::overview))
+        .route("/admin/analytics", get(admin_stats::analytics))
+        .route("/admin/diagnostics", get(admin_api::diagnostics))
+        .route("/admin/logs", get(admin_logs::list))
+        .route("/admin/logs/level", put(admin_logs::set_level))
+        .route(
+            "/admin/settings",
+            get(admin_settings::get_settings).put(admin_settings::put_settings),
+        )
+        .route("/admin/queues", get(admin_api::queues))
+        .route("/admin/federation", get(admin_api::federation))
+        .route("/admin/media", get(admin_api::list_media))
+        .route(
+            "/admin/media/:user/:id",
+            axum::routing::delete(admin_api::delete_media),
+        )
+        .route(
+            "/admin/notes",
+            get(admin_api::list_notes).delete(admin_api::delete_note),
+        )
+        .route("/admin/reindex", post(admin_api::reindex))
+        .route(
+            "/admin/users",
+            get(admin_list_users).post(admin_api::create_user),
+        )
+        .route(
+            "/admin/users/:user/disconnect",
+            post(admin_api::disconnect_user),
+        )
+        .route(
+            "/admin/users/:user/queue/retry",
+            post(admin_api::retry_queue),
+        )
         .route(
             "/admin/users/:user",
             get(admin_get_user).delete(admin_delete_user),
@@ -595,6 +638,7 @@ async fn main() {
         .layer(from_fn_with_state(state.clone(), enforce_ip_policy))
         .layer(from_fn_with_state(state.clone(), add_security_headers))
         .layer(from_fn(ensure_request_ids))
+        .layer(from_fn(admin_stats::count_requests))
         .with_state(state.clone());
 
     // Seed relays + periodic telemetry.

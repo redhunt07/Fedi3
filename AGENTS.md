@@ -29,7 +29,10 @@ workspace plus a Flutter app and deployment assets.
 - `app/`: Flutter client (UI, state, services, platform runners).
 - `app/tool/screenshots/`: renders the documentation screenshots with demonstration accounts.
 - `crates/fedi3_core/`: local Rust core (FFI to app).
-- `crates/fedi3_relay/`: public relay service.
+- `crates/fedi3_relay/`: public relay service (includes the `/admin` web panel
+  under `src/admin_panel/` and the admin API modules `admin_*.rs`).
+- `crates/fedi3_relayctl/`: `relayctl`, the relay admin/debug CLI (ships in the
+  relay Docker image). See `docs/relay_admin.md`.
 - `crates/fedi3_protocol/`: shared protocol types.
 - `crates/fedi3_media/`: shared media codec/compression, previews and call media policy.
 - `crates/fedi3_p2p_infra/`: P2P infra mailbox/peer services.
@@ -173,6 +176,13 @@ flutter run
 - `GET /readyz` (public readiness probe, generic message)
 - `GET /_fedi3/relay/metrics.prom` (requires `Authorization: Bearer <ADMIN_TOKEN>`)
 - `GET /_fedi3/relay/stats` (relay mesh visibility)
+- `GET /admin` web panel; `GET /admin/assets/:name` its embedded files
+- `/admin/*` admin API (requires the admin token as `Authorization: Bearer`, or
+  the `fedi3_admin` session cookie from `POST /admin/session` plus header
+  `X-Fedi3-Admin: 1`): `overview`, `analytics`, `diagnostics`, `settings`,
+  `logs` (+`logs/level`), `queues`, `federation`, `media`, `notes`, `users`,
+  `reports`, `blocks`, `peers`, `audit`, `reindex`. Hourly history is in
+  `relay_stats_hourly`. Pending queue messages are never deleted.
 
 ## Glossary
 - Core: local Rust runtime used by the app (AP + P2P + cache).

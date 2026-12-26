@@ -29,7 +29,7 @@ pub(super) fn test_cfg() -> RelayConfig {
         bind: "127.0.0.1:0".parse().unwrap(),
         base_domain: None,
         trust_proxy_headers: false,
-        allow_self_register: true,
+        allow_self_register: admin_settings::Switch::new(true),
         admin_token: Some("a".repeat(48)),
         public_url: Some("http://127.0.0.1:8787".to_string()),
         telemetry_token: None,

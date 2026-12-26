@@ -26,6 +26,7 @@ un'[edizione inglese](../README.md). Se è la prima volta, comincia dai
 | [Backup e ripristino](ops_backup_restore.md) | Che cosa salvare e come ripristinarlo |
 | [Directory dei relay](relay_directory.md) | Come i relay sono elencati, misurati e scoperti |
 | [API di sync del relay](relay_sync_api.md) | Scambio HTTP tra relay |
+| [Amministrazione del relay](relay_admin.md) | Pannello web e strumento relayctl da riga di comando |
 
 ## Capire l'architettura
 

@@ -42,7 +42,7 @@ pub(super) async fn register(
         return (StatusCode::BAD_REQUEST, "token too short").into_response();
     }
 
-    if !state.cfg.allow_self_register && !is_authorized_admin(&state.cfg, &headers) {
+    if !state.cfg.allow_self_register.get() && !is_authorized_admin(&state.cfg, &headers) {
         return (StatusCode::UNAUTHORIZED, "admin token required").into_response();
     }
 
