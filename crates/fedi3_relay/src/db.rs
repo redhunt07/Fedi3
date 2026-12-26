@@ -1316,7 +1316,10 @@ CREATE INDEX IF NOT EXISTS forward_receipts_created ON forward_receipts(created_
         let limit = limit.clamp(1, 500) as i64;
         let offset = offset as i64;
         self.query(
-            "SELECT username, created_at_ms, disabled FROM users ORDER BY created_at_ms DESC LIMIT ?1 OFFSET ?2",
+            // Order by the unique username: OFFSET pagination over a shared creation time
+            // would skip or repeat accounts. Each row still carries created_at_ms, so a
+            // client that wants newest first can order the page itself.
+            "SELECT username, created_at_ms, disabled FROM users ORDER BY username ASC LIMIT ?1 OFFSET ?2",
             &[&limit, &offset],
             |row| { let disabled: bool = row.get(2)?;  Ok((row.get(0)?, row.get(1)?, if disabled { 1 } else { 0 })) },
         )
