@@ -69,28 +69,118 @@ pub(super) async fn head(state: &AppState) -> Result<LogHead> {
         .map_err(Into::into)
 }
 
-pub(super) async fn record(state: &AppState, user: &str, event: ReceiptEvent) -> Result<String> {
-    let (public, secret) = state.db.load_or_create_signing_keypair_b64().await?;
-    let secret: [u8; 32] = B64
-        .decode(secret)?
-        .try_into()
-        .map_err(|_| anyhow::anyhow!("bad signing key"))?;
-    state
-        .db
-        .append_forward_receipt(
-            user.to_string(),
-            state
+/// The relay's name and key, as they appear in its receipts.
+pub(super) struct ReceiptSigner {
+    pub relay: String,
+    pub public: String,
+    pub secret: [u8; 32],
+}
+
+impl ReceiptSigner {
+    async fn load(state: &AppState) -> Result<Self> {
+        let (public, secret) = state.db.load_or_create_signing_keypair_b64().await?;
+        Ok(Self {
+            relay: state
                 .cfg
                 .public_url
                 .clone()
                 .unwrap_or_else(|| format!("urn:fedi3:relay:{}", sha256(public.as_bytes()))),
-            event,
+            secret: B64
+                .decode(secret)?
+                .try_into()
+                .map_err(|_| anyhow::anyhow!("bad signing key"))?,
             public,
-            secret,
-            ttl(),
-            max_rows(),
-        )
-        .await
+        })
+    }
+}
+
+/// Receipts written in one transaction at most.
+const RECEIPT_BATCH: usize = 256;
+
+struct WaitingReceipt {
+    user: String,
+    event: ReceiptEvent,
+    done: oneshot::Sender<Result<String>>,
+}
+
+/// Receipts that wait for the transaction in progress to end; the next one takes them all.
+#[derive(Default)]
+pub(super) struct ReceiptQueue(std::sync::Mutex<ReceiptBacklog>);
+
+#[derive(Default)]
+struct ReceiptBacklog {
+    waiting: std::collections::VecDeque<WaitingReceipt>,
+    writing: bool,
+}
+
+impl ReceiptQueue {
+    fn lock(&self) -> std::sync::MutexGuard<'_, ReceiptBacklog> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Returns true when the caller must start the writer.
+    fn push(&self, receipt: WaitingReceipt) -> bool {
+        let mut backlog = self.lock();
+        backlog.waiting.push_back(receipt);
+        !std::mem::replace(&mut backlog.writing, true)
+    }
+
+    /// The next batch. An empty one ends the writer.
+    fn take(&self) -> Vec<WaitingReceipt> {
+        let mut backlog = self.lock();
+        let count = backlog.waiting.len().min(RECEIPT_BATCH);
+        backlog.writing = count > 0;
+        backlog.waiting.drain(..count).collect()
+    }
+}
+
+async fn write_receipts(state: AppState) {
+    loop {
+        let batch = state.receipts.take();
+        if batch.is_empty() {
+            return;
+        }
+        let (done, events): (Vec<_>, Vec<_>) = batch
+            .into_iter()
+            .map(|receipt| (receipt.done, (receipt.user, receipt.event)))
+            .unzip();
+        let written = match ReceiptSigner::load(&state).await {
+            Ok(signer) => {
+                state
+                    .db
+                    .run(move |db| db.append_forward_receipts(&events, &signer, ttl(), max_rows()))
+                    .await
+            }
+            Err(e) => Err(e),
+        };
+        match written {
+            Ok(receipts) => {
+                for (done, receipt) in done.into_iter().zip(receipts) {
+                    let _ = done.send(Ok(receipt));
+                }
+            }
+            Err(e) => {
+                error!(count = done.len(), "receipts not written: {e:#}");
+                for done in done {
+                    let _ = done.send(Err(anyhow::anyhow!("receipt not written")));
+                }
+            }
+        }
+    }
+}
+
+pub(super) async fn record(state: &AppState, user: &str, event: ReceiptEvent) -> Result<String> {
+    let (done, written) = oneshot::channel();
+    let start_writer = state.receipts.push(WaitingReceipt {
+        user: user.to_owned(),
+        event,
+        done,
+    });
+    if start_writer {
+        // On its own task: it also serves the others when this caller goes away.
+        tokio::spawn(write_receipts(state.clone()));
+    }
+    written.await?
 }
 
 #[allow(clippy::too_many_arguments)]

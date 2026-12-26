@@ -252,3 +252,20 @@ chat recovery; a relay update cannot change software already installed on device
 
 Subsequent client pulls use the existing power-aware wait: at least 60 seconds
 in background and 120 seconds in doze, while the initial request stays immediate.
+
+### Load and resilience
+
+Replay empties a queue completely in one authenticated pull (30 s per batch, bounded by
+`FEDI3_RELAY_SPOOL_FLUSH_BATCH`), so a device offline for days catches up at once; up to
+32 devices replay in parallel and the others wait their turn. Pending counts are read from
+`inbox_spool_delivery` alone, so delivered history never slows a queue down.
+
+When PostgreSQL is unreachable the relay answers 503 at once instead of hanging:
+`statement_timeout` (60 s) and a connect timeout bound every statement, and `/healthz`
+stays 200 while `/readyz` turns 503. When Redis is unreachable, request limits fall back to
+memory for a few seconds between retries instead of adding latency to every request.
+`FEDI3_RELAY_UPLOAD_MEMORY_MB` caps the memory that large uploads take together; past it new
+uploads get 503 with `Retry-After` while small requests pass. The Prometheus metrics add
+`fedi3_relay_spool_queued_total`, `_spool_refused_total`, `_spool_delivered_total`,
+`_db_busy_total`, `_uploads_refused_total`, `_redis_failures_total` and
+`_forward_requests_total`.

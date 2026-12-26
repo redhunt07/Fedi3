@@ -1,6 +1,13 @@
 //! Bounded, non-destructive replay through the existing authenticated tunnel.
 use super::*;
 
+/// Devices whose queue is replayed at the same time.
+pub(super) const MAX_WORKERS: usize = 32;
+/// How long a device waits for its turn. It asks again by itself after 15 seconds.
+const WORKER_WAIT: Duration = Duration::from_secs(10);
+/// How long one replay lasts at most.
+const REPLAY_LIMIT: Duration = Duration::from_secs(30);
+
 pub(super) fn retry_delay_ms(attempts: i64, status: u16) -> i64 {
     let base: i64 = if (400..500).contains(&status) && status != 429 {
         300_000
@@ -28,9 +35,6 @@ pub(super) async fn flush_selected(
     if !is_valid_username(&user) || state.shutdown.is_cancelled() {
         return;
     }
-    let Ok(_worker) = state.spool_worker_limit.clone().try_acquire_owned() else {
-        return;
-    };
     let lock = {
         let mut locks = state.spool_flush_locks.lock().await;
         locks.retain(|_, weak| weak.strong_count() > 0);
@@ -44,27 +48,52 @@ pub(super) async fn flush_selected(
     let Ok(_user_permit) = lock.try_acquire_owned() else {
         return;
     };
+    // After a restart every device comes back at once: they take turns.
+    let worker = state.spool_worker_limit.clone().acquire_owned();
+    let Ok(Ok(_worker)) = tokio::time::timeout(WORKER_WAIT, worker).await else {
+        return;
+    };
     if !state.db.is_user_enabled(&user).await.unwrap_or(false) {
         return;
     }
-    let items = match state
-        .db
-        .list_spool(&user, state.cfg.spool_flush_batch.clamp(1, 10))
-        .await
-    {
-        Ok(items) => items,
-        Err(_) => {
-            error!("spool retry listing failed");
-            return;
+    // Page after page until the queue is empty: a device that was away for days must not
+    // need hours to catch up. Every item read is delivered or put off, so none comes twice.
+    let deadline = tokio::time::Instant::now() + REPLAY_LIMIT;
+    while tokio::time::Instant::now() < deadline {
+        let page = state
+            .db
+            .list_spool(&user, state.cfg.spool_flush_batch.clamp(1, 10))
+            .await;
+        match page {
+            Ok(items) if items.is_empty() => return,
+            Ok(items) => {
+                if !replay_page(&state, &user, &target, envelope_version, items, deadline).await {
+                    return;
+                }
+            }
+            Err(e) => {
+                error!(%user, "spool retry listing failed: {e:#}");
+                return;
+            }
         }
-    };
-    let batch_deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+    }
+}
+
+/// Replays the items in order. False when the replay must stop.
+async fn replay_page(
+    state: &AppState,
+    user: &str,
+    target: &TunnelHandle,
+    envelope_version: u8,
+    items: Vec<SpoolItem>,
+    deadline: tokio::time::Instant,
+) -> bool {
     for item in items {
-        if tokio::time::Instant::now() >= batch_deadline {
-            break;
+        if tokio::time::Instant::now() >= deadline {
+            return false;
         }
         if state.shutdown.is_cancelled() || target.tx.is_closed() {
-            return;
+            return false;
         }
         if envelope_version < 2
             && matches!(
@@ -74,10 +103,13 @@ pub(super) async fn flush_selected(
             && item.headers_json.contains(SPOOL_ENC_HEADER)
         {
             let id = item.id;
-            let _ = state.db.run(move |db| db.defer_spool_dispatch(id)).await;
+            let deferred = state.db.run(move |db| db.defer_spool_dispatch(id)).await;
+            if deferred.is_err() {
+                return false;
+            }
             continue;
         }
-        let response = replay(&state, &user, &item, &target).await;
+        let response = replay(state, user, &item, target).await;
         let (status, error, delivered, retry_status) = match response {
             Ok(response) => {
                 let status = response.status();
@@ -130,9 +162,16 @@ pub(super) async fn flush_selected(
         {
             // Never consider a delivery committed when its bookkeeping failed.
             error!("spool attempt could not be persisted; original retained");
-            return;
+            return false;
+        }
+        if delivered {
+            SPOOL_DELIVERED.fetch_add(1, Ordering::Relaxed);
+        } else if retry_status == 429 {
+            // The device is busy with new requests.
+            return false;
         }
     }
+    true
 }
 
 async fn replay(

@@ -13,9 +13,22 @@ pub(super) struct SpoolDeliveryStats {
 impl Db {
     pub(super) fn init_spool_delivery(&self) -> Result<()> {
         match self.driver {
-            DbDriver::Sqlite => self
-                .open_sqlite_conn()?
-                .execute_batch(include_str!("../sql/spool_sqlite.sql"))?,
+            DbDriver::Sqlite => {
+                let conn = self.open_sqlite_conn()?;
+                for column in ["username TEXT NULL", "body_len INTEGER NULL"] {
+                    let sql = format!("ALTER TABLE inbox_spool_delivery ADD COLUMN {column}");
+                    match conn.execute(&sql, []) {
+                        Err(e)
+                            if !e.to_string().contains("duplicate column name")
+                                && !e.to_string().contains("no such table") =>
+                        {
+                            return Err(e.into())
+                        }
+                        _ => {}
+                    }
+                }
+                conn.execute_batch(include_str!("../sql/spool_sqlite.sql"))?
+            }
             DbDriver::Postgres => self
                 .open_pg_conn()?
                 .batch_execute(include_str!("../sql/spool_postgres.sql"))?,
@@ -50,7 +63,7 @@ impl Db {
                     |r| r.get(0),
                 )?;
                 anyhow::ensure!(enabled, "account disabled");
-                let (count,used):(i64,i64)=tx.query_row("SELECT COUNT(*),COALESCE(SUM(s.body_len),0) FROM inbox_spool s LEFT JOIN inbox_spool_delivery d ON d.id=s.id WHERE s.username=?1 AND d.delivered_at_ms IS NULL",[username],|r|Ok((r.get(0)?,r.get(1)?)))?;
+                let (count,used):(i64,i64)=tx.query_row("SELECT COUNT(*),COALESCE(SUM(body_len),0) FROM inbox_spool_delivery WHERE username=?1 AND delivered_at_ms IS NULL",[username],|r|Ok((r.get(0)?,r.get(1)?)))?;
                 anyhow::ensure!(
                     cap == 0 || count < cap,
                     "pending spool row limit; originals retained"
@@ -72,7 +85,7 @@ impl Db {
                     )?
                     .get(0);
                 anyhow::ensure!(!disabled, "account disabled");
-                let row=tx.query_one("SELECT COUNT(*),COALESCE(SUM(s.body_len),0)::bigint FROM inbox_spool s LEFT JOIN inbox_spool_delivery d ON d.id=s.id WHERE s.username=$1 AND d.delivered_at_ms IS NULL",&[&username])?;
+                let row=tx.query_one("SELECT COUNT(*),COALESCE(SUM(body_len),0)::bigint FROM inbox_spool_delivery WHERE username=$1 AND delivered_at_ms IS NULL",&[&username])?;
                 let count: i64 = row.get(0);
                 let used: i64 = row.get(1);
                 anyhow::ensure!(
@@ -93,10 +106,10 @@ impl Db {
     pub(super) fn list_spool(&self, username: &str, limit: usize) -> Result<Vec<SpoolItem>> {
         let limit = limit.clamp(1, 1000) as i64;
         self.query(
-            "SELECT s.id,s.method,s.path,s.query,s.headers_json,s.body_b64,s.created_at_ms,COALESCE(d.attempts,0)
-             FROM inbox_spool s LEFT JOIN inbox_spool_delivery d ON d.id=s.id
-             WHERE s.username=?1 AND d.delivered_at_ms IS NULL AND COALESCE(d.next_attempt_ms,0)<=?2
-             ORDER BY COALESCE(d.next_attempt_ms,0),s.id LIMIT ?3",
+            "SELECT s.id,s.method,s.path,s.query,s.headers_json,s.body_b64,s.created_at_ms,d.attempts
+             FROM inbox_spool_delivery d JOIN inbox_spool s ON s.id=d.id
+             WHERE d.username=?1 AND d.delivered_at_ms IS NULL AND d.next_attempt_ms<=?2
+             ORDER BY d.next_attempt_ms,d.id LIMIT ?3",
             &[&username, &now_ms(), &limit],
             |r| {
                 Ok(SpoolItem {
@@ -194,9 +207,8 @@ impl Db {
 
     pub(super) fn spool_stats(&self, username: &str) -> Result<(u64, u64)> {
         self.query_one(
-            "SELECT COUNT(*),CAST(COALESCE(SUM(s.body_len),0) AS BIGINT)
-             FROM inbox_spool s LEFT JOIN inbox_spool_delivery d ON d.id=s.id
-             WHERE s.username=?1 AND d.delivered_at_ms IS NULL",
+            "SELECT COUNT(*),CAST(COALESCE(SUM(body_len),0) AS BIGINT)
+             FROM inbox_spool_delivery WHERE username=?1 AND delivered_at_ms IS NULL",
             &[&username],
             |r| {
                 let (rows, bytes): (i64, i64) = (r.get(0)?, r.get(1)?);

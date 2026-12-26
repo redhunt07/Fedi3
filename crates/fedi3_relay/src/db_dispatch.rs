@@ -5,6 +5,8 @@ pub(super) struct DbDispatch {
     inner: Arc<Db>,
     permits: Arc<Semaphore>,
     probe: Arc<Semaphore>,
+    /// Never changes once created, and every receipt needs it.
+    signing_keypair: Arc<tokio::sync::OnceCell<(String, String)>>,
 }
 impl DbDispatch {
     pub(super) fn new(db: Db) -> Self {
@@ -17,6 +19,7 @@ impl DbDispatch {
             inner: Arc::new(db),
             permits: Arc::new(Semaphore::new(concurrency)),
             probe: Arc::new(Semaphore::new(1)),
+            signing_keypair: Default::default(),
         }
     }
     pub(super) async fn run<T: Send + 'static>(
@@ -25,29 +28,16 @@ impl DbDispatch {
     ) -> Result<T> {
         let permit =
             tokio::time::timeout(Duration::from_secs(5), self.permits.clone().acquire_owned())
-                .await??;
+                .await
+                .inspect_err(|_| {
+                    DB_BUSY.fetch_add(1, Ordering::Relaxed);
+                })??;
         let db = self.inner.clone();
         tokio::task::spawn_blocking(move || {
             let _permit = permit;
             operation(&db)
         })
         .await?
-    }
-    #[allow(clippy::too_many_arguments)]
-    pub(super) async fn append_forward_receipt(
-        &self,
-        user: String,
-        relay: String,
-        event: crate::receipts::ReceiptEvent,
-        public: String,
-        secret: [u8; 32],
-        ttl: u64,
-        max: u64,
-    ) -> Result<String> {
-        self.run(move |db| {
-            db.append_forward_receipt(&user, &relay, event, &public, &secret, ttl, max)
-        })
-        .await
     }
     pub(super) async fn forward_receipt_rows(
         &self,
@@ -68,10 +58,11 @@ impl DbDispatch {
     ) -> Result<Vec<String>> {
         self.run(move |db| {
             db.query(
-                "SELECT DISTINCT s.username FROM inbox_spool s JOIN users u ON u.username=s.username
-                 LEFT JOIN inbox_spool_delivery d ON d.id=s.id
-                 WHERE s.username>?1 AND d.delivered_at_ms IS NULL AND u.disabled=FALSE
-                 ORDER BY s.username LIMIT 64",
+                "SELECT u.username FROM users u
+                 WHERE u.username>?1 AND u.disabled=FALSE AND EXISTS(
+                   SELECT 1 FROM inbox_spool_delivery d
+                   WHERE d.username=u.username AND d.delivered_at_ms IS NULL)
+                 ORDER BY u.username LIMIT 64",
                 &[&after],
                 |r| r.get(0),
             )
@@ -197,8 +188,10 @@ impl DbDispatch {
         self.run(move |db| db.list_relay_sync_state()).await
     }
     pub(super) async fn load_or_create_signing_keypair_b64(&self) -> Result<(String, String)> {
-        self.run(move |db| db.load_or_create_signing_keypair_b64())
+        self.signing_keypair
+            .get_or_try_init(|| self.run(|db| db.load_or_create_signing_keypair_b64()))
             .await
+            .cloned()
     }
     pub(super) async fn upsert_peer_seen(&self, peer_id: &str) -> Result<()> {
         let peer_id = peer_id.to_owned();

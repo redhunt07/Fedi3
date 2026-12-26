@@ -36,7 +36,7 @@ use std::{
     net::SocketAddr,
     path::Path as FsPath,
     path::PathBuf,
-    sync::atomic::{AtomicU64, AtomicUsize, Ordering},
+    sync::atomic::{AtomicI64, AtomicU64, AtomicUsize, Ordering},
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -63,6 +63,7 @@ mod admin_session;
 mod admin_settings;
 mod admin_stats;
 mod auth;
+mod background;
 mod client_ip;
 mod config;
 mod db;
@@ -106,6 +107,7 @@ mod telemetry;
 #[cfg(test)]
 mod tests;
 mod tunnel;
+mod upload_limit;
 mod webrtc;
 
 use accounts::*;
@@ -147,6 +149,13 @@ static TUNNEL_REQUEST_BYTES: AtomicU64 = AtomicU64::new(0);
 static TUNNEL_RESPONSE_BYTES: AtomicU64 = AtomicU64::new(0);
 static FETCH_REQUESTS: AtomicU64 = AtomicU64::new(0);
 static FETCH_BYTES: AtomicU64 = AtomicU64::new(0);
+// Signs of a relay in trouble, for the metrics.
+static SPOOL_QUEUED: AtomicU64 = AtomicU64::new(0);
+static SPOOL_REFUSED: AtomicU64 = AtomicU64::new(0);
+static SPOOL_DELIVERED: AtomicU64 = AtomicU64::new(0);
+static DB_BUSY: AtomicU64 = AtomicU64::new(0);
+static UPLOADS_REFUSED: AtomicU64 = AtomicU64::new(0);
+static REDIS_FAILURES: AtomicU64 = AtomicU64::new(0);
 const DB_BATCH_DELETE_MAX: usize = 500;
 /// Current relay schema version. Bumped by every numbered migration.
 const SCHEMA_VERSION: i64 = 2;
@@ -214,6 +223,8 @@ struct AppState {
     limiter: Arc<RateLimiter>,
     push_tasks: Arc<Semaphore>,
     account_events: Arc<device_sync::AccountEvents>,
+    receipts: Arc<receipts::ReceiptQueue>,
+    upload_memory: Arc<Semaphore>,
     signers: Arc<fetch::SignerDocuments>,
     outbox_reads: Arc<outbox_index::OutboxReads>,
     spool_flush_locks: Arc<Mutex<HashMap<String, std::sync::Weak<Semaphore>>>>,
@@ -243,6 +254,7 @@ struct Db {
     pg_init_retries: usize,
     pg_init_backoff_ms: u64,
     pg_pool: OnceLock<Pool>,
+    sqlite_pool: SqlitePool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -278,6 +290,7 @@ async fn main() {
         pg_init_retries: cfg.pg_init_retries,
         pg_init_backoff_ms: cfg.pg_init_backoff_ms,
         pg_pool: OnceLock::new(),
+        sqlite_pool: SqlitePool::default(),
     };
     let db = tokio::task::spawn_blocking(move || {
         db.init()?;
@@ -345,16 +358,13 @@ async fn main() {
         )))
     };
 
-    let limiter = Arc::new(
-        RateLimiter::new(
-            cfg.noisy_backoff_base_secs,
-            cfg.noisy_backoff_max_secs,
-            cfg.redis_url.clone(),
-            cfg.redis_prefix.clone(),
-            cfg.redis_pool_size,
-        )
-        .await,
-    );
+    let limiter = Arc::new(RateLimiter::new(
+        cfg.noisy_backoff_base_secs,
+        cfg.noisy_backoff_max_secs,
+        cfg.redis_url.clone(),
+        cfg.redis_prefix.clone(),
+        cfg.redis_pool_size,
+    ));
 
     let state = AppState {
         shutdown: CancellationToken::new(),
@@ -363,15 +373,17 @@ async fn main() {
         inflight_per_user: Arc::new(RwLock::new(HashMap::new())),
         peer_hello: Arc::new(RwLock::new(HashMap::new())),
         peer_sessions: Arc::new(RwLock::new(HashMap::new())),
+        upload_memory: Arc::new(Semaphore::new(cfg.upload_memory_mb)),
         cfg,
         db: Arc::new(DbDispatch::new(db)),
         limiter,
         push_tasks: Arc::new(Semaphore::new(8)),
         account_events: Default::default(),
+        receipts: Default::default(),
         signers: Default::default(),
         outbox_reads: Default::default(),
         spool_flush_locks: Arc::new(Mutex::new(HashMap::new())),
-        spool_worker_limit: Arc::new(Semaphore::new(4)),
+        spool_worker_limit: Arc::new(Semaphore::new(spool_delivery::MAX_WORKERS)),
         spool_sessions: Arc::new(Mutex::new(HashMap::new())),
         http,
         search,
@@ -387,17 +399,12 @@ async fn main() {
 
     // Relay mesh: periodically learn which users live on peer relays so that requests
     // addressed to a user hosted elsewhere can be routed to their home relay.
-    {
-        let peer_state = state.clone();
-        tokio::spawn(async move {
-            let mut interval =
-                tokio::time::interval(Duration::from_secs(peer_state.cfg.peer_sync_secs.max(5)));
-            loop {
-                interval.tick().await;
-                sync_peer_users(&peer_state).await;
-            }
-        });
-    }
+    background::every(
+        &state,
+        "peer users",
+        Duration::from_secs(state.cfg.peer_sync_secs.max(5)),
+        |state| async move { sync_peer_users(&state).await },
+    );
 
     tokio::spawn(operations::retry_push_worker(state.clone()));
     admin_settings::load(&state).await;
@@ -408,150 +415,49 @@ async fn main() {
             error!("private note cleanup failed, it runs again at the next start: {e:#}");
         }
     });
-    let cleanup_state = state.clone();
-    let spool_delivered_keep_days = cleanup_state.cfg.spool_delivered_keep_days;
-    let webrtc_ttl_secs = cleanup_state.cfg.webrtc_signal_ttl_secs;
-    let peer_directory_ttl_days = cleanup_state.cfg.peer_directory_ttl_days;
+    let presence_state = state.clone();
     tokio::spawn(async move {
         // Earlier versions stored the online status of contacts among the messages.
-        match cleanup_state.db.purge_spooled_presence().await {
+        match presence_state.db.purge_spooled_presence().await {
             Ok(0) => {}
             Ok(removed) => info!(removed, "removed stored presence from the chat spool"),
             Err(e) => error!("stored presence cleanup failed: {e}"),
         }
-        let mut interval = tokio::time::interval(Duration::from_secs(
-            cleanup_state
-                .cfg
-                .webrtc_signal_cleanup_interval_secs
-                .max(10),
-        ));
-        loop {
-            interval.tick().await;
-            if let Err(e) =
-                cleanup_pending_media_uploads(&cleanup_state, now_ms() - 15 * 60 * 1000).await
-            {
-                error!("pending media cleanup failed: {e:#}");
-            }
-            let db = cleanup_state.db.clone();
-            if let Err(e) = db.prune_forward_receipts(receipts::ttl()).await {
-                error!("forward receipts cleanup failed: {e}");
-            }
-            match db.cleanup_spool(spool_delivered_keep_days).await {
-                Ok(0) => {}
-                Ok(deleted) => info!("spool cleanup: {deleted} delivered requests deleted"),
-                Err(e) => error!("spool cleanup failed: {e}"),
-            }
-            if let Err(e) = db
-                .prune_chat_spool(now_ms() - CHAT_SPOOL_RETENTION_MS)
-                .await
-            {
-                error!("chat spool cleanup failed: {e}");
-            }
-            if let Err(e) = db.prune_pair_sessions(now_ms()).await {
-                error!("pair session cleanup failed: {e}");
-            }
-            if let Err(e) = db
-                .cleanup_move_notices(cleanup_state.cfg.move_notice_ttl_secs)
-                .await
-            {
-                error!("move_notices cleanup failed: {e}");
-            }
-            if let Err(e) = db.cleanup_webrtc_signals(webrtc_ttl_secs).await {
-                error!("webrtc signals cleanup failed: {e}");
-            }
-            if peer_directory_ttl_days > 0 {
-                if let Err(e) = db.cleanup_peer_directory(peer_directory_ttl_days).await {
-                    error!("peer_directory cleanup failed: {e}");
-                }
-            }
-            // Retention for the append-only registry/audit/note tables (M-02 / RD-05).
-            for (label, result) in [
-                (
-                    "admin_audit",
-                    db.cleanup_admin_audit(cleanup_state.cfg.admin_audit_ttl_secs)
-                        .await,
-                ),
-                ("relay_notes", {
-                    let removed = db
-                        .cleanup_relay_notes(cleanup_state.cfg.relay_notes_ttl_secs)
-                        .await;
-                    if !matches!(removed, Ok(0)) {
-                        // Posts still in an outbox go back into the index.
-                        cleanup_state.outbox_reads.clear();
-                    }
-                    removed
-                }),
-                ("relay_note_tombstones", {
-                    let ttl = cleanup_state.cfg.relay_notes_ttl_secs;
-                    db.run(move |db| db.cleanup_note_tombstones(ttl)).await
-                }),
-                (
-                    "peer_registry",
-                    db.cleanup_peer_registry(cleanup_state.cfg.peer_registry_ttl_secs)
-                        .await,
-                ),
-                (
-                    "relay_registry",
-                    db.cleanup_relay_registry(cleanup_state.cfg.relay_registry_ttl_secs)
-                        .await,
-                ),
-                (
-                    "relay_user_directory",
-                    db.cleanup_relay_user_directory(
-                        cleanup_state.cfg.relay_user_directory_ttl_secs,
-                    )
-                    .await,
-                ),
-                (
-                    "inbox_dedupe",
-                    db.cleanup_inbox_dedupe(cleanup_state.cfg.inbox_dedupe_ttl_secs)
-                        .await,
-                ),
-            ] {
-                if let Err(e) = result {
-                    error!("{label} cleanup failed: {e}");
-                }
-            }
-        }
     });
+    background::every(
+        &state,
+        "cleanup",
+        Duration::from_secs(state.cfg.webrtc_signal_cleanup_interval_secs.max(10)),
+        |state| async move { delete_expired(&state).await },
+    );
 
     // Periodic move_notice fanout with retry/backoff.
-    let fanout_state = state.clone();
-    tokio::spawn(async move {
-        let mut interval = tokio::time::interval(Duration::from_secs(
-            fanout_state.cfg.move_notice_fanout_interval_secs.max(10),
-        ));
-        loop {
-            interval.tick().await;
-            if let Err(e) = fanout_pending_move_notices(&fanout_state).await {
+    background::every(
+        &state,
+        "move notices",
+        Duration::from_secs(state.cfg.move_notice_fanout_interval_secs.max(10)),
+        |state| async move {
+            if let Err(e) = fanout_pending_move_notices(&state).await {
                 error!("move_notice fanout worker failed: {e:#}");
             }
-        }
-    });
-
-    let index_state = state.clone();
-    tokio::spawn(async move {
-        let mut interval = tokio::time::interval(Duration::from_secs(
-            index_state.cfg.outbox_index_interval_secs.max(30),
-        ));
-        loop {
-            interval.tick().await;
-            if let Err(e) = outbox_index::run_once(&index_state).await {
+        },
+    );
+    background::every(
+        &state,
+        "outbox index",
+        Duration::from_secs(state.cfg.outbox_index_interval_secs.max(30)),
+        |state| async move {
+            if let Err(e) = outbox_index::run_once(&state).await {
                 error!("outbox indexer failed: {e:#}");
             }
-        }
-    });
-
-    let relay_sync_state = state.clone();
-    tokio::spawn(async move {
-        let mut interval = tokio::time::interval(Duration::from_secs(
-            relay_sync_state.cfg.relay_sync_interval_secs.max(30),
-        ));
-        loop {
-            interval.tick().await;
-            sync_relays_once(&relay_sync_state).await;
-        }
-    });
+        },
+    );
+    background::every(
+        &state,
+        "relay sync",
+        Duration::from_secs(state.cfg.relay_sync_interval_secs.max(30)),
+        |state| async move { sync_relays_once(&state).await },
+    );
 
     let app = Router::new()
         .route("/", any(landing::root))
@@ -725,6 +631,10 @@ async fn main() {
                 )
             }),
         )
+        .layer(from_fn_with_state(
+            state.clone(),
+            upload_limit::limit_uploads,
+        ))
         .layer(from_fn_with_state(state.clone(), enforce_ip_policy))
         .layer(from_fn_with_state(state.clone(), add_security_headers))
         .layer(from_fn(ensure_request_ids))
@@ -741,18 +651,16 @@ async fn main() {
             let _ = db.upsert_relay(r, None, None, None).await;
         }
     }
-    let sync_state = state.clone();
-    tokio::spawn(async move {
-        let mut interval = tokio::time::interval(Duration::from_secs(
-            sync_state.cfg.telemetry_interval_secs.max(10),
-        ));
-        loop {
-            interval.tick().await;
-            if let Err(e) = push_telemetry_once(&sync_state).await {
+    background::every(
+        &state,
+        "telemetry",
+        Duration::from_secs(state.cfg.telemetry_interval_secs.max(10)),
+        |state| async move {
+            if let Err(e) = push_telemetry_once(&state).await {
                 error!("telemetry push failed: {e:#}");
             }
-        }
-    });
+        },
+    );
 
     info!("fedi3_relay listening on http://{addr}");
     if let Some(d) = base_domain {
@@ -763,6 +671,8 @@ async fn main() {
         listener,
         app.into_make_service_with_connect_info::<SocketAddr>(),
     )
+    // Tunnel frames are small and must not wait for more data to fill a packet.
+    .tcp_nodelay(true)
     .with_graceful_shutdown(async move {
         shutdown_signal().await;
         state.shutdown.cancel();
@@ -773,6 +683,94 @@ async fn main() {
     })
     .await
     .unwrap();
+}
+
+/// Deletes what is past its retention.
+async fn delete_expired(state: &AppState) {
+    if let Err(e) = cleanup_pending_media_uploads(state, now_ms() - 15 * 60 * 1000).await {
+        error!("pending media cleanup failed: {e:#}");
+    }
+    let db = state.db.clone();
+    if let Err(e) = db.prune_forward_receipts(receipts::ttl()).await {
+        error!("forward receipts cleanup failed: {e}");
+    }
+    match db.cleanup_spool(state.cfg.spool_delivered_keep_days).await {
+        Ok(0) => {}
+        Ok(deleted) => info!("spool cleanup: {deleted} delivered requests deleted"),
+        Err(e) => error!("spool cleanup failed: {e}"),
+    }
+    if let Err(e) = db
+        .prune_chat_spool(now_ms() - CHAT_SPOOL_RETENTION_MS)
+        .await
+    {
+        error!("chat spool cleanup failed: {e}");
+    }
+    if let Err(e) = db.prune_pair_sessions(now_ms()).await {
+        error!("pair session cleanup failed: {e}");
+    }
+    if let Err(e) = db
+        .cleanup_move_notices(state.cfg.move_notice_ttl_secs)
+        .await
+    {
+        error!("move_notices cleanup failed: {e}");
+    }
+    if let Err(e) = db
+        .cleanup_webrtc_signals(state.cfg.webrtc_signal_ttl_secs)
+        .await
+    {
+        error!("webrtc signals cleanup failed: {e}");
+    }
+    if state.cfg.peer_directory_ttl_days > 0 {
+        if let Err(e) = db
+            .cleanup_peer_directory(state.cfg.peer_directory_ttl_days)
+            .await
+        {
+            error!("peer_directory cleanup failed: {e}");
+        }
+    }
+    // Retention for the append-only registry/audit/note tables (M-02 / RD-05).
+    for (label, result) in [
+        (
+            "admin_audit",
+            db.cleanup_admin_audit(state.cfg.admin_audit_ttl_secs).await,
+        ),
+        ("relay_notes", {
+            let removed = db.cleanup_relay_notes(state.cfg.relay_notes_ttl_secs).await;
+            if !matches!(removed, Ok(0)) {
+                // Posts still in an outbox go back into the index.
+                state.outbox_reads.clear();
+            }
+            removed
+        }),
+        ("relay_note_tombstones", {
+            let ttl = state.cfg.relay_notes_ttl_secs;
+            db.run(move |db| db.cleanup_note_tombstones(ttl)).await
+        }),
+        (
+            "peer_registry",
+            db.cleanup_peer_registry(state.cfg.peer_registry_ttl_secs)
+                .await,
+        ),
+        (
+            "relay_registry",
+            db.cleanup_relay_registry(state.cfg.relay_registry_ttl_secs)
+                .await,
+        ),
+        (
+            "relay_user_directory",
+            db.cleanup_relay_user_directory(state.cfg.relay_user_directory_ttl_secs)
+                .await,
+        ),
+        (
+            "inbox_dedupe",
+            db.cleanup_inbox_dedupe(state.cfg.inbox_dedupe_ttl_secs)
+                .await,
+        ),
+    ] {
+        if let Err(e) = result {
+            error!("{label} cleanup failed: {e}");
+        }
+    }
 }
 
 async fn shutdown_signal() {

@@ -565,17 +565,18 @@ async fn legacy_chat_dispatch_401_is_parked_without_attempt_and_rearmed_by_new_c
 }
 
 #[tokio::test]
-async fn spool_pull_bounds_batch_and_coalesces_repeated_requests_without_losing_rows() {
+async fn one_spool_pull_empties_the_queue_in_order_and_repeated_ones_change_nothing() {
     let (state, _dir) = test_state(test_cfg()).await;
     state
         .db
         .create_user("alice", "spool-test-token")
         .await
         .unwrap();
-    for _ in 0..20 {
+    for n in 0..25 {
+        let query = format!("?n={n}");
         state
             .db
-            .enqueue_spool(&state.cfg, "alice", "POST", "/inbox", "", &[], "e30=", 2)
+            .enqueue_spool(&state.cfg, "alice", "POST", "/inbox", &query, &[], "e30=", 2)
             .await
             .unwrap();
     }
@@ -610,15 +611,15 @@ async fn spool_pull_bounds_batch_and_coalesces_repeated_requests_without_losing_
             .status(),
         StatusCode::ACCEPTED
     );
+    assert_eq!(first.req.query, "?n=0");
     spool_test_reply(first, 202);
-    for _ in 1..10 {
-        spool_test_reply(
-            tokio::time::timeout(Duration::from_secs(5), rx.recv())
-                .await
-                .unwrap()
-                .unwrap(),
-            202,
-        );
+    for n in 1..25 {
+        let next = tokio::time::timeout(Duration::from_secs(5), rx.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(next.req.query, format!("?n={n}"));
+        spool_test_reply(next, 202);
     }
     for _ in 0..100 {
         if state
@@ -627,7 +628,7 @@ async fn spool_pull_bounds_batch_and_coalesces_repeated_requests_without_losing_
             .await
             .unwrap()
             .delivered
-            == 10
+            == 25
         {
             break;
         }
@@ -636,7 +637,7 @@ async fn spool_pull_bounds_batch_and_coalesces_repeated_requests_without_losing_
     let stats = state.db.spool_delivery_stats("alice").await.unwrap();
     assert_eq!(
         (stats.retained, stats.pending, stats.delivered),
-        (20, 10, 10)
+        (25, 0, 25)
     );
     assert!(rx.try_recv().is_err());
     state.shutdown.cancel();
@@ -710,6 +711,70 @@ async fn postgres_only_old_delivered_requests_expire() {
         db.pg_pool = OnceLock::new();
         db.init().unwrap();
         check_delivered_spool_expiry(&db);
+    })
+    .await
+    .unwrap();
+}
+
+/// A queue written before the delivery table knew owner and size, also after a rollback.
+fn check_queue_of_an_earlier_version(db: &Db, drop_new_columns: impl Fn(&Db)) {
+    const USER: &str = "earlier-version-test";
+    db.create_user(USER, "earlier-version-token").unwrap();
+    for query in ["delivered", "waiting"] {
+        db.enqueue_spool(&test_cfg(), USER, "POST", "/inbox", query, &[], "e30=", 2)
+            .unwrap();
+    }
+    let delivered = db.list_spool(USER, 10).unwrap()[0].id;
+    db.record_spool_attempt(delivered, Some(202), None, 0, true)
+        .unwrap();
+    drop_new_columns(db);
+    db.init_spool_delivery().unwrap();
+    assert_eq!(db.spool_stats(USER).unwrap(), (1, 2));
+    let waiting = db.list_spool(USER, 10).unwrap();
+    assert_eq!(waiting.len(), 1);
+    assert_eq!(waiting[0].query, "waiting");
+    // The rows written from now on are complete too.
+    db.enqueue_spool(&test_cfg(), USER, "POST", "/inbox", "new", &[], "e30=", 5)
+        .unwrap();
+    assert_eq!(db.spool_stats(USER).unwrap(), (2, 7));
+}
+
+#[test]
+fn spool_queue_of_an_earlier_version_is_kept() {
+    let (db, _dir) = test_db();
+    check_queue_of_an_earlier_version(&db, |db| {
+        db.open_sqlite_conn()
+            .unwrap()
+            .execute_batch(
+                "DROP INDEX spool_delivery_pending; DROP TRIGGER spool_preserve_insert;
+                 ALTER TABLE inbox_spool_delivery DROP COLUMN username;
+                 ALTER TABLE inbox_spool_delivery DROP COLUMN body_len;",
+            )
+            .unwrap();
+    });
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires an isolated FEDI3_TEST_POSTGRES_URL database"]
+async fn postgres_spool_delivery_of_an_earlier_version_is_kept() {
+    tokio::task::spawn_blocking(|| {
+        let (mut db, _dir) = test_db();
+        db.driver = DbDriver::Postgres;
+        db.db_url = Some(std::env::var("FEDI3_TEST_POSTGRES_URL").unwrap());
+        db.pg_pool = OnceLock::new();
+        db.init().unwrap();
+        check_queue_of_an_earlier_version(&db, |db| {
+            db.open_pg_conn()
+                .unwrap()
+                .batch_execute(
+                    "ALTER TABLE inbox_spool_delivery DROP COLUMN username, DROP COLUMN body_len",
+                )
+                .unwrap();
+        });
+        let timeout: String = db
+            .query_one("SELECT current_setting('statement_timeout')", &[], |r| r.get(0))
+            .unwrap();
+        assert_eq!(timeout, "1min");
     })
     .await
     .unwrap();

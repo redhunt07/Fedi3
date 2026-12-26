@@ -1,54 +1,94 @@
 //! Independent additive journal namespace: existing relay schemas remain readable.
 use super::*;
-use crate::receipts::{LogHead, ReceiptEvent};
+use crate::receipts::{LogHead, ReceiptEvent, ReceiptSigner};
 use fedi3_protocol::receipts::{chain_hash, sha256};
 
+/// One link of the public chain, and the signed receipt of the account it belongs to.
+struct Link {
+    sequence: i64,
+    username: String,
+    created_at_ms: i64,
+    previous_hash: String,
+    hash: String,
+    commitment: String,
+    /// Empty once the account is deleted: only the public commitment remains.
+    stored_envelope: String,
+}
+
+/// Continues the chain from `head`. Returns the rows to store and every signed receipt.
+fn extend_chain(
+    head: &mut LogHead,
+    events: &[(String, ReceiptEvent)],
+    accounts: &std::collections::HashSet<String>,
+    signer: &ReceiptSigner,
+) -> Result<(Vec<Link>, Vec<String>)> {
+    let key = ed25519_dalek::SigningKey::from_bytes(&signer.secret);
+    let mut links = Vec::with_capacity(events.len());
+    let mut receipts = Vec::with_capacity(events.len());
+    for (user, event) in events {
+        let previous_hash = head.hash.clone();
+        let payload = serde_json::to_vec(&serde_json::json!({
+            "schema":"fedi3-forward-receipt/v1", "sequence":head.sequence+1,
+            "previous_hash":previous_hash, "relay":signer.relay, "event":event
+        }))?;
+        let commitment = sha256(&payload);
+        head.sequence += 1;
+        head.hash = chain_hash(head.sequence, &previous_hash, &commitment);
+        let signature = key.sign(&payload);
+        let receipt = serde_json::json!({"algorithm":"ed25519","payload_b64":B64.encode(payload),
+            "signature_b64":B64.encode(signature.to_bytes()),"public_key_b64":signer.public,"commitment":commitment})
+        .to_string();
+        let exists = accounts.contains(user);
+        links.push(Link {
+            sequence: head.sequence as i64,
+            username: if exists { user.clone() } else { String::new() },
+            created_at_ms: event.timestamp_ms,
+            previous_hash,
+            hash: head.hash.clone(),
+            commitment,
+            stored_envelope: if exists {
+                receipt.clone()
+            } else {
+                String::new()
+            },
+        });
+        receipts.push(receipt);
+    }
+    Ok((links, receipts))
+}
+
 impl Db {
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn append_forward_receipt(
+    /// Appends the events in order, in one transaction. Every append locks the head of the
+    /// chain and waits for the disk, so one transaction each would cap the whole relay at
+    /// the speed of its disk.
+    pub(super) fn append_forward_receipts(
         &self,
-        user: &str,
-        relay: &str,
-        event: ReceiptEvent,
-        public: &str,
-        secret: &[u8; 32],
+        events: &[(String, ReceiptEvent)],
+        signer: &ReceiptSigner,
         ttl_secs: u64,
         max_rows: u64,
-    ) -> Result<String> {
-        fn build(
-            mut head: LogHead,
-            relay: &str,
-            event: ReceiptEvent,
-            public: &str,
-            secret: &[u8; 32],
-        ) -> Result<(LogHead, String, String, String)> {
-            let payload = serde_json::to_vec(&serde_json::json!({
-                "schema":"fedi3-forward-receipt/v1", "sequence":head.sequence+1,
-                "previous_hash":head.hash, "relay":relay, "event":event
-            }))?;
-            let commitment = sha256(&payload);
-            let hash = chain_hash(head.sequence + 1, &head.hash, &commitment);
-            let signature = ed25519_dalek::SigningKey::from_bytes(secret).sign(&payload);
-            let envelope = serde_json::json!({"algorithm":"ed25519","payload_b64":B64.encode(payload),
-                "signature_b64":B64.encode(signature.to_bytes()),"public_key_b64":public,"commitment":commitment});
-            head.sequence += 1;
-            head.hash = hash.clone();
-            Ok((head, envelope.to_string(), hash, commitment))
-        }
-        let timestamp = event.timestamp_ms;
-        let previous;
+    ) -> Result<Vec<String>> {
         let cutoff = now_ms().saturating_sub(ttl_secs.min(365 * 86400) as i64 * 1000);
-        let envelope = match self.driver {
+        let mut names: Vec<&str> = events.iter().map(|(user, _)| user.as_str()).collect();
+        names.sort_unstable();
+        names.dedup();
+        let trim_to = |head: &LogHead, boundary: i64| {
+            (head.sequence.saturating_sub(max_rows)).max(boundary.saturating_sub(1).max(0) as u64)
+        };
+        match self.driver {
             DbDriver::Sqlite => {
                 let mut connection = self.open_sqlite_conn()?;
                 let tx = connection
                     .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-                let exists: bool = tx.query_row(
-                    "SELECT EXISTS(SELECT 1 FROM users WHERE username=?1)",
-                    [user],
-                    |r| r.get(0),
-                )?;
-                let stored_user = if exists { user } else { "" };
+                let mut accounts = std::collections::HashSet::new();
+                for name in names {
+                    if tx
+                        .prepare_cached("SELECT 1 FROM users WHERE username=?1")?
+                        .exists([name])?
+                    {
+                        accounts.insert(name.to_owned());
+                    }
+                }
                 let raw: Option<String> = tx
                     .query_row(
                         "SELECT value FROM relay_meta WHERE key='forward_log_head'",
@@ -56,22 +96,22 @@ impl Db {
                         |r| r.get(0),
                     )
                     .optional()?;
-                let old: LogHead = raw
+                let mut head: LogHead = raw
                     .map(|s| serde_json::from_str(&s))
                     .transpose()?
                     .unwrap_or_default();
-                previous = old.hash.clone();
-                let (mut next, signed, hash, commitment) =
-                    build(old, relay, event, public, secret)?;
-                tx.execute("INSERT INTO forward_receipts(seq,username,created_at_ms,previous_hash,entry_hash,payload_hash,envelope_json) VALUES (?1,?2,?3,?4,?5,?6,?7)",params![next.sequence as i64,stored_user,timestamp,previous,hash,commitment,if exists {signed.as_str()} else {""}])?;
+                let (links, receipts) = extend_chain(&mut head, events, &accounts, signer)?;
+                for link in &links {
+                    tx.prepare_cached("INSERT INTO forward_receipts(seq,username,created_at_ms,previous_hash,entry_hash,payload_hash,envelope_json) VALUES (?1,?2,?3,?4,?5,?6,?7)")?
+                        .execute(params![link.sequence,link.username,link.created_at_ms,link.previous_hash,link.hash,link.commitment,link.stored_envelope])?;
+                }
                 let boundary: i64 = tx.query_row(
                     "SELECT COALESCE(MIN(seq),?1) FROM forward_receipts WHERE created_at_ms>=?2",
-                    params![next.sequence as i64 + 1, cutoff],
+                    params![head.sequence as i64 + 1, cutoff],
                     |r| r.get(0),
                 )?;
-                let trim =
-                    (next.sequence.saturating_sub(max_rows)).max(boundary.saturating_sub(1) as u64);
-                if trim > next.anchor_sequence {
+                let trim = trim_to(&head, boundary);
+                if trim > head.anchor_sequence {
                     if let Some(hash) = tx
                         .query_row(
                             "SELECT entry_hash FROM forward_receipts WHERE seq=?1",
@@ -80,27 +120,28 @@ impl Db {
                         )
                         .optional()?
                     {
-                        next.anchor_sequence = trim;
-                        next.anchor_hash = hash;
+                        head.anchor_sequence = trim;
+                        head.anchor_hash = hash;
                         tx.execute("DELETE FROM forward_receipts WHERE seq<=?1", [trim as i64])?;
                     }
                 }
-                tx.execute("INSERT INTO relay_meta(key,value) VALUES ('forward_log_head',?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value",[serde_json::to_string(&next)?])?;
+                tx.execute("INSERT INTO relay_meta(key,value) VALUES ('forward_log_head',?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value",[serde_json::to_string(&head)?])?;
                 tx.commit()?;
-                signed
+                Ok(receipts)
             }
             DbDriver::Postgres => {
                 let mut connection = self.open_pg_conn()?;
                 let mut tx = connection.transaction()?;
                 // Match account deletion's user-first lock order. Late events retain
                 // only their public commitment once the account has been deleted.
-                let exists = !tx
+                let accounts = tx
                     .query(
-                        "SELECT username FROM users WHERE username=$1 FOR KEY SHARE",
-                        &[&user],
+                        "SELECT username FROM users WHERE username=ANY($1) ORDER BY username FOR KEY SHARE",
+                        &[&names],
                     )?
-                    .is_empty();
-                let stored_user = if exists { user } else { "" };
+                    .iter()
+                    .map(|row| row.get(0))
+                    .collect();
                 tx.execute("INSERT INTO relay_meta(key,value) VALUES ('forward_log_head',$1) ON CONFLICT(key) DO NOTHING", &[&serde_json::to_string(&LogHead::default())?])?;
                 let raw: String = tx
                     .query_one(
@@ -108,22 +149,34 @@ impl Db {
                         &[],
                     )?
                     .get(0);
-                let old: LogHead = serde_json::from_str(&raw)?;
-                previous = old.hash.clone();
-                let (mut next, signed, hash, commitment) =
-                    build(old, relay, event, public, secret)?;
-                tx.execute("INSERT INTO forward_receipts(seq,username,created_at_ms,previous_hash,entry_hash,payload_hash,envelope_json) VALUES ($1,$2,$3,$4,$5,$6,$7)",&[&(next.sequence as i64),&stored_user,&timestamp,&previous,&hash,&commitment,&if exists {signed.as_str()} else {""}])?;
-                let boundary:i64=tx.query_one("SELECT COALESCE(MIN(seq),$1) FROM forward_receipts WHERE created_at_ms>=$2",&[&(next.sequence as i64+1),&cutoff])?.get(0);
-                let trim =
-                    (next.sequence.saturating_sub(max_rows)).max(boundary.saturating_sub(1) as u64);
-                if trim > next.anchor_sequence {
+                let mut head: LogHead = serde_json::from_str(&raw)?;
+                let (links, receipts) = extend_chain(&mut head, events, &accounts, signer)?;
+                let text = |field: fn(&Link) -> &str| links.iter().map(field).collect::<Vec<_>>();
+                let sequences: Vec<i64> = links.iter().map(|l| l.sequence).collect();
+                let times: Vec<i64> = links.iter().map(|l| l.created_at_ms).collect();
+                tx.execute(
+                    "INSERT INTO forward_receipts(seq,username,created_at_ms,previous_hash,entry_hash,payload_hash,envelope_json)
+                     SELECT * FROM UNNEST($1::bigint[],$2::text[],$3::bigint[],$4::text[],$5::text[],$6::text[],$7::text[])",
+                    &[
+                        &sequences,
+                        &text(|l| &l.username),
+                        &times,
+                        &text(|l| &l.previous_hash),
+                        &text(|l| &l.hash),
+                        &text(|l| &l.commitment),
+                        &text(|l| &l.stored_envelope),
+                    ],
+                )?;
+                let boundary:i64=tx.query_one("SELECT COALESCE(MIN(seq),$1) FROM forward_receipts WHERE created_at_ms>=$2",&[&(head.sequence as i64+1),&cutoff])?.get(0);
+                let trim = trim_to(&head, boundary);
+                if trim > head.anchor_sequence {
                     let row = tx.query(
                         "SELECT entry_hash FROM forward_receipts WHERE seq=$1",
                         &[&(trim as i64)],
                     )?;
                     if let Some(row) = row.first() {
-                        next.anchor_sequence = trim;
-                        next.anchor_hash = row.get(0);
+                        head.anchor_sequence = trim;
+                        head.anchor_hash = row.get(0);
                         tx.execute(
                             "DELETE FROM forward_receipts WHERE seq<=$1",
                             &[&(trim as i64)],
@@ -132,13 +185,12 @@ impl Db {
                 }
                 tx.execute(
                     "UPDATE relay_meta SET value=$1 WHERE key='forward_log_head'",
-                    &[&serde_json::to_string(&next)?],
+                    &[&serde_json::to_string(&head)?],
                 )?;
                 tx.commit()?;
-                signed
+                Ok(receipts)
             }
-        };
-        Ok(envelope)
+        }
     }
 
     pub(super) fn forward_receipt_rows(

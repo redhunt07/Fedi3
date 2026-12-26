@@ -255,3 +255,22 @@ aggiornare il relay non cambia il software già installato sui dispositivi.
 
 Le richieste successive del client usano l’attesa già sensibile al risparmio
 energetico: almeno 60 secondi in background e 120 in doze; la prima resta immediata.
+
+### Carico e resistenza ai guasti
+
+Una richiesta autenticata svuota del tutto una coda (30 s a lotto, limite
+`FEDI3_RELAY_SPOOL_FLUSH_BATCH`), così un dispositivo rimasto spento per giorni recupera
+subito; fino a 32 dispositivi insieme, gli altri in attesa del turno. I conteggi in sospeso
+si leggono dalla sola `inbox_spool_delivery`, quindi lo storico dei consegnati non rallenta
+più la coda.
+
+Se PostgreSQL non risponde il relay risponde 503 subito invece di restare appeso:
+`statement_timeout` (60 s) e un timeout di connessione limitano ogni istruzione, e `/healthz`
+resta 200 mentre `/readyz` diventa 503. Se Redis non risponde, i limiti di richiesta tornano
+in memoria per qualche secondo tra un tentativo e l'altro, senza aggiungere ritardo a ogni
+richiesta. `FEDI3_RELAY_UPLOAD_MEMORY_MB` limita la memoria che gli upload grandi occupano
+insieme; oltre quella soglia i nuovi upload ricevono 503 con `Retry-After`, mentre le
+richieste piccole passano. Le metriche Prometheus aggiungono
+`fedi3_relay_spool_queued_total`, `_spool_refused_total`, `_spool_delivered_total`,
+`_db_busy_total`, `_uploads_refused_total`, `_redis_failures_total` e
+`_forward_requests_total`.
