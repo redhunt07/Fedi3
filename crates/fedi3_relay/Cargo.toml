@@ -43,6 +43,10 @@ tokio-postgres = "0.7"
 deadpool-postgres = "0.12"
 deadpool = "0.10"
 
+[target.'cfg(unix)'.dependencies]
+# Free disk space in the administration panel.
+rustix = { version = "1", features = ["fs"] }
+
 [dev-dependencies]
 tokio-tungstenite = "0.21"
 fedi3_core = { path = "../fedi3_core" }

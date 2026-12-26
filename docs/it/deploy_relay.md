@@ -170,6 +170,7 @@ Checklist di hardening dell'host (verificata sul VPS di riferimento, vedi
 - [deploy su VPS](deploy_vps.md) — deployment di riferimento su `fedi3.redhunt07.ovh`
 - [backup e ripristino](ops_backup_restore.md) — backup di PostgreSQL e media
 - [promozione e kit di lancio](promotion.md) — invio alle directory e presenza nel fediverso
+- [amministrazione del relay](relay_admin.md) — il pannello web su `/admin` e lo strumento `relayctl`
 
 ### P2P tramite HTTPS (v0.12.5)
 

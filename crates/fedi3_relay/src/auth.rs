@@ -38,6 +38,7 @@ pub(super) fn is_authorized_admin(cfg: &RelayConfig, headers: &HeaderMap) -> boo
         return false;
     }
     token_matches(expected, bearer_token(headers).as_deref())
+        || admin_session::is_authorized(expected, headers)
 }
 
 pub(super) fn is_valid_username(user: &str) -> bool {

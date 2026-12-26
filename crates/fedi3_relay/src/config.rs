@@ -11,7 +11,7 @@ pub(super) struct RelayConfig {
     pub(super) bind: SocketAddr,
     pub(super) base_domain: Option<String>,
     pub(super) trust_proxy_headers: bool,
-    pub(super) allow_self_register: bool,
+    pub(super) allow_self_register: admin_settings::Switch,
     pub(super) admin_token: Option<String>,
     pub(super) public_url: Option<String>,
     pub(super) telemetry_token: Option<String>,
@@ -249,6 +249,7 @@ pub(super) fn load_config() -> Result<RelayConfig> {
         .ok()
         .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
         .unwrap_or(false);
+    let allow_self_register = admin_settings::Switch::new(allow_self_register);
     // Fail-fast on the admin token: it is the only credential protecting the
     // admin/health/metrics surface, so an empty or weak value must stop startup
     // instead of silently turning every admin endpoint into a 401 (H-14).

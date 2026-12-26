@@ -114,7 +114,7 @@ pub(super) struct PushRegistration {
     webpush_keys: Option<WebPushKeys>,
 }
 
-fn gateway_config() -> Option<(String, String)> {
+pub(super) fn gateway_config() -> Option<(String, String)> {
     let url = std::env::var("FEDI3_RELAY_PUSH_GATEWAY_URL").ok()?;
     let url = reqwest::Url::parse(&url).ok()?;
     if url.scheme() != "https"
@@ -494,6 +494,10 @@ fn turn_ttl_secs() -> u64 {
 /// When `FEDI3_RELAY_TURN_SECRET` is set, credentials are generated per account
 /// and expire; otherwise the legacy static username/credential pair is served
 /// unchanged, so existing deployments keep working.
+pub(super) fn turn_is_configured(cfg: &RelayConfig) -> bool {
+    turn_pool_from_env(cfg, "diagnostics").is_some()
+}
+
 fn turn_pool_from_env(cfg: &RelayConfig, user: &str) -> Option<Vec<IceServer>> {
     let public_url = cfg.public_url.as_deref()?;
     let uri = http::Uri::try_from(public_url).ok()?;

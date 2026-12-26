@@ -381,6 +381,11 @@ pub(super) async fn relay_reindex(
     if !is_authorized_admin(&state.cfg, &headers) {
         return (StatusCode::UNAUTHORIZED, "admin token required").into_response();
     }
+    start_reindex(&state);
+    (StatusCode::ACCEPTED, "reindex started").into_response()
+}
+
+pub(super) fn start_reindex(state: &AppState) {
     let st = state.clone();
     // An administrator asks for this when the index looks wrong: trust nothing.
     st.outbox_reads.clear();
@@ -389,5 +394,4 @@ pub(super) async fn relay_reindex(
             error!("manual reindex failed: {e:#}");
         }
     });
-    (StatusCode::ACCEPTED, "reindex started").into_response()
 }

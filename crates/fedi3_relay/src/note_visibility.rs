@@ -203,7 +203,11 @@ async fn index_note(state: &AppState, note: &serde_json::Value, from_author: boo
     }
 }
 
-async fn remove_notes(state: &AppState, ids: Vec<String>, signed: bool) -> Result<usize> {
+pub(super) async fn remove_notes(
+    state: &AppState,
+    ids: Vec<String>,
+    signed: bool,
+) -> Result<usize> {
     if ids.is_empty() {
         return Ok(0);
     }

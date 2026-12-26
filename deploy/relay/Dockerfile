@@ -8,6 +8,7 @@ WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY crates/fedi3_protocol/Cargo.toml crates/fedi3_protocol/Cargo.toml
 COPY crates/fedi3_relay/Cargo.toml crates/fedi3_relay/Cargo.toml
+COPY crates/fedi3_relayctl/Cargo.toml crates/fedi3_relayctl/Cargo.toml
 COPY crates/fedi3_core/Cargo.toml crates/fedi3_core/Cargo.toml
 COPY crates/fedi3_media/Cargo.toml crates/fedi3_media/Cargo.toml
 COPY crates/fedi3_p2p_infra/Cargo.toml crates/fedi3_p2p_infra/Cargo.toml
@@ -20,13 +21,16 @@ COPY docs/assets docs/assets
 COPY app/web/favicon.png app/web/favicon.png
 COPY crates/fedi3_protocol crates/fedi3_protocol
 COPY crates/fedi3_relay crates/fedi3_relay
+COPY crates/fedi3_relayctl crates/fedi3_relayctl
 COPY crates/fedi3_core crates/fedi3_core
 COPY crates/fedi3_media crates/fedi3_media
 COPY crates/fedi3_p2p_infra crates/fedi3_p2p_infra
 COPY crates/fedi3_push_gateway crates/fedi3_push_gateway
 
-RUN cargo build -p fedi3_relay --release --locked \
-  && strip target/release/fedi3_relay
+# The admin CLI ships in the image so `docker compose exec relay relayctl …`
+# works with the container's own environment.
+RUN cargo build -p fedi3_relay -p fedi3_relayctl --release --locked \
+  && strip target/release/fedi3_relay target/release/relayctl
 
 FROM debian:bookworm-slim
 RUN apt-get update \
@@ -37,6 +41,7 @@ RUN useradd -m -u 10001 fedi3
 WORKDIR /home/fedi3
 
 COPY --from=builder /src/target/release/fedi3_relay /usr/local/bin/fedi3_relay
+COPY --from=builder /src/target/release/relayctl /usr/local/bin/relayctl
 COPY deploy/relay/entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh
 

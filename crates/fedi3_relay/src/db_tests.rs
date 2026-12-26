@@ -61,9 +61,9 @@ fn note(id: &str, actor: &str, text: &str, tags: &[&str], at: i64) -> RelayNoteI
 fn exercise(db: &Db) -> Vec<String> {
     let mut log = Transcript::default();
     let mut open = test_cfg();
-    open.allow_self_register = true;
+    open.allow_self_register = admin_settings::Switch::new(true);
     let mut closed = open.clone();
-    closed.allow_self_register = false;
+    closed.allow_self_register = admin_settings::Switch::new(false);
     let none = || None::<String>;
     let some = |v: &str| Some(v.to_string());
     let meta = AuditMeta {

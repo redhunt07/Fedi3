@@ -91,6 +91,18 @@ pub(super) async fn create(
     }
 }
 
+/// The account of this relay that `actor` is, if it is one.
+fn local_user(cfg: &RelayConfig, actor: &str) -> Option<String> {
+    let user = actor.rsplit_once("/users/")?.1;
+    let own = is_valid_username(user)
+        && actor
+            == format!(
+                "{}/users/{user}",
+                user_base_url(cfg, user).trim_end_matches('/')
+            );
+    own.then(|| user.to_string())
+}
+
 /// `GET /admin/reports?resolved=true`
 pub(super) async fn admin_list(
     State(state): State<AppState>,
@@ -103,7 +115,18 @@ pub(super) async fn admin_list(
     }
     let resolved = q.get("resolved").is_some_and(|v| v == "true");
     match state.db.run(move |db| db.list_reports(resolved)).await {
-        Ok(reports) => axum::Json(serde_json::json!({ "reports": reports })).into_response(),
+        Ok(reports) => {
+            let reports: Vec<_> = reports
+                .into_iter()
+                .map(|report| {
+                    let local_user = local_user(&state.cfg, &report.target);
+                    let mut row = serde_json::json!(report);
+                    row["local_user"] = local_user.into();
+                    row
+                })
+                .collect();
+            axum::Json(serde_json::json!({ "reports": reports })).into_response()
+        }
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, format!("{e}")).into_response(),
     }
 }
@@ -115,11 +138,18 @@ pub(super) async fn admin_resolve(
     Path(id): Path<String>,
     headers: HeaderMap,
 ) -> Response {
-    if let Err(resp) = admin_guard(&state, &peer, &headers, "admin_resolve_report", None).await {
-        return resp.into_response();
-    }
-    match state.db.run(move |db| db.resolve_report(&id)).await {
-        Ok(true) => (StatusCode::OK, "ok").into_response(),
+    let audit = match admin_guard(&state, &peer, &headers, "admin_resolve_report", None).await {
+        Ok(audit) => audit,
+        Err(resp) => return resp,
+    };
+    let report = id.clone();
+    match state.db.run(move |db| db.resolve_report(&report)).await {
+        Ok(true) => {
+            audit
+                .done(&state, "admin_resolve_report", None, Some(&id))
+                .await;
+            (StatusCode::OK, "ok").into_response()
+        }
         Ok(false) => (StatusCode::NOT_FOUND, "report not found").into_response(),
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, format!("{e}")).into_response(),
     }
