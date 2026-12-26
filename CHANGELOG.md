@@ -10,6 +10,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - Videos: the buttons of the player are no longer built again with every frame, and while they are hidden nothing is.
 - Reels: a swipe stays smooth, because the next video opens when the page has stopped, and the one you leave no longer jumps back to its beginning before it is out of sight.
 - Feed on phones: a video opens when the list has stopped, not while it scrolls.
+- P2P service of the relay: it no longer answers the public IPFS network. Unknown nodes used it as their server and filled its memory. Very old Fedi3 clients, which only know the IPFS protocol name, no longer find other devices through it.
 
 ## [0.12.14] - 2026-12-24
 

@@ -819,6 +819,12 @@ pub(super) async fn spool_request(
         )
         .await
         .is_ok();
+    let counter = if queued {
+        &SPOOL_QUEUED
+    } else {
+        &SPOOL_REFUSED
+    };
+    counter.fetch_add(1, Ordering::Relaxed);
     if queued {
         receipts::spooled(state, user, method, path, query, body, headers).await;
         operations::notify_user(state, user);

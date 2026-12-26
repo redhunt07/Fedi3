@@ -78,6 +78,8 @@ pub(super) struct RelayConfig {
     pub(super) webrtc_signal_max_per_peer: u32,
     pub(super) spool_max_rows_per_user: usize,
     pub(super) spool_flush_batch: usize,
+    /// Memory for the large request bodies in progress, all together.
+    pub(super) upload_memory_mb: usize,
     pub(super) peer_directory_ttl_days: u32,
     pub(super) media_backend: String,
     pub(super) media_dir: PathBuf,
@@ -506,14 +508,17 @@ pub(super) fn load_config() -> Result<RelayConfig> {
     let pg_pool_wait_ms = std::env::var("FEDI3_RELAY_PG_POOL_WAIT_MS")
         .ok()
         .and_then(|v| v.parse::<u64>().ok())
+        .or(Some(5_000))
         .filter(|v| *v > 0);
     let pg_pool_create_timeout_ms = std::env::var("FEDI3_RELAY_PG_POOL_CREATE_TIMEOUT_MS")
         .ok()
         .and_then(|v| v.parse::<u64>().ok())
+        .or(Some(10_000))
         .filter(|v| *v > 0);
     let pg_pool_recycle_timeout_ms = std::env::var("FEDI3_RELAY_PG_POOL_RECYCLE_TIMEOUT_MS")
         .ok()
         .and_then(|v| v.parse::<u64>().ok())
+        .or(Some(10_000))
         .filter(|v| *v > 0);
     let pg_pool_queue_mode = std::env::var("FEDI3_RELAY_PG_POOL_QUEUE_MODE")
         .ok()
@@ -621,6 +626,11 @@ pub(super) fn load_config() -> Result<RelayConfig> {
         .ok()
         .and_then(|v| v.parse::<usize>().ok())
         .unwrap_or(5_000);
+    let upload_memory_mb = std::env::var("FEDI3_RELAY_UPLOAD_MEMORY_MB")
+        .ok()
+        .and_then(|v| v.parse::<usize>().ok())
+        .unwrap_or(256)
+        .clamp(8, 1024 * 1024);
     let spool_flush_batch = std::env::var("FEDI3_RELAY_SPOOL_FLUSH_BATCH")
         .ok()
         .and_then(|v| v.parse::<usize>().ok())
@@ -799,6 +809,7 @@ pub(super) fn load_config() -> Result<RelayConfig> {
         webrtc_signal_max_per_peer,
         spool_max_rows_per_user,
         spool_flush_batch,
+        upload_memory_mb,
         peer_directory_ttl_days,
         media_backend,
         media_dir: PathBuf::from(media_dir),
@@ -889,6 +900,7 @@ pub(super) fn validate_env_parsing() -> Result<()> {
         "FEDI3_RELAY_MAX_INFLIGHT_PER_USER",
         "FEDI3_RELAY_SPOOL_MAX_ROWS_PER_USER",
         "FEDI3_RELAY_SPOOL_FLUSH_BATCH",
+        "FEDI3_RELAY_UPLOAD_MEMORY_MB",
     ];
     const U32_VARS: &[&str] = &[
         "FEDI3_RELAY_RL_REGISTER_PER_MIN",

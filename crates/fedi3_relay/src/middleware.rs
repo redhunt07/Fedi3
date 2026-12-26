@@ -211,6 +211,20 @@ pub(super) async fn relay_metrics_prom(
         out.push_str("# TYPE fedi3_relay_search_indexed_users gauge\n");
         out.push_str(&format!("fedi3_relay_search_indexed_users {v}\n"));
     }
+    for (name, counter) in [
+        ("forward_requests", &FORWARD_REQUESTS),
+        ("spool_queued", &SPOOL_QUEUED),
+        ("spool_refused", &SPOOL_REFUSED),
+        ("spool_delivered", &SPOOL_DELIVERED),
+        ("db_busy", &DB_BUSY),
+        ("uploads_refused", &UPLOADS_REFUSED),
+        ("redis_failures", &REDIS_FAILURES),
+    ] {
+        out.push_str(&format!(
+            "# TYPE fedi3_relay_{name}_total counter\nfedi3_relay_{name}_total {}\n",
+            counter.load(Ordering::Relaxed)
+        ));
+    }
     let resp = (
         StatusCode::OK,
         [("Content-Type", "text/plain; version=0.0.4")],

@@ -95,6 +95,7 @@ pub(super) fn test_cfg() -> RelayConfig {
         webrtc_signal_max_per_peer: 200,
         spool_max_rows_per_user: 100,
         spool_flush_batch: 50,
+        upload_memory_mb: 256,
         peer_directory_ttl_days: 30,
         media_backend: "local".to_string(),
         media_dir: PathBuf::from("test-media"),
@@ -447,29 +448,19 @@ async fn postgres_media_quota_reservation_is_atomic() {
     assert!(keys.iter().all(|pair| pair == &keys[0]));
     let public = keys[0].0.clone();
     let secret: [u8; 32] = B64.decode(&keys[0].1).unwrap().try_into().unwrap();
-    let jobs = (0..8).map(|_| {
+    let signer = || receipts::ReceiptSigner {
+        relay: "https://fixture.invalid".into(),
+        public: public.clone(),
+        secret,
+    };
+    let jobs = (0..4).map(|_| {
         let db = db.clone();
-        let public = public.clone();
+        let events = [receipt_event("quota-test"), receipt_event("quota-test")];
+        let signer = signer();
         async move {
-            db.append_forward_receipt(
-                "quota-test".into(),
-                "https://fixture.invalid".into(),
-                receipts::ReceiptEvent {
-                    id: receipts::random_nonce(),
-                    timestamp_ms: now_ms(),
-                    outcome: "spooled".into(),
-                    request_digest: "d".repeat(64),
-                    status: 202,
-                    core_ack: None,
-                    core_public_key_pem: None,
-                },
-                public,
-                secret,
-                86400,
-                1000,
-            )
-            .await
-            .unwrap()
+            db.run(move |db| db.append_forward_receipts(&events, &signer, 86400, 1000))
+                .await
+                .unwrap()
         }
     });
     futures_util::future::join_all(jobs).await;
@@ -591,23 +582,10 @@ async fn postgres_media_quota_reservation_is_atomic() {
         .await
         .is_err());
 
-    db.append_forward_receipt(
-        "quota-test".into(),
-        "https://fixture.invalid".into(),
-        receipts::ReceiptEvent {
-            id: receipts::random_nonce(),
-            timestamp_ms: now_ms(),
-            outcome: "spooled".into(),
-            request_digest: "d".repeat(64),
-            status: 202,
-            core_ack: None,
-            core_public_key_pem: None,
-        },
-        keys[0].0.clone(),
-        secret,
-        86400,
-        1000,
-    )
+    let signer = signer();
+    db.run(move |db| {
+        db.append_forward_receipts(&[receipt_event("quota-test")], &signer, 86400, 1000)
+    })
     .await
     .unwrap();
     assert!(db
@@ -926,6 +904,19 @@ fn deleting_user_removes_owned_metadata_and_preserves_other_signals() {
     assert_eq!(signals, 1);
 }
 
+fn receipt_event(user: &str) -> (String, receipts::ReceiptEvent) {
+    let event = receipts::ReceiptEvent {
+        id: receipts::random_nonce(),
+        timestamp_ms: now_ms(),
+        outcome: "spooled".into(),
+        request_digest: "d".repeat(64),
+        status: 202,
+        core_ack: None,
+        core_public_key_pem: None,
+    };
+    (user.to_owned(), event)
+}
+
 pub(super) fn test_db() -> (Db, PathBuf) {
     let dir = temp_dir();
     let path = dir.join("relay.db");
@@ -944,6 +935,7 @@ pub(super) fn test_db() -> (Db, PathBuf) {
         pg_init_retries: 1,
         pg_init_backoff_ms: 50,
         pg_pool: OnceLock::new(),
+        sqlite_pool: SqlitePool::default(),
     };
     db.init().unwrap();
     (db, dir)
@@ -972,7 +964,7 @@ pub(super) async fn test_state(cfg: RelayConfig) -> (AppState, PathBuf) {
     let media_backend = media_store::build_media_backend(&media_cfg, http.clone())
         .await
         .unwrap();
-    let limiter = Arc::new(RateLimiter::new(0, 600, None, "fedi3".to_string(), 1).await);
+    let limiter = Arc::new(RateLimiter::new(0, 600, None, "fedi3".to_string(), 1));
     let state = AppState {
         shutdown: CancellationToken::new(),
         tunnels: Arc::new(RwLock::new(HashMap::new())),
@@ -980,15 +972,17 @@ pub(super) async fn test_state(cfg: RelayConfig) -> (AppState, PathBuf) {
         inflight_per_user: Arc::new(RwLock::new(HashMap::new())),
         peer_hello: Arc::new(RwLock::new(HashMap::new())),
         peer_sessions: Arc::new(RwLock::new(HashMap::new())),
+        upload_memory: Arc::new(Semaphore::new(cfg.upload_memory_mb)),
         cfg,
         db: Arc::new(DbDispatch::new(db)),
         limiter,
         push_tasks: Arc::new(Semaphore::new(8)),
         account_events: Default::default(),
+        receipts: Default::default(),
         signers: Default::default(),
         outbox_reads: Default::default(),
         spool_flush_locks: Arc::new(Mutex::new(HashMap::new())),
-        spool_worker_limit: Arc::new(Semaphore::new(4)),
+        spool_worker_limit: Arc::new(Semaphore::new(spool_delivery::MAX_WORKERS)),
         spool_sessions: Arc::new(Mutex::new(HashMap::new())),
         http,
         search: None,
@@ -1172,7 +1166,7 @@ fn cidr_rules_and_allowlist() {
 
 #[tokio::test]
 async fn rate_limiter_memory_fallback() {
-    let limiter = RateLimiter::new(0, 600, None, "fedi3".to_string(), 1).await;
+    let limiter = RateLimiter::new(0, 600, None, "fedi3".to_string(), 1);
     assert!(limiter.check("1.1.1.1".to_string(), "b", 2).await);
     assert!(limiter.check("1.1.1.1".to_string(), "b", 2).await);
     assert!(!limiter.check("1.1.1.1".to_string(), "b", 2).await);
@@ -1188,7 +1182,7 @@ async fn rate_limiter_memory_fallback() {
 
 #[tokio::test]
 async fn rate_limiter_noisy_backoff() {
-    let limiter = RateLimiter::new(1, 10, None, "fedi3".to_string(), 1).await;
+    let limiter = RateLimiter::new(1, 10, None, "fedi3".to_string(), 1);
     assert!(limiter.noisy_block_remaining("9.9.9.9").await.is_none());
     limiter.register_noisy("9.9.9.9", now_ms()).await;
     assert!(limiter.noisy_block_remaining("9.9.9.9").await.is_some());

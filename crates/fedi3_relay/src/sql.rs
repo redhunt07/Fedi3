@@ -55,9 +55,10 @@ impl Db {
     /// Returns the number of rows changed.
     pub(super) fn execute(&self, sql: &str, args: &[&dyn SqlValue]) -> Result<u64> {
         match self.driver {
-            DbDriver::Sqlite => {
-                Ok(self.open_sqlite_conn()?.execute(sql, sqlite_args(args))? as u64)
-            }
+            DbDriver::Sqlite => Ok(self
+                .open_sqlite_conn()?
+                .prepare_cached(sql)?
+                .execute(sqlite_args(args))? as u64),
             DbDriver::Postgres => self.open_pg_conn()?.execute(&pg(sql), &pg_args(args)),
         }
     }
@@ -72,7 +73,7 @@ impl Db {
         match self.driver {
             DbDriver::Sqlite => {
                 let conn = self.open_sqlite_conn()?;
-                let mut stmt = conn.prepare(sql)?;
+                let mut stmt = conn.prepare_cached(sql)?;
                 let mut rows = stmt.query(sqlite_args(args))?;
                 while let Some(row) = rows.next()? {
                     out.push(read(SqlRow::Sqlite(row))?);
