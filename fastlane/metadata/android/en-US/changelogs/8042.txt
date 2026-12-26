@@ -1,0 +1,1 @@
+Security updates for JSON, URL, Noise and Ed25519 dependencies. Existing account identity, keys and data are preserved. Includes profile history, Discover, search, media cache and mobile P2P fixes.

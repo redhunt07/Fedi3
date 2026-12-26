@@ -1,0 +1,1 @@
+GPS position removed from every photo and video, lighter videos and photos that play everywhere, HEIC sent as JPEG, and uploads that no longer stop on slow connections.
