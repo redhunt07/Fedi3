@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ## [Unreleased]
 
 - Follows: accounts on servers that show their profiles only to signed requests, such as some Mastodon servers, can confirm a follow and send posts again. The app asked for their key without a signature, refused what they sent and then blocked them for an hour.
+- Fediverse: posts, follows and reactions of GoToSocial, Friendica, Ghost, Hollo, Hackers' Pub, Misskey and Hubzilla that were refused or not shown now arrive. An emoji reaction from Misskey is no longer counted as a plain like.
+- Fediverse: profiles and posts of servers that show them only to signed requests, such as mastodon.social and every GoToSocial, open in the app.
+- Posts: people written as `@name@server` get the post and a notification, and names, addresses and hashtags are links on every platform. A direct message still goes only to who you chose. An apostrophe no longer adds a false hashtag `#39`.
+- Reactions: your emoji reactions show on Misskey and Pleroma, and count as a like on the platforms that have no reactions.
+- Communities of Lemmy and PieFed: your replies reach the whole community, and leaving one works.
+- Follows: when an account moves to another server, the app follows it there. An account that blocks you or is deleted leaves your lists.
 
 ## [0.12.14] - 2026-12-24
 

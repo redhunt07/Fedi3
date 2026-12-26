@@ -207,10 +207,12 @@ pub async fn fetch_one(
     // H-04: capped streaming read instead of `bytes()`, which buffers whatever arrives.
     let bytes =
         crate::net_policy::read_capped(resp, crate::net_policy::MAX_OBJECT_DOC_BYTES).await?;
-    let v: serde_json::Value = match serde_json::from_slice(&bytes) {
+    let mut v: serde_json::Value = match serde_json::from_slice(&bytes) {
         Ok(v) => v,
         Err(_) => return Ok(None),
     };
+    crate::ap::normalize_object(&mut v);
+    let bytes = serde_json::to_vec(&v)?;
     let id = v
         .get("id")
         .and_then(|vv| vv.as_str())
@@ -227,10 +229,7 @@ pub async fn fetch_one(
 
 fn extract_actor_id_from_object_json(bytes: &[u8]) -> Option<String> {
     let v: serde_json::Value = serde_json::from_slice(bytes).ok()?;
-    v.get("attributedTo")
-        .and_then(|a| a.as_str())
-        .or_else(|| v.get("actor").and_then(|a| a.as_str()))
-        .map(|s| s.to_string())
+    crate::ap::object_author(&v).map(str::to_owned)
 }
 
 fn next_backoff(attempt: u32, base_secs: u64, max_secs: u64) -> Duration {

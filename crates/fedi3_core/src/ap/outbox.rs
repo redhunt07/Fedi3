@@ -27,7 +27,7 @@ pub(super) async fn outbox_get(
         return resp;
     }
     // H-39: a signed requester that is a follower may see followers-only items.
-    let requester = signature_requester_actor(&parts.headers);
+    let requester = signature_requester_actor(state, &parts.headers).await;
     let requester_is_follower = requester
         .as_deref()
         .map(|actor| state.social.is_follower(actor).unwrap_or(false))
@@ -94,7 +94,7 @@ pub(super) async fn outbox_get(
         format!("{col}?page=true")
     };
     let body = OrderedCollectionPage {
-        context: "https://www.w3.org/ns/activitystreams".to_string(),
+        context: context(),
         id,
         ty: "OrderedCollectionPage".to_string(),
         partOf: col,
@@ -254,10 +254,18 @@ pub(super) async fn outbox_post(state: &ApState, req: Request<Body>) -> Response
         );
     }
 
+    if matches!(activity["type"].as_str(), Some("Create" | "Update")) {
+        add_mentions(state, &mut activity).await;
+        add_community(state, &mut activity);
+    }
     let activity_to = activity.get("to").cloned();
     let activity_cc = activity.get("cc").cloned();
 
-    let activity_type = activity.get("type").and_then(|v| v.as_str()).unwrap_or("");
+    let activity_type = activity
+        .get("type")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
 
     // If posting a Create(Note/Article) with embedded object, ensure the object has a stable local dereferenceable id.
     if activity_type == "Create" {
@@ -397,6 +405,18 @@ pub(super) async fn outbox_post(state: &ApState, req: Request<Body>) -> Response
                                 .collect(),
                             _ => v.clone(),
                         };
+                        // The tags of the new text are already there.
+                        if let (Some(tags), "tag") = (
+                            obj_map.get_mut("tag").and_then(Value::as_array_mut),
+                            k.as_str(),
+                        ) {
+                            for tag in kept.as_array().into_iter().flatten() {
+                                if !tags.iter().any(|new| new["name"] == tag["name"]) {
+                                    tags.push(tag.clone());
+                                }
+                            }
+                            continue;
+                        }
                         obj_map.entry(k.clone()).or_insert(kept);
                     }
                 }
@@ -464,6 +484,11 @@ pub(super) async fn outbox_post(state: &ApState, req: Request<Body>) -> Response
             let _ = state.social.mark_object_deleted(&obj_id);
         }
     }
+
+    if activity_type == "Undo" {
+        name_undone_activity(state, &mut activity, &expected_actor);
+    }
+    add_context(&mut activity);
 
     // Encode once: i server legacy si aspettano Activity JSON in inbox.
     let activity_bytes = match serde_json::to_vec(&activity) {
@@ -609,6 +634,7 @@ pub(super) async fn outbox_post(state: &ApState, req: Request<Body>) -> Response
     recipients.sort();
     recipients.dedup();
 
+    let sent_bytes = serde_json::to_vec(&for_delivery(&activity)).unwrap_or(activity_bytes);
     let mut pending = 0u64;
     let has_followers = recipients.iter().any(|r| r == &local_followers);
     if has_followers {
@@ -639,7 +665,7 @@ pub(super) async fn outbox_post(state: &ApState, req: Request<Body>) -> Response
                 pending = pending.saturating_add(
                     match state
                         .queue
-                        .enqueue_activity(activity_bytes.clone(), batch)
+                        .enqueue_activity(sent_bytes.clone(), batch)
                         .await
                     {
                         Ok(v) => v,
@@ -662,7 +688,7 @@ pub(super) async fn outbox_post(state: &ApState, req: Request<Body>) -> Response
             pending = pending.saturating_add(
                 match state
                     .queue
-                    .enqueue_activity(activity_bytes.clone(), base_recipients)
+                    .enqueue_activity(sent_bytes.clone(), base_recipients)
                     .await
                 {
                     Ok(v) => v,
@@ -674,11 +700,7 @@ pub(super) async fn outbox_post(state: &ApState, req: Request<Body>) -> Response
         }
     } else {
         if !recipients.is_empty() {
-            pending = match state
-                .queue
-                .enqueue_activity(activity_bytes, recipients)
-                .await
-            {
+            pending = match state.queue.enqueue_activity(sent_bytes, recipients).await {
                 Ok(v) => v,
                 Err(e) => return simple(StatusCode::BAD_GATEWAY, &format!("enqueue failed: {e}")),
             };
@@ -704,6 +726,31 @@ pub(super) async fn outbox_post(state: &ApState, req: Request<Body>) -> Response
     )
 }
 
+/// Lemmy refuses an `Undo` that does not say the id of what it undoes, and others find the
+/// reaction only by it. The app knows just the post.
+fn name_undone_activity(state: &ApState, activity: &mut Value, me: &str) {
+    let Some(inner) = activity.get_mut("object").filter(|v| v.is_object()) else {
+        return;
+    };
+    let text = |key: &str| inner.get(key).and_then(Value::as_str).unwrap_or("").trim();
+    if !text("id").is_empty() {
+        return;
+    }
+    let content = Some(text("content")).filter(|c| !c.is_empty());
+    let id = match text("type") {
+        ty @ ("Like" | "Announce" | "EmojiReact") => {
+            state
+                .social
+                .find_reaction_id(me, ty, text("object"), content)
+        }
+        "Follow" => state.social.find_sent_follow(text("object")),
+        _ => return,
+    };
+    if let Ok(Some(id)) = id {
+        inner["id"] = id.into();
+    }
+}
+
 pub(super) fn activity_has_recipient(activity: &serde_json::Value, target: &str) -> bool {
     fn has(v: &serde_json::Value, target: &str) -> bool {
         match v {
@@ -724,11 +771,9 @@ pub(super) fn activity_add_cc(activity: &mut serde_json::Value, target: &str) {
         Some(serde_json::Value::Array(arr)) => {
             arr.push(serde_json::Value::String(target.to_string()))
         }
-        Some(serde_json::Value::String(_)) => {
-            map.insert(
-                "cc".to_string(),
-                serde_json::Value::Array(vec![serde_json::Value::String(target.to_string())]),
-            );
+        Some(serde_json::Value::String(only)) => {
+            let both = serde_json::json!([only, target]);
+            map.insert("cc".to_string(), both);
         }
         _ => {
             map.insert(
@@ -881,7 +926,7 @@ pub(super) fn normalize_note_for_compat(
         .and_then(|v| v.get("content"))
         .and_then(|v| v.as_str())
         .unwrap_or(&content);
-    for tag in extract_hashtags(text_for_tags) {
+    for tag in hashtags_in(text_for_tags) {
         let name = format!("#{tag}");
         if existing_names.insert(name.clone()) {
             let href = format!(
@@ -898,6 +943,10 @@ pub(super) fn normalize_note_for_compat(
     }
 
     for actor in collect_recipient_actors(activity_to, activity_cc) {
+        // Already named, as the author writes it, by a handle in the text.
+        if tags.iter().any(|tag| tag["href"] == actor.as_str()) {
+            continue;
+        }
         if let Some(name) = actor_mention_name(&actor) {
             if existing_names.insert(name.clone()) {
                 tags.push(serde_json::json!({
@@ -938,29 +987,6 @@ pub(super) fn html_escape_with_breaks(text: &str) -> String {
     out
 }
 
-pub(super) fn extract_hashtags(text: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut it = text.chars().peekable();
-    while let Some(ch) = it.next() {
-        if ch != '#' {
-            continue;
-        }
-        let mut tag = String::new();
-        while let Some(&c) = it.peek() {
-            if c.is_alphanumeric() || c == '_' {
-                tag.push(c);
-                it.next();
-            } else {
-                break;
-            }
-        }
-        if !tag.is_empty() && !out.contains(&tag) {
-            out.push(tag);
-        }
-    }
-    out
-}
-
 pub(super) fn collect_recipient_actors(
     to: Option<&serde_json::Value>,
     cc: Option<&serde_json::Value>,
@@ -996,22 +1022,21 @@ pub(super) fn collect_recipient_actors(
     out
 }
 
+/// The name of a mention. Servers find who is mentioned by its address, which is not always
+/// `/users/<name>`: Lemmy has `/u/` and `/c/`, PeerTube `/accounts/`, Friendica `/profile/`,
+/// Misskey an id. Without the mention nobody there would be notified.
 pub(super) fn actor_mention_name(actor: &str) -> Option<String> {
     let uri = actor.parse::<Uri>().ok()?;
     let host = uri.host()?.trim();
     if host.is_empty() {
         return None;
     }
-    let path = uri.path();
-    let mut user = None;
-    if let Some(rest) = path.strip_prefix("/users/") {
-        user = rest.split('/').next().map(str::to_string);
-    } else if let Some(rest) = path.strip_prefix("/@") {
-        user = rest.split('/').next().map(str::to_string);
-    }
-    let user = user?;
-    if user.is_empty() {
-        return None;
-    }
+    let mut parts = uri.path().split('/').filter(|part| !part.is_empty());
+    let user = match parts.clone().position(|part| part == "users") {
+        Some(at) => parts.nth(at + 1),
+        None => parts.next_back(),
+    };
+    // WordPress: `https://blog.example/?author=1`.
+    let user = user.unwrap_or(host).trim_start_matches('@');
     Some(format!("@{user}@{host}"))
 }

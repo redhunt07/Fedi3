@@ -50,116 +50,62 @@ class ActorProfile {
 
   static ActorProfile? tryParse(Map<String, dynamic> json) {
     if ((json['type'] as String?) == null) return null;
-    final id = (json['id'] as String?)?.trim() ?? '';
+    final id = _text(json['id']);
     if (id.isEmpty) return null;
 
-    final preferredUsername =
-        (json['preferredUsername'] as String?)?.trim() ?? '';
-    final name = (json['name'] as String?)?.trim() ?? '';
-    final summary = (json['summary'] as String?)?.trim() ?? '';
-    final inbox = (json['inbox'] as String?)?.trim() ?? '';
-    final outbox = (json['outbox'] as String?)?.trim() ?? '';
-    final followers = (json['followers'] as String?)?.trim() ?? '';
-    final following = (json['following'] as String?)?.trim() ?? '';
     final endpoints = json['endpoints'];
-    var fedi3PeerId = '';
-    if (endpoints is Map) {
-      fedi3PeerId = (endpoints['fedi3PeerId'] as String?)?.trim() ?? '';
-    }
-    if (fedi3PeerId.isEmpty) {
-      fedi3PeerId = (json['fedi3PeerId'] as String?)?.trim() ?? '';
-    }
-
-    String iconUrl = '';
-    final icon = json['icon'];
-    if (icon is Map) {
-      final url = icon['url'];
-      if (url is String) {
-        iconUrl = url;
-      } else if (url is Map) {
-        iconUrl = (url['href'] as String?)?.trim() ?? '';
-      }
-    } else if (icon is List) {
-      for (final v in icon) {
-        if (v is! Map) continue;
-        final url = v['url'];
-        if (url is String && url.trim().isNotEmpty) {
-          iconUrl = url.trim();
-          break;
-        }
-      }
-    }
-
-    String imageUrl = '';
-    final image = json['image'];
-    if (image is Map) {
-      final url = image['url'];
-      if (url is String) {
-        imageUrl = url;
-      } else if (url is Map) {
-        imageUrl = (url['href'] as String?)?.trim() ?? '';
-      }
-    } else if (image is List) {
-      for (final v in image) {
-        if (v is! Map) continue;
-        final url = v['url'];
-        if (url is String && url.trim().isNotEmpty) {
-          imageUrl = url.trim();
-          break;
-        }
-      }
-    }
-
-    String url = '';
-    final urlValue = json['url'];
-    if (urlValue is String) {
-      url = urlValue.trim();
-    } else if (urlValue is Map) {
-      url = (urlValue['href'] as String?)?.trim() ?? '';
-    } else if (urlValue is List) {
-      for (final v in urlValue) {
-        if (v is String && v.trim().isNotEmpty) {
-          url = v.trim();
-          break;
-        }
-        if (v is Map) {
-          final href = (v['href'] as String?)?.trim() ?? '';
-          if (href.isNotEmpty) {
-            url = href;
-            break;
-          }
-        }
-      }
-    }
+    var fedi3PeerId = endpoints is Map ? _text(endpoints['fedi3PeerId']) : '';
+    if (fedi3PeerId.isEmpty) fedi3PeerId = _text(json['fedi3PeerId']);
 
     final fields = <ProfileFieldKV>[];
-    final attachment = json['attachment'];
-    if (attachment is List) {
-      for (final v in attachment) {
-        if (v is! Map) continue;
-        final name = (v['name'] as String?)?.trim() ?? '';
-        final value = (v['value'] as String?)?.trim() ?? '';
-        if (name.isEmpty || value.isEmpty) continue;
-        fields.add(ProfileFieldKV(name: name, value: value));
-      }
+    for (final v in _list(json['attachment'])) {
+      if (v is! Map) continue;
+      final name = _text(v['name']);
+      final value = _text(v['value']);
+      if (name.isEmpty || value.isEmpty) continue;
+      fields.add(ProfileFieldKV(name: name, value: value));
     }
 
     return ActorProfile(
       id: id,
-      preferredUsername: preferredUsername,
-      name: name,
-      summary: summary,
-      iconUrl: iconUrl,
-      imageUrl: imageUrl,
-      inbox: inbox,
-      outbox: outbox,
-      followers: followers,
-      following: following,
-      url: url,
+      preferredUsername: _text(json['preferredUsername']),
+      name: _text(json['name']),
+      summary: _text(json['summary']),
+      iconUrl: _address(json['icon']),
+      imageUrl: _address(json['image']),
+      inbox: _address(json['inbox']),
+      outbox: _address(json['outbox']),
+      followers: _address(json['followers']),
+      following: _address(json['following']),
+      url: _address(json['url']),
       fields: fields,
       fedi3PeerId: fedi3PeerId,
     );
   }
+}
+
+// Every server writes a profile its own way: an address can be a string, an
+// object or a list of them, and a list of one element the element alone.
+String _text(Object? value) => value is String ? value.trim() : '';
+
+List<Object?> _list(Object? value) => switch (value) {
+      null => const [],
+      List() => value,
+      _ => [value],
+    };
+
+/// The first address in [value]. An image has it in `url`, a link in `href` and
+/// a collection in `id`.
+String _address(Object? value) {
+  for (final v in _list(value)) {
+    final found = v is Map
+        ? [v['url'], v['href'], v['id']]
+            .map(_address)
+            .firstWhere((a) => a.isNotEmpty, orElse: () => '')
+        : _text(v);
+    if (found.isNotEmpty) return found;
+  }
+  return '';
 }
 
 class OutboxPage {
@@ -181,6 +127,9 @@ class ActorRepository {
       LinkedHashMap();
 
   int maxCacheEntries = 512;
+
+  /// The local core, which can sign a request as this account.
+  CoreConfig? Function()? core;
 
   Map<String, String> get _acceptHeaders => const {
         'Accept':
@@ -223,16 +172,9 @@ class ActorRepository {
   }
 
   Future<ActorProfile?> _fetchActor(String url) async {
-    final uri = Uri.tryParse(url);
-    if (uri == null || uri.host.isEmpty) return null;
     try {
-      final resp = await _client
-          .get(uri, headers: _acceptHeaders)
-          .timeout(CoreHttp.totalTimeout);
-      if (resp.statusCode < 200 || resp.statusCode >= 300) return null;
-      final json = jsonDecode(resp.body);
-      if (json is! Map) return null;
-      return ActorProfile.tryParse(json.cast<String, dynamic>());
+      final json = await _fetchJson(url);
+      return json == null ? null : ActorProfile.tryParse(json);
     } catch (_) {
       // Actor lookups decorate already available content. An offline server or
       // an HTML error page must not raise an unhandled UI exception.
@@ -275,13 +217,16 @@ class ActorRepository {
       }
     }
 
-    final items = (page?['orderedItems'] as List<dynamic>? ??
-        page?['items'] as List<dynamic>? ??
-        const []);
+    final items = _list(page?['orderedItems'] ?? page?['items']);
     final out = <Map<String, dynamic>>[];
     for (final it in items) {
       if (it is Map) {
-        final item = it.cast<String, dynamic>();
+        var item = it.cast<String, dynamic>();
+        final inner = item['object'];
+        // Hubzilla: the activity is what was added to a conversation.
+        if (item['type'] == 'Add' && inner is Map && inner['object'] != null) {
+          item = inner.cast<String, dynamic>();
+        }
         // Some servers expose bare objects rather than Create activities.
         if (isPostType(item['type'])) {
           out.add({
@@ -292,10 +237,26 @@ class ActorRepository {
             'object': item,
           });
         } else {
-          out.add(item);
+          out.add({
+            ...item,
+            // Friendica puts the whole profile there.
+            if (item['actor'] is Map) 'actor': postAuthor(item['actor']),
+          });
         }
       }
     }
+    // PeerTube and Hackers' Pub give only the address of each post.
+    await Future.wait(out
+        .where((a) => a['type'] == 'Create' && a['object'] is String)
+        .take(limit)
+        .map((activity) async {
+      try {
+        activity['object'] = await _fetchJson(activity['object'] as String) ??
+            activity['object'];
+      } catch (_) {
+        // One post that cannot be read does not hide the others.
+      }
+    }));
 
     String? next;
     final nextRaw = page?['next'];
@@ -350,9 +311,7 @@ class ActorRepository {
       }
     }
 
-    final raw = (page?['orderedItems'] as List<dynamic>? ??
-        page?['items'] as List<dynamic>? ??
-        const <dynamic>[]);
+    final raw = _list(page?['orderedItems'] ?? page?['items']);
     final out = <String>[];
     for (final it in raw) {
       String id = '';
@@ -409,13 +368,37 @@ class ActorRepository {
   Future<Map<String, dynamic>?> _fetchJson(String url) async {
     final uri = Uri.tryParse(url);
     if (uri == null || uri.host.isEmpty) return null;
-    final resp = await _client
+    var resp = await _client
         .get(uri, headers: _acceptHeaders)
         .timeout(CoreHttp.totalTimeout);
+    if (const [401, 403, 404].contains(resp.statusCode)) {
+      resp = await _fetchSigned(uri) ?? resp;
+    }
     if (resp.statusCode < 200 || resp.statusCode >= 300) return null;
-    final json = jsonDecode(resp.body);
+    // ActivityPub is always UTF-8, also when the header does not say it.
+    final json = jsonDecode(utf8.decode(resp.bodyBytes, allowMalformed: true));
     if (json is! Map) return null;
     return json.cast<String, dynamic>();
+  }
+
+  /// Asks the core to read [uri]. Many servers (mastodon.social, GoToSocial,
+  /// Threads) show profiles and posts only to requests signed by an account.
+  Future<http.Response?> _fetchSigned(Uri uri) async {
+    final config = core?.call();
+    if (config == null ||
+        uri.host == config.localBaseUri.host ||
+        uri.host == Uri.tryParse(config.publicBaseUrl)?.host) {
+      return null;
+    }
+    try {
+      return await _client.get(
+        config.localBaseUri.replace(
+            path: '/_fedi3/ap/fetch', queryParameters: {'url': '$uri'}),
+        headers: {'X-Fedi3-Internal': config.internalToken.trim()},
+      ).timeout(CoreHttp.totalTimeout);
+    } catch (_) {
+      return null; // The core is not running.
+    }
   }
 
   void _remember(String url, ActorProfile profile) {

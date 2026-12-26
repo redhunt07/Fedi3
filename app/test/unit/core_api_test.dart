@@ -457,4 +457,35 @@ void main() {
       );
     });
   });
+
+  test('handles are looked up on the server that knows the account', () async {
+    const page = {
+      'rel': 'http://webfinger.net/rel/profile-page',
+      'type': 'text/html',
+      'href': 'https://b.test/@bob'
+    };
+    client.json('GET', '/.well-known/webfinger', {
+      'links': [
+        page,
+        {
+          'rel': 'self',
+          'type': 'application/ld+json; '
+              'profile="https://www.w3.org/ns/activitystreams"',
+          'href': 'https://b.test/users/bob'
+        }
+      ]
+    });
+    for (final input in ['@bob@b.test', 'https://a.test/@bob@b.test']) {
+      expect(await api().resolveActorInput(input), 'https://b.test/users/bob');
+      expect(client.lastRequest.url.host, 'b.test');
+      expect(client.lastRequest.url.queryParameters['resource'],
+          'acct:bob@b.test');
+    }
+    // A web page is not an account.
+    client.json('GET', '/.well-known/webfinger', {
+      'links': [page]
+    });
+    await expectLater(api().resolveActorInput('@bob@b.test'),
+        throwsA(isA<CoreApiException>()));
+  });
 }

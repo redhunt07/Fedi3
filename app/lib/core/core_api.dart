@@ -362,7 +362,10 @@ class CoreApi {
       final path = uri.path;
       if (path.startsWith('/@')) {
         user = path.substring(2).split('/').first;
-        if (user.contains('@')) user = user.split('@').first;
+        // The page of an account of another server.
+        final parts = user.split('@');
+        if (parts.length == 2 && parts.last.isNotEmpty) host = parts.last;
+        user = parts.first;
       } else if (path.startsWith('/users/')) {
         return v.replaceAll(RegExp(r'/+$'), '');
       } else {
@@ -416,6 +419,7 @@ class CoreApi {
       final type = link['type']?.toString() ?? '';
       if (rel == 'self' && href != null && href.isNotEmpty) {
         if (type.contains('activity+json') ||
+            type.contains('activitystreams') ||
             type.contains('application/json') ||
             type.isEmpty) {
           return href.replaceAll(RegExp(r'/+$'), '');
@@ -423,7 +427,7 @@ class CoreApi {
       }
     }
     for (final link in links) {
-      if (link is! Map) continue;
+      if (link is! Map || link['rel'] != 'self') continue;
       final href = link['href']?.toString();
       if (href != null && href.isNotEmpty) {
         return href.replaceAll(RegExp(r'/+$'), '');

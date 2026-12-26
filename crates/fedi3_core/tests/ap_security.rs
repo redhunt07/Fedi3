@@ -1544,7 +1544,9 @@ async fn an_edit_takes_away_the_warning_the_media_and_the_old_hashtags() {
     assert_eq!(sent.status(), StatusCode::ACCEPTED);
     let page = outbox_page_json(&core).await;
     let after = &page["orderedItems"][0]["object"];
-    assert_eq!(after["content"], "<p>about #dogs</p>");
+    let content = after["content"].as_str().unwrap();
+    assert!(content.starts_with("<p>about <a "), "{content}");
+    assert!(content.ends_with(">#dogs</a></p>"), "{content}");
     assert_eq!(after["summary"], "");
     assert_eq!(after["sensitive"], false);
     assert_eq!(after["attachment"], serde_json::json!([]));

@@ -17,4 +17,5 @@ This document distinguishes between `normative`, `interop` and `optional` requir
 
 ## Optional
 - Future support for `HTTP Message Signatures` as an evolution path separate from the legacy path.
-- Extension of the interop matrix beyond Mastodon towards further software.
+- Two-way tests on real servers beyond Mastodon and Misskey. What is known of each platform is in
+  [interop.md](../interop.md#dialects-of-the-other-platforms).

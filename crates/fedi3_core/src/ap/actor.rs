@@ -30,7 +30,7 @@ pub(super) struct ActorEndpoints {
 #[allow(non_snake_case)]
 pub(super) struct Actor {
     #[serde(rename = "@context")]
-    pub(super) context: Vec<String>,
+    pub(super) context: Value,
     pub(super) id: String,
     #[serde(rename = "type")]
     pub(super) ty: String,
@@ -196,11 +196,7 @@ pub(super) fn build_local_actor(cfg: &ApConfig) -> Actor {
         });
 
     Actor {
-        context: vec![
-            "https://www.w3.org/ns/activitystreams".to_string(),
-            "https://w3id.org/security/v1".to_string(),
-            "http://joinmastodon.org/ns#".to_string(),
-        ],
+        context: context(),
         id: id.clone(),
         ty: "Person".to_string(),
         preferredUsername: cfg.username.clone(),
@@ -297,7 +293,7 @@ pub(super) struct OrderedCollection {
 #[allow(non_snake_case)]
 pub(super) struct OrderedCollectionPage<T> {
     #[serde(rename = "@context")]
-    pub(super) context: String,
+    pub(super) context: Value,
     pub(super) id: String,
     #[serde(rename = "type")]
     pub(super) ty: String,
@@ -386,7 +382,7 @@ pub(super) async fn collection_get_string(
         format!("{col}?page=true")
     };
     let body = OrderedCollectionPage {
-        context: "https://www.w3.org/ns/activitystreams".to_string(),
+        context: context(),
         id,
         ty: "OrderedCollectionPage".to_string(),
         partOf: col,
@@ -425,7 +421,7 @@ pub(super) async fn empty_collection_get(
 
     let id = format!("{col}?page=true");
     let body = OrderedCollectionPage::<serde_json::Value> {
-        context: "https://www.w3.org/ns/activitystreams".to_string(),
+        context: context(),
         id,
         ty: "OrderedCollectionPage".to_string(),
         partOf: col,

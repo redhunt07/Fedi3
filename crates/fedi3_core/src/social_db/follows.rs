@@ -24,7 +24,7 @@ pub struct FollowRequest {
 }
 
 #[repr(u32)]
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FollowingStatus {
     Pending = 0,
     Accepted = 1,
@@ -192,6 +192,22 @@ impl SocialDb {
         Ok(())
     }
 
+    /// Id of the last follow sent to an account.
+    pub fn find_sent_follow(&self, actor_id: &str) -> Result<Option<String>> {
+        let conn = self.connect()?;
+        conn.query_row(
+            "SELECT id FROM outbox_items
+             WHERE json_valid(CAST(activity_json AS TEXT))
+               AND json_extract(CAST(activity_json AS TEXT), '$.type')='Follow'
+               AND RTRIM(json_extract(CAST(activity_json AS TEXT), '$.object'),'/')=RTRIM(?1,'/')
+             ORDER BY created_at_ms DESC LIMIT 1",
+            params![actor_id.trim()],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(Into::into)
+    }
+
     pub fn is_follower(&self, actor_id: &str) -> Result<bool> {
         let actor_id = actor_id.trim().trim_end_matches('/');
         if actor_id.is_empty() {
@@ -200,7 +216,8 @@ impl SocialDb {
         let conn = self.connect()?;
         let exists: Option<String> = conn
             .query_row(
-                "SELECT actor_id FROM followers WHERE actor_id=?1",
+                // Threads ends its addresses with a slash.
+                "SELECT actor_id FROM followers WHERE actor_id IN (?1, ?1 || '/')",
                 params![actor_id],
                 |r| r.get(0),
             )
