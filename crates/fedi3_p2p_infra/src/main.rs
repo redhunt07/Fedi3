@@ -155,13 +155,14 @@ fn load_or_generate_keypair(path: &PathBuf) -> Result<identity::Keypair> {
     Ok(kp)
 }
 
+const KAD_PROTOCOL: libp2p::StreamProtocol = libp2p::StreamProtocol::new("/fedi3/kad/1");
+
 #[derive(NetworkBehaviour)]
 #[behaviour(to_swarm = "BehaviourEvent")]
 struct Behaviour {
     identify: identify::Behaviour,
     ping: ping::Behaviour,
     kad: kad::Behaviour<kad::store::MemoryStore>,
-    legacy_kad: kad::Behaviour<kad::store::MemoryStore>,
     relay: relay::Behaviour,
     rr: request_response::Behaviour<Fedi3Codec>,
 }
@@ -652,19 +653,16 @@ async fn main() -> Result<()> {
     ));
     let ping = ping::Behaviour::new(ping::Config::new());
 
-    // Keep both wire protocol names available during rolling upgrades.
-    // Separate stores avoid putting private application records in the IPFS DHT.
-    let make_kad = |protocol| {
-        let store = kad::store::MemoryStore::new(peer_id);
-        let config = kad::Config::new(libp2p::StreamProtocol::new(protocol));
-        let mut k = kad::Behaviour::with_config(peer_id, store, config);
-        if cfg.enable_kad_server {
-            k.set_mode(Some(kad::Mode::Server));
-        }
-        k
-    };
-    let mut kad_behaviour = make_kad("/fedi3/kad/1");
-    let mut legacy_kad = make_kad("/ipfs/kad/1.0.0");
+    // Only the private protocol. Serving "/ipfs/kad/1.0.0" as well made every node of the
+    // public IPFS network use this service as a DHT server.
+    let mut kad_behaviour = kad::Behaviour::with_config(
+        peer_id,
+        kad::store::MemoryStore::new(peer_id),
+        kad::Config::new(KAD_PROTOCOL),
+    );
+    if cfg.enable_kad_server {
+        kad_behaviour.set_mode(Some(kad::Mode::Server));
+    }
 
     // Seed bootstrap nodes if provided.
     let mut bootstrap_peers: HashSet<PeerId> = HashSet::new();
@@ -678,7 +676,6 @@ async fn main() -> Result<()> {
         if let Some(p) = pid {
             bootstrap_peers.insert(p);
             kad_behaviour.add_address(&p, addr.clone());
-            legacy_kad.add_address(&p, addr.clone());
         }
     }
 
@@ -695,7 +692,6 @@ async fn main() -> Result<()> {
         identify,
         ping,
         kad: kad_behaviour,
-        legacy_kad,
         relay: relay_behaviour,
         rr,
     };
@@ -742,7 +738,6 @@ async fn main() -> Result<()> {
                         info!(peer=%peer_id, "p2p connection established");
                         if !bootstrapped && cfg.enable_kad_server && !bootstrap_peers.is_empty() {
                             let _ = swarm.behaviour_mut().kad.bootstrap();
-                            let _ = swarm.behaviour_mut().legacy_kad.bootstrap();
                             bootstrapped = true;
                         }
                     }

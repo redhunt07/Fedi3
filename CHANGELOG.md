@@ -12,6 +12,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - Reactions: your emoji reactions show on Misskey and Pleroma, and count as a like on the platforms that have no reactions.
 - Communities of Lemmy and PieFed: your replies reach the whole community, and leaving one works.
 - Follows: when an account moves to another server, the app follows it there. An account that blocks you or is deleted leaves your lists.
+- P2P service of the relay: it no longer answers the public IPFS network. Unknown nodes used it as their server and filled its memory. Very old Fedi3 clients, which only know the IPFS protocol name, no longer find other devices through it.
 
 ## [0.12.14] - 2026-12-24
 

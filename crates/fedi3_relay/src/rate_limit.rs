@@ -6,13 +6,20 @@
 //! Request limits, in memory or shared through Redis.
 use super::*;
 
+const REDIS_RETRY_MS: i64 = 5_000;
+const PRUNE_MS: i64 = 30_000;
+
 pub(super) struct RateLimiter {
     pub(super) inner: Mutex<HashMap<String, WindowCounter>>,
     pub(super) noisy: Mutex<HashMap<String, NoisyState>>,
     pub(super) noisy_backoff_base_secs: u64,
     pub(super) noisy_backoff_max_secs: u64,
-    pub(super) redis: Option<Vec<Mutex<ConnectionManager>>>,
+    pub(super) redis: Vec<ConnectionManager>,
     pub(super) redis_index: AtomicUsize,
+    /// Until then the limits stay in memory: a Redis that does not answer must not slow
+    /// down every request.
+    pub(super) redis_retry_ms: AtomicI64,
+    pub(super) next_prune_ms: AtomicI64,
     pub(super) redis_prefix: String,
 }
 
@@ -30,60 +37,81 @@ pub(super) struct NoisyState {
 }
 
 impl RateLimiter {
-    pub(super) fn redis_handle(&self) -> Option<&Mutex<ConnectionManager>> {
-        let redis = self.redis.as_ref()?;
-        let idx = self.redis_index.fetch_add(1, Ordering::Relaxed) % redis.len();
-        redis.get(idx)
+    pub(super) fn redis_handle(&self) -> Option<ConnectionManager> {
+        if self.redis.is_empty() || self.redis_retry_ms.load(Ordering::Relaxed) > now_ms() {
+            return None;
+        }
+        let idx = self.redis_index.fetch_add(1, Ordering::Relaxed) % self.redis.len();
+        self.redis.get(idx).cloned()
     }
 
-    pub(super) async fn new(
+    fn redis_failed(&self, error: &redis::RedisError) {
+        REDIS_FAILURES.fetch_add(1, Ordering::Relaxed);
+        let now = now_ms();
+        if self
+            .redis_retry_ms
+            .swap(now + REDIS_RETRY_MS, Ordering::Relaxed)
+            <= now
+        {
+            error!("redis unavailable, request limits stay in memory: {error}");
+        }
+    }
+
+    pub(super) fn new(
         noisy_backoff_base_secs: u64,
         noisy_backoff_max_secs: u64,
         redis_url: Option<String>,
         redis_prefix: String,
         redis_pool_size: usize,
     ) -> Self {
-        let redis = match redis_url {
-            Some(url) => {
-                let client = match redis::Client::open(url.as_str()) {
-                    Ok(client) => client,
-                    Err(e) => {
-                        error!("redis init failed: {e}");
-                        return Self {
-                            inner: Mutex::new(HashMap::new()),
-                            noisy: Mutex::new(HashMap::new()),
-                            noisy_backoff_base_secs,
-                            noisy_backoff_max_secs,
-                            redis: None,
-                            redis_index: AtomicUsize::new(0),
-                            redis_prefix,
-                        };
-                    }
-                };
-                let mut conns = Vec::with_capacity(redis_pool_size.max(1));
-                for _ in 0..redis_pool_size.max(1) {
-                    match ConnectionManager::new(client.clone()).await {
-                        Ok(conn) => conns.push(Mutex::new(conn)),
-                        Err(e) => error!("redis init failed: {e}"),
-                    }
-                }
-                if conns.is_empty() {
-                    None
-                } else {
-                    Some(conns)
-                }
-            }
-            None => None,
+        // Connects at the first use, so a Redis that starts after the relay is found too.
+        let connect = |url: String| {
+            let client = redis::Client::open(url)?;
+            (0..redis_pool_size.max(1))
+                .map(|_| {
+                    let config =
+                        redis::aio::ConnectionManagerConfig::new().set_number_of_retries(1);
+                    ConnectionManager::new_lazy_with_config(client.clone(), config)
+                })
+                .collect::<redis::RedisResult<Vec<_>>>()
         };
+        let redis = redis_url.map(connect).transpose().unwrap_or_else(|e| {
+            error!("redis init failed: {e}");
+            None
+        });
         Self {
             inner: Mutex::new(HashMap::new()),
             noisy: Mutex::new(HashMap::new()),
             noisy_backoff_base_secs,
             noisy_backoff_max_secs,
-            redis,
+            redis: redis.unwrap_or_default(),
             redis_index: AtomicUsize::new(0),
+            redis_retry_ms: AtomicI64::new(0),
+            next_prune_ms: AtomicI64::new(0),
             redis_prefix,
         }
+    }
+
+    /// Forgets addresses that went quiet. Going through all of them at every request would
+    /// make a flood from many addresses worse.
+    async fn prune(&self, now: i64) {
+        let due = self.next_prune_ms.load(Ordering::Relaxed);
+        if now < due
+            || self
+                .next_prune_ms
+                .compare_exchange(due, now + PRUNE_MS, Ordering::Relaxed, Ordering::Relaxed)
+                .is_err()
+        {
+            return;
+        }
+        self.inner
+            .lock()
+            .await
+            .retain(|_, v| v.window_start_ms >= now - 120_000);
+        self.noisy
+            .lock()
+            .await
+            .retain(|_, v| v.last_hit_ms >= now - 24 * 3600 * 1000);
     }
 
     pub(super) async fn check(&self, ip: String, bucket: &str, per_minute: u32) -> bool {
@@ -111,14 +139,9 @@ impl RateLimiter {
             return ok;
         }
         let key = format!("{bucket}:{ip}");
-        let mut map = self.inner.lock().await;
         let now = now_ms();
-
-        // Opportunistic cleanup to bound memory: prune entries inactive for >2 minutes.
-        if map.len() > 10_000 {
-            let cutoff = now - 120_000;
-            map.retain(|_, v| v.window_start_ms >= cutoff);
-        }
+        self.prune(now).await;
+        let mut map = self.inner.lock().await;
 
         let win = map.entry(key).or_insert(WindowCounter {
             window_start_ms: now,
@@ -146,11 +169,7 @@ impl RateLimiter {
             return Some(ttl);
         }
         let now = now_ms();
-        let mut noisy = self.noisy.lock().await;
-        if noisy.len() > 10_000 {
-            let cutoff = now - 24 * 3600 * 1000;
-            noisy.retain(|_, v| v.last_hit_ms >= cutoff);
-        }
+        let noisy = self.noisy.lock().await;
         let state = noisy.get(ip)?;
         if state.blocked_until_ms <= now {
             return None;
@@ -163,9 +182,7 @@ impl RateLimiter {
         if self.noisy_backoff_base_secs == 0 {
             return;
         }
-        if self.redis.is_some() {
-            let _ = self.redis_register_noisy(ip).await;
-        }
+        let _ = self.redis_register_noisy(ip).await;
         let mut noisy = self.noisy.lock().await;
         let entry = noisy.entry(ip.to_string()).or_insert(NoisyState {
             strikes: 0,
@@ -193,7 +210,7 @@ impl RateLimiter {
         per_minute: u32,
         weight: u32,
     ) -> Option<bool> {
-        let redis = self.redis_handle()?;
+        let mut conn = self.redis_handle()?;
         let key = format!(
             "{}:rl:{}:{}:{}",
             self.redis_prefix,
@@ -208,37 +225,37 @@ impl RateLimiter {
             end
             return v
         "#;
-        let mut conn = redis.lock().await;
         let res: redis::RedisResult<i64> = redis::Script::new(script)
             .key(key)
             .arg(weight.max(1) as i64)
-            .invoke_async(&mut *conn)
+            .invoke_async(&mut conn)
             .await;
         match res {
             Ok(v) => Some(v <= per_minute as i64),
             Err(e) => {
-                error!("redis rate limit error: {e}");
+                self.redis_failed(&e);
                 None
             }
         }
     }
 
     pub(super) async fn redis_noisy_remaining(&self, ip: &str) -> Option<u64> {
-        let redis = self.redis_handle()?;
+        let mut conn = self.redis_handle()?;
         let key = format!("{}:noisy:block:{}", self.redis_prefix, ip);
-        let mut conn = redis.lock().await;
         let ttl: redis::RedisResult<i64> = conn.ttl(key).await;
         match ttl {
-            Ok(v) if v > 0 => Some(v as u64),
-            _ => None,
+            Ok(v) => u64::try_from(v).ok().filter(|v| *v > 0),
+            Err(e) => {
+                self.redis_failed(&e);
+                None
+            }
         }
     }
 
     pub(super) async fn redis_register_noisy(&self, ip: &str) -> Option<()> {
-        let redis = self.redis_handle()?;
+        let mut conn = self.redis_handle()?;
         let base = self.noisy_backoff_base_secs.max(1);
         let max = self.noisy_backoff_max_secs.max(base);
-        let mut conn = redis.lock().await;
         let strikes_key = format!("{}:noisy:strikes:{}", self.redis_prefix, ip);
         let block_key = format!("{}:noisy:block:{}", self.redis_prefix, ip);
         let strikes: i64 = conn.incr(&strikes_key, 1).await.ok()?;
@@ -247,5 +264,45 @@ impl RateLimiter {
         let backoff = base.saturating_mul(1u64 << shift).min(max);
         let _: redis::RedisResult<()> = conn.set_ex(&block_key, 1, backoff as u64).await;
         Some(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn limits_hold_in_memory_while_redis_is_unreachable() {
+        // Nothing listens there.
+        let port = {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            listener.local_addr().unwrap().port()
+        };
+        let url = format!("redis://127.0.0.1:{port}");
+        let limiter = RateLimiter::new(0, 600, Some(url), "test".into(), 2);
+        let started = Instant::now();
+        let mut allowed = 0;
+        for _ in 0..200 {
+            allowed += u32::from(limiter.check("192.0.2.1".into(), "inbox", 5).await);
+        }
+        assert_eq!(allowed, 5);
+        // One failure turns Redis off for a while; it is not tried at every request.
+        assert!(started.elapsed() < Duration::from_secs(4));
+        assert!(limiter.redis_handle().is_none());
+    }
+
+    #[tokio::test]
+    async fn quiet_addresses_are_forgotten() {
+        let limiter = RateLimiter::new(0, 600, None, "test".into(), 1);
+        limiter.inner.lock().await.insert(
+            "inbox:192.0.2.9".into(),
+            WindowCounter {
+                window_start_ms: now_ms() - 300_000,
+                count: 1,
+            },
+        );
+        assert!(limiter.check("192.0.2.1".into(), "inbox", 5).await);
+        let map = limiter.inner.lock().await;
+        assert_eq!(map.keys().collect::<Vec<_>>(), ["inbox:192.0.2.1"]);
     }
 }
