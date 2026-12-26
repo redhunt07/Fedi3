@@ -12,6 +12,30 @@ pub(super) struct AdminAuditContext {
     pub(super) meta: AuditMeta,
 }
 
+impl AdminAuditContext {
+    /// Records a change that was made.
+    pub(super) async fn done(
+        &self,
+        state: &AppState,
+        action: &str,
+        username: Option<&str>,
+        detail: Option<&str>,
+    ) {
+        let _ = state
+            .db
+            .insert_admin_audit(
+                action,
+                username,
+                None,
+                Some(&self.ip),
+                true,
+                detail,
+                &self.meta,
+            )
+            .await;
+    }
+}
+
 #[derive(Debug, serde::Serialize)]
 pub(super) struct AdminRotateResponse {
     pub(super) token: String,
@@ -120,16 +144,20 @@ pub(super) async fn admin_add_peer(
     headers: HeaderMap,
     axum::Json(req): axum::Json<PeerReq>,
 ) -> impl IntoResponse {
-    if let Err(resp) = admin_guard(&state, &peer, &headers, "admin_add_peer", None).await {
-        return resp;
-    }
+    let audit = match admin_guard(&state, &peer, &headers, "admin_add_peer", None).await {
+        Ok(audit) => audit,
+        Err(resp) => return resp,
+    };
     let url = req.url.trim().trim_end_matches('/').to_string();
     if !(url.starts_with("http://") || url.starts_with("https://")) {
         return (StatusCode::BAD_REQUEST, "invalid peer url").into_response();
     }
     let db = state.db.clone();
     match db.upsert_peer(&url).await {
-        Ok(()) => (StatusCode::OK, "ok").into_response(),
+        Ok(()) => {
+            audit.done(&state, "admin_add_peer", None, Some(&url)).await;
+            (StatusCode::OK, "ok").into_response()
+        }
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, format!("{e}")).into_response(),
     }
 }
@@ -140,9 +168,10 @@ pub(super) async fn admin_delete_peer(
     headers: HeaderMap,
     Query(q): Query<HashMap<String, String>>,
 ) -> impl IntoResponse {
-    if let Err(resp) = admin_guard(&state, &peer, &headers, "admin_delete_peer", None).await {
-        return resp;
-    }
+    let audit = match admin_guard(&state, &peer, &headers, "admin_delete_peer", None).await {
+        Ok(audit) => audit,
+        Err(resp) => return resp,
+    };
     let Some(url) = q
         .get("url")
         .map(|s| s.trim().trim_end_matches('/').to_string())
@@ -151,7 +180,12 @@ pub(super) async fn admin_delete_peer(
     };
     let db = state.db.clone();
     match db.delete_peer(&url).await {
-        Ok(()) => (StatusCode::OK, "ok").into_response(),
+        Ok(()) => {
+            audit
+                .done(&state, "admin_delete_peer", None, Some(&url))
+                .await;
+            (StatusCode::OK, "ok").into_response()
+        }
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, format!("{e}")).into_response(),
     }
 }
@@ -175,6 +209,7 @@ pub(super) async fn admin_list_blocks(
                 "value": row.value,
                 "reason": row.reason,
                 "expires_at_ms": row.expires_at_ms,
+                "created_at_ms": row.created_at_ms,
             }))
             .collect::<Vec<_>>()
     });
@@ -192,9 +227,10 @@ pub(super) async fn admin_add_block(
     headers: HeaderMap,
     axum::Json(req): axum::Json<BlockReq>,
 ) -> impl IntoResponse {
-    if let Err(resp) = admin_guard(&state, &peer, &headers, "admin_add_block", None).await {
-        return resp;
-    }
+    let audit = match admin_guard(&state, &peer, &headers, "admin_add_block", None).await {
+        Ok(audit) => audit,
+        Err(resp) => return resp,
+    };
     let kind = req.kind.trim().to_lowercase();
     if kind != "actor" && kind != "domain" {
         return (StatusCode::BAD_REQUEST, "kind must be actor or domain").into_response();
@@ -214,7 +250,13 @@ pub(super) async fn admin_add_block(
         )
         .await
     {
-        Ok(()) => (StatusCode::OK, "ok").into_response(),
+        Ok(()) => {
+            let detail = format!("{} {}", kind.trim(), value.trim());
+            audit
+                .done(&state, "admin_add_block", None, Some(&detail))
+                .await;
+            (StatusCode::OK, "ok").into_response()
+        }
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, format!("{e}")).into_response(),
     }
 }
@@ -225,9 +267,10 @@ pub(super) async fn admin_delete_block(
     headers: HeaderMap,
     Query(q): Query<HashMap<String, String>>,
 ) -> impl IntoResponse {
-    if let Err(resp) = admin_guard(&state, &peer, &headers, "admin_delete_block", None).await {
-        return resp;
-    }
+    let audit = match admin_guard(&state, &peer, &headers, "admin_delete_block", None).await {
+        Ok(audit) => audit,
+        Err(resp) => return resp,
+    };
     let (Some(kind), Some(value)) = (q.get("kind"), q.get("value")) else {
         return (StatusCode::BAD_REQUEST, "missing kind or value").into_response();
     };
@@ -236,7 +279,13 @@ pub(super) async fn admin_delete_block(
         .delete_relay_block(kind.trim(), value.trim().trim_end_matches('/'))
         .await
     {
-        Ok(()) => (StatusCode::OK, "ok").into_response(),
+        Ok(()) => {
+            let detail = format!("{} {}", kind.trim(), value.trim());
+            audit
+                .done(&state, "admin_delete_block", None, Some(&detail))
+                .await;
+            (StatusCode::OK, "ok").into_response()
+        }
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, format!("{e}")).into_response(),
     }
 }
@@ -279,42 +328,12 @@ pub(super) async fn admin_list_users(
         Ok(v) => v,
         Err(resp) => return resp,
     };
-    let limit = q
-        .get("limit")
-        .and_then(|v| v.parse::<u32>().ok())
-        .unwrap_or(100)
-        .min(500);
-    let offset = q
-        .get("offset")
-        .and_then(|v| v.parse::<u32>().ok())
-        .unwrap_or(0);
+    let filter = admin_api::AccountFilter::new(&state, &q).await;
     let db = state.db.clone();
-    match db.list_users(limit, offset).await {
-        Ok(users) => {
-            let _ = db
-                .insert_admin_audit(
-                    "admin_list_users",
-                    None,
-                    None,
-                    Some(&audit.ip),
-                    true,
-                    None,
-                    &audit.meta,
-                )
-                .await;
-            axum::Json(
-                users
-                    .into_iter()
-                    .map(|(u, created_at_ms, disabled)| {
-                        serde_json::json!({
-                          "username": u,
-                          "created_at_ms": created_at_ms,
-                          "disabled": disabled != 0
-                        })
-                    })
-                    .collect::<Vec<_>>(),
-            )
-            .into_response()
+    match db.run(move |db| db.admin_accounts(&filter)).await {
+        Ok(found) => {
+            audit.done(&state, "admin_list_users", None, None).await;
+            admin_api::accounts_response(Ok(found))
         }
         Err(e) => {
             let _ = db
@@ -382,6 +401,12 @@ pub(super) async fn admin_get_user(
     };
     let (spool_count, spool_bytes) = db.spool_stats(&user).await.unwrap_or((0, 0));
     let spool_delivery = db.spool_delivery_stats(&user).await.ok();
+    let name = user.clone();
+    let (media, errors) = db
+        .run(move |db| Ok((db.admin_media_usage(&name)?, db.admin_queue_errors(&name)?)))
+        .await
+        .unwrap_or_default();
+    let moved_to = db.get_user_move(&user).await.ok().flatten();
     let _ = db
         .insert_admin_audit(
             "admin_get_user",
@@ -399,7 +424,11 @@ pub(super) async fn admin_get_user(
       "created_at_ms": created_at_ms,
       "disabled": disabled != 0,
       "online": online,
-      "spool": { "count": spool_count, "bytes": spool_bytes, "delivery": spool_delivery }
+      "spool": { "count": spool_count, "bytes": spool_bytes, "delivery": spool_delivery, "errors": errors },
+      "media": { "count": media.0, "bytes": media.1 },
+      "connection": admin_api::connection_of(&state, &user).await,
+      "actor_url": format!("{}/users/{user}", user_base_url(&state.cfg, &user)),
+      "moved_to": moved_to.map(|(actor, _)| actor)
     }))
     .into_response()
 }
@@ -672,6 +701,9 @@ pub(super) async fn admin_audit_list(
         .get("offset")
         .and_then(|v| v.parse::<u32>().ok())
         .unwrap_or(0);
+    if q.get("changes").is_some_and(|v| v == "true") {
+        return admin_api::changes(&state, limit, offset).await;
+    }
     let db = state.db.clone();
     match db.list_admin_audit(limit, offset).await {
         Ok(rows) => {

@@ -115,12 +115,31 @@ class _FeedVideoState extends State<FeedVideo> {
       return;
     }
     if (_player != null || _settle != null) return;
-    // A post that only passes by does not open a player.
+    _openSoon();
+  }
+
+  /// A post that only passes by does not open a player, and opening one takes
+  /// long enough to be seen as a jerk while the list moves.
+  void _openSoon() {
     _settle = Timer(const Duration(milliseconds: 250), () async {
+      if (_scrolling) {
+        _openSoon();
+        return;
+      }
       final metered = await NetworkCost.isMetered();
       _settle = null;
       if (!metered && _wanted && _player == null) _open();
     });
+  }
+
+  /// Whether the feed, or a gallery inside of it, is moving.
+  bool get _scrolling {
+    var list = context.findAncestorStateOfType<ScrollableState>();
+    while (list != null) {
+      if (list.position.isScrollingNotifier.value) return true;
+      list = list.context.findAncestorStateOfType<ScrollableState>();
+    }
+    return false;
   }
 
   void _open() {

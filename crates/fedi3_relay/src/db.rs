@@ -54,7 +54,8 @@ impl Db {
     pub(super) fn init(&self) -> Result<()> {
         self.init_base()?;
         self.init_spool_delivery()?;
-        self.init_account_state()
+        self.init_account_state()?;
+        self.init_stats()
     }
     fn init_base(&self) -> Result<()> {
         match self.driver {
@@ -874,7 +875,7 @@ CREATE INDEX IF NOT EXISTS forward_receipts_created ON forward_receipts(created_
             self.update_user_token(username, new_token)?;
             return Ok(UpsertUserResult::Updated);
         }
-        if cfg.allow_self_register {
+        if cfg.allow_self_register.get() {
             if let Some(old) = bearer_token(headers) {
                 if self.verify_token(username, &old)? {
                     self.update_user_token(username, new_token)?;
@@ -900,7 +901,7 @@ CREATE INDEX IF NOT EXISTS forward_receipts_created ON forward_receipts(created_
             Some((false, false)) => anyhow::bail!("invalid token"),
             None => {
                 anyhow::ensure!(
-                    cfg.allow_self_register,
+                    cfg.allow_self_register.get(),
                     "unknown user (registration disabled)"
                 );
                 anyhow::ensure!(self.create_user(username, token)?, "user exists");
@@ -1644,9 +1645,9 @@ CREATE INDEX IF NOT EXISTS forward_receipts_created ON forward_receipts(created_
 
     pub(super) fn list_relay_blocks(&self) -> Result<Vec<RelayBlockRow>> {
         self.query(
-            "SELECT kind, value, reason, expires_at_ms FROM relay_blocks ORDER BY created_at_ms DESC LIMIT 5000",
+            "SELECT kind, value, reason, expires_at_ms, created_at_ms FROM relay_blocks ORDER BY created_at_ms DESC LIMIT 5000",
             &[],
-            |r| Ok(RelayBlockRow { kind: r.get::<String>(0)?, value: r.get::<String>(1)?, reason: r.get::<Option<String>>(2)?, expires_at_ms: r.get::<Option<i64>>(3)?, }),
+            |r| Ok(RelayBlockRow { kind: r.get::<String>(0)?, value: r.get::<String>(1)?, reason: r.get::<Option<String>>(2)?, expires_at_ms: r.get::<Option<i64>>(3)?, created_at_ms: r.get(4)? }),
         )
     }
 

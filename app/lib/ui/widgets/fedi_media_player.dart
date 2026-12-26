@@ -108,6 +108,12 @@ class _FediMediaPlayerState extends State<FediMediaPlayer> {
   bool _muted = false;
   double _volume = 100;
   Duration _position = Duration.zero;
+
+  /// [_position] as the controls show it. The player tells a new one with every
+  /// frame of the video: only what shows it is built again, a few times a
+  /// second, and not at all while the controls are hidden.
+  final _shownPosition = ValueNotifier(Duration.zero);
+  static const _shownStep = Duration(milliseconds: 200);
   Duration _duration = Duration.zero;
 
   /// Where the open file starts in the video: see [HlsSeek].
@@ -139,6 +145,7 @@ class _FediMediaPlayerState extends State<FediMediaPlayer> {
     _volume = widget.initialVolume ?? (widget.muted ? 0 : 100);
     _playingSub = _player.stream.playing.listen((v) {
       if (!mounted) return;
+      if (!v) _shownPosition.value = _position;
       setState(() => _playing = v);
       _scheduleHide();
     });
@@ -155,10 +162,12 @@ class _FediMediaPlayerState extends State<FediMediaPlayer> {
     _positionSub = _player.stream.position.listen((v) {
       if (!mounted || _seekingTo != null) return;
       final position = _offset + v;
-      setState(() {
-        _position = position;
-        if (v > Duration.zero) _failed = false;
-      });
+      _position = position;
+      if (_failed && v > Duration.zero) setState(() => _failed = false);
+      if (_controlsVisible &&
+          (position - _shownPosition.value).abs() >= _shownStep) {
+        _shownPosition.value = position;
+      }
       widget.onProgress?.call(position, _duration);
     });
     _completedSub = _player.stream.completed.listen((done) {
@@ -215,7 +224,7 @@ class _FediMediaPlayerState extends State<FediMediaPlayer> {
     if (oldWidget.url.trim() != widget.url.trim()) {
       _hasFrame = false;
       _failed = false;
-      _position = Duration.zero;
+      _position = _shownPosition.value = Duration.zero;
       _seekDelay?.cancel();
       _seekingTo = null;
       _hls = null;
@@ -304,7 +313,7 @@ class _FediMediaPlayerState extends State<FediMediaPlayer> {
     }
     setState(() {
       _seekingTo = moment;
-      _position = moment;
+      _position = _shownPosition.value = moment;
     });
     // A finger on the bar asks for many moments in a row.
     _seekDelay = Timer(const Duration(milliseconds: 300), () async {
@@ -357,7 +366,7 @@ class _FediMediaPlayerState extends State<FediMediaPlayer> {
       _hlsFolder = folder;
       setState(() {
         _offset = source.start;
-        _position = source.start;
+        _position = _shownPosition.value = source.start;
         _duration = hls.duration;
         _videoTracks = [
           for (final height in hls.heights)
@@ -389,6 +398,7 @@ class _FediMediaPlayerState extends State<FediMediaPlayer> {
 
   void _showControls() {
     if (!widget.showControls) return;
+    _shownPosition.value = _position;
     setState(() {
       _controlsVisible = true;
       _volumePanelVisible = false;
@@ -494,6 +504,7 @@ class _FediMediaPlayerState extends State<FediMediaPlayer> {
     _bufferingSub?.cancel();
     _tracksSub?.cancel();
     _completedSub?.cancel();
+    _shownPosition.dispose();
     final folder = _hlsFolder;
     _player.dispose().whenComplete(() => _drop(folder));
     super.dispose();
@@ -588,8 +599,6 @@ class _FediMediaPlayerState extends State<FediMediaPlayer> {
 
   Widget _controlsOverlay(bool compact) {
     final durationMs = _duration.inMilliseconds.toDouble();
-    final positionMs =
-        _position.inMilliseconds.clamp(0, _duration.inMilliseconds).toDouble();
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -640,11 +649,16 @@ class _FediMediaPlayerState extends State<FediMediaPlayer> {
                     overlayShape:
                         const RoundSliderOverlayShape(overlayRadius: 12),
                   ),
-                  child: Slider(
-                    min: 0,
-                    max: durationMs <= 0 ? 1 : durationMs,
-                    value: durationMs <= 0 ? 0 : positionMs,
-                    onChanged: durationMs <= 0 ? null : _seekTo,
+                  child: ValueListenableBuilder<Duration>(
+                    valueListenable: _shownPosition,
+                    builder: (context, position, _) => Slider(
+                      min: 0,
+                      max: durationMs <= 0 ? 1 : durationMs,
+                      value: position.inMilliseconds
+                          .clamp(0, _duration.inMilliseconds)
+                          .toDouble(),
+                      onChanged: durationMs <= 0 ? null : _seekTo,
+                    ),
                   ),
                 ),
                 if (_volumePanelVisible)
@@ -715,12 +729,15 @@ class _FediMediaPlayerState extends State<FediMediaPlayer> {
                       child: FittedBox(
                         fit: BoxFit.scaleDown,
                         alignment: Alignment.centerLeft,
-                        child: Text(
-                          '${_time(_position)} / ${_time(_duration)}',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 11,
-                            fontFeatures: [FontFeature.tabularFigures()],
+                        child: ValueListenableBuilder<Duration>(
+                          valueListenable: _shownPosition,
+                          builder: (context, position, _) => Text(
+                            '${_time(position)} / ${_time(_duration)}',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 11,
+                              fontFeatures: [FontFeature.tabularFigures()],
+                            ),
                           ),
                         ),
                       ),

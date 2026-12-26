@@ -26,6 +26,7 @@ Guides for people who use Fedi3, run a relay or work on the code. Every guide ha
 | [Backup and restore](ops_backup_restore.md) | What to save and how to restore it |
 | [Relay directory](relay_directory.md) | How relays are listed, measured and discovered |
 | [Relay sync API](relay_sync_api.md) | HTTP exchange between relays |
+| [Relay administration](relay_admin.md) | Web panel and the relayctl command-line tool |
 
 ## Understand the design
 

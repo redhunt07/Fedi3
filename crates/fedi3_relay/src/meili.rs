@@ -136,6 +136,13 @@ impl MeiliSearch {
         builder
     }
 
+    pub(super) async fn is_healthy(&self) -> Result<()> {
+        // Needs the key, unlike `/health`.
+        let resp = self.req(reqwest::Method::GET, "/stats").send().await?;
+        resp.error_for_status()?;
+        Ok(())
+    }
+
     pub(super) async fn ensure_indexes(&self) -> Result<()> {
         let notes_body = serde_json::json!({
             "uid": self.notes_index,

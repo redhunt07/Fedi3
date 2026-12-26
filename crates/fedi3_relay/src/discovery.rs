@@ -212,7 +212,7 @@ pub(super) async fn nodeinfo_2(
             inbound: vec![],
             outbound: vec![],
         },
-        openRegistrations: state.cfg.allow_self_register,
+        openRegistrations: state.cfg.allow_self_register.get(),
         usage: NodeInfoUsage {
             users: NodeInfoUsers { total: total_users },
         },
