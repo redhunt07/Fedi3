@@ -8,6 +8,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - Relay: a web administration panel at `/admin` with analytics, moderation and management — accounts, reports, posts, media, blocks, delivery queues, federation, a moderation log, self-service diagnosis, a live log and runtime settings. It is available in English and Italian, in a light and dark theme, and works on a phone. You sign in with the admin token, which is exchanged for a short-lived cookie that the browser cannot read.
 - Relay: a `relayctl` command-line tool for management and debugging, shipped inside the relay image, so `docker compose exec relay relayctl status` and `relayctl doctor` work with the container's own configuration. It never takes the admin token as a command-line argument.
 - Follows: accounts on servers that show their profiles only to signed requests, such as some Mastodon servers, can confirm a follow and send posts again. The app asked for their key without a signature, refused what they sent and then blocked them for an hour.
+- Videos on Linux: the app stays smooth while a video plays. Each frame of the video stopped the drawing of the whole window until it was due, so scrolling and animations went no faster than the video.
+- Videos: the buttons of the player are no longer built again with every frame, and while they are hidden nothing is.
+- Reels: a swipe stays smooth, because the next video opens when the page has stopped, and the one you leave no longer jumps back to its beginning before it is out of sight.
+- Feed on phones: a video opens when the list has stopped, not while it scrolls.
 - P2P service of the relay: it no longer answers the public IPFS network. Unknown nodes used it as their server and filled its memory. Very old Fedi3 clients, which only know the IPFS protocol name, no longer find other devices through it.
 
 ## [0.12.14] - 2026-12-24
