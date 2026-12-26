@@ -2,6 +2,8 @@
 use super::*;
 
 /// `LIKE` pattern for text that contains `words`; everything when there are none.
+const PG_STATEMENT_TIMEOUT_MS: u64 = 60_000;
+
 fn like_pattern(words: &str) -> String {
     if words.is_empty() {
         "%".to_string()
@@ -40,12 +42,6 @@ impl ActorResults {
 }
 
 impl Db {
-    pub(super) fn open_sqlite_conn(&self) -> Result<Connection> {
-        let conn = Connection::open(&self.path)?;
-        self.apply_pragmas(&conn)?;
-        Ok(conn)
-    }
-
     pub(super) fn open_pg_conn(&self) -> Result<PgConn> {
         let pool = self
             .pg_pool
@@ -53,15 +49,6 @@ impl Db {
             .ok_or_else(|| anyhow::anyhow!("postgres pool not initialized"))?;
         let client = block_on_result(pool.get())?;
         Ok(PgConn { client })
-    }
-
-    pub(super) fn apply_pragmas(&self, conn: &Connection) -> rusqlite::Result<()> {
-        let _ = conn.pragma_update(None, "journal_mode", "WAL");
-        let _ = conn.pragma_update(None, "synchronous", self.db_synchronous.as_str());
-        let _ = conn.pragma_update(None, "temp_store", "MEMORY");
-        let _ = conn.pragma_update(None, "cache_size", self.db_cache_kb);
-        let _ = conn.busy_timeout(Duration::from_millis(self.db_busy_timeout_ms));
-        Ok(())
     }
 
     pub(super) fn init(&self) -> Result<()> {
@@ -381,6 +368,17 @@ CREATE INDEX IF NOT EXISTS forward_receipts_created ON forward_receipts(created_
                 })?;
                 let mut cfg = deadpool_postgres::Config::new();
                 cfg.url = Some(url.to_string());
+                // A database that stops answering must free its connections, or every
+                // request of the relay ends up waiting for it.
+                if !url.contains("options=") {
+                    cfg.options = Some(format!("-c statement_timeout={PG_STATEMENT_TIMEOUT_MS}"));
+                }
+                if !url.contains("connect_timeout=") {
+                    cfg.connect_timeout = Some(Duration::from_secs(10));
+                }
+                if !url.contains("keepalives") {
+                    cfg.keepalives_idle = Some(Duration::from_secs(30));
+                }
                 cfg.manager = Some(ManagerConfig {
                     recycling_method: RecyclingMethod::Fast,
                 });
@@ -399,6 +397,8 @@ CREATE INDEX IF NOT EXISTS forward_receipts_created ON forward_receipts(created_
                 for attempt in 1..=max_retries {
                     match self.open_pg_conn() {
                         Ok(mut conn) => {
+                            // Building an index on a large table can take minutes.
+                            conn.batch_execute("SET statement_timeout=0")?;
                             conn.batch_execute(include_str!("../sql/postgres_schema.sql"))?;
                             migrate_postgres_search_tsv(&mut conn)?;
                             // Reject databases written by a newer binary instead of
@@ -417,6 +417,7 @@ CREATE INDEX IF NOT EXISTS forward_receipts_created ON forward_receipts(created_
                                 "INSERT INTO schema_version(id, version) VALUES (1, $1) ON CONFLICT (id) DO UPDATE SET version = EXCLUDED.version",
                                 &[&SCHEMA_VERSION],
                             )?;
+                            conn.batch_execute("RESET statement_timeout")?;
                             return Ok(());
                         }
                         Err(err) => {
@@ -1315,7 +1316,10 @@ CREATE INDEX IF NOT EXISTS forward_receipts_created ON forward_receipts(created_
         let limit = limit.clamp(1, 500) as i64;
         let offset = offset as i64;
         self.query(
-            "SELECT username, created_at_ms, disabled FROM users ORDER BY created_at_ms DESC LIMIT ?1 OFFSET ?2",
+            // Order by the unique username: OFFSET pagination over a shared creation time
+            // would skip or repeat accounts. Each row still carries created_at_ms, so a
+            // client that wants newest first can order the page itself.
+            "SELECT username, created_at_ms, disabled FROM users ORDER BY username ASC LIMIT ?1 OFFSET ?2",
             &[&limit, &offset],
             |row| { let disabled: bool = row.get(2)?;  Ok((row.get(0)?, row.get(1)?, if disabled { 1 } else { 0 })) },
         )
