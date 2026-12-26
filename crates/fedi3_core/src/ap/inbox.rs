@@ -142,13 +142,23 @@ pub(super) async fn inbox(state: &ApState, req: Request<Body>) -> Response<Body>
             }
         };
 
-    let summary = match state
+    let mut summary = match state
         .key_resolver
         .resolve_actor_summary_for_key_id(&sig.key_id)
         .await
     {
         Ok(s) => s,
         Err(e) => {
+            // Servers tell everybody when an account is deleted, and by then its key is
+            // gone. That its own server has no account any more is the proof.
+            if let Some(gone) = deleted_account(&body_bytes, &sig.key_id) {
+                if crate::delivery::remote_failure_status(&e) == Some(410) {
+                    forget_account(state, &gone);
+                }
+                if crate::delivery::permanent_failure(&e) {
+                    return simple(StatusCode::ACCEPTED, "accepted");
+                }
+            }
             let _ = state
                 .social
                 .abuse_record_strike(&abuse_key_for_key_id(&sig.key_id), 1);
@@ -167,9 +177,20 @@ pub(super) async fn inbox(state: &ApState, req: Request<Body>) -> Response<Body>
             );
         }
     };
-    let pem = summary.public_key_pem.clone();
-
-    if let Err(e) = verify_signature_rsa_sha256(&pem, &signing_string, &sig.signature) {
+    let mut verified =
+        verify_signature_rsa_sha256(&summary.public_key_pem, &signing_string, &sig.signature);
+    if verified.is_err() && state.key_resolver.forget_stale(&sig.key_id).await {
+        if let Ok(fresh) = state
+            .key_resolver
+            .resolve_actor_summary_for_key_id(&sig.key_id)
+            .await
+        {
+            verified =
+                verify_signature_rsa_sha256(&fresh.public_key_pem, &signing_string, &sig.signature);
+            summary = fresh;
+        }
+    }
+    if let Err(e) = verified {
         let _ = state
             .social
             .abuse_record_strike(&abuse_key_for_key_id(&sig.key_id), 1);
@@ -278,7 +299,7 @@ pub(super) async fn inbox(state: &ApState, req: Request<Body>) -> Response<Body>
         .upsert_actor_meta(&summary.actor_url, summary.is_fedi3);
 
     // Minimal Follow / Accept / Undo processing for compatibility.
-    let activity: serde_json::Value = match serde_json::from_slice(&body_bytes) {
+    let mut activity: serde_json::Value = match serde_json::from_slice(&body_bytes) {
         Ok(v) => v,
         Err(_) => {
             let _ = state.social.insert_audit_event(
@@ -293,6 +314,7 @@ pub(super) async fn inbox(state: &ApState, req: Request<Body>) -> Response<Body>
             return simple(StatusCode::BAD_REQUEST, "invalid activity json");
         }
     };
+    normalize_activity(&mut activity);
     // SEC-02/P0-07: the activity actor must be the actor whose key signed the request.
     if !actor_binding_matches(&activity, &summary.actor_url) {
         let _ = state.social.insert_audit_event(
@@ -387,6 +409,25 @@ pub(super) async fn inbox(state: &ApState, req: Request<Body>) -> Response<Body>
         None,
     );
     simple(StatusCode::ACCEPTED, "accepted")
+}
+
+/// The account that a `Delete` says is gone, when it is the one that signed it.
+fn deleted_account(body: &[u8], key_id: &str) -> Option<String> {
+    let mut activity: Value = serde_json::from_slice(body).ok()?;
+    normalize_activity(&mut activity);
+    let actor = activity_actor(&activity)?;
+    let key = key_id.split('#').next().unwrap_or("");
+    let own = same_actor(key, actor) || key.trim_end_matches("/main-key") == actor;
+    (activity["type"] == "Delete" && own && same_actor(&extract_object_id(&activity)?, actor))
+        .then(|| actor.to_string())
+}
+
+fn forget_account(state: &ApState, actor: &str) {
+    for actor in [actor, actor.trim_end_matches('/')] {
+        let _ = state.social.remove_follower(actor);
+    }
+    let _ = state.social.remove_following(actor);
+    let _ = state.social.remove_follow_request(actor);
 }
 
 /// Extract the declared actor from an activity, accepting both a string and an object with `id`.
@@ -613,6 +654,9 @@ pub(crate) async fn process_inbox_activity(
     state: &ApState,
     activity: &serde_json::Value,
 ) -> anyhow::Result<()> {
+    let mut activity = activity.clone();
+    normalize_activity(&mut activity);
+    let activity = &activity;
     // A community of Lemmy boosts whole activities. Of those only a post or a comment is
     // something to show; for an edit or a deletion its own server is asked again.
     let relayed = relayed_activity(activity).cloned();
@@ -749,7 +793,7 @@ pub(super) async fn process_inbox_activity_inner(
             if ty == "Create" {
                 if let Some((_, obj_json)) = extract_object_deep(activity) {
                     if let Ok(obj_v) = serde_json::from_slice::<serde_json::Value>(&obj_json) {
-                        if obj_v.get("type").and_then(|v| v.as_str()) == Some("Note") {
+                        if obj_v["type"].as_str().is_some_and(is_post_type) {
                             if let Some(in_reply_to) =
                                 obj_v.get("inReplyTo").and_then(|v| v.as_str())
                             {
@@ -771,6 +815,11 @@ pub(super) async fn process_inbox_activity_inner(
             // Apply Create/Update/Delete semantics to the object store, the feeds and
             // the outbox. This is what keeps edits and deletions visible after a refresh.
             apply_activity_object_semantics(state, activity).await?;
+            if ty == "Delete"
+                && extract_object_id(activity).is_some_and(|id| same_actor(&id, declared_actor))
+            {
+                forget_account(state, declared_actor);
+            }
 
             // Basic reaction storage to support interactions.
             let actor = activity.get("actor").and_then(|v| v.as_str()).unwrap_or("");
@@ -816,7 +865,7 @@ pub(super) async fn process_inbox_activity_inner(
                 .get("object")
                 .and_then(|v| v.as_str())
                 .unwrap_or("");
-            if actor.is_empty() || object != me {
+            if actor.is_empty() || !(same_actor(object, &me) || object == local_actor(state)) {
                 return Ok(());
             }
             // Persist the Follow as an inbox record so /_fedi3/notifications
@@ -838,18 +887,17 @@ pub(super) async fn process_inbox_activity_inner(
 
             // H-44: a locked account keeps the Follow pending until the owner approves it. No
             // Accept is sent yet and the actor is not added to followers.
-            if state.cfg.manually_approves_followers {
-                if !state.social.is_follower(actor)? {
-                    let activity_bytes = serde_json::to_vec(activity).ok();
-                    state
-                        .social
-                        .upsert_follow_request(actor, activity_bytes.as_deref())?;
-                    let _ = state.ui_events.send(UiEvent::new(
-                        "notification",
-                        Some("FollowRequest".to_string()),
-                        Some(actor.to_string()),
-                    ));
-                }
+            // Who already follows asks again when its server lost the first answer.
+            if state.cfg.manually_approves_followers && !state.social.is_follower(actor)? {
+                let activity_bytes = serde_json::to_vec(activity).ok();
+                state
+                    .social
+                    .upsert_follow_request(actor, activity_bytes.as_deref())?;
+                let _ = state.ui_events.send(UiEvent::new(
+                    "notification",
+                    Some("FollowRequest".to_string()),
+                    Some(actor.to_string()),
+                ));
                 return Ok(());
             }
 
@@ -1034,9 +1082,14 @@ pub(super) async fn process_inbox_activity_inner(
 
             // Some servers send object as the original activity id (string). Best-effort fetch.
             let obj_val: serde_json::Value = match obj {
-                serde_json::Value::String(id_or_url) => resolve_activity_ref(state, id_or_url)
-                    .await
-                    .unwrap_or_else(|| serde_json::Value::String(id_or_url.clone())),
+                // What arrived here before needs no request to the other server.
+                serde_json::Value::String(id_or_url)
+                    if state.social.get_inbox_actor(id_or_url)?.is_none() =>
+                {
+                    resolve_activity_ref(state, id_or_url)
+                        .await
+                        .unwrap_or_else(|| serde_json::Value::String(id_or_url.clone()))
+                }
                 _ => obj.clone(),
             };
 
@@ -1060,28 +1113,90 @@ pub(super) async fn process_inbox_activity_inner(
                 "Follow" => {
                     let obj_actor = obj_val.get("actor").and_then(|v| v.as_str()).unwrap_or("");
                     let obj_object = obj_val.get("object").and_then(|v| v.as_str()).unwrap_or("");
-                    if actor.is_empty() || obj_actor != actor || obj_object != me {
+                    if actor.is_empty()
+                        || !same_actor(obj_actor, actor)
+                        || !(same_actor(obj_object, &me) || obj_object == local_actor(state))
+                    {
                         return Ok(());
                     }
+                    let _ = state.social.remove_follow_request(actor);
                     if let Some(fid) = obj_val.get("id").and_then(|v| v.as_str()) {
                         let _ = state.social.forget_inbox_follow(fid);
                     }
                     state.social.remove_follower(actor)?;
                     Ok(())
                 }
-                "Like" | "Announce" => {
+                "Like" | "Announce" | "EmojiReact" => {
                     // Many servers use object.id for the reaction activity id; fallback to embedded id.
                     let reaction_id = obj_val.get("id").and_then(|v| v.as_str()).unwrap_or("");
                     if !reaction_id.is_empty() {
                         let _ = state.social.remove_reaction_of(reaction_id, actor);
+                    } else if let Some(object) = extract_object_id(&obj_val) {
+                        let content = obj_val.get("content").and_then(Value::as_str);
+                        let known = state
+                            .social
+                            .find_reaction_id(actor, obj_type, &object, content)?;
+                        if let Some(id) = known {
+                            state.social.remove_reaction_of(&id, actor)?;
+                        }
                     }
                     Ok(())
                 }
                 _ => Ok(()),
             }
         }
+        "Move" => follow_moved_account(state, activity).await,
+        "Block" => {
+            // Mastodon, Misskey and Pleroma tell who is blocked, to stop the follows.
+            let actor = activity_actor(activity).unwrap_or("");
+            let object = extract_object_id(activity).unwrap_or_default();
+            if !actor.is_empty() && (same_actor(&object, &me) || object == local_actor(state)) {
+                forget_account(state, actor);
+            }
+            Ok(())
+        }
         _ => Ok(()),
     }
+}
+
+/// Follows an account to its new address, as Mastodon does. The new profile must name the
+/// old one: otherwise anybody could collect the followers of somebody else.
+async fn follow_moved_account(state: &ApState, activity: &Value) -> anyhow::Result<()> {
+    let old = activity_actor(activity).unwrap_or("");
+    let object = extract_object_id(activity).unwrap_or_default();
+    let target = match &activity["target"] {
+        Value::String(id) => id.as_str(),
+        target => target["id"].as_str().unwrap_or(""),
+    };
+    let followed = state.social.get_following_status(old)?.is_some();
+    if !followed || !same_actor(&object, old) || target.is_empty() || same_actor(target, old) {
+        return Ok(());
+    }
+    let account = fetch_account(state, target).await?;
+    let new = account["id"].as_str().unwrap_or(target);
+    let names_old = match &account["alsoKnownAs"] {
+        Value::Array(names) => names
+            .iter()
+            .filter_map(Value::as_str)
+            .any(|name| same_actor(name, old)),
+        name => name.as_str().is_some_and(|name| same_actor(name, old)),
+    };
+    if !names_old
+        || is_blocked_actor(state, new)
+        || same_actor(new, &canonical_actor_url(&state.cfg))
+    {
+        return Ok(());
+    }
+    if state.social.get_following_status(new)?.is_none() {
+        send_follow(state, new).await?;
+    }
+    send_unfollow(state, old).await?;
+    let _ = state.ui_events.send(UiEvent::new(
+        "timeline",
+        Some("Move".to_string()),
+        Some(new.to_string()),
+    ));
+    Ok(())
 }
 
 // Called only after the embedded response has been validated against our follow.
@@ -1111,7 +1226,8 @@ pub(super) fn store_generic_activity(
     state: &ApState,
     activity: &serde_json::Value,
 ) -> anyhow::Result<()> {
-    let actor = extract_actor(activity);
+    // The list of the followed accounts, which Home looks into, has no final slash.
+    let actor = extract_actor(activity).map(|actor| actor.trim_end_matches('/').to_string());
     let ty = activity.get("type").and_then(|v| v.as_str());
     let bytes = canonical_json_bytes(activity);
     let id = stored_activity_id(state, activity);

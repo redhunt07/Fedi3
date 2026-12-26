@@ -169,6 +169,11 @@ class MfmCodec {
       'em' || 'i' => '*$text*',
       'del' || 's' || 'strike' => '~~$text~~',
       'code' => '`$text`',
+      // Links made from the text when the post was published.
+      'a'
+          when node.classes.contains('mention') ||
+              node.attributes['href'] == text =>
+        text,
       'a' => switch (node.attributes['href']) {
           final href? when href.isNotEmpty => '[$text]($href)',
           _ => text,

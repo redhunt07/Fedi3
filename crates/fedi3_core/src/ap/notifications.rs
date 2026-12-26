@@ -256,7 +256,12 @@ pub(super) fn notification_for_account(
                 || value_has_actor(activity.get("to"), me_actor)
         }
         "Like" | "EmojiReact" | "Announce" => owns(object),
-        "Create" if object.get("type").and_then(Value::as_str) == Some("Note") => {
+        "Create"
+            if object
+                .get("type")
+                .and_then(Value::as_str)
+                .is_some_and(is_post_type) =>
+        {
             if object.get("inReplyTo").is_some_and(&owns) {
                 return true;
             }

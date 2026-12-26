@@ -5,10 +5,10 @@
 
 use crate::ap;
 use crate::delivery::Delivery;
+use crate::object_fetch::SignedFetchConfig;
 use crate::social_db::SocialDb;
 use anyhow::{Context, Result};
 use reqwest::header::ACCEPT;
-use reqwest::header::USER_AGENT;
 use serde::Deserialize;
 use serde_json::Value;
 use std::sync::Arc;
@@ -50,13 +50,12 @@ pub fn start_legacy_sync_worker(
     state: ap::ApState,
     delivery: Arc<Delivery>,
     social: Arc<SocialDb>,
-    http: reqwest::Client,
     mut shutdown: watch::Receiver<bool>,
 ) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         // Recover missed posts on startup, without waiting five minutes.
         if !*shutdown.borrow() {
-            if let Err(e) = run_once_with_limits(&state, &delivery, &social, &http, 10, 400).await {
+            if let Err(e) = run_once_with_limits(&state, &delivery, &social, 10, 400).await {
                 warn!("initial legacy sync error: {e:#}");
             }
         }
@@ -73,7 +72,7 @@ pub fn start_legacy_sync_worker(
             if *shutdown.borrow() {
                 break;
             }
-            if let Err(e) = run_once(&state, &delivery, &social, &http).await {
+            if let Err(e) = run_once(&state, &delivery, &social).await {
                 warn!("legacy sync error: {e:#}");
             }
         }
@@ -87,32 +86,17 @@ pub async fn run_legacy_sync_now(
 ) -> Result<()> {
     let delivery = state.delivery.clone();
     let social = state.social.clone();
-    let http = state.http.clone();
-    run_once_with_limits(
-        state,
-        &delivery,
-        &social,
-        &http,
-        max_pages,
-        max_items_per_actor,
-    )
-    .await
+    run_once_with_limits(state, &delivery, &social, max_pages, max_items_per_actor).await
 }
 
-async fn run_once(
-    state: &ap::ApState,
-    delivery: &Delivery,
-    social: &SocialDb,
-    http: &reqwest::Client,
-) -> Result<()> {
-    run_once_with_limits(state, delivery, social, http, 2, 200).await
+async fn run_once(state: &ap::ApState, delivery: &Delivery, social: &SocialDb) -> Result<()> {
+    run_once_with_limits(state, delivery, social, 2, 200).await
 }
 
 async fn run_once_with_limits(
     state: &ap::ApState,
     delivery: &Delivery,
     social: &SocialDb,
-    http: &reqwest::Client,
     max_pages: usize,
     max_items_per_actor: usize,
 ) -> Result<()> {
@@ -132,7 +116,6 @@ async fn run_once_with_limits(
             state,
             delivery,
             social,
-            http,
             &actor_url,
             max_pages,
             max_items_per_actor,
@@ -149,7 +132,6 @@ async fn poll_actor_outbox(
     state: &ap::ApState,
     _delivery: &Delivery,
     social: &SocialDb,
-    http: &reqwest::Client,
     actor_url: &str,
     max_pages: usize,
     max_items_per_actor: usize,
@@ -161,17 +143,26 @@ async fn poll_actor_outbox(
 
     // H-03: followed actors and their outbox/page URLs come from remote servers.
     crate::net_policy::check_url_allowed(actor_url).await?;
+    let signer = SignedFetchConfig {
+        private_key_pem: state.private_key_pem.clone(),
+        key_id: format!("{}#main-key", ap::canonical_actor_url(&state.cfg)),
+    };
+    let signer = Some(&signer);
 
     let actor_doc: ActorDoc =
-        fetch_legacy_json(http, actor_url, crate::net_policy::MAX_ACTOR_DOC_BYTES).await?;
+        fetch_legacy_json(signer, actor_url, crate::net_policy::MAX_ACTOR_DOC_BYTES).await?;
 
     let Some(outbox_url) = actor_doc.outbox else {
         return Ok(());
     };
     crate::net_policy::check_url_allowed(&outbox_url).await?;
 
-    let col: OrderedCollection =
-        fetch_legacy_json(http, &outbox_url, crate::net_policy::MAX_OUTBOX_PAGE_BYTES).await?;
+    let col: OrderedCollection = fetch_legacy_json(
+        signer,
+        &outbox_url,
+        crate::net_policy::MAX_OUTBOX_PAGE_BYTES,
+    )
+    .await?;
 
     // Collections can embed their first page, or contain items directly.
     let mut embedded_page = if col.ordered_items.is_some() {
@@ -208,7 +199,7 @@ async fn poll_actor_outbox(
             page
         } else {
             let page_json =
-                fetch_legacy_bytes(http, &page_url, crate::net_policy::MAX_OUTBOX_PAGE_BYTES)
+                fetch_legacy_bytes(signer, &page_url, crate::net_policy::MAX_OUTBOX_PAGE_BYTES)
                     .await?;
             serde_json::from_slice::<OrderedCollectionPage>(&page_json)?
         };
@@ -222,10 +213,15 @@ async fn poll_actor_outbox(
             continue;
         }
 
-        for activity in items.into_iter() {
+        for mut activity in items.into_iter() {
             if ingested >= max_items_per_actor {
                 break;
             }
+            // Hubzilla lists its posts as additions to a conversation.
+            if activity["type"] == "Add" && activity["object"]["type"] == "Create" {
+                activity = activity["object"].take();
+            }
+            ap::normalize_activity(&mut activity);
             // The page is not signed: its server speaks only for this account.
             let own = ap::activity_actor(&activity).is_some_and(|actor| {
                 ap::same_actor(actor, actor_url)
@@ -270,28 +266,39 @@ async fn poll_actor_outbox(
     Ok(())
 }
 
-async fn fetch_legacy_bytes(_http: &reqwest::Client, url: &str, cap: usize) -> Result<Vec<u8>> {
+/// Servers in secure mode, mastodon.social among them, answer only to signed requests.
+async fn fetch_legacy_bytes(
+    signer: Option<&SignedFetchConfig>,
+    url: &str,
+    cap: usize,
+) -> Result<Vec<u8>> {
     let mut headers = http::HeaderMap::new();
     headers.insert(
         ACCEPT,
         http::HeaderValue::from_static("application/activity+json"),
     );
-    headers.insert(
-        USER_AGENT,
-        http::HeaderValue::from_static(concat!("fedi3/", env!("CARGO_PKG_VERSION"))),
-    );
-    let response = crate::net_policy::get_checked(url, headers)
-        .await?
-        .error_for_status()?;
-    crate::net_policy::read_capped(response, cap).await
+    let mut response = crate::net_policy::get_checked(url, headers.clone()).await?;
+    if let (401 | 403, Some(signer)) = (response.status().as_u16(), signer) {
+        crate::http_sig::sign_request_rsa_sha256(
+            &signer.private_key_pem,
+            &signer.key_id,
+            &http::Method::GET,
+            &url.parse()?,
+            &mut headers,
+            &[],
+            &["(request-target)", "host", "date"],
+        )?;
+        response = crate::net_policy::get_checked(url, headers).await?;
+    }
+    crate::net_policy::read_capped(response.error_for_status()?, cap).await
 }
 
 async fn fetch_legacy_json<T: serde::de::DeserializeOwned>(
-    http: &reqwest::Client,
+    signer: Option<&SignedFetchConfig>,
     url: &str,
     cap: usize,
 ) -> Result<T> {
-    serde_json::from_slice(&fetch_legacy_bytes(http, url, cap).await?)
+    serde_json::from_slice(&fetch_legacy_bytes(signer, url, cap).await?)
         .context("invalid legacy JSON")
 }
 
@@ -311,20 +318,16 @@ mod bounded_fetch_tests {
         let server = tokio::spawn(async move {
             axum::serve(listener, app).await.unwrap();
         });
-        let client = reqwest::Client::builder()
-            .redirect(reqwest::redirect::Policy::none())
-            .build()
-            .unwrap();
-        assert!(fetch_legacy_json::<ActorDoc>(&client, &url, 1024)
+        assert!(fetch_legacy_json::<ActorDoc>(None, &url, 1024)
             .await
             .err()
             .unwrap()
             .to_string()
             .contains("too large"));
-        assert!(fetch_legacy_json::<OrderedCollection>(&client, &url, 1024)
+        assert!(fetch_legacy_json::<OrderedCollection>(None, &url, 1024)
             .await
             .is_err());
-        assert!(fetch_legacy_bytes(&client, &url, 1024).await.is_err());
+        assert!(fetch_legacy_bytes(None, &url, 1024).await.is_err());
         server.abort();
         std::env::remove_var("FEDI3_ALLOW_PRIVATE_ACTOR_FETCH");
     }

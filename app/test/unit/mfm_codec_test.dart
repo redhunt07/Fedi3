@@ -88,6 +88,15 @@ void main() {
       expect(MfmCodec.fromHtml(''), '');
     });
 
+    test('links made when the post was published do not reach the editor', () {
+      expect(
+          MfmCodec.fromHtml(
+              '<p><a href="https://a.test/users/bob" class="u-url mention">@bob@a.test</a> '
+              '<a href="https://me.test/tags/x" class="mention hashtag" rel="tag">#x</a> '
+              '<a href="https://b.test/?a=1&amp;b=2" rel="nofollow noopener">https://b.test/?a=1&amp;b=2</a></p>'),
+          '@bob@a.test #x https://b.test/?a=1&b=2');
+    });
+
     test('AF-05 empty input yields an empty string, not an empty paragraph',
         () {
       expect(MfmCodec.toHtml(''), '');

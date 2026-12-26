@@ -1038,7 +1038,10 @@ fn run_core(
             conference_p2p_cfg.conference_enable.unwrap_or(false),
         ));
 
-        let resolver_key_id = format!("{}#main-key", crate::ap::canonical_actor_url(&ap_cfg));
+        let signer = crate::object_fetch::SignedFetchConfig {
+            private_key_pem: identity.private_key_pem.clone(),
+            key_id: format!("{}#main-key", crate::ap::canonical_actor_url(&ap_cfg)),
+        };
         let state = ApState {
             conference,
             devices: Arc::default(),
@@ -1077,13 +1080,8 @@ fn run_core(
                 c
             },
             private_key_pem: identity.private_key_pem.clone(),
-            key_resolver: Arc::new(KeyResolver::with_signer(
-                crate::object_fetch::SignedFetchConfig {
-                    private_key_pem: identity.private_key_pem.clone(),
-                    key_id: resolver_key_id,
-                },
-            )),
-            delivery: Arc::new(Delivery::new()),
+            key_resolver: Arc::new(KeyResolver::with_signer(signer.clone())),
+            delivery: Arc::new(Delivery::with_signer(signer)),
             queue: queue.clone(),
             social: social.clone(),
             http: http.clone(),
@@ -1173,7 +1171,6 @@ fn run_core(
             state.clone(),
             state.delivery.clone(),
             state.social.clone(),
-            state.http.clone(),
             shutdown_rx.clone(),
         ));
 

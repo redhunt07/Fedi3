@@ -302,6 +302,47 @@ Two fixes that emerged from this check are included in the code:
   contains only activity objects: the client now integrates already seen actors and,
   as a fallback, the local follow/follower network.
 
+## Dialects of the other platforms
+
+ActivityPub leaves many choices open, and every platform makes its own. On 2026-12-26 the public
+profiles, posts and WebFinger answers of about 25 platforms were read, without writing anything
+on them, and compared with what Fedi3 reads and sends. **Read** means that the real documents were
+examined; **tests**
+that an automatic test replays the form with made-up content
+(`crates/fedi3_core/tests/fediverse_compat.rs` and `app/test/unit/`). Only Mastodon and Misskey were tried in both directions on real servers, as described above.
+
+| Platform | What is particular | Checked |
+|----------|--------------------|---------|
+| Mastodon | Large servers show profiles and posts only to signed requests; moves of account (`Move`) | real servers, read, tests |
+| Misskey | Reactions are a `Like` with the emoji in `_misskey_reaction`; quotes in `_misskey_quote` | real servers, read, tests |
+| GoToSocial | Everything needs a signature; the key has an address of its own (`/users/<name>/main-key`) | read, tests |
+| Pleroma, Akkoma | Reactions are `EmojiReact` | read, tests |
+| Friendica | `actor` and `attributedTo` hold the whole profile | read, tests |
+| Ghost, Hollo, Hackers' Pub | The public is written `as:Public`; strict readers of JSON-LD | read, tests |
+| PeerTube, Hackers' Pub | The outbox holds addresses instead of posts | read, tests |
+| Lemmy, PieFed | Communities forward posts; an `Undo` needs the id of the follow; replies name the community in `audience` | read, tests |
+| Hubzilla | Activities wrapped in `Add` | read, tests |
+| Mitra | WebFinger gives only the `application/ld+json` type | read, tests |
+| Threads | Answers `404` to requests without a signature, so its documents could not be read | tests |
+| Pixelfed, WriteFreely, WordPress, BookWyrm, Mobilizon, Flipboard, Bridgy Fed, snac, Loops, Smithereen, micro.blog, Wafrn, NodeBB | Nothing that needs special care beyond the above | read |
+
+Public servers of Sharkey, Iceshrimp, Funkwhale, Castopod, Discourse, Mbin, Owncast and Gancio
+could not be sampled that day.
+
+What Fedi3 does with it:
+
+- **Receiving**: activities are brought to one form before they are handled
+  (`crates/fedi3_core/src/ap/compat.rs`). `Move` follows the new account only if that account names
+  the old one in `alsoKnownAs`. A `Block` or the deletion of an account ends the follows.
+- **Sending**: a reaction leaves as a `Like` with the emoji, so platforms without reactions count a
+  like. Handles written in a post are looked up with WebFinger, get the post and a notification;
+  addresses, hashtags and handles become links. A direct message goes only to who was chosen.
+- **Reading**: profiles, posts and outboxes are asked for again with a signature when a server
+  refuses (`401`, `403`, `404`).
+
+Not supported: votes in the polls of other servers, the approval of quotes of Mastodon (FEP-044f),
+and custom emoji reactions, which show as their text.
+
 ## Known limits that emerged
 
 - **Host with port**: Misskey uses `domainToASCII` on the domain and gets an empty string if the

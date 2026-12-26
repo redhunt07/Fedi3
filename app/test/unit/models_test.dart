@@ -266,4 +266,30 @@ void main() {
     expect(note('<p>&amp;lt;b&amp;gt;</p>').contentHtml,
         '<p>&amp;lt;b&amp;gt;</p>');
   });
+
+  test('posts with whole objects in place of addresses are shown', () {
+    final item = TimelineItem.tryFromActivity({
+      'id': 'https://a.test/c/1',
+      'type': 'Create',
+      'actor': {'id': 'https://a.test/bob', 'type': 'Person'},
+      'object': {
+        'id': 'https://a.test/n/1',
+        'type': 'Note',
+        'attributedTo': {'id': 'https://a.test/bob', 'type': 'Person'},
+        'inReplyTo': {'id': 'https://b.test/n/2', 'type': 'Note'},
+        'content': 'hello :blob:',
+        'summary': ['not a text'],
+        'sensitive': 'no',
+        'tag': {
+          'type': 'Emoji',
+          'name': ':blob:',
+          'icon': {'url': 'https://a.test/blob.png'}
+        },
+      },
+    })!;
+    expect(item.actor, 'https://a.test/bob');
+    expect(item.note.inReplyTo, 'https://b.test/n/2');
+    expect(item.note.sensitive, isFalse);
+    expect(item.note.emojis.single.name, ':blob:');
+  });
 }

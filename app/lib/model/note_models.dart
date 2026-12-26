@@ -12,8 +12,8 @@ class NoteEmoji {
   final String name;
   final String iconUrl;
 
-  static List<NoteEmoji> parseList(dynamic tags) {
-    if (tags is! List) return const [];
+  static List<NoteEmoji> parseList(dynamic raw) {
+    final tags = raw is List ? raw : [raw];
     final out = <NoteEmoji>[];
     for (final t in tags) {
       if (t is! Map) continue;
@@ -314,14 +314,14 @@ class Note {
   static Note? tryParse(Map<String, dynamic> json) {
     if (!isPostType(json['type'])) return null;
     final type = (json['type'] as String).trim();
-    final id = (json['id'] as String?)?.trim() ?? '';
+    final id = _text(json['id']);
     if (id.isEmpty) return null;
     final attributedTo = postAuthor(json['attributedTo']);
     // Everything but a note has a title, and a summary that is no warning.
     final titled = type != 'Note' && type != 'Question';
-    final title = (json['name'] as String?)?.trim() ?? '';
+    final title = _text(json['name']);
     final attachments = NoteAttachment.ofPost(json);
-    var content = (json['content'] as String?)?.trim() ?? '';
+    var content = _text(json['content']);
     if (content.isEmpty && !titled) content = title;
     if (content.isNotEmpty && json['mediaType'] == 'text/markdown') {
       content = MfmCodec.toHtml(_shortened(content));
@@ -333,10 +333,9 @@ class Note {
       final src = json['source'];
       if (src is Map) {
         final srcMap = src.cast<String, dynamic>();
-        final srcContent = (srcMap['content'] as String?)?.trim() ?? '';
+        final srcContent = _text(srcMap['content']);
         if (srcContent.isNotEmpty) {
-          final mediaType =
-              (srcMap['mediaType'] as String?)?.toLowerCase().trim() ?? '';
+          final mediaType = _text(srcMap['mediaType']).toLowerCase();
           if (mediaType.contains('text/plain') && !_looksLikeHtml(srcContent)) {
             content = _htmlFromPlain(srcContent);
           } else {
@@ -362,16 +361,17 @@ class Note {
       }
     }
     final contentHtml = _normalizeHtmlEntities(content);
-    var summary = (json['summary'] as String?)?.trim() ?? '';
+    var summary = _text(json['summary']);
     if (summary.isEmpty) {
       summary = _contentFromMap(json['summaryMap']);
     }
-    final sensitive =
-        (json['sensitive'] as bool?) ?? (!titled && summary.isNotEmpty);
+    final sensitive = json['sensitive'] is bool
+        ? json['sensitive'] as bool
+        : !titled && summary.isNotEmpty;
     if (titled && !sensitive) summary = '';
     final summaryHtml = _normalizeHtmlEntities(summary);
-    final published = (json['published'] as String?)?.trim() ?? '';
-    final inReplyTo = (json['inReplyTo'] as String?)?.trim() ?? '';
+    final published = _text(json['published']);
+    final inReplyTo = postAuthor(json['inReplyTo']);
     final emojis = NoteEmoji.parseList(json['tag']);
     final hashtags = parseHashtags(json['tag']);
     return Note(
@@ -481,9 +481,9 @@ class TimelineItem {
   final Map<String, dynamic>? quotePreview;
 
   static TimelineItem? tryFromActivity(Map<String, dynamic> activity) {
-    final activityId = (activity['id'] as String?)?.trim() ?? '';
-    final activityType = (activity['type'] as String?)?.trim() ?? '';
-    final actor = (activity['actor'] as String?)?.trim() ?? '';
+    final activityId = _text(activity['id']);
+    final activityType = _text(activity['type']);
+    final actor = postAuthor(activity['actor']);
 
     final rawObj = activity['object'];
     Map<String, dynamic>? obj;
@@ -537,9 +537,7 @@ class TimelineItem {
         : null;
 
     return TimelineItem(
-      activityId: activityId.isNotEmpty
-          ? activityId
-          : (noteJson?['id'] as String?)?.trim() ?? '',
+      activityId: activityId.isNotEmpty ? activityId : _text(noteJson?['id']),
       activityType: effectiveType.isNotEmpty ? effectiveType : activityType,
       actor: effectiveActor,
       note: note,
@@ -565,6 +563,8 @@ const postTypes = {
 
 bool isPostType(Object? type) =>
     type is String && postTypes.contains(type.trim());
+
+String _text(Object? value) => value is String ? value.trim() : '';
 
 /// Who wrote a post. Videos of PeerTube name the account and its channel.
 String postAuthor(Object? value) {

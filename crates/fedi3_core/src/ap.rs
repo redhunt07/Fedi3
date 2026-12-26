@@ -46,6 +46,7 @@ mod chat_files;
 mod chat_messages;
 mod chat_threads;
 mod client_access;
+mod compat;
 mod device_feeds;
 mod discovery;
 mod follows;
@@ -76,6 +77,7 @@ use chat_files::*;
 pub use chat_messages::*;
 use chat_threads::*;
 pub(crate) use client_access::*;
+pub(crate) use compat::*;
 use device_feeds::*;
 pub use discovery::*;
 pub(crate) use follows::*;
@@ -283,6 +285,7 @@ async fn route_request(state: &ApState, req: Request<Body>) -> Response<Body> {
         // Esempio: `GET /_fedi3/object?url=<urlencoded>`
         ("GET", "/_fedi3/object") => object_get(state, req).await,
         // Anchor documents (static identity decoupled from the relay transport).
+        ("GET", "/_fedi3/ap/fetch") => signed_fetch_get(state, req).await,
         ("GET", "/_fedi3/anchor") => anchor_get(state),
         // Ciphertext envelope flushed from the relay spool: decrypted here, never by the relay.
         ("POST", "/_fedi3/spool/envelope") => spool_envelope_post(state, req).await,
@@ -655,7 +658,7 @@ async fn object_deref_get(state: &ApState, req: Request<Body>) -> Response<Body>
     let base = state.cfg.public_base_url.trim_end_matches('/');
     let object_url = format!("{base}{prefix}{suffix}");
 
-    object_response(state, &parts.headers, &object_url)
+    object_response(state, &parts.headers, &object_url).await
 }
 
 /// Recipients named by an object.
@@ -706,7 +709,7 @@ fn object_visible_to(state: &ApState, object: &Value, requester: Option<&str>) -
 
 /// Serves a stored object. The caller has already verified the signature, if any.
 /// A private object answers like a missing one, so its existence is not revealed.
-fn object_response(state: &ApState, headers: &HeaderMap, object_url: &str) -> Response<Body> {
+async fn object_response(state: &ApState, headers: &HeaderMap, object_url: &str) -> Response<Body> {
     let mut bytes = match state.social.get_object_json(object_url) {
         Ok(Some(bytes)) => bytes,
         Ok(None) => return simple(StatusCode::NOT_FOUND, "not found"),
@@ -714,7 +717,7 @@ fn object_response(state: &ApState, headers: &HeaderMap, object_url: &str) -> Re
     };
     let mut object = serde_json::from_slice::<Value>(&bytes).ok();
     if !is_internal(state, headers) {
-        let requester = signature_requester_actor(headers);
+        let requester = signature_requester_actor(state, headers).await;
         if !object
             .as_ref()
             .is_some_and(|object| object_visible_to(state, object, requester.as_deref()))
@@ -727,7 +730,9 @@ fn object_response(state: &ApState, headers: &HeaderMap, object_url: &str) -> Re
             Err(e) => return simple(StatusCode::BAD_GATEWAY, &format!("db error: {e}")),
         }
         if let Some(object) = object.as_mut() {
-            if add_totals(state, object) {
+            let bare = object.get("@context").is_none();
+            add_context(object);
+            if add_totals(state, object) || bare {
                 bytes = serde_json::to_vec(object).unwrap_or(bytes);
             }
         }
@@ -831,23 +836,19 @@ async fn verify_signature_if_present(
 }
 
 /// H-39: best-effort requester actor from a (already verified) HTTP Signature keyId.
-fn signature_requester_actor(headers: &HeaderMap) -> Option<String> {
+async fn signature_requester_actor(state: &ApState, headers: &HeaderMap) -> Option<String> {
     let raw = headers
         .get("Signature")
         .or_else(|| headers.get("signature"))
         .and_then(|v| v.to_str().ok())?;
     let params = parse_signature_header(raw).ok()?;
-    let key_id = params.key_id.trim();
-    let actor = key_id
-        .split('#')
-        .next()
-        .unwrap_or(key_id)
-        .trim_end_matches('/');
-    if actor.starts_with("http://") || actor.starts_with("https://") {
-        Some(actor.to_string())
-    } else {
-        None
-    }
+    // The verification has just read this key: the answer comes from memory.
+    let summary = state
+        .key_resolver
+        .resolve_actor_summary_for_key_id(&params.key_id)
+        .await
+        .ok()?;
+    Some(summary.actor_url.trim_end_matches('/').to_string())
 }
 
 /// Object cache for the app, and for peers that ask over P2P.
@@ -863,7 +864,7 @@ async fn object_get(state: &ApState, req: Request<Body>) -> Response<Body> {
             return resp;
         }
     }
-    object_response(state, &parts.headers, &object_url)
+    object_response(state, &parts.headers, &object_url).await
 }
 
 fn is_internal(state: &ApState, headers: &HeaderMap) -> bool {

@@ -1794,6 +1794,35 @@ paths:
               schema:
                 type: object
                 additionalProperties: true
+  /_fedi3/ap/fetch:
+    get:
+      security: [{internalToken: []}]
+      tags: [core]
+      summary: Legge un documento ActivityPub con una richiesta firmata dall'account
+      description: |
+        Serve all'app per i server che mostrano profili e post solo a richieste firmate,
+        tra cui mastodon.social e tutti i GoToSocial. Il documento arriva com'è, senza cache.
+      parameters:
+        - name: url
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uri
+      responses:
+        '200':
+          description: Documento
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '400':
+          description: Indirizzo mancante o non ammesso
+        '403':
+          description: Token interno mancante, o lettura rifiutata dall'altro server
+        '502':
+          description: L'altro server non risponde con un documento ActivityPub
   /_fedi3/anchor:
     get:
       tags: [core]

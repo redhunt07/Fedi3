@@ -13,6 +13,7 @@ import '../core/core_api.dart';
 import '../core/core_http.dart';
 import '../core/fedi3_core.dart';
 import '../model/core_config.dart';
+import '../services/actor_repository.dart';
 import '../model/ui_prefs.dart';
 import '../services/app_lock.dart';
 import '../services/app_activity.dart';
@@ -58,6 +59,7 @@ class AppState extends ChangeNotifier {
         _credentialsUnavailable = credentialsUnavailable,
         _prefsCorrupt = prefsCorrupt {
     MediaUploadService.quality = prefs.mediaQuality;
+    ActorRepository.instance.core = () => isRunning ? _config : null;
   }
 
   CoreConfig? _config;

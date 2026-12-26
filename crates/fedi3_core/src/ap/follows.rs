@@ -86,44 +86,112 @@ pub(super) async fn p2p_follow(state: &ApState, req: Request<Body>) -> Response<
     } else {
         return simple(StatusCode::BAD_REQUEST, "missing peer_id or actor");
     };
-    let target_actor = target_actor.trim_end_matches('/').to_string();
+    let target_actor = account_id(state, &target_actor).await;
+    match send_follow(state, &target_actor).await {
+        Ok(pending) => axum::Json(serde_json::json!({
+            "ok": true,
+            "pending": pending,
+            "target": target_actor.trim_end_matches('/'),
+        }))
+        .into_response(),
+        Err(e) => simple(StatusCode::BAD_GATEWAY, &format!("enqueue failed: {e}")),
+    }
+}
 
+/// The id an account gives itself. What the user typed can be its web page, and the answer
+/// to the follow, as every post after it, comes from the id.
+async fn account_id(state: &ApState, address: &str) -> String {
+    let known = state.social.get_following_status(address);
+    let is_fedi3 = state
+        .social
+        .get_actor_meta(address)
+        .ok()
+        .flatten()
+        .is_some_and(|meta| meta.is_fedi3);
+    if matches!(known, Ok(Some(_)))
+        || is_fedi3
+        || state.post_delivery_mode == PostDeliveryMode::P2pOnly
+    {
+        return address.to_string();
+    }
+    let document = tokio::time::timeout(Duration::from_secs(8), fetch_account(state, address));
+    match document.await {
+        Ok(Ok(account)) => account["id"].as_str().unwrap_or(address).to_string(),
+        // The delivery tries again later, also when the server is down now.
+        _ => address.to_string(),
+    }
+}
+
+/// The profile at `address`, which must name an id of the same server.
+pub(crate) async fn fetch_account(state: &ApState, address: &str) -> anyhow::Result<Value> {
+    let response = request_object(state, address).await??.error_for_status()?;
+    let bytes =
+        crate::net_policy::read_capped(response, crate::net_policy::MAX_ACTOR_DOC_BYTES).await?;
+    let account: Value = serde_json::from_slice(&bytes)?;
+    let id = account["id"].as_str().unwrap_or("");
+    anyhow::ensure!(
+        is_actor_value(&account) && same_origin(address, id),
+        "no account at {address}"
+    );
+    Ok(account)
+}
+
+pub(crate) async fn send_follow(state: &ApState, target: &str) -> anyhow::Result<u64> {
     let me = canonical_actor_url(&state.cfg);
     let id = state.social.new_activity_id(&me);
-    let activity = serde_json::json!({
+    let bytes = serde_json::to_vec(&serde_json::json!({
       "@context": "https://www.w3.org/ns/activitystreams",
       "id": id,
       "type": "Follow",
       "actor": me,
-      "object": &target_actor,
-      "to": [&target_actor],
-    });
+      "object": target,
+      "to": [target],
+    }))?;
+    let _ = state.social.store_outbox(&id, bytes.clone());
+    let _ = state.social.set_following(target, FollowingStatus::Pending);
+    state
+        .queue
+        .enqueue_activity(bytes, vec![target.to_string()])
+        .await
+}
 
-    let bytes = match serde_json::to_vec(&activity) {
-        Ok(v) => v,
-        Err(_) => return simple(StatusCode::BAD_REQUEST, "encode failed"),
-    };
-    let act_id = activity.get("id").and_then(|v| v.as_str()).unwrap_or("");
-    if !act_id.is_empty() {
-        let _ = state.social.store_outbox(act_id, bytes.clone());
-    }
-    if let Some(obj) = activity.get("object").and_then(|v| v.as_str()) {
-        let obj = obj.trim_end_matches('/');
-        let _ = state.social.set_following(obj, FollowingStatus::Pending);
-        match state
-            .queue
-            .enqueue_activity(bytes, vec![obj.to_string()])
-            .await
-        {
-            Ok(pending) => {
-                axum::Json(serde_json::json!({"ok": true, "pending": pending, "target": obj}))
-                    .into_response()
+pub(crate) async fn send_unfollow(state: &ApState, target: &str) -> anyhow::Result<u64> {
+    let me = canonical_actor_url(&state.cfg);
+    // The follow as it was sent: Lemmy wants its id, and all of them its same words.
+    let follow = state
+        .social
+        .find_sent_follow(target)?
+        .and_then(|id| state.social.get_outbox(&id).ok().flatten())
+        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());
+    let follow = match follow {
+        Some(mut follow) => {
+            if let Some(map) = follow.as_object_mut() {
+                map.remove("@context");
             }
-            Err(e) => simple(StatusCode::BAD_GATEWAY, &format!("enqueue failed: {e}")),
+            follow
         }
-    } else {
-        simple(StatusCode::BAD_REQUEST, "missing object")
-    }
+        None => serde_json::json!({
+            "id": state.social.new_activity_id(&me),
+            "type": "Follow",
+            "actor": me,
+            "object": target,
+        }),
+    };
+    let id = state.social.new_activity_id(&me);
+    let bytes = serde_json::to_vec(&serde_json::json!({
+      "@context": "https://www.w3.org/ns/activitystreams",
+      "id": id,
+      "type": "Undo",
+      "actor": me,
+      "object": follow,
+      "to": [target],
+    }))?;
+    let _ = state.social.store_outbox(&id, bytes.clone());
+    let _ = state.social.remove_following(target);
+    state
+        .queue
+        .enqueue_activity(bytes, vec![target.to_string()])
+        .await
 }
 
 /// H-44: extract the percent-encoded actor URL from `/_fedi3/follow_requests/<actor>/{approve|reject}`.
@@ -360,37 +428,7 @@ pub(super) async fn social_unfollow(state: &ApState, req: Request<Body>) -> Resp
     };
     let target_actor = target_actor.trim_end_matches('/').to_string();
 
-    let base = state.cfg.public_base_url.trim_end_matches('/');
-    let me = canonical_actor_url(&state.cfg);
-    let undo_id = state.social.new_activity_id(&me);
-    let activity = serde_json::json!({
-      "@context": "https://www.w3.org/ns/activitystreams",
-      "id": undo_id,
-      "type": "Undo",
-      "actor": me,
-      "object": {
-        "type": "Follow",
-        "actor": format!("{base}/users/{}", state.cfg.username),
-        "object": &target_actor,
-      },
-      "to": [&target_actor],
-    });
-
-    let bytes = match serde_json::to_vec(&activity) {
-        Ok(v) => v,
-        Err(_) => return simple(StatusCode::BAD_REQUEST, "encode failed"),
-    };
-    let act_id = activity.get("id").and_then(|v| v.as_str()).unwrap_or("");
-    if !act_id.is_empty() {
-        let _ = state.social.store_outbox(act_id, bytes.clone());
-    }
-
-    let _ = state.social.remove_following(&target_actor);
-    match state
-        .queue
-        .enqueue_activity(bytes, vec![target_actor.clone()])
-        .await
-    {
+    match send_unfollow(state, &target_actor).await {
         Ok(pending) => {
             axum::Json(serde_json::json!({"ok": true, "pending": pending, "target": target_actor}))
                 .into_response()

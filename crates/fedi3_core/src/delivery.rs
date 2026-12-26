@@ -28,15 +28,25 @@ pub struct Delivery {
     p2p: Arc<RwLock<Option<P2pHandle>>>,
     webrtc: Arc<RwLock<Option<WebrtcHandle>>>,
     mailbox_targets: Arc<RwLock<Vec<MailboxTarget>>>,
+    /// Local identity used when a server only shows its accounts to signed requests.
+    signer: Option<crate::object_fetch::SignedFetchConfig>,
 }
 
 impl Delivery {
+    pub fn with_signer(signer: crate::object_fetch::SignedFetchConfig) -> Self {
+        Self {
+            signer: Some(signer),
+            ..Self::new()
+        }
+    }
+
     pub fn new() -> Self {
         Self {
             client: crate::net_policy::federation_client(),
             p2p: Arc::new(RwLock::new(None)),
             webrtc: Arc::new(RwLock::new(None)),
             mailbox_targets: Arc::new(RwLock::new(Vec::new())),
+            signer: None,
         }
     }
 
@@ -87,7 +97,13 @@ impl Delivery {
             )
             .send()
             .await
-            .with_context(|| format!("fetch actor: {actor_url}"))?
+            .with_context(|| format!("fetch actor: {actor_url}"))?;
+        if let (401 | 403, Some(signer)) = (resp.status().as_u16(), &self.signer) {
+            return self
+                .resolve_actor_info_signed(&signer.private_key_pem, &signer.key_id, actor_url)
+                .await;
+        }
+        let resp = resp
             .error_for_status()
             .with_context(|| format!("actor not ok: {actor_url}"))?;
 
@@ -364,7 +380,7 @@ pub fn extract_recipients(activity: &Value) -> Vec<String> {
     let mut out = Vec::new();
     collect_field(activity, "to", &mut out);
     collect_field(activity, "cc", &mut out);
-    out.retain(|v| v != "https://www.w3.org/ns/activitystreams#Public");
+    out.retain(|v| !crate::ap::is_public_address(v));
     out.sort();
     out.dedup();
     out
@@ -388,7 +404,7 @@ fn collect_field(activity: &Value, field: &str, out: &mut Vec<String>) {
 pub fn is_public_activity(activity: &Value) -> bool {
     fn has_public(v: &Value) -> bool {
         match v {
-            Value::String(s) => s == "https://www.w3.org/ns/activitystreams#Public",
+            Value::String(s) => crate::ap::is_public_address(s),
             Value::Array(arr) => arr.iter().any(has_public),
             _ => false,
         }

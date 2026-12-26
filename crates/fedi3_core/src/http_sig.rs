@@ -32,9 +32,12 @@ pub struct KeyResolver {
 
 #[derive(Clone)]
 struct CachedActor {
+    /// The account that owns the key, which is not always the address of the key.
+    actor_url: String,
     pem: String,
     key_id: String,
     is_fedi3: bool,
+    fetched_at: std::time::Instant,
     expires_at: std::time::Instant,
     /// Last time this entry was served, used for LRU eviction (H-46).
     last_used: std::time::Instant,
@@ -113,7 +116,7 @@ impl KeyResolver {
                 .unwrap_or(true)
             {
                 return Ok(ActorSummary {
-                    actor_url,
+                    actor_url: hit.actor_url,
                     key_id: hit.key_id,
                     public_key_pem: hit.pem,
                     is_fedi3: hit.is_fedi3,
@@ -121,10 +124,55 @@ impl KeyResolver {
             }
         }
 
-        // SSRF guard: the actor URL comes from an attacker-controlled keyId.
-        crate::net_policy::check_url_allowed(&actor_url).await?;
+        let (actor, final_url) = self.fetch_actor_doc(&actor_url).await?;
+        // If the caller asked for a specific key id, it must match the advertised one.
+        let pk = match wanted_key_id.as_deref() {
+            Some(wanted) => actor.key(wanted).ok_or_else(|| {
+                anyhow!("publicKey id mismatch: requested={wanted} fetched={final_url}")
+            })?,
+            None => actor
+                .key(&actor_url)
+                .or_else(|| actor.public_key.first())
+                .ok_or_else(|| anyhow!("actor missing publicKey"))?,
+        }
+        .clone();
 
-        let resp = self.fetch_actor(&actor_url).await?;
+        // GoToSocial gives its keys an address of their own (`/users/<name>/main-key`), which
+        // names the account they belong to. A document alone cannot speak for another address
+        // of its server: the account must show the same key.
+        let owner = actor
+            .id
+            .clone()
+            .filter(|id| wanted_key_id.is_none() && !same_url(id, &actor_url));
+        let (actor_url_of_key, actor) = match owner {
+            Some(owner) if pk.id.trim() == key_id && !same_url(&owner, &final_url) => {
+                let (account, _) = self.fetch_actor_doc(&owner).await?;
+                let shown = account.key(key_id).map(|key| key.public_key_pem.trim());
+                if shown != Some(pk.public_key_pem.trim()) {
+                    return Err(anyhow!("{owner} does not show the key {key_id}"));
+                }
+                (owner, account)
+            }
+            _ => (actor_url.clone(), actor),
+        };
+
+        let summary = ActorSummary {
+            actor_url: actor_url_of_key,
+            key_id: pk.id,
+            public_key_pem: pk.public_key_pem,
+            is_fedi3: actor.is_fedi3(),
+        };
+        self.put_cached(&actor_url, &summary, Duration::from_secs(300))
+            .await;
+        Ok(summary)
+    }
+
+    /// Reads a document with a key, and the address it came from after the redirects.
+    async fn fetch_actor_doc(&self, actor_url: &str) -> Result<(ActorDoc, String)> {
+        // SSRF guard: the actor URL comes from an attacker-controlled keyId.
+        crate::net_policy::check_url_allowed(actor_url).await?;
+
+        let resp = self.fetch_actor(actor_url).await?;
 
         // Canonical URL after redirects: the relay may redirect its own actor URL to the
         // identity anchor, so the identity check must use where the document actually came from.
@@ -148,50 +196,28 @@ impl KeyResolver {
                 }
                 _ => false,
             };
-            if !same_origin && id.trim_end_matches('/') != final_url.trim_end_matches('/') {
+            if !same_origin && !same_url(id, &final_url) {
                 return Err(anyhow!(
                     "actor id mismatch: document id={id} fetched={final_url}"
                 ));
             }
         }
+        Ok((actor, final_url))
+    }
 
-        let pk = actor
-            .public_key
-            .ok_or_else(|| anyhow!("actor missing publicKey"))?;
-        // If the caller asked for a specific key id, it must match the advertised one.
-        if let Some(wanted) = wanted_key_id.as_deref() {
-            if pk.id.trim() != wanted.trim() {
-                return Err(anyhow!(
-                    "publicKey id mismatch: requested={wanted} advertised={}",
-                    pk.id
-                ));
-            }
+    /// Forgets a key that did not verify a signature, so that the next look-up reads it
+    /// again: a server set up anew, or an account that moved, has a new one. False when it
+    /// was not known, or too fresh to be the reason.
+    pub async fn forget_stale(&self, key_id: &str) -> bool {
+        let url = key_id.trim().split('#').next().unwrap_or("");
+        let mut cache = self.cache.write().await;
+        let stale = cache
+            .get(url)
+            .is_some_and(|known| known.fetched_at.elapsed() > Duration::from_secs(10));
+        if stale {
+            cache.remove(url);
         }
-        let pem = pk.public_key_pem;
-        let actual_key_id = pk.id;
-
-        let is_fedi3 = actor.fedi3_peer_id.is_some()
-            || actor
-                .endpoints
-                .as_ref()
-                .and_then(|e| e.fedi3_peer_id.as_ref())
-                .is_some();
-
-        self.put_cached(
-            &actor_url,
-            pem.clone(),
-            actual_key_id.clone(),
-            is_fedi3,
-            Duration::from_secs(300),
-        )
-        .await;
-
-        Ok(ActorSummary {
-            actor_url,
-            key_id: actual_key_id,
-            public_key_pem: pem,
-            is_fedi3,
-        })
+        stale
     }
 
     pub async fn resolve_public_key_pem(&self, key_id: &str) -> Result<String> {
@@ -212,14 +238,8 @@ impl KeyResolver {
         None
     }
 
-    async fn put_cached(
-        &self,
-        actor_url: &str,
-        pem: String,
-        key_id: String,
-        is_fedi3: bool,
-        ttl: Duration,
-    ) {
+    /// `address` is the key id without its fragment.
+    async fn put_cached(&self, address: &str, summary: &ActorSummary, ttl: Duration) {
         let mut cache = self.cache.write().await;
         let now = std::time::Instant::now();
         if cache.len() >= KEY_CACHE_MAX {
@@ -239,11 +259,13 @@ impl KeyResolver {
             }
         }
         cache.insert(
-            actor_url.to_string(),
+            address.to_string(),
             CachedActor {
-                pem,
-                key_id,
-                is_fedi3,
+                actor_url: summary.actor_url.clone(),
+                pem: summary.public_key_pem.clone(),
+                key_id: summary.key_id.clone(),
+                is_fedi3: summary.is_fedi3,
+                fetched_at: now,
                 expires_at: now + ttl,
                 last_used: now,
             },
@@ -540,14 +562,47 @@ pub fn sign_bytes_rsa_sha256(private_key_pem: &str, bytes: &[u8]) -> Result<Vec<
 #[derive(Debug, Deserialize)]
 struct ActorDoc {
     id: Option<String>,
-    #[serde(rename = "publicKey")]
-    public_key: Option<ActorPublicKey>,
+    #[serde(rename = "publicKey", default, deserialize_with = "one_or_many_keys")]
+    public_key: Vec<ActorPublicKey>,
     endpoints: Option<ActorEndpoints>,
     #[serde(rename = "fedi3PeerId")]
     fedi3_peer_id: Option<String>,
 }
 
-#[derive(Debug, Deserialize)]
+impl ActorDoc {
+    fn key(&self, id: &str) -> Option<&ActorPublicKey> {
+        self.public_key.iter().find(|k| k.id.trim() == id.trim())
+    }
+
+    fn is_fedi3(&self) -> bool {
+        self.fedi3_peer_id.is_some()
+            || self
+                .endpoints
+                .as_ref()
+                .is_some_and(|e| e.fedi3_peer_id.is_some())
+    }
+}
+
+/// Fedify servers (Ghost, Hollo) and others can list more keys. Those of another kind,
+/// without a PEM, are left out.
+fn one_or_many_keys<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<Vec<ActorPublicKey>, D::Error> {
+    let keys = match serde_json::Value::deserialize(deserializer)? {
+        serde_json::Value::Array(keys) => keys,
+        key => vec![key],
+    };
+    Ok(keys
+        .into_iter()
+        .filter_map(|key| serde_json::from_value(key).ok())
+        .collect())
+}
+
+fn same_url(a: &str, b: &str) -> bool {
+    a.trim_end_matches('/') == b.trim_end_matches('/')
+}
+
+#[derive(Clone, Debug, Deserialize)]
 struct ActorPublicKey {
     id: String,
     #[serde(rename = "publicKeyPem")]
@@ -774,15 +829,19 @@ mod tests {
     /// H-46: the key cache must evict the least recently used entry, never a hot one.
     #[tokio::test]
     async fn key_cache_evicts_lru_entry() {
+        let known = |actor: &str| ActorSummary {
+            actor_url: actor.to_string(),
+            key_id: format!("{actor}#main-key"),
+            public_key_pem: "pem".to_string(),
+            is_fedi3: false,
+        };
         let resolver = KeyResolver::new();
         let ttl = Duration::from_secs(300);
         for i in 0..KEY_CACHE_MAX {
             resolver
                 .put_cached(
                     &format!("https://peer{i}.example/users/u"),
-                    "pem".to_string(),
-                    format!("https://peer{i}.example/users/u#main-key"),
-                    false,
+                    &known(&format!("https://peer{i}.example/users/u")),
                     ttl,
                 )
                 .await;
@@ -794,9 +853,7 @@ mod tests {
         resolver
             .put_cached(
                 "https://new.example/users/u",
-                "pem".to_string(),
-                "https://new.example/users/u#main-key".to_string(),
-                false,
+                &known("https://new.example/users/u"),
                 ttl,
             )
             .await;

@@ -163,16 +163,16 @@ pub(super) async fn resolve_activity_ref(
     if s.is_empty() {
         return None;
     }
+    // Our own activity, such as the Follow that an Accept answers.
+    if let Ok(Some(bytes)) = state.social.get_outbox(s) {
+        return serde_json::from_slice(&bytes).ok();
+    }
     if s.starts_with("http://") || s.starts_with("https://") {
         let _ = fetch_and_store_object(state, s).await;
         if let Ok(Some(bytes)) = state.social.get_object_json(s) {
             return serde_json::from_slice(&bytes).ok();
         }
         return None;
-    }
-    // Non-URL: try local outbox first (our own Follow id).
-    if let Ok(Some(bytes)) = state.social.get_outbox(s) {
-        return serde_json::from_slice(&bytes).ok();
     }
     // Fallback: maybe we stored it as a generic object.
     if let Ok(Some(bytes)) = state.social.get_object_json(s) {
@@ -564,17 +564,19 @@ pub(super) async fn find_post(state: &ApState, url: &str) -> Option<Value> {
                 crate::net_policy::read_capped(response, crate::net_policy::MAX_OBJECT_DOC_BYTES)
                     .await
                     .ok()?;
-            let object: Value = serde_json::from_slice(&bytes).ok()?;
+            let mut object: Value = serde_json::from_slice(&bytes).ok()?;
+            normalize_object(&mut object);
             let id = object.get("id").and_then(Value::as_str)?.to_string();
             if !is_post_type(object.get("type").and_then(Value::as_str)?) {
                 return None;
             }
             if same_origin(&address, &id) {
                 if stored(&id).is_none() {
-                    let author = object.get("attributedTo").and_then(Value::as_str);
-                    let _ = state
-                        .social
-                        .upsert_object_with_actor(&id, author, bytes.to_vec());
+                    let _ = state.social.upsert_object_with_actor(
+                        &id,
+                        object_author(&object),
+                        object.to_string().into_bytes(),
+                    );
                 }
                 post = Some(object);
                 break;
@@ -649,23 +651,22 @@ pub(super) async fn fetch_remote_object(state: &ApState, object_url: &str) -> an
         bytes.len() <= crate::net_policy::MAX_OBJECT_DOC_BYTES,
         "object document too large"
     );
-    let v: serde_json::Value = match serde_json::from_slice(&bytes) {
+    let mut v: serde_json::Value = match serde_json::from_slice(&bytes) {
         Ok(v) => v,
         Err(e) => {
             enqueue_object_fetch(state, object_url, &format!("bad json: {e}"))?;
             return Ok(());
         }
     };
+    normalize_object(&mut v);
+    let bytes = serde_json::to_vec(&v)?;
     let id = v.get("id").and_then(|vv| vv.as_str()).unwrap_or(object_url);
     anyhow::ensure!(
         same_origin(object_url, id),
         "fetched object identity origin mismatch"
     );
     let ty = v.get("type").and_then(|vv| vv.as_str()).unwrap_or("");
-    let actor_opt = v
-        .get("attributedTo")
-        .and_then(|a| a.as_str())
-        .or_else(|| v.get("actor").and_then(|a| a.as_str()));
+    let actor_opt = object_author(&v);
 
     if ty == "Tombstone" {
         let _ = state
@@ -719,17 +720,7 @@ pub(super) fn activity_from_note(note: &serde_json::Value) -> Option<serde_json:
     if id.trim().is_empty() {
         return None;
     }
-    // A video of PeerTube names its account and its channel.
-    let author = match note.get("attributedTo").or_else(|| note.get("actor")) {
-        Some(Value::Array(authors)) => authors
-            .iter()
-            .find(|a| a.get("type").and_then(Value::as_str) == Some("Person"))
-            .or_else(|| authors.first()),
-        author => author,
-    };
-    let actor = author
-        .and_then(|v| v.as_str().or_else(|| v.get("id").and_then(Value::as_str)))
-        .unwrap_or_default();
+    let actor = object_author(note).unwrap_or_default();
     Some(serde_json::json!({
         "id": note_activity_id(id),
         "type": "Create",

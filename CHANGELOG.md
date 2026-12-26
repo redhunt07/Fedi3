@@ -8,6 +8,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - Relay: a web administration panel at `/admin` with analytics, moderation and management — accounts, reports, posts, media, blocks, delivery queues, federation, a moderation log, self-service diagnosis, a live log and runtime settings. It is available in English and Italian, in a light and dark theme, and works on a phone. You sign in with the admin token, which is exchanged for a short-lived cookie that the browser cannot read.
 - Relay: a `relayctl` command-line tool for management and debugging, shipped inside the relay image, so `docker compose exec relay relayctl status` and `relayctl doctor` work with the container's own configuration. It never takes the admin token as a command-line argument.
 - Follows: accounts on servers that show their profiles only to signed requests, such as some Mastodon servers, can confirm a follow and send posts again. The app asked for their key without a signature, refused what they sent and then blocked them for an hour.
+- Fediverse: posts, follows and reactions of GoToSocial, Friendica, Ghost, Hollo, Hackers' Pub, Misskey and Hubzilla that were refused or not shown now arrive. An emoji reaction from Misskey is no longer counted as a plain like.
+- Fediverse: profiles and posts of servers that show them only to signed requests, such as mastodon.social and every GoToSocial, open in the app.
+- Posts: people written as `@name@server` get the post and a notification, and names, addresses and hashtags are links on every platform. A direct message still goes only to who you chose. An apostrophe no longer adds a false hashtag `#39`.
+- Reactions: your emoji reactions show on Misskey and Pleroma, and count as a like on the platforms that have no reactions.
+- Communities of Lemmy and PieFed: your replies reach the whole community, and leaving one works.
+- Follows: when an account moves to another server, the app follows it there. An account that blocks you or is deleted leaves your lists.
 - Videos on Linux: the app stays smooth while a video plays. Each frame of the video stopped the drawing of the whole window until it was due, so scrolling and animations went no faster than the video.
 - Videos: the buttons of the player are no longer built again with every frame, and while they are hidden nothing is.
 - Reels: a swipe stays smooth, because the next video opens when the page has stopped, and the one you leave no longer jumps back to its beginning before it is out of sight.
