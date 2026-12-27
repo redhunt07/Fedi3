@@ -1,0 +1,328 @@
+/*
+ * SPDX-FileCopyrightText: 2026 RedHunt07 - FEDI3 Project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+import 'dart:convert';
+
+class ChatThreadItem {
+  ChatThreadItem({
+    required this.threadId,
+    required this.kind,
+    required this.title,
+    required this.createdAtMs,
+    required this.updatedAtMs,
+    required this.lastMessageMs,
+    required this.lastMessagePreview,
+    this.lastMessageAction,
+    this.peerUsernames = const [],
+    this.peerActors = const [],
+  });
+
+  final String threadId;
+  final String kind;
+  final String? title;
+  final int createdAtMs;
+  final int updatedAtMs;
+  final int? lastMessageMs;
+  final String? lastMessagePreview;
+
+  /// Change to the group that the last message tells about.
+  final String? lastMessageAction;
+  final List<String> peerUsernames;
+  final List<String> peerActors;
+
+  factory ChatThreadItem.fromJson(Map<String, dynamic> json) {
+    return ChatThreadItem(
+      threadId: json['thread_id']?.toString() ?? '',
+      kind: json['kind']?.toString() ?? 'group',
+      title: json['title']?.toString(),
+      createdAtMs: (json['created_at_ms'] as num?)?.toInt() ?? 0,
+      updatedAtMs: (json['updated_at_ms'] as num?)?.toInt() ?? 0,
+      lastMessageMs: (json['last_message_ms'] as num?)?.toInt(),
+      lastMessagePreview: json['last_message_preview']?.toString(),
+      lastMessageAction: json['last_message_action']?.toString(),
+      peerUsernames: (json['peer_usernames'] as List?)
+              ?.map((e) => e.toString())
+              .where((e) => e.isNotEmpty)
+              .toList(growable: false) ??
+          const [],
+      peerActors: (json['peer_actors'] as List?)
+              ?.map((e) => e.toString())
+              .where((e) => e.isNotEmpty)
+              .toList(growable: false) ??
+          const [],
+    );
+  }
+}
+
+class ChatSearchHit {
+  ChatSearchHit({
+    required this.messageId,
+    required this.threadId,
+    required this.threadKind,
+    required this.threadTitle,
+    required this.senderActor,
+    required this.createdAtMs,
+    required this.text,
+  });
+
+  final String messageId;
+  final String threadId;
+  final String threadKind;
+  final String? threadTitle;
+  final String senderActor;
+  final int createdAtMs;
+  final String text;
+
+  factory ChatSearchHit.fromJson(Map<String, dynamic> json) {
+    return ChatSearchHit(
+      messageId: json['message_id']?.toString() ?? '',
+      threadId: json['thread_id']?.toString() ?? '',
+      threadKind: json['thread_kind']?.toString() ?? 'group',
+      threadTitle: json['thread_title']?.toString(),
+      senderActor: json['sender_actor']?.toString() ?? '',
+      createdAtMs: (json['created_at_ms'] as num?)?.toInt() ?? 0,
+      text: json['text']?.toString() ?? '',
+    );
+  }
+}
+
+class ChatCallSignal {
+  ChatCallSignal({
+    required this.id,
+    this.threadId = '',
+    this.threadTitle = '',
+    this.threadKind = '',
+    required this.fromActor,
+    required this.toActor,
+    required this.callId,
+    required this.action,
+    required this.data,
+    required this.createdAtMs,
+  });
+
+  final int id;
+  final String threadId;
+  final String threadTitle;
+
+  /// `dm` or `group`; empty when the core does not say it.
+  final String threadKind;
+  final String fromActor;
+  final String? toActor;
+  final String callId;
+  final String action;
+  final Map<String, dynamic> data;
+  final int createdAtMs;
+
+  factory ChatCallSignal.fromJson(Map<String, dynamic> json) {
+    return ChatCallSignal(
+      id: (json['id'] as num?)?.toInt() ?? 0,
+      threadId: json['thread_id']?.toString() ?? '',
+      threadTitle: json['thread_title']?.toString() ?? '',
+      threadKind: json['thread_kind']?.toString() ?? '',
+      fromActor: json['from_actor']?.toString() ?? '',
+      toActor: json['to_actor']?.toString(),
+      callId: json['call_id']?.toString() ?? '',
+      action: json['action']?.toString() ?? '',
+      data: (json['data'] is Map)
+          ? (json['data'] as Map).cast<String, dynamic>()
+          : const {},
+      createdAtMs: (json['created_at_ms'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
+class ChatMessageItem {
+  ChatMessageItem({
+    required this.messageId,
+    required this.threadId,
+    required this.senderActor,
+    required this.senderDevice,
+    required this.createdAtMs,
+    required this.editedAtMs,
+    required this.deleted,
+    required this.bodyJson,
+  });
+
+  final String messageId;
+  final String threadId;
+  final String senderActor;
+  final String senderDevice;
+  final int createdAtMs;
+  final int? editedAtMs;
+  final bool deleted;
+  final String bodyJson;
+
+  factory ChatMessageItem.fromJson(Map<String, dynamic> json) {
+    return ChatMessageItem(
+      messageId: json['message_id']?.toString() ?? '',
+      threadId: json['thread_id']?.toString() ?? '',
+      senderActor: json['sender_actor']?.toString() ?? '',
+      senderDevice: json['sender_device']?.toString() ?? '',
+      createdAtMs: (json['created_at_ms'] as num?)?.toInt() ?? 0,
+      editedAtMs: (json['edited_at_ms'] as num?)?.toInt(),
+      deleted: (json['deleted'] as bool?) ??
+          ((json['deleted'] as num?)?.toInt() ?? 0) != 0,
+      bodyJson: json['body_json']?.toString() ?? '{}',
+    );
+  }
+
+  /// Decoded once: the list reads it several times for every message it draws.
+  late final ChatPayload? payload = _decode(bodyJson);
+
+  static ChatPayload? _decode(String bodyJson) {
+    try {
+      final raw = jsonDecode(bodyJson);
+      if (raw is Map<String, dynamic>) {
+        return ChatPayload.fromJson(raw);
+      }
+    } catch (_) {}
+    return null;
+  }
+}
+
+class ChatPayload {
+  ChatPayload({
+    required this.op,
+    this.text,
+    this.replyTo,
+    this.messageId,
+    this.status,
+    this.threadId,
+    this.attachments,
+    this.action,
+    this.targets,
+    this.members,
+    this.title,
+    this.reaction,
+    this.emojis = const {},
+  });
+
+  final String op;
+  final String? text;
+  final String? replyTo;
+  final String? messageId;
+  final String? status;
+  final String? threadId;
+  final List<ChatAttachment>? attachments;
+  final String? action;
+  final List<String>? targets;
+  final List<String>? members;
+  final String? title;
+  final String? reaction;
+
+  /// Custom `:shortcode:` emoji the sender named in [text], as name to URL.
+  final Map<String, String> emojis;
+
+  factory ChatPayload.fromJson(Map<String, dynamic> json) {
+    return ChatPayload(
+      op: json['op']?.toString() ?? '',
+      text: json['text']?.toString(),
+      replyTo: json['reply_to']?.toString(),
+      messageId: json['message_id']?.toString(),
+      status: json['status']?.toString(),
+      threadId: json['thread_id']?.toString(),
+      attachments: (json['attachments'] is List)
+          ? (json['attachments'] as List)
+              .whereType<Map>()
+              .map((m) => ChatAttachment.fromJson(m.cast<String, dynamic>()))
+              .toList()
+          : null,
+      action: json['action']?.toString(),
+      targets: (json['targets'] is List)
+          ? (json['targets'] as List).map((v) => v.toString()).toList()
+          : null,
+      members: (json['members'] is List)
+          ? (json['members'] as List).map((v) => v.toString()).toList()
+          : null,
+      title: json['title']?.toString(),
+      reaction: json['reaction']?.toString(),
+      emojis: _parseEmojis(json['emojis']),
+    );
+  }
+
+  static Map<String, String> _parseEmojis(dynamic raw) {
+    if (raw is! List) return const {};
+    final out = <String, String>{};
+    for (final e in raw) {
+      if (e is! Map) continue;
+      final name = e['name']?.toString().trim() ?? '';
+      final url = e['url']?.toString().trim() ?? '';
+      if (name.isNotEmpty && url.isNotEmpty) out[name] = url;
+    }
+    return out;
+  }
+}
+
+class ChatAttachment {
+  const ChatAttachment({
+    required this.id,
+    required this.url,
+    required this.mediaType,
+    this.name,
+    this.width,
+    this.height,
+    this.blurhash,
+    this.thumb,
+    this.note = false,
+    this.durationMs,
+    this.waveform,
+  });
+
+  final String id;
+  final String url;
+  final String mediaType;
+  final String? name;
+  final int? width;
+  final int? height;
+  final String? blurhash;
+
+  /// Encrypted preview of an encrypted file.
+  final String? thumb;
+
+  /// Recorded in the chat: a voice or a video message, not a file.
+  final bool note;
+  final int? durationMs;
+
+  /// Shape of a voice message (see `Waveform`).
+  final String? waveform;
+
+  Duration? get duration => durationMs == null || durationMs! <= 0
+      ? null
+      : Duration(milliseconds: durationMs!);
+
+  /// Same file in another message: the key and the preview go with it.
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'url': url,
+        'mediaType': mediaType,
+        if (name != null && name!.trim().isNotEmpty) 'name': name,
+        if (width != null) 'width': width,
+        if (height != null) 'height': height,
+        if (blurhash != null) 'blurhash': blurhash,
+        if (thumb != null) 'thumb': thumb,
+        if (note) 'note': true,
+        if (durationMs != null) 'durationMs': durationMs,
+        if (waveform != null) 'waveform': waveform,
+      };
+
+  factory ChatAttachment.fromJson(Map<String, dynamic> json) {
+    final mediaType = json['mediaType']?.toString().trim() ?? '';
+    return ChatAttachment(
+      id: json['id']?.toString() ?? '',
+      url: json['url']?.toString() ?? '',
+      mediaType: mediaType.isNotEmpty
+          ? mediaType
+          : json['media_type']?.toString().trim() ?? '',
+      name: json['name']?.toString(),
+      width: (json['width'] as num?)?.toInt(),
+      height: (json['height'] as num?)?.toInt(),
+      blurhash: json['blurhash']?.toString(),
+      thumb: json['thumb']?.toString(),
+      note: json['note'] == true,
+      durationMs: (json['durationMs'] as num?)?.toInt(),
+      waveform: json['waveform']?.toString(),
+    );
+  }
+}

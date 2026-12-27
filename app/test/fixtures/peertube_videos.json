@@ -1,0 +1,313 @@
+{
+  "hls": {
+    "type": "Video",
+    "id": "https://framatube.org/videos/watch/9c9de5e8-0a1e-484a-b099-e80766180a6d",
+    "name": "What is PeerTube?",
+    "sensitive": false,
+    "summary": null,
+    "published": "2018-10-01T10:52:46.396Z",
+    "mediaType": "text/markdown",
+    "content": "**[Want to help to translate this video?](https://weblate.framasoft.org/projects/what-is-peertube-video/)**\r\n\r\n**Take back the control of your videos! [#JoinPeertube](https://joinpeertube.org)**\r\n*A d",
+    "icon": [
+      {
+        "type": "Image",
+        "url": "https://framatube.org/lazy-static/thumbnails/294e3020-218a-4af6-b1e9-b755102a5c5a.jpg",
+        "mediaType": "image/jpeg",
+        "width": 1920,
+        "height": 1080
+      },
+      {
+        "type": "Image",
+        "url": "https://framatube.org/lazy-static/thumbnails/12a66841-e3e3-4798-b009-b6e831b1112e.jpg",
+        "mediaType": "image/jpeg",
+        "width": 1400,
+        "height": 1400
+      },
+      {
+        "type": "Image",
+        "url": "https://framatube.org/lazy-static/thumbnails/a95516e9-6ece-42d4-8eff-c59a44fa3aaa.jpg",
+        "mediaType": "image/jpeg",
+        "width": 1280,
+        "height": 720
+      },
+      {
+        "type": "Image",
+        "url": "https://framatube.org/lazy-static/thumbnails/7d9ce872-a59a-47d0-b778-fc8c671e366d.jpg",
+        "mediaType": "image/jpeg",
+        "width": 850,
+        "height": 480
+      },
+      {
+        "type": "Image",
+        "url": "https://framatube.org/lazy-static/thumbnails/2463a64d-561c-4442-9a76-15337b58a4b2.jpg",
+        "mediaType": "image/jpeg",
+        "width": 280,
+        "height": 157
+      }
+    ],
+    "aspectRatio": null,
+    "url": [
+      {
+        "type": "Link",
+        "mediaType": "text/html",
+        "href": "https://framatube.org/w/kkGMgK9ZtnKfYAgnEtQxbv"
+      },
+      {
+        "type": "Link",
+        "mediaType": "text/html",
+        "href": "https://framatube.org/videos/watch/9c9de5e8-0a1e-484a-b099-e80766180a6d"
+      },
+      {
+        "type": "Link",
+        "mediaType": "application/x-mpegURL",
+        "href": "https://framatube.org/static/streaming-playlists/hls/9c9de5e8-0a1e-484a-b099-e80766180a6d/c28d0633-b88d-44c0-a236-e5f40f7e2d35-master.m3u8",
+        "tag": [
+          {
+            "type": "Link",
+            "mediaType": "video/mp4",
+            "href": "https://framatube.org/static/streaming-playlists/hls/9c9de5e8-0a1e-484a-b099-e80766180a6d/9c9de5e8-0a1e-484a-b099-e80766180a6d-1080-fragmented.mp4",
+            "height": 1080,
+            "width": 1920,
+            "size": 16815344,
+            "fps": 24,
+            "attachment": [
+              {
+                "type": "PropertyValue",
+                "name": "ffprobe_codec_type",
+                "value": "audio"
+              },
+              {
+                "type": "PropertyValue",
+                "name": "ffprobe_codec_type",
+                "value": "video"
+              },
+              {
+                "type": "PropertyValue",
+                "name": "peertube_format_flag",
+                "value": "fragmented"
+              }
+            ]
+          },
+          {
+            "type": "Link",
+            "mediaType": "video/mp4",
+            "href": "https://framatube.org/static/streaming-playlists/hls/9c9de5e8-0a1e-484a-b099-e80766180a6d/9c9de5e8-0a1e-484a-b099-e80766180a6d-720-fragmented.mp4",
+            "height": 720,
+            "width": 1280,
+            "size": 10017104,
+            "fps": 24,
+            "attachment": [
+              {
+                "type": "PropertyValue",
+                "name": "ffprobe_codec_type",
+                "value": "audio"
+              },
+              {
+                "type": "PropertyValue",
+                "name": "ffprobe_codec_type",
+                "value": "video"
+              },
+              {
+                "type": "PropertyValue",
+                "name": "peertube_format_flag",
+                "value": "fragmented"
+              }
+            ]
+          },
+          {
+            "type": "Link",
+            "mediaType": "video/mp4",
+            "href": "https://framatube.org/static/streaming-playlists/hls/9c9de5e8-0a1e-484a-b099-e80766180a6d/9c9de5e8-0a1e-484a-b099-e80766180a6d-480-fragmented.mp4",
+            "height": 480,
+            "width": 852,
+            "size": 6557911,
+            "fps": 24,
+            "attachment": [
+              {
+                "type": "PropertyValue",
+                "name": "ffprobe_codec_type",
+                "value": "audio"
+              },
+              {
+                "type": "PropertyValue",
+                "name": "ffprobe_codec_type",
+                "value": "video"
+              },
+              {
+                "type": "PropertyValue",
+                "name": "peertube_format_flag",
+                "value": "fragmented"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "Link",
+        "name": "tracker-http",
+        "rel": [
+          "tracker",
+          "http"
+        ],
+        "href": "https://framatube.org/tracker/announce"
+      },
+      {
+        "type": "Link",
+        "name": "tracker-websocket",
+        "rel": [
+          "tracker",
+          "websocket"
+        ],
+        "href": "wss://framatube.org:443/tracker/socket"
+      }
+    ],
+    "attributedTo": [
+      {
+        "type": "Person",
+        "id": "https://framatube.org/accounts/framasoft"
+      },
+      {
+        "type": "Group",
+        "id": "https://framatube.org/video-channels/joinpeertube"
+      }
+    ],
+    "to": [
+      "https://www.w3.org/ns/activitystreams#Public",
+      "https://framatube.org/video-channels/joinpeertube"
+    ]
+  },
+  "files": {
+    "type": "Video",
+    "id": "https://peertube.tv/videos/watch/8aa4d363-7c3f-4133-8958-b8c58440640f",
+    "name": "starwars iv a new-hope",
+    "sensitive": false,
+    "summary": null,
+    "published": "2023-01-09T08:03:05.685Z",
+    "mediaType": "text/markdown",
+    "content": "starwars iv a new-hope",
+    "icon": [
+      {
+        "type": "Image",
+        "url": "https://peertube.tv/lazy-static/thumbnails/d0724273-6d14-4f66-911a-557e7e19220d.jpg",
+        "mediaType": "image/jpeg",
+        "width": 280,
+        "height": 157
+      },
+      {
+        "type": "Image",
+        "url": "https://peertube.tv/lazy-static/thumbnails/2ee4588f-ff52-48d5-bc83-fcff254ed9cb.jpg",
+        "mediaType": "image/jpeg",
+        "width": 850,
+        "height": 480
+      },
+      {
+        "type": "Image",
+        "url": "https://peertube.tv/lazy-static/thumbnails/af2ed864-37b8-4f94-b8c8-fbafaa6af16d.jpg",
+        "mediaType": "image/jpeg",
+        "width": 1280,
+        "height": 720
+      },
+      {
+        "type": "Image",
+        "url": "https://peertube.tv/lazy-static/thumbnails/1f91cb8b-4d0c-4e51-84c9-ca0113cc856c.jpg",
+        "mediaType": "image/jpeg",
+        "width": 1400,
+        "height": 1400
+      },
+      {
+        "type": "Image",
+        "url": "https://peertube.tv/lazy-static/thumbnails/3443eecc-4458-457c-a1b5-179cf58d0a64.jpg",
+        "mediaType": "image/jpeg",
+        "width": 1920,
+        "height": 1080
+      }
+    ],
+    "aspectRatio": null,
+    "url": [
+      {
+        "type": "Link",
+        "mediaType": "text/html",
+        "href": "https://peertube.tv/w/i7YNye1U2c2iCYshkQp1Ta"
+      },
+      {
+        "type": "Link",
+        "mediaType": "text/html",
+        "href": "https://peertube.tv/videos/watch/8aa4d363-7c3f-4133-8958-b8c58440640f"
+      },
+      {
+        "type": "Link",
+        "mediaType": "video/mp4",
+        "href": "https://peertube.tv/static/web-videos/ae0f9bf9-c211-4e3d-8cce-219d93904480-480.mp4",
+        "height": 480,
+        "width": 640,
+        "size": 1333262995,
+        "fps": 30
+      },
+      {
+        "type": "Link",
+        "rel": [
+          "metadata",
+          "video/mp4"
+        ],
+        "mediaType": "application/json",
+        "href": "https://peertube.tv/api/v1/videos/8aa4d363-7c3f-4133-8958-b8c58440640f/metadata/93349",
+        "height": 480,
+        "width": 640,
+        "fps": 30
+      },
+      {
+        "type": "Link",
+        "mediaType": "application/x-bittorrent",
+        "href": "https://peertube.tv/lazy-static/torrents/e798cdb7-ea15-4a93-999f-ff41f53e0762-480.torrent",
+        "height": 480,
+        "width": 640,
+        "fps": 30
+      },
+      {
+        "type": "Link",
+        "mediaType": "application/x-bittorrent;x-scheme-handler/magnet",
+        "href": "magnet:?xs=https%3A%2F%2Fpeertube.tv%2Flazy-static%2Ftorrents%2Fe798cdb7-ea15-4a93-999f-ff41f53e0762-480.torrent&xt=urn:btih:f8ffc633b140ee7e85b74765dee8ee3fdc3a8097&dn=starwars+iv+a+new-hope&tr=https%3A%2F%2Fpeertube.tv%2Ftracker%2Fannounce&tr=wss%3A%2F%2Fpeertube.tv%3A443%2Ftracker%2Fsocket&ws=https%3A%2F%2Fpeertube.tv%2Fstatic%2Fweb-videos%2Fae0f9bf9-c211-4e3d-8cce-219d93904480-480.mp4",
+        "height": 480,
+        "width": 640,
+        "fps": 30
+      },
+      {
+        "type": "Link",
+        "mediaType": "application/x-mpegURL",
+        "href": "https://peertube.tv/static/streaming-playlists/hls/8aa4d363-7c3f-4133-8958-b8c58440640f/2d479306-6efe-4276-824d-c20a5b634306-master.m3u8"
+      },
+      {
+        "type": "Link",
+        "name": "tracker-http",
+        "rel": [
+          "tracker",
+          "http"
+        ],
+        "href": "https://peertube.tv/tracker/announce"
+      },
+      {
+        "type": "Link",
+        "name": "tracker-websocket",
+        "rel": [
+          "tracker",
+          "websocket"
+        ],
+        "href": "wss://peertube.tv:443/tracker/socket"
+      }
+    ],
+    "attributedTo": [
+      {
+        "type": "Person",
+        "id": "https://peertube.tv/accounts/hollywoodindependentfilms.com"
+      },
+      {
+        "type": "Group",
+        "id": "https://peertube.tv/video-channels/hollywoodindependentfilmscom"
+      }
+    ],
+    "to": [
+      "https://www.w3.org/ns/activitystreams#Public",
+      "https://peertube.tv/video-channels/hollywoodindependentfilmscom"
+    ]
+  }
+}

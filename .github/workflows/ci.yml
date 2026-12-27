@@ -1,0 +1,506 @@
+name: CI
+
+on:
+  push:
+    branches: ["main", "master", "release/*", "verify-release/*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+
+jobs:
+  operations:
+    name: Backup scripts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install ShellCheck
+        run: sudo apt-get update && sudo apt-get install -y shellcheck python3-yaml
+      - name: Check deployment scripts
+        run: shellcheck -x -P scripts scripts/lib/dotenv.sh scripts/backup_relay_pg.sh scripts/restore_relay_pg.sh scripts/backup_relay_media.sh scripts/restore_relay_media.sh scripts/relay_diagnose.sh scripts/install_server.sh scripts/install_yunohost.sh scripts/verify_release.sh
+      - name: Validate deployment and OpenAPI contracts
+        run: python3 scripts/tests/test_deploy_config.py
+      - name: Validate release and update contract
+        run: |
+          python3 scripts/tests/test_release_contract.py
+          python3 scripts/tests/test_sign_release.py
+      - name: Verify Android native package regression
+        run: python3 scripts/tests/test_android_apk.py
+      - name: Verify AppImage host ABI regression
+        run: python3 scripts/tests/test_appimage_host_libs.py
+      - name: Verify signed APT repository preparation
+        run: python3 scripts/tests/test_apt_repo.py
+      - name: Validate shared relay directory
+        run: python3 scripts/tests/test_relay_directory.py
+      - name: Validate starter packs
+        run: python3 scripts/tests/test_starter_packs.py
+      - name: Validate bilingual documentation and local links
+        run: python3 scripts/tests/test_documentation.py
+      - name: Validate changelog fragments
+        run: |
+          python3 scripts/assemble_changelog.py check
+          python3 scripts/tests/test_changelog_fragments.py
+      - name: Exercise backup and restore with the default dotenv template
+        run: python3 scripts/tests/test_backup_scripts.py
+
+  rust:
+    name: Rust (${{ matrix.job }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        job: [fmt, clippy, test]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: '1.99.1'
+          components: rustfmt, clippy
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: rust-${{ matrix.job }}
+
+      - name: cargo fmt --check
+        if: matrix.job == 'fmt'
+        run: cargo fmt --all -- --check
+
+      - name: cargo clippy
+        if: matrix.job == 'clippy'
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: cargo build
+        if: matrix.job == 'test'
+        run: cargo build --workspace --locked
+
+      - name: cargo test
+        if: matrix.job == 'test'
+        run: cargo test --workspace --locked -- --test-threads=4
+
+      - name: Verify RSA and WebRTC compatibility with previous clients
+        if: matrix.job == 'test'
+        run: python3 scripts/verify_legacy_webrtc.py
+
+      - name: cargo audit (required for releases)
+        if: matrix.job == 'test'
+        continue-on-error: ${{ !startsWith(github.ref, 'refs/tags/') && !startsWith(github.ref, 'refs/heads/release/') && !startsWith(github.ref, 'refs/heads/verify-release/') }}
+        run: |
+          cargo install cargo-audit --locked
+          cargo audit
+
+  postgres:
+    name: PostgreSQL atomic quota
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: fedi3
+          POSTGRES_DB: audit_quota
+          POSTGRES_PASSWORD: test-only-ci-password
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U fedi3 -d audit_quota"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: '1.99.1'
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: rust-postgres
+      - name: Verify concurrent PostgreSQL reservations and deletion
+        env:
+          FEDI3_TEST_POSTGRES_URL: postgres://fedi3:test-only-ci-password@127.0.0.1:5432/audit_quota
+        run: cargo test -p fedi3_relay postgres_media_quota_reservation_is_atomic --locked -- --ignored
+      - name: Verify note visibility and deletion on PostgreSQL
+        env:
+          FEDI3_TEST_POSTGRES_URL: postgres://fedi3:test-only-ci-password@127.0.0.1:5432/audit_quota
+        run: cargo test -p fedi3_relay postgres_note_visibility_matches_sqlite --locked -- --ignored
+      - name: Compare the shared statements on PostgreSQL and SQLite
+        env:
+          FEDI3_TEST_POSTGRES_URL: postgres://fedi3:test-only-ci-password@127.0.0.1:5432/shared_statements
+        run: |
+          PGPASSWORD=test-only-ci-password createdb -h 127.0.0.1 -U fedi3 shared_statements
+          cargo test -p fedi3_relay postgres_shared_statements_match_sqlite --locked -- --ignored
+      - name: Verify the inbox queue and its expiry on PostgreSQL
+        env:
+          FEDI3_TEST_POSTGRES_URL: postgres://fedi3:test-only-ci-password@127.0.0.1:5432/inbox_queue
+        run: |
+          PGPASSWORD=test-only-ci-password createdb -h 127.0.0.1 -U fedi3 inbox_queue
+          cargo test -p fedi3_relay --locked -- --ignored --test-threads=1 postgres_spool_delivery postgres_only_old
+      - name: Verify the admin statistics counters on PostgreSQL
+        env:
+          FEDI3_TEST_POSTGRES_URL: postgres://fedi3:test-only-ci-password@127.0.0.1:5432/admin_stats
+        run: |
+          PGPASSWORD=test-only-ci-password createdb -h 127.0.0.1 -U fedi3 admin_stats
+          cargo test -p fedi3_relay postgres_stats_match_sqlite --locked -- --ignored
+
+  flutter:
+    name: Flutter (${{ matrix.job }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        job: [analyze, test]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.50.0'
+          cache: true
+
+      # Only `flutter test` needs the native media libraries; `flutter analyze`
+      # is static and does not. Skipping apt on the analyze leg removes a whole
+      # class of apt-mirror stalls (one hung this step for 37 min on a PR).
+      - name: Install media test dependencies
+        if: matrix.job == 'test'
+        run: |
+          # A flaky apt mirror can hang this step for tens of minutes and block
+          # the whole PR, so cap each attempt and retry on a fresh connection.
+          for attempt in 1 2 3; do
+            # `timeout` runs as root: as the normal user it cannot stop apt, which
+            # then keeps the dpkg lock and makes every retry fail.
+            if sudo timeout --kill-after=10 240 sh -c 'apt-get update && apt-get install -y libmpv-dev libgtk-3-dev libx11-dev libxi-dev'; then
+              exit 0
+            fi
+            echo "apt attempt $attempt failed or timed out; retrying" >&2
+            sudo dpkg --configure -a || true
+            sleep 15
+          done
+          echo "apt failed after 3 attempts" >&2
+          exit 1
+
+      - name: pub get
+        working-directory: app
+        run: flutter pub get
+
+      - name: flutter analyze
+        if: matrix.job == 'analyze'
+        working-directory: app
+        run: |
+          dart format --output=none --set-exit-if-changed lib test
+          flutter analyze --fatal-infos
+
+      - name: flutter test
+        if: matrix.job == 'test'
+        working-directory: app
+        # The whole suite takes about seven minutes. A test that blocks inside
+        # libmpv (seen in video_player_test) cannot be stopped by the test
+        # timeout, so stop the step instead of holding the runner for hours.
+        timeout-minutes: 25
+        run: flutter test --reporter expanded
+
+  windows-video:
+    name: Windows video conversion
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Add the media features that desktop Windows has
+        run: Install-WindowsFeature Server-Media-Foundation
+
+      - name: Build
+        shell: cmd
+        working-directory: app/windows/test
+        run: |
+          for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvars64.bat"
+          cl /nologo /std:c++20 /EHsc /W4 /WX /permissive- /DUNICODE /D_UNICODE /DNOMINMAX video_converter_test.cpp ..\runner\video_converter.cpp /Fe:converter.exe WindowsApp.lib
+
+      - name: Convert
+        run: |
+          function Convert($name, $out) {
+            $result = & app/windows/test/converter.exe (Resolve-Path $name).Path "$env:RUNNER_TEMP\$out" 720 20971520
+            Write-Host "$name $result"
+            [int]($result -split ' ')[0]
+          }
+          $video = 'app/test/fixtures/rotated_60fps.mov'
+          if ((Convert $video 'out.mp4') -ne 1) { throw 'not converted' }
+          if ((Get-Item "$env:RUNNER_TEMP\out.mp4").Length -lt 10000) { throw 'empty video' }
+          # Already in the right format.
+          if ((Convert "$env:RUNNER_TEMP\out.mp4" 'again.mp4') -ne 0) { throw 'converted twice' }
+          if ((Convert 'README.md' 'text.mp4') -ge 0) { throw 'a text is not a video' }
+          exit 0
+
+  platform-config:
+    name: Platform configuration
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify Android/iOS/macOS release configuration
+        run: bash scripts/verify_platform_config.sh
+
+  appimage:
+    name: Linux AppImage release
+    if: startsWith(github.ref, 'refs/tags/') || startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, 'refs/heads/verify-release/')
+    runs-on: ubuntu-22.04
+    # Start building as soon as the platform config is verified, in parallel
+    # with the test jobs; the test gate is enforced on `publish` instead.
+    needs: [platform-config]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: '1.99.1'
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          # Ubuntu 22.04's LLVM development package conflicts with GStreamer.
+          # https://github.com/actions/runner-images/issues/9546
+          sudo apt-get remove -y libunwind-14-dev
+          sudo apt-get install -y --no-install-recommends \
+            clang cmake ninja-build pkg-config libgtk-3-dev libx11-dev libxi-dev liblzma-dev \
+            libmpv-dev libasound2-dev libpulse-dev libsecret-1-dev libjsoncpp-dev \
+            libwebkit2gtk-4.1-dev libgstreamer1.0-dev \
+            libgstreamer-plugins-base1.0-dev
+
+      - name: Install Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.50.0'
+          cache: true
+
+      - name: Verify release version
+        run: |
+          python3 -m pip install pyyaml
+          FEDI3_RELEASE_TAG="${GITHUB_REF_NAME##*/}" python3 scripts/tests/test_release_contract.py
+
+      - name: Build AppImage
+        run: |
+          chmod +x scripts/build_core.sh scripts/build_appimage.sh
+          FEDI3_APPIMAGE_OUT="$PWD/dist/Fedi3-linux-x86_64.AppImage" scripts/build_appimage.sh release
+
+      - name: Build Debian/Ubuntu binary package
+        run: bash scripts/build_deb.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Fedi3-Debian
+          path: dist/fedi3_*_amd64.deb
+          if-no-files-found: error
+
+      - name: Upload AppImage artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Fedi3-AppImage
+          path: dist/Fedi3-linux-x86_64.AppImage
+          if-no-files-found: error
+
+  android-release:
+    name: Android client release (${{ matrix.abi }})
+    if: startsWith(github.ref, 'refs/tags/') || startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, 'refs/heads/verify-release/')
+    runs-on: ubuntu-24.04
+    needs: [platform-config]
+    strategy:
+      # Build each ABI's native core on its own runner, in parallel, instead of
+      # the three sequential cross-compiles that dominated this job (~26 min).
+      fail-fast: false
+      matrix:
+        abi: [armeabi-v7a, arm64-v8a, x86_64]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: '1.99.1'
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: android-${{ matrix.abi }}
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.0'
+          channel: stable
+          cache: true
+      - name: Install NDK and restore existing release signing identity
+        env:
+          SIGNING_STORE: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          SIGNING_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          SIGNING_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          sdkmanager "ndk;28.2.13676358"
+          python3 - <<'PYCODE'
+          import os, pathlib, base64
+          assert os.environ['SIGNING_STORE'], 'Android signing secret is required'
+          target = pathlib.Path('app/android/release.jks')
+          target.write_bytes(base64.b64decode(os.environ['SIGNING_STORE']))
+          target.chmod(0o600)
+          pathlib.Path('app/android/key.properties').write_text(
+              'storeFile=' + str(target.resolve()) + '\n' +
+              'storePassword=' + os.environ['SIGNING_PASSWORD'] + '\n' +
+              'keyAlias=' + os.environ['SIGNING_ALIAS'] + '\n' +
+              'keyPassword=' + os.environ['SIGNING_KEY_PASSWORD'] + '\n')
+          PYCODE
+      - name: Build native core and release APK
+        run: bash scripts/build_android.sh release ${{ matrix.abi }}
+      - name: Legacy Android 9 startup gate (AOSP, x86_64)
+        if: matrix.abi == 'x86_64'
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sdkmanager "emulator"
+          bash scripts/android_legacy_avd.sh 28
+          export ANDROID_SERIAL=emulator-5554
+          "$ANDROID_HOME/emulator/emulator" -avd Fedi3_Redmi7_API28 -port 5554 -no-window -no-audio -no-snapshot -gpu swiftshader_indirect > /tmp/fedi3-emulator.log 2>&1 &
+          trap 'adb emu kill || true; tail -100 /tmp/fedi3-emulator.log' EXIT
+          timeout 300 bash -c 'adb wait-for-device; until [[ "$(adb shell getprop sys.boot_completed | tr -d "\r")" == 1 ]]; do sleep 5; done'
+          adb shell input keyevent 82
+          bash scripts/android_legacy_smoke.sh app/build/app/outputs/flutter-apk/app-x86_64-release.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Fedi3-Android-${{ matrix.abi }}
+          path: app/build/app/outputs/flutter-apk/app-${{ matrix.abi }}-release.apk
+          if-no-files-found: error
+
+  windows-release:
+    name: Windows client release
+    if: startsWith(github.ref, 'refs/tags/') || startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, 'refs/heads/verify-release/')
+    runs-on: windows-latest
+    # Same as appimage: build in parallel with the tests, gate on `publish`.
+    needs: [platform-config]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: '1.99.1'
+      - uses: Swatinem/rust-cache@v2
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.50.0'
+          cache: true
+      - name: Build native core and client package
+        shell: pwsh
+        run: |
+          ./scripts/build_core.ps1 -Profile release
+          ./scripts/release_build_windows.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Fedi3-Windows
+          path: dist/Fedi3-windows-x64.zip
+          if-no-files-found: error
+
+  linux-smoke:
+    name: AppImage startup (${{ matrix.os }})
+    if: startsWith(github.ref, 'refs/tags/') || startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, 'refs/heads/verify-release/')
+    needs: [appimage]
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Fedi3-AppImage
+          path: release-assets
+      - name: Install desktop runtime and virtual display
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            xvfb xauth x11-utils dbus-x11 libgtk-3-0 libfontconfig1 libfreetype6 \
+            libharfbuzz0b libsecret-1-0 libffi8 libpcre2-8-0 libmount1 libblkid1 \
+            libsystemd0 libudev1 libexpat1 zlib1g libgl1 libegl1 libgles2 \
+            libgl1-mesa-dri libopengl0 libgbm1 libdrm2 libxshmfence1 \
+            libwayland-client0 libwayland-server0 libwayland-cursor0 libwayland-egl1 \
+            libgstreamer1.0-0 libgstreamer-plugins-base1.0-0 libgstreamer-gl1.0-0
+      - name: Require the packaged client to render its first frame
+        run: dbus-run-session -- xvfb-run -a python3 scripts/tests/smoke_appimage.py release-assets/Fedi3-linux-x86_64.AppImage
+
+  publish:
+    name: Prepare verified client release
+    if: startsWith(github.ref, 'refs/tags/') || startsWith(github.ref, 'refs/heads/release/')
+    # The test jobs no longer gate the builds, so require them here: a draft is
+    # only prepared when every test and every package build has passed.
+    needs: [rust, flutter, operations, postgres, appimage, windows-release, android-release, linux-smoke]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Fedi3-AppImage
+          path: release-assets
+      - uses: actions/download-artifact@v4
+        with:
+          name: Fedi3-Windows
+          path: release-assets
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: Fedi3-Android-*
+          merge-multiple: true
+          path: release-assets
+      - uses: actions/download-artifact@v4
+        with:
+          name: Fedi3-Debian
+          path: release-assets
+      - name: Verify packages and prepare the draft of the client release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          release_tag="${GITHUB_REF_NAME##*/}"
+          notes_file="$GITHUB_WORKSPACE/docs/releases/$release_tag.md"
+          test -s "$notes_file"
+          if [[ "$GITHUB_REF" == refs/heads/release/* ]]; then
+            main_sha="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)"
+            test "$main_sha" = "$GITHUB_SHA" || { echo "Release request is not current main"; exit 1; }
+          fi
+          cd release-assets
+          version="${release_tag#v}"
+          packages=(Fedi3-linux-x86_64.AppImage Fedi3-windows-x64.zip
+            app-armeabi-v7a-release.apk app-arm64-v8a-release.apk app-x86_64-release.apk "fedi3_${version}-1_amd64.deb")
+          for package in "${packages[@]}"; do test -s "$package"; done
+          sha256sum "${packages[@]}" > checksums.txt
+          sha256sum --check checksums.txt
+          if gh release view "$release_tag" --json isDraft >/dev/null 2>&1; then
+            test "$(gh release view "$release_tag" --json isDraft --jq .isDraft)" = true || { echo "Release is already published"; exit 1; }
+            test "$(gh release view "$release_tag" --json targetCommitish --jq .targetCommitish)" = "$GITHUB_SHA" || { echo "Draft release belongs to another commit"; exit 1; }
+            gh release edit "$release_tag" --notes-file "$notes_file" --title "Fedi3 $release_tag"
+            gh release upload "$release_tag" "${packages[@]}" checksums.txt --clobber
+          else
+            gh release create "$release_tag" --target "$GITHUB_SHA" --draft --notes-file "$notes_file" \
+              --title "Fedi3 $release_tag" \
+              "${packages[@]}" checksums.txt
+          fi
+          # The draft stays private: scripts/sign_release.py signs and publishes
+          # it from the maintainer's computer, the only place with the key.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Fedi3-checksums
+          path: release-assets/checksums.txt
+          if-no-files-found: error

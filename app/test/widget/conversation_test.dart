@@ -1,0 +1,196 @@
+/*
+ * SPDX-FileCopyrightText: 2026 RedHunt07 - FEDI3 Project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+import 'dart:convert';
+
+import 'package:fedi3/core/core_http.dart';
+import 'package:fedi3/model/note_models.dart';
+import 'package:fedi3/state/app_state.dart';
+import 'package:fedi3/ui/screens/note_detail_screen.dart';
+import 'package:fedi3/ui/widgets/note_card.dart';
+import 'package:fedi3/ui/widgets/quoted_post_card.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../support/fake_core.dart';
+import '../support/fake_http.dart';
+import '../support/pump_app.dart';
+import '../support/test_config.dart';
+
+const _host = 'https://other.test';
+
+Map<String, dynamic> _post(String name, int minute,
+        {String? answers, int replies = 0, Map<String, dynamic>? answered}) =>
+    {
+      'id': '$_host/notes/$name',
+      'type': 'Note',
+      'attributedTo': '$_host/users/$name',
+      'content': '<p>words of $name</p>',
+      'published': '2026-10-31T10:${minute.toString().padLeft(2, '0')}:00Z',
+      if (answers != null) 'inReplyTo': '$_host/notes/$answers',
+      if (answered != null) 'fedi3InReplyToObject': answered,
+      if (replies > 0) 'fedi3ReplyCount': replies,
+    };
+
+Map<String, dynamic> _create(Map<String, dynamic> post) => {
+      'id': '${post['id']}/create',
+      'type': 'Create',
+      'actor': post['attributedTo'],
+      'object': post,
+    };
+
+/// A conversation: `root` has the replies `early` and `late`, and `early` has
+/// the reply `deep`.
+FakeHttpClient _core() {
+  final replies = {
+    'root': [
+      _post('late', 30, answers: 'root'),
+      _post('early', 10, answers: 'root', replies: 1),
+    ],
+    'early': [_post('deep', 20, answers: 'early')],
+  };
+  final client = FakeHttpClient(defaultResponse: FakeHttpResponse(body: '{}'))
+    ..handler = (request) {
+      final query = request.url.queryParameters;
+      switch (request.url.path) {
+        case '/_fedi3/note/replies':
+          final name = Uri.parse(query['note']!).pathSegments.last;
+          return FakeHttpResponse(
+              body: jsonEncode({
+            'items': [
+              for (final post in replies[name] ?? const []) _create(post)
+            ],
+            'fetched': 0,
+          }));
+        case '/_fedi3/object':
+          return query['url'] == '$_host/notes/root'
+              ? FakeHttpResponse(body: jsonEncode(_post('root', 0, replies: 2)))
+              : FakeHttpResponse(statusCode: 404, body: '{}');
+      }
+      return FakeHttpResponse(body: '{}');
+    };
+  CoreHttp.useTestClient(client);
+  addTearDown(CoreHttp.reset);
+  return client;
+}
+
+Future<AppState> _runningApp() async {
+  final app =
+      buildTestAppState(config: buildTestConfig(), core: FakeCoreRuntime());
+  await app.startCore();
+  return app;
+}
+
+/// The posts on screen, top to bottom, by the name in their text.
+List<String> _order(WidgetTester tester) {
+  final found = {
+    for (final name in ['root', 'early', 'late', 'deep'])
+      if (find.text('words of $name', findRichText: true).evaluate().isNotEmpty)
+        name: tester
+            .getTopLeft(find.text('words of $name', findRichText: true).first)
+            .dy,
+  };
+  return found.keys.toList()..sort((a, b) => found[a]!.compareTo(found[b]!));
+}
+
+void main() {
+  test('the post answered is read from the post, where the core writes it', () {
+    final item = TimelineItem.tryFromActivity(_create(
+        _post('early', 10, answers: 'root', answered: _post('root', 0))))!;
+    expect(item.inReplyToPreview?['id'], '$_host/notes/root');
+    expect(item.note.replyCount, 0);
+    expect(Note.tryParse(_post('root', 0, replies: 2))!.replyCount, 2);
+  });
+
+  testWidgets('a reply shows the post it answers, and replies only if it has',
+      (tester) async {
+    await setUpPumpEnv(tester);
+    _core();
+    final app = await _runningApp();
+    final reply = TimelineItem.tryFromActivity(_create(_post('early', 10,
+        answers: 'root', replies: 1, answered: _post('root', 0))))!;
+    final alone = TimelineItem.tryFromActivity(_create(_post('late', 30)))!;
+    await pumpScreen(
+        tester,
+        SingleChildScrollView(
+          child: Column(children: [
+            NoteCard(appState: app, item: reply),
+            NoteCard(appState: app, item: alone),
+          ]),
+        ));
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(
+        find.descendant(
+            of: find.byType(QuotedPostCard),
+            matching: find.text('words of root')),
+        findsOneWidget);
+    // One post has a reply, the other none: only the first offers them.
+    expect(find.text('Show 1 reply'), findsOneWidget);
+    expect(find.textContaining('Show'), findsOneWidget);
+
+    await tester.tap(find.text('Show 1 reply'));
+    await tester.pumpAndSettle();
+    expect(find.text('words of deep', findRichText: true), findsOneWidget);
+    expect(find.text('Open the conversation'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+      'a reply whose post never arrived names whom it answers and opens the conversation',
+      (tester) async {
+    await setUpPumpEnv(tester);
+    _core();
+    final app = await _runningApp();
+    final reply = TimelineItem.tryFromActivity(
+        _create(_post('early', 10, answers: 'root')))!;
+    await pumpScreen(tester,
+        SingleChildScrollView(child: NoteCard(appState: app, item: reply)));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('In reply to other.test'), findsOneWidget);
+    // The address of the post is never shown in its place.
+    expect(find.textContaining('$_host/notes/root'), findsNothing);
+
+    await tester.tap(find.text('In reply to other.test'));
+    await tester.pumpAndSettle();
+    expect(find.byType(NoteDetailScreen), findsOneWidget);
+  });
+
+  testWidgets(
+      'the conversation opens on the post, under the one it answers, in order of time',
+      (tester) async {
+    await setUpPumpEnv(tester);
+    tester.view.physicalSize = const Size(800, 3000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final client = _core();
+    final app = await _runningApp();
+    await pumpScreen(
+        tester,
+        NoteDetailScreen(
+            appState: app,
+            activity: _create(_post('early', 10, answers: 'root'))));
+    await tester.pumpAndSettle();
+
+    // The page opens on the post; the first post of the conversation is above.
+    expect(_order(tester), ['early', 'deep', 'late']);
+    expect(find.text('2 replies'), findsNothing);
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, 600));
+    await tester.pumpAndSettle();
+    expect(_order(tester), ['root', 'early', 'deep', 'late']);
+    expect(find.text('3 replies'), findsOneWidget);
+    // The other replies of the conversation were asked to their servers once.
+    expect(client.requests.where((r) => r.url.queryParameters['net'] == '1'),
+        hasLength(1));
+
+    await tester.tap(find.text('Oldest first'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Newest first').last);
+    await tester.pumpAndSettle();
+    // Only the replies to the first post turn: a dialogue reads from its start.
+    expect(_order(tester), ['root', 'late', 'early', 'deep']);
+    expect(tester.takeException(), isNull);
+  });
+}
