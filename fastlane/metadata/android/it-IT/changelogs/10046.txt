@@ -1,0 +1,1 @@
+Inviti con link o codice QR, primo avvio più semplice, foto e file cifrati in chat, verifica dei contatti, blocco dell'app con PIN o impronta e badge della piattaforma sui post.

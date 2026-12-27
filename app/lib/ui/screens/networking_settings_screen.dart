@@ -1,0 +1,476 @@
+/*
+ * SPDX-FileCopyrightText: 2026 RedHunt07 - FEDI3 Project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../../core/core_api.dart';
+import '../../l10n/l10n_ext.dart';
+import '../../model/relay_directory.dart';
+import '../../services/relay_directory_service.dart';
+import '../../state/app_state.dart';
+import '../theme/ui_tokens.dart';
+import '../widgets/fedi3_ui.dart';
+import '../widgets/network_error_card.dart';
+import '../widgets/settings_group.dart';
+import '../widgets/relay_latency_badge.dart';
+import 'relay_admin_screen.dart';
+import 'edit_config_screen.dart';
+
+class NetworkingSettingsScreen extends StatefulWidget {
+  const NetworkingSettingsScreen({super.key, required this.appState});
+
+  final AppState appState;
+
+  @override
+  State<NetworkingSettingsScreen> createState() =>
+      _NetworkingSettingsScreenState();
+}
+
+class _NetworkingSettingsScreenState extends State<NetworkingSettingsScreen> {
+  Map<String, dynamic>? _accountSync;
+  bool _loadingRelays = false;
+  Object? _relayError;
+  List<Map<String, dynamic>> _relays = const [];
+
+  bool _loadingDirectory = false;
+  String? _directoryError;
+  List<RelayLatency> _directoryLatencies = const [];
+  DateTime? _directoryMeasuredAt;
+
+  late final TextEditingController _bootstrap;
+  late bool _publicDiscovery;
+  late bool _peerExchange;
+  late bool _deviceSync;
+  bool _savingDiscovery = false;
+  String? _discoveryStatus;
+
+  @override
+  void initState() {
+    super.initState();
+    final cfg = widget.appState.config;
+    _bootstrap =
+        TextEditingController(text: cfg?.p2pBootstrap.join('\n') ?? '');
+    _publicDiscovery = cfg?.p2pPublicDiscovery ?? true;
+    _peerExchange = cfg?.p2pPeerExchange ?? true;
+    _deviceSync = cfg?.deviceSyncEnable ?? true;
+    _loadRelays();
+    CoreApi(config: widget.appState.config!)
+        .fetchAccountProfile()
+        .then((value) {
+      if (mounted) {
+        setState(() => _accountSync = value);
+      }
+    }).catchError((Object _) {});
+    _loadDirectory();
+  }
+
+  @override
+  void dispose() {
+    _bootstrap.dispose();
+    super.dispose();
+  }
+
+  Future<void> _saveDiscovery() async {
+    final cfg = widget.appState.config;
+    if (cfg == null) return;
+    setState(() {
+      _savingDiscovery = true;
+      _discoveryStatus = null;
+    });
+    try {
+      await widget.appState.replaceConfig(cfg.copyWith(
+        p2pBootstrap: _bootstrap.text
+            .split('\n')
+            .map((s) => s.trim())
+            .where((s) => s.isNotEmpty)
+            .toSet()
+            .toList(),
+        p2pPublicDiscovery: _publicDiscovery,
+        p2pPeerExchange: _peerExchange,
+        deviceSyncEnable: _deviceSync,
+      ));
+      if (mounted) setState(() => _discoveryStatus = context.l10n.ok);
+    } catch (e) {
+      if (mounted) {
+        setState(() => _discoveryStatus = context.l10n.err(e.toString()));
+      }
+    } finally {
+      if (mounted) setState(() => _savingDiscovery = false);
+    }
+  }
+
+  Future<void> _loadRelays() async {
+    final cfg = widget.appState.config;
+    if (cfg == null) return;
+    setState(() {
+      _loadingRelays = true;
+      _relayError = null;
+    });
+    try {
+      final api = CoreApi(config: cfg);
+      final resp = await api.fetchRelays();
+      final items = <Map<String, dynamic>>[];
+      final raw = resp['items'];
+      if (raw is List) {
+        for (final it in raw) {
+          if (it is Map) items.add(it.cast<String, dynamic>());
+        }
+      }
+      if (mounted) setState(() => _relays = items);
+    } catch (e) {
+      if (mounted) setState(() => _relayError = e);
+    } finally {
+      if (mounted) setState(() => _loadingRelays = false);
+    }
+  }
+
+  Future<void> _refreshRelays() async {
+    final cfg = widget.appState.config;
+    if (cfg == null) return;
+    try {
+      await CoreApi(config: cfg).refreshRelays();
+      await _loadRelays();
+    } catch (e) {
+      if (mounted) setState(() => _relayError = e);
+    }
+  }
+
+  Future<void> _loadDirectory() async {
+    setState(() {
+      _loadingDirectory = true;
+      _directoryError = null;
+    });
+    try {
+      final snapshot = await RelayDirectoryService.refreshOrFallback();
+      final latencies = await RelayDirectoryService.probeAll(snapshot.entries);
+      if (!mounted) return;
+      setState(() {
+        _directoryLatencies = latencies;
+        _directoryMeasuredAt = DateTime.now();
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _directoryError = e.toString());
+    } finally {
+      if (mounted) setState(() => _loadingDirectory = false);
+    }
+  }
+
+  Widget _directorySection(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final muted = scheme.onSurface.withAlpha(160);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _section(context, context.l10n.networkingRelayDirectoryTitle),
+        Text(context.l10n.networkingRelayDirectoryHint,
+            style: TextStyle(color: muted, fontSize: 12)),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            Text(
+              _directoryLatencies.isEmpty
+                  ? context.l10n.relayDirectoryEmpty
+                  : context.l10n
+                      .networkingRelaysCount(_directoryLatencies.length),
+            ),
+            const Spacer(),
+            IconButton(
+              tooltip: context.l10n.relayDirectoryRefresh,
+              onPressed: _loadingDirectory ? null : _loadDirectory,
+              icon: _loadingDirectory
+                  ? const Icon(Icons.hourglass_top)
+                  : const Icon(Icons.speed),
+            ),
+          ],
+        ),
+        if (_directoryError != null)
+          NetworkErrorCard(
+            message: context.l10n.relayDirectoryError(_directoryError!),
+            onRetry: _loadDirectory,
+            compact: true,
+          ),
+        if (_directoryLatencies.isNotEmpty)
+          GlassPanel(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Column(
+              children: [
+                for (var i = 0; i < _directoryLatencies.length; i++)
+                  ListTile(
+                    dense: true,
+                    leading: Text('#${i + 1}',
+                        style: TextStyle(
+                            color: scheme.onSurfaceVariant,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700)),
+                    title: Text(_directoryLatencies[i].entry.name,
+                        maxLines: 1, overflow: TextOverflow.ellipsis),
+                    subtitle: Text(_directoryLatencies[i].entry.host,
+                        maxLines: 1, overflow: TextOverflow.ellipsis),
+                    trailing:
+                        RelayLatencyBadge(latency: _directoryLatencies[i]),
+                  ),
+              ],
+            ),
+          ),
+        if (_directoryMeasuredAt != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+              context.l10n
+                  .relayLatencyMeasuredAt(_formatClock(_directoryMeasuredAt!)),
+              style: TextStyle(color: muted, fontSize: 11),
+            ),
+          ),
+        const SizedBox(height: 8),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            onPressed: () => launchUrl(Uri.parse(RelayDirectory.submitUrl),
+                mode: LaunchMode.externalApplication),
+            icon: const Icon(Icons.add, size: 16),
+            label: Text(context.l10n.relayDirectoryAddYours),
+          ),
+        ),
+      ],
+    );
+  }
+
+  String _formatClock(DateTime value) {
+    String two(int n) => n.toString().padLeft(2, '0');
+    return '${two(value.hour)}:${two(value.minute)}:${two(value.second)}';
+  }
+
+  Widget _section(BuildContext context, String title) => Padding(
+        padding: const EdgeInsets.fromLTRB(16, 22, 16, 8),
+        child: Text(
+          title,
+          style: TextStyle(
+            fontSize: UiTokens.textMeta,
+            fontWeight: FontWeight.w700,
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+          ),
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final cfg = widget.appState.config!;
+    return Scaffold(
+      appBar: AppBar(title: Text(context.l10n.networkingTitle)),
+      body: SettingsPage(
+        children: [
+          ListTile(
+            leading: Icon(
+                (_accountSync?['error']?.toString().isNotEmpty ?? false)
+                    ? Icons.sync_problem
+                    : Icons.sync),
+            title: Text(Localizations.localeOf(context).languageCode == 'it'
+                ? 'Sincronizzazione account'
+                : 'Account synchronization'),
+            subtitle: Text((_accountSync?['error']?.toString().isNotEmpty ??
+                    false)
+                ? _accountSync!['error'].toString()
+                : (_accountSync?['last_ok'] == null
+                    ? (Localizations.localeOf(context).languageCode == 'it'
+                        ? 'In attesa della prima sincronizzazione'
+                        : 'Waiting for initial synchronization')
+                    : (Localizations.localeOf(context).languageCode == 'it'
+                        ? 'Profilo, follower, seguiti e post sincronizzati'
+                        : 'Profile, followers, following and posts synchronized'))),
+          ),
+          const SizedBox(height: 12),
+          SettingsGroup(
+            title: context.l10n.networkingRelay,
+            children: [
+              SettingsRow(
+                icon: Icons.public_rounded,
+                title: context.l10n.networkingRelay,
+                subtitle: cfg.publicBaseUrl,
+              ),
+              SettingsRow(
+                icon: Icons.cable_rounded,
+                title: context.l10n.networkingRelayWs,
+                subtitle: cfg.relayWs,
+              ),
+              SettingsRow(
+                icon: Icons.settings_ethernet_rounded,
+                title: context.l10n.networkingBind,
+                subtitle: cfg.bind,
+              ),
+              SettingsRow(
+                icon: Icons.hub_outlined,
+                title: context.l10n.networkingP2p,
+                value: cfg.p2pEnable
+                    ? context.l10n.enabled
+                    : context.l10n.disabled,
+              ),
+            ],
+          ),
+          _section(context, context.l10n.networkingDiscoveryTitle),
+          GlassPanel(
+            padding: const EdgeInsets.all(16),
+            child:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Material(
+                color: Colors.transparent,
+                child: SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(context.l10n.networkingPublicDiscovery),
+                  subtitle: Text(context.l10n.networkingPublicDiscoveryHint),
+                  value: _publicDiscovery,
+                  onChanged: _savingDiscovery
+                      ? null
+                      : (v) => setState(() => _publicDiscovery = v),
+                ),
+              ),
+              Material(
+                color: Colors.transparent,
+                child: SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(context.l10n.networkingPeerExchange),
+                  subtitle: Text(context.l10n.networkingPeerExchangeHint),
+                  value: _peerExchange,
+                  onChanged: _savingDiscovery
+                      ? null
+                      : (v) => setState(() => _peerExchange = v),
+                ),
+              ),
+              Material(
+                color: Colors.transparent,
+                child: SwitchListTile(
+                  key: const Key('deviceSyncToggle'),
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(context.l10n.networkingDeviceSync),
+                  subtitle: Text(context.l10n.networkingDeviceSyncHint),
+                  value: _deviceSync,
+                  onChanged: _savingDiscovery
+                      ? null
+                      : (v) => setState(() => _deviceSync = v),
+                ),
+              ),
+              TextField(
+                key: const Key('p2pBootstrapField'),
+                controller: _bootstrap,
+                enabled: !_savingDiscovery,
+                minLines: 2,
+                maxLines: 5,
+                decoration: InputDecoration(
+                    labelText: context.l10n.networkingBootstrapLabel,
+                    helperText: context.l10n.networkingBootstrapHint,
+                    helperMaxLines: 3),
+              ),
+              const SizedBox(height: 12),
+              FilledButton(
+                  key: const Key('saveDiscoveryButton'),
+                  onPressed: _savingDiscovery ? null : _saveDiscovery,
+                  child: Text(context.l10n.save)),
+              if (_discoveryStatus != null) Text(_discoveryStatus!),
+            ]),
+          ),
+          _directorySection(context),
+          _section(context, context.l10n.networkingRelaysTitle),
+          if (_relayError != null)
+            NetworkErrorCard(
+              title: _relayError is CoreApiException &&
+                      (_relayError as CoreApiException).isAuth
+                  ? context.l10n.coreAuthErrorTitle
+                  : null,
+              hint: _relayError is CoreApiException &&
+                      (_relayError as CoreApiException).isAuth
+                  ? context.l10n.coreAuthErrorHint
+                  : null,
+              message:
+                  _relayError?.toString() ?? context.l10n.networkingRelaysError,
+              onRetry: _refreshRelays,
+              compact: true,
+            ),
+          Row(
+            children: [
+              Text(context.l10n.networkingRelaysCount(_relays.length)),
+              const Spacer(),
+              IconButton(
+                onPressed: _loadingRelays ? null : _refreshRelays,
+                icon: _loadingRelays
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Icon(Icons.refresh),
+              ),
+            ],
+          ),
+          if (_relays.isEmpty && !_loadingRelays)
+            Text(context.l10n.networkingRelaysEmpty),
+          GlassPanel(
+            padding: EdgeInsets.zero,
+            child: Material(
+              color: Colors.transparent,
+              child: ListTile(
+                title: Text(context.l10n.relayAdminTitle),
+                subtitle: Text(context.l10n.relayAdminHint),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                        builder: (_) =>
+                            RelayAdminScreen(appState: widget.appState)),
+                  );
+                },
+              ),
+            ),
+          ),
+          if (_relays.isNotEmpty)
+            for (final r in _relays)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: GlassPanel(
+                  padding: EdgeInsets.zero,
+                  child: Material(
+                    color: Colors.transparent,
+                    child: ListTile(
+                      title: Text((r['relay_base_url'] ?? r['relay_url'] ?? '')
+                          .toString()),
+                      subtitle: Text((r['relay_ws_url'] ?? r['relay_ws'] ?? '')
+                          .toString()),
+                    ),
+                  ),
+                ),
+              ),
+          _section(context, context.l10n.networkingApRelays),
+          if (cfg.apRelays.isEmpty)
+            Text(context.l10n.networkingApRelaysEmpty)
+          else
+            for (final r in cfg.apRelays)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: GlassPanel(
+                  padding: EdgeInsets.zero,
+                  child: Material(
+                    color: Colors.transparent,
+                    child: ListTile(title: Text(r)),
+                  ),
+                ),
+              ),
+          OutlinedButton.icon(
+            onPressed: () {
+              Navigator.of(context).push(MaterialPageRoute(
+                  builder: (_) => EditConfigScreen(appState: widget.appState)));
+            },
+            icon: const Icon(Icons.tune),
+            label: Text(context.l10n.networkingEditAccount),
+          ),
+          const SizedBox(height: 16),
+          Text(
+            context.l10n.networkingHint,
+            style: TextStyle(
+                color: Theme.of(context).colorScheme.onSurface.withAlpha(160)),
+          ),
+        ],
+      ),
+    );
+  }
+}
