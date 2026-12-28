@@ -1,0 +1,52 @@
+[package]
+name = "fedi3_relay"
+version = "0.20.1"
+edition = "2021"
+license = "AGPL-3.0-only"
+
+[dependencies]
+axum = { version = "0.7", features = ["ws"] }
+base64 = "0.22"
+bytes = "1"
+futures-util = "0.3"
+http = "1"
+fedi3_protocol = { path = "../fedi3_protocol", features = ["net", "crypto"] }
+fedi3_media = { path = "../fedi3_media" }
+rusqlite = { version = "0.41", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = { version = "0.10", features = ["oid"] }
+# Time-limited TURN credentials (coturn REST API, HMAC-SHA1).
+hmac = "0.12"
+sha1 = "0.10"
+rand = "0.8"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "fs", "io-util"] }
+tokio-util = { version = "0.7", features = ["io", "rt"] }
+tower-http = { version = "0.5", features = ["trace"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+urlencoding = "2"
+anyhow = "1"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots", "json", "gzip"] }
+# Hybrid post-quantum key exchange (X25519MLKEM768) for outbound HTTPS.
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std", "tls12"] }
+httpdate = "1"
+aes-gcm = { version = "0.10", features = ["std"] }
+ed25519-dalek = { version = "3", features = ["pkcs8", "pem"] }
+subtle = "2"
+async-trait = "0.1"
+# Use the current HTTPS client, without the legacy rustls 0.21 / Hyper 0.14 stack.
+aws-sdk-s3 = { version = "1", default-features = false, features = ["behavior-version-latest", "default-https-client", "http-1x", "rt-tokio", "sigv4a"] }
+chrono = { version = "0.4", default-features = false, features = ["std", "alloc", "clock"] }
+redis = { version = "1.0", features = ["tokio-comp", "connection-manager"] }
+tokio-postgres = "0.7"
+deadpool-postgres = "0.12"
+deadpool = "0.10"
+
+[target.'cfg(unix)'.dependencies]
+# Free disk space in the administration panel.
+rustix = { version = "1", features = ["fs"] }
+
+[dev-dependencies]
+tokio-tungstenite = "0.21"
+fedi3_core = { path = "../fedi3_core" }

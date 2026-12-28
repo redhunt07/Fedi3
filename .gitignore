@@ -1,0 +1,75 @@
+.DS_Store
+.idea/
+.vscode/
+
+# Flutter/Dart
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+build/
+**/build/
+**/.dart_tool/
+**/.packages
+**/.flutter-plugins
+**/.flutter-plugins-dependencies
+**/coverage/
+**/app.*.symbols
+**/app.*.map.json
+
+# Rust
+target/
+**/target/
+
+# Build artifacts and native libraries
+# (built from source and published as release assets, not committed)
+dist/
+AppDir/
+.cache/
+*.AppImage
+*.dll
+*.so
+*.so.*
+*.dylib
+*.a
+*.o
+
+# Editor / OS
+Thumbs.db
+*.swp
+*.swo
+*~
+
+# Environment and secrets
+.env
+.env.*
+# the committed template is not a secret
+!.env.example
+backups/
+
+# Local data
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+
+# Relay media store (default path when the relay runs from the repo root)
+fedi3_relay_media/
+
+# P2P infra runtime data (identity and mailbox are generated per deployment)
+deploy/p2p_infra/data/*
+!deploy/p2p_infra/data/.gitkeep
+
+# Python tooling caches
+__pycache__/
+*.py[cod]
+
+# Private operational access and Android signing material
+ACCESSI_FEDI3.md
+app/android/key.properties
+*.jks
+*.keystore
+
+# Local Kotlin compiler cache
+app/android/.kotlin/
+.taste-skill/

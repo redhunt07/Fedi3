@@ -1,0 +1,1 @@
+Pipeline media condivisa, anteprime e controlli player; miglioramenti chiamate/TURN; conferenze opzionali gestite dall’host; tray desktop. Include aggiornamenti di sicurezza. Certificato debug Android esistente conservato.
