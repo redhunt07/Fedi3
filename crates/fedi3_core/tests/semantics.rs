@@ -430,6 +430,52 @@ fn the_list_of_chats_follows_the_last_message_and_not_the_last_change_here() {
     assert_eq!(rest, ["urn:chat:old"]);
 }
 
+#[test]
+fn the_list_of_chats_tells_what_a_message_without_text_holds() {
+    let (_dir, db) = test_db("chat-list-preview");
+    let store = |thread: &str, change: &dyn Fn(&mut ChatPayload)| {
+        db.create_chat_thread(thread, "dm", None).unwrap();
+        let env = envelope(thread, BOB, &format!("m-{thread}"));
+        db.upsert_chat_member(thread, BOB, "member").unwrap();
+        let mut payload = message_payload("");
+        change(&mut payload);
+        fedi3_core::chat::store_incoming_payload_db(&db, ALICE, &env, &payload).unwrap();
+        let page = db.list_chat_threads(10, None).unwrap();
+        let listed = page.items.into_iter().find(|t| t.thread_id == thread);
+        serde_json::to_value(listed.unwrap()).unwrap()
+    };
+
+    let gif = store("urn:chat:gif", &|p| {
+        p.attachments = serde_json::from_value(json!([{
+            "id": "a", "url": "fedi3-secret-address", "mediaType": "image/gif", "name": "x.gif"
+        }]))
+        .unwrap();
+    });
+    assert_eq!(
+        gif["last_message_attachments"],
+        json!([{"mediaType": "image/gif", "name": "x.gif"}]),
+        "the list needs the type and the name, not the address"
+    );
+
+    let emoji = store("urn:chat:emoji", &|p| {
+        p.text = Some(":cat:".into());
+        p.emojis =
+            serde_json::from_value(json!([{"name": ":cat:", "url": "https://e/c.png"}])).unwrap();
+    });
+    assert_eq!(emoji["last_message_preview"], ":cat:");
+    assert_eq!(emoji["last_message_emojis"][0]["url"], "https://e/c.png");
+    assert_eq!(emoji["last_message_deleted"], false);
+
+    db.mark_chat_message_deleted("m-urn:chat:emoji").unwrap();
+    let page = db.list_chat_threads(10, None).unwrap();
+    let deleted = page.items.iter().find(|t| t.thread_id == "urn:chat:emoji");
+    let deleted = deleted.unwrap();
+    assert!(deleted.last_message_deleted);
+    assert_eq!(deleted.last_message_preview, None);
+    assert!(deleted.last_message_emojis.is_empty());
+    assert!(deleted.last_message_ms.is_some(), "it keeps its place");
+}
+
 // ---------------------------------------------------------------------------
 // Who may change a chat thread.
 // ---------------------------------------------------------------------------

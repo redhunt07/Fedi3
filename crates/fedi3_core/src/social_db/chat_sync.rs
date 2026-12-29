@@ -27,6 +27,9 @@ impl SocialDb {
                 last_message_ms: None,
                 last_message_preview: None,
                 last_message_action: None,
+                last_message_attachments: Vec::new(),
+                last_message_emojis: Vec::new(),
+                last_message_deleted: false,
             })
         })?;
         rows.collect::<rusqlite::Result<Vec<_>>>()

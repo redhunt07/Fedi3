@@ -234,6 +234,17 @@
   "chatForwardTitle": "Forward to…",
   "chatForwarded": "Message forwarded",
   "chatMediaFallback": "Attachment",
+  "chatPreviewPhoto": "Photo",
+  "chatPreviewVideo": "Video",
+  "chatPreviewAudio": "Audio",
+  "chatPreviewAttachments": "{count} attachments",
+  "@chatPreviewAttachments": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "chatNewMessage": "New message",
   "chatNewMessageBody": "You have a new message.",
   "chatOpen": "Open",
@@ -251,7 +262,6 @@
   "chatStatusSeen": "Seen",
   "chatReply": "Reply",
   "chatReplyClear": "Cancel reply",
-  "chatReplyAttachment": "Attachment",
   "chatReplyUnknown": "Original message",
   "chatMembers": "Members",
   "chatRename": "Rename chat",

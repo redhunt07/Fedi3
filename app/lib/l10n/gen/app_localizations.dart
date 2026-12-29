@@ -1283,6 +1283,30 @@ abstract class AppLocalizations {
   /// **'Attachment'**
   String get chatMediaFallback;
 
+  /// No description provided for @chatPreviewPhoto.
+  ///
+  /// In en, this message translates to:
+  /// **'Photo'**
+  String get chatPreviewPhoto;
+
+  /// No description provided for @chatPreviewVideo.
+  ///
+  /// In en, this message translates to:
+  /// **'Video'**
+  String get chatPreviewVideo;
+
+  /// No description provided for @chatPreviewAudio.
+  ///
+  /// In en, this message translates to:
+  /// **'Audio'**
+  String get chatPreviewAudio;
+
+  /// No description provided for @chatPreviewAttachments.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} attachments'**
+  String chatPreviewAttachments(int count);
+
   /// No description provided for @chatNewMessage.
   ///
   /// In en, this message translates to:
@@ -1384,12 +1408,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Cancel reply'**
   String get chatReplyClear;
-
-  /// No description provided for @chatReplyAttachment.
-  ///
-  /// In en, this message translates to:
-  /// **'Attachment'**
-  String get chatReplyAttachment;
 
   /// No description provided for @chatReplyUnknown.
   ///
