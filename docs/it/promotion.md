@@ -12,7 +12,7 @@ inviare e dove, cosa pubblicare, in quale ordine, e come capire se ha funzionato
 2. **Ogni link deve portare da qualche parte di utile.** Ora il relay serve una
    landing page su `/` (inglese) e `/it` (italiano), quindi un post può puntare a
    una pagina vera invece che a un 404.
-3. **Mai promettere più di quanto c'è.** Fedi3 è pre-1.0. Diciamo cosa funziona e
+3. **Mai promettere più di quanto c'è.** Diciamo cosa funziona e
    nominiamo cosa manca (nessun pacchetto iOS/macOS, nessuna forward secrecy nella
    chat, F-Droid in attesa).
 
@@ -112,7 +112,6 @@ maintainer disponibile a rispondere per qualche ora, funziona meglio.
 > Rust locale sul tuo dispositivo. Le chiavi restano in locale, i messaggi di chat sono cifrati
 > end-to-end e un livello P2P ti rende raggiungibile senza server. ActivityPub ti
 > tiene collegato a Mastodon e Misskey. Linux, Windows e Android con checksum.
-> Pre-1.0, e lo diciamo.
 > https://fedi3.redhunt07.ovh/it — la pagina del relay ora mostra la rete in tempo reale.
 > `<una riga sulle novità di questa release>` I file media non sono E2EE.
 > #fediverso #ActivityPub #softwarelibero
@@ -123,7 +122,7 @@ maintainer disponibile a rispondere per qualche ora, funziona meglio.
 > Rust core on your device: keys stay local, chat messages are end-to-end encrypted, and a
 > P2P layer keeps you reachable without a server. ActivityPub keeps you
 > connected to Mastodon and Misskey. Linux, Windows, Android, checksums
-> published. Still pre-1.0, and honest about it.
+> published.
 > https://fedi3.redhunt07.ovh/
 > `<one line on what is new in this release>` Media files are not E2EE.
 > #FediVerse #ActivityPub #OpenSource
@@ -136,7 +135,7 @@ maintainer disponibile a rispondere per qualche ora, funziona meglio.
 > instance. Signing keys and E2E chat keys never leave the device; a libp2p layer
 > (DHT, DCUtR, relay reservation) carries posts and chat between peers, and an
 > optional relay handles federation with classic instances and offline delivery.
-> It is pre-1.0, AGPL-3.0, with Linux/Windows/Android packages. I am happy to
+> It is AGPL-3.0, with Linux/Windows/Android packages. I am happy to
 > answer questions about the signature verification path and the relay threat
 > model.
 
@@ -182,6 +181,6 @@ pubblicano davvero da Fedi3 è più sano di uno con 500 stelle e nessun utente.
 
 - Non chiamarlo "il nuovo Mastodon": è un client per lo stesso protocollo.
 - Non promettere pacchetti iOS o macOS prima che esistano.
-- Non nascondere lo stato pre-1.0: costruisce fiducia e filtra le aspettative.
+- Non nascondere cosa manca o non è provato: costruisce fiducia e filtra le aspettative.
 - Non pubblicare lo stesso annuncio in ogni comunità lo stesso giorno.
 - Non comprare pubblicità: il fediverso cresce con i boost e il passaparola.

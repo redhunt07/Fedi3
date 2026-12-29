@@ -5,6 +5,61 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-29
+
+- Maintenance for 1.0: the Rust and Flutter libraries are brought up to date
+  (Rust 1.100.1, Flutter 3.50.4), the build no longer prints warnings from our
+  own code, and the libraries that were withdrawn or no longer maintained
+  (`chrono` and the old Kyber one among them) are gone.
+- QR codes are read with the current scanner of the same free library; on
+  Windows and macOS the in-app browser window has the system title bar.
+- Android: the app is built with the Kotlin support of the Android Gradle
+  Plugin, as the next Flutter versions require.
+- Followers and following: the lists now show everyone, not only the first 20
+  people. The same lists used to pick people for a new chat, for friends-only
+  posts and in search are complete too (up to 500 people each).
+- News: a reader of the feeds of sites, blogs and newspapers (RSS, Atom, JSON
+  Feed). A section under the Home on the computer, a tab beside the Home on the
+  phone. Articles open inside the app as clean text with their pictures; from one
+  you can post on Fedi3, send it in a chat, share or save it. Sources go in folders
+  and can be imported from or exported to another reader (OPML).
+- News: sources, folders, read and saved articles are the same on all the devices
+  of the account. Each device downloads the articles straight from the sites while
+  the app is open, so the relay does not learn what is followed or read.
+- Fixed: the QR scanner looked only at the middle of the picture, so a code that
+  filled the screen or stood to one side was never read, with no sign of why. The
+  whole picture is read now.
+- QR scanner: pointed at a Fedi3 code meant for another page, the page says which
+  code it needs instead of staying silent.
+- Sub-pages brought in line with the Home and the settings: followers and
+  following, follow requests, new chat, search in chats, network, client
+  updates, announcements, emoji palette, GIFs, diagnostics and "Who to follow"
+  now use the same groups, rows and empty states, and stay in the reading
+  column on a computer instead of stretching across the window.
+- Follow requests show the picture and the name of who asks, and when.
+- Menus: every entry has an icon, the choice in use is marked, and what cannot
+  be undone is in red, in the menus of posts, profiles, chats, lists, scheduled
+  posts, communities and the relay administration.
+- Fixed: the translation timeout read "# seconds" instead of the number.
+- QR pages (invitation, log in with QR, contact verification): when the camera
+  cannot be used, the message is in the colours and the language of the app.
+
+### Security
+- Post-quantum for 1.0: everything Fedi3 peers exchange among themselves now uses
+  hybrid cryptography only. What a relay keeps for an offline device, P2P mailboxes
+  and the WebRTC data channel are encrypted with X25519 + ML-KEM-768 instead of
+  RSA; chat messages, published keys and network posts carry an ML-DSA-65
+  signature next to the RSA one; relays sign to each other with Ed25519 +
+  ML-DSA-65. Classic ActivityPub servers see no difference.
+- Calls between a few people encrypt audio and video a second time, with a key
+  exchanged through the encrypted chat.
+- The old chat format (Kyber768 alone) and its unmaintained library are gone.
+  Update the relay first and then every device: a device left on 0.20 no longer
+  reads new chat messages until it is updated.
+- An account with a recovery key from before the post-quantum one is told at
+  start to create a new one, in Security.
+- Discovery records without a signature, sent by very old clients, are refused.
+
 ## [0.20.1] - 2026-12-28
 
 - Highlights: on a network with few posts, the earlier posts of someone who wrote

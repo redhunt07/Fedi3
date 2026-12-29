@@ -1,6 +1,6 @@
 # Security Policy
 
-Fedi3 is pre-1.0 software. We take security reports seriously and prefer
+We take security reports seriously and prefer
 coordinated disclosure over public bug reports.
 
 ## Supported versions

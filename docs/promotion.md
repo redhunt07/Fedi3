@@ -12,7 +12,7 @@ to post, in which order, and how to tell whether it worked.
 2. **Every link must land somewhere useful.** Since the relay now serves a
    landing page at `/` (English) and `/it` (Italian), a post can point at a real
    page instead of a 404.
-3. **Never overclaim.** Fedi3 is pre-1.0. Say what works, name what is missing
+3. **Never overclaim.** Say what works, name what is missing
    (no iOS/macOS packages, no forward secrecy in chat, F-Droid pending).
 
 ## The funnel we control
@@ -108,7 +108,7 @@ available to answer for a few hours works better.
 > Rust core on your device: keys stay local, chat messages are end-to-end encrypted, and a
 > P2P layer keeps you reachable without a server. ActivityPub keeps you
 > connected to Mastodon and Misskey. Linux, Windows, Android, checksums
-> published. Still pre-1.0, and honest about it.
+> published.
 > https://fedi3.redhunt07.ovh/ — the relay page now shows the network live.
 > `<one line on what is new in this release>` Media files are not E2EE.
 > #FediVerse #ActivityPub #OpenSource
@@ -119,7 +119,6 @@ available to answer for a few hours works better.
 > Rust locale sul tuo dispositivo. Le chiavi restano in locale, i messaggi di chat sono cifrati
 > end-to-end e un livello P2P ti rende raggiungibile senza server. ActivityPub ti
 > tiene collegato a Mastodon e Misskey. Linux, Windows e Android con checksum.
-> Pre-1.0, e lo diciamo.
 > https://fedi3.redhunt07.ovh/it
 > `<una riga sulle novità di questa release>` I file media non sono E2EE.
 > #fediverso #ActivityPub #softwarelibero
@@ -132,7 +131,7 @@ available to answer for a few hours works better.
 > instance. Signing keys and E2E chat keys never leave the device; a libp2p layer
 > (DHT, DCUtR, relay reservation) carries posts and chat between peers, and an
 > optional relay handles federation with classic instances and offline delivery.
-> It is pre-1.0, AGPL-3.0, with Linux/Windows/Android packages. I am happy to
+> It is AGPL-3.0, with Linux/Windows/Android packages. I am happy to
 > answer questions about the signature verification path and the relay threat
 > model.
 
@@ -178,6 +177,6 @@ from Fedi3 is healthier than one with 500 stars and no users.
 
 - Do not call it "the new Mastodon"; it is a client for the same protocol.
 - Do not promise iOS or macOS packages before they exist.
-- Do not hide the pre-1.0 status; it builds trust and filters expectations.
+- Do not hide what is missing or untested; it builds trust and filters expectations.
 - Do not post the same announcement to every community in one day.
 - Do not buy ads; the fediverse grows through boosts and word of mouth.

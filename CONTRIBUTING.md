@@ -5,7 +5,7 @@ core, a public relay and an optional P2P layer. Contributions of code, tests,
 documentation, translations, relay listings and reproducible bug reports are
 welcome.
 
-The project is pre-1.0 and moves quickly. Read this file, the [documentation](docs/README.md)
+The project moves quickly. Read this file, the [documentation](docs/README.md)
 and the [FAQ](docs/faq.md) before starting, and keep changes small and
 reviewable. By contributing you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.md)
 and to license your work under AGPL-3.0-only.

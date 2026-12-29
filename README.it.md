@@ -26,8 +26,8 @@ e collega le persone direttamente, peer to peer. Nessuna istanza da affittare o 
 </div>
 
 > [!NOTE]
-> Fedi3 è pre-1.0. Le funzioni descritte qui sono operative e testate, ma le release
-> minori possono ancora cambiare il comportamento. Leggi le
+> Fedi3 1.0 cifra più delle versioni precedenti: aggiorna prima il relay e poi tutti i
+> dispositivi, perché uno fermo alla 0.20 non legge i nuovi messaggi di chat. Leggi le
 > [note di release](https://github.com/redhunt07/Fedi3/releases) prima di aggiornare e
 > conserva una copia della chiave di recupero.
 
@@ -48,7 +48,7 @@ custodisce l'identità, firma i post e cifra i messaggi.
 | :--- | :--- |
 | **Un solo feed** | Post, storie e reel in un unico posto. Filtri per fonte (seguiti, Scopri, rete Fedi3, federata) e per media, risposte, boost e menzioni. |
 | **Chat cifrata** | Chat 1:1 e di gruppo con cifratura ibrida post-quantum (X25519 + ML-KEM-768), reazioni, sticker, note vocali e video. Anche foto, video e file sono cifrati. |
-| **Chiamate e dirette** | Chiamate audio e video, condivisione dello schermo e dirette fino a 20 spettatori (beta). |
+| **Chiamate e dirette** | Chiamate audio e video, condivisione dello schermo e dirette fino a 20 spettatori. |
 | **Più dispositivi** | Colleghi telefono e computer con un codice QR; post, chat e impostazioni restano sincronizzati. |
 | **Post espressivi** | Formattazione MFM, avvisi sul contenuto, più allegati e quattro livelli di visibilità. Citi un post, aggiungi un sondaggio, programmi un post per dopo e scegli chi può rispondere o citarlo. |
 | **Amici e comunità** | Post che leggono solo gli amici che scegli, e comunità private con i loro membri. Sono cifrati da un capo all'altro come la chat e non vengono mai pubblicati. |

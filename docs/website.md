@@ -67,7 +67,7 @@ and pings IndexNow with the URL list. The workflow needs Pages enabled with
 
 ## Content rules
 
-- Keep the facts consistent with the release: pre-1.0, AGPL-3.0-only, Linux
+- Keep the facts consistent with the release: AGPL-3.0-only, Linux
   AppImage and Debian, Windows x64, Android arm64-v8a/armeabi-v7a/x86_64, no iOS/macOS
   packages, E2EE chat without forward secrecy, two public relays.
 - Every page has an Italian and an English version with `hreflang` and a
