@@ -2234,6 +2234,7 @@
   "followImportRetry": "Riprova i non raggiunti",
   "followImportAgain": "Importa un altro elenco",
   "followImportCoreOff": "Fedi3 non è connesso in questo momento. Riprova tra poco.",
+  "newsCoreStopped": "Fedi3 non è connesso in questo momento. Le notizie tornano appena è online.",
   "newsTitle": "Notizie",
   "newsAllFeeds": "Tutte",
   "newsFilterAll": "Tutte",

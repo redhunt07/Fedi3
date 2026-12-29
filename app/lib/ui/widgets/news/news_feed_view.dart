@@ -8,6 +8,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/core_api.dart';
+import '../../../model/core_config.dart';
 import '../../../l10n/l10n_ext.dart';
 import '../../../model/news_models.dart';
 import '../../../state/app_state.dart';
@@ -65,6 +66,9 @@ class NewsFeedViewState extends State<NewsFeedView> {
   int _revision = -1;
   NewsView _view = const NewsView();
 
+  bool _running = false;
+  CoreConfig? _config;
+
   /// Answers of a view the user has already left are dropped.
   int _generation = 0;
 
@@ -77,6 +81,9 @@ class NewsFeedViewState extends State<NewsFeedView> {
     _revision = _store.revision;
     _store.addListener(_onStore);
     _store.view.addListener(_onView);
+    _running = widget.appState.isRunning;
+    _config = widget.appState.config;
+    widget.appState.addListener(_onApp);
     _scroll.addListener(_onScroll);
     _reload();
     unawaited(_refresh(force: false));
@@ -86,6 +93,7 @@ class NewsFeedViewState extends State<NewsFeedView> {
   void dispose() {
     _store.removeListener(_onStore);
     _store.view.removeListener(_onView);
+    widget.appState.removeListener(_onApp);
     _scroll.dispose();
     super.dispose();
   }
@@ -94,6 +102,19 @@ class NewsFeedViewState extends State<NewsFeedView> {
     if (!_scroll.hasClients) return;
     _scroll.animateTo(0,
         duration: UiTokens.motionBase, curve: Curves.easeOutCubic);
+  }
+
+  /// The core started after this list was built, or the account changed:
+  /// what was asked before got no answer, or the answer of someone else.
+  void _onApp() {
+    final running = widget.appState.isRunning;
+    final config = widget.appState.config;
+    final changed = running && (!_running || !identical(config, _config));
+    _running = running;
+    _config = config;
+    if (!mounted || !changed) return;
+    _reload();
+    unawaited(_refresh(force: false));
   }
 
   void _onStore() {

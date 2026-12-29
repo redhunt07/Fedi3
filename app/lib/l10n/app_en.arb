@@ -2374,6 +2374,7 @@
   "followImportRetry": "Retry the ones not reached",
   "followImportAgain": "Import another list",
   "followImportCoreOff": "Fedi3 is not connected right now. Try again in a moment.",
+  "newsCoreStopped": "Fedi3 is not connected right now. The news come back as soon as it is online.",
   "newsTitle": "News",
   "newsAllFeeds": "All",
   "newsFilterAll": "All",

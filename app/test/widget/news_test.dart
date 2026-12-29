@@ -142,7 +142,8 @@ class _News {
   }
 }
 
-Future<(AppState, _News)> _start(WidgetTester tester) async {
+Future<(AppState, _News)> _start(WidgetTester tester,
+    {bool running = true}) async {
   await setUpPumpEnv(tester);
   final news = _News()
     ..follow(_blog, 'Hill Blog')
@@ -160,7 +161,7 @@ Future<(AppState, _News)> _start(WidgetTester tester) async {
   addTearDown(NewsStore.instance.clear);
   final app =
       buildTestAppState(config: buildTestConfig(), core: FakeCoreRuntime());
-  await app.startCore();
+  if (running) await app.startCore();
   return (app, news);
 }
 
@@ -220,6 +221,22 @@ void main() {
     await tester.pumpAndSettle();
     expect(news.readAll, hasLength(1));
     expect(find.text('You have read everything'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('the section built before the core starts fills once it is on',
+      (tester) async {
+    _wide(tester);
+    final (app, _) = await _start(tester, running: false);
+    await pumpScreen(tester, NewsScreen(appState: app));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('not connected'), findsOneWidget);
+    expect(find.byType(NewsArticleCard), findsNothing);
+
+    await app.startCore();
+    await tester.pumpAndSettle();
+    expect(find.textContaining('not connected'), findsNothing);
+    expect(_titles(tester), ['First snow on the ridge', 'Walking in the fog']);
     await tester.pumpWidget(const SizedBox());
   });
 

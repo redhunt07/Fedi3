@@ -244,8 +244,7 @@ class _NewsSourcesScreenState extends State<NewsSourcesScreen> {
     return Scaffold(
       appBar: AppBar(title: Text(l.newsSourcesTitle)),
       body: !widget.appState.isRunning
-          ? EmptyState(
-              icon: Icons.cloud_off_rounded, title: l.moderationCoreStopped)
+          ? EmptyState(icon: Icons.cloud_off_rounded, title: l.newsCoreStopped)
           : ListenableBuilder(
               listenable: _store,
               builder: (context, _) {

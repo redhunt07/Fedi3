@@ -86,15 +86,17 @@ class _NewsScreenState extends State<NewsScreen> with ReselectAware {
   Widget build(BuildContext context) {
     final l = context.l10n;
     final theme = Theme.of(context);
-    if (!widget.appState.isRunning || widget.appState.config == null) {
-      return Scaffold(
-        body: EmptyState(
-            icon: Icons.cloud_off_rounded, title: l.moderationCoreStopped),
-      );
-    }
+    // The section is built once, when the app opens and the core may still be
+    // starting: it follows the state of the core from then on.
     return ListenableBuilder(
-      listenable: Listenable.merge([_store, _store.reading]),
+      listenable: Listenable.merge([widget.appState, _store, _store.reading]),
       builder: (context, _) {
+        if (!widget.appState.isRunning || widget.appState.config == null) {
+          return Scaffold(
+            body: EmptyState(
+                icon: Icons.cloud_off_rounded, title: l.newsCoreStopped),
+          );
+        }
         final reading = _store.reading.value;
         final header = SliverAppBar(
           automaticallyImplyLeading: false,
