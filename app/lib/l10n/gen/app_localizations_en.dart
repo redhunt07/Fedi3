@@ -5444,6 +5444,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Fedi3 is not connected right now. Try again in a moment.';
 
   @override
+  String get newsCoreStopped =>
+      'Fedi3 is not connected right now. The news come back as soon as it is online.';
+
+  @override
   String get newsTitle => 'News';
 
   @override

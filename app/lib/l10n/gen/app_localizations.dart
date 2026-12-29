@@ -9443,6 +9443,12 @@ abstract class AppLocalizations {
   /// **'Fedi3 is not connected right now. Try again in a moment.'**
   String get followImportCoreOff;
 
+  /// No description provided for @newsCoreStopped.
+  ///
+  /// In en, this message translates to:
+  /// **'Fedi3 is not connected right now. The news come back as soon as it is online.'**
+  String get newsCoreStopped;
+
   /// No description provided for @newsTitle.
   ///
   /// In en, this message translates to:
