@@ -68,7 +68,7 @@ impostazioni del repository.
 
 ## Regole sui contenuti
 
-- Tieni i fatti allineati alla release: pre-1.0, AGPL-3.0-only, AppImage Linux
+- Tieni i fatti allineati alla release: AGPL-3.0-only, AppImage Linux
   e Debian, Windows x64, Android arm64-v8a/armeabi-v7a/x86_64, nessun pacchetto iOS/macOS,
   chat E2EE senza forward secrecy, due relay pubblici.
 - Ogni pagina ha una versione italiana e una inglese con `hreflang` e cambio

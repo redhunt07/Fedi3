@@ -26,8 +26,8 @@ e collega le persone direttamente, peer to peer. Nessuna istanza da affittare o 
 </div>
 
 > [!NOTE]
-> Fedi3 è pre-1.0. Le funzioni descritte qui sono operative e testate, ma le release
-> minori possono ancora cambiare il comportamento. Leggi le
+> Fedi3 1.0 cifra più delle versioni precedenti: aggiorna prima il relay e poi tutti i
+> dispositivi, perché uno fermo alla 0.20 non legge i nuovi messaggi di chat. Leggi le
 > [note di release](https://github.com/redhunt07/Fedi3/releases) prima di aggiornare e
 > conserva una copia della chiave di recupero.
 

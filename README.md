@@ -26,8 +26,8 @@ and connects people directly, peer to peer. No instance to rent or to trust with
 </div>
 
 > [!NOTE]
-> Fedi3 is pre-1.0. The features below work and are tested, but minor releases can
-> still change behaviour. Read the [release notes](https://github.com/redhunt07/Fedi3/releases)
+> Fedi3 1.0 encrypts more than earlier versions did, so update the relay first and then
+> every device: a device left on 0.20 cannot read new chat messages. Read the [release notes](https://github.com/redhunt07/Fedi3/releases)
 > before you update, and keep a copy of your recovery key.
 
 ## Why Fedi3

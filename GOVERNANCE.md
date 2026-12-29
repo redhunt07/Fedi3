@@ -37,9 +37,9 @@ negotiable so that classic ActivityPub instances keep working. See
 
 ## Releases
 
-Fedi3 follows [Semantic Versioning](https://semver.org/). The project is
-pre-1.0, so minor releases may contain breaking changes, but they are announced
-and documented. The supported line is 0.11.x; older lines receive fixes only on
+Fedi3 follows [Semantic Versioning](https://semver.org/). From
+1.0 on, a breaking change comes with a new major version and is announced and
+documented. The supported line is 1.0.x; older lines receive fixes only on
 a best-effort basis. Release tags are created from `main`, must match the
 version in `app/pubspec.yaml` and are published with checksums. Release notes
 follow `CHANGELOG.md` and `ANNOUNCEMENTS.md`.
