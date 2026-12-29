@@ -1,0 +1,21 @@
+[package]
+name = "fedi3_relayctl"
+version = "0.20.1"
+edition = "2021"
+license = "AGPL-3.0-only"
+description = "Manages and debugs a Fedi3 relay from a terminal"
+
+[[bin]]
+name = "relayctl"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+httpdate = "1"
+clap = { version = "4", features = ["derive"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "json", "gzip", "query"] }
+rpassword = "8"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+time = { version = "0.3", features = ["formatting", "local-offset"] }
+tokio = { version = "1", features = ["macros", "rt", "time"] }

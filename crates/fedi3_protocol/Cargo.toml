@@ -1,0 +1,64 @@
+[package]
+name = "fedi3_protocol"
+version = "0.20.1"
+edition = "2021"
+license = "AGPL-3.0-only"
+
+[dependencies]
+sha2 = "0.11"
+serde_json = "1"
+serde = { version = "1", features = ["derive"] }
+
+
+[features]
+crypto = ["dep:aws-lc-rs", "dep:pem-rfc7468", "dep:anyhow", "dep:x-wing", "dep:aes-gcm", "dep:hkdf", "dep:base64"]
+net = ["dep:reqwest", "dep:tokio"]
+# Mozilla trust roots, for the platforms listed under `target` below.
+mozilla-roots = ["net", "reqwest/rustls", "dep:webpki-root-certs"]
+
+[dependencies.reqwest]
+version = "0.13"
+default-features = false
+optional = true
+
+[dependencies.webpki-root-certs]
+version = "1"
+optional = true
+
+[dependencies.tokio]
+version = "1"
+features = ["net"]
+optional = true
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt", "io-util", "time"] }
+
+[dependencies.aws-lc-rs]
+version = "1.20"
+optional = true
+
+[dependencies.pem-rfc7468]
+version = "1"
+features = ["alloc"]
+optional = true
+
+[dependencies.anyhow]
+version = "1"
+optional = true
+
+[dependencies.x-wing]
+version = "0.1.1"
+features = ["getrandom", "zeroize"]
+optional = true
+
+[dependencies.aes-gcm]
+version = "0.11"
+optional = true
+
+[dependencies.hkdf]
+version = "0.13"
+optional = true
+
+[dependencies.base64]
+version = "0.23"
+optional = true
