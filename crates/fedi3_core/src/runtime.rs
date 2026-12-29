@@ -1377,45 +1377,6 @@ fn run_core(
             shutdown_rx.clone(),
         ));
 
-        // Aggressive "catch up" on startup: pull from followed legacy actors to fill the
-        // home/unified/federated feeds after the device was offline.
-        //
-        // Guarded by a local meta timestamp to avoid hammering remote instances on repeated restarts.
-        {
-            let social = state.social.clone();
-            let st = state.clone();
-            tokio::spawn(async move {
-                let now_ms = std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap_or_default()
-                    .as_millis() as i64;
-
-                let last_run_ms = social
-                    .get_local_meta("legacy_sync_last_run_ms")
-                    .ok()
-                    .flatten()
-                    .and_then(|s| s.parse::<i64>().ok())
-                    .unwrap_or(0);
-
-                // Default: at most once every 30 minutes per device.
-                if now_ms.saturating_sub(last_run_ms) < 30 * 60 * 1000 {
-                    return;
-                }
-
-                let _ = social.set_local_meta("legacy_sync_last_run_ms", &now_ms.to_string());
-
-                // Best-effort: larger limits for startup burst.
-                match crate::legacy_sync::run_legacy_sync_now(&st, 10, 400).await {
-                    Ok(_) => {
-                        let _ = social.set_local_meta("legacy_sync_last_ok_ms", &now_ms.to_string());
-                    }
-                    Err(e) => {
-                        tracing::debug!("startup legacy sync failed: {e:#}");
-                    }
-                }
-            });
-        }
-
         // Persist current public base url for future relay-change detection.
         let _ = state
             .social

@@ -118,6 +118,31 @@ fn account_pull_due(self_peer: &str, peer_id: &str) -> bool {
     }
 }
 
+/// Minimum time between two full account-state pulls while the relay copies the state.
+const ACCOUNT_PULL_WITH_RELAY: std::time::Duration = std::time::Duration::from_secs(6 * 60 * 60);
+
+fn account_pull_key(peer_id: &str) -> String {
+    format!("account_peer_pull_ms:{peer_id}")
+}
+
+/// The relay sends only the records that changed, a linked device all of them, several
+/// megabytes each time. While the relay works, the device is only a second source.
+fn full_account_pull_due(state: &ApState, peer_id: &str) -> bool {
+    let meta = |key: &str| state.social.get_local_meta(key).ok().flatten();
+    let relay_copies = state.cfg.relay_base_url.is_some()
+        && state.cfg.relay_token.is_some()
+        && meta("account_sync_last_ok").is_some()
+        && meta("account_sync_error").is_none_or(|error| error.is_empty());
+    let last = meta(&account_pull_key(peer_id))
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0);
+    pull_due(relay_copies, last, now_ms())
+}
+
+fn pull_due(relay_copies: bool, last_ms: i64, now_ms: i64) -> bool {
+    !relay_copies || crate::power::elapsed(last_ms, now_ms, ACCOUNT_PULL_WITH_RELAY)
+}
+
 async fn sync_with_did_record(
     state: &ApState,
     did: &str,
@@ -147,7 +172,15 @@ async fn sync_with_did_record(
             if let Err(e) = history {
                 tracing::debug!(peer=%p.peer_id, error=%e, "chat history not synced");
             }
-            let _ = crate::account_sync::pull_peer(state, &p.peer_id, did).await;
+            if full_account_pull_due(state, &p.peer_id)
+                && crate::account_sync::pull_peer(state, &p.peer_id, did)
+                    .await
+                    .is_ok()
+            {
+                let _ = state
+                    .social
+                    .set_local_meta(&account_pull_key(&p.peer_id), &now_ms().to_string());
+            }
         }
 
         let since_key = format!("device_sync_since:{}", p.peer_id);
@@ -394,4 +427,18 @@ fn now_ms() -> i64 {
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
         .as_millis() as i64
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_whole_account_is_pulled_often_only_without_a_relay() {
+        let day = 24 * 60 * 60 * 1000;
+        assert!(pull_due(true, 0, day), "a device never read before");
+        assert!(!pull_due(true, day, day + 60_000));
+        assert!(pull_due(true, day, 2 * day));
+        assert!(pull_due(false, day, day + 60_000));
+    }
 }
