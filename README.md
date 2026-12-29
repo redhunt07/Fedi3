@@ -47,7 +47,7 @@ your identity, signs your posts and encrypts your messages.
 | :--- | :--- |
 | **One home feed** | Posts, stories and reels in one place. Filter by source (following, Discover, Fedi3 network, federated) or by media, replies, boosts and mentions. |
 | **Encrypted chat** | 1:1 and group chat with hybrid post-quantum encryption (X25519 + ML-KEM-768), reactions, stickers, voice and video notes. Photos, videos and files are encrypted too. |
-| **Calls and lives** | Audio and video calls, screen sharing and live broadcasts for up to 20 viewers (beta). |
+| **Calls and lives** | Audio and video calls, screen sharing and live broadcasts for up to 20 viewers. |
 | **Several devices** | Link a phone and a computer with a QR code; posts, chats and settings stay in sync. |
 | **Expressive posts** | MFM formatting, content warnings, multiple attachments and four visibility levels. Quote a post, add a poll, schedule a post for later, and choose who can reply to or quote it. |
 | **Friends and communities** | Posts that only the friends you choose can read, and private communities with their own members. Both are end-to-end encrypted like the chat and are never published. |
