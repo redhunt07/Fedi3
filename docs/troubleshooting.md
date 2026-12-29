@@ -187,10 +187,16 @@ corrected `scripts/build_appimage.sh`. Keep all existing data and keyring
 credentials. SHA256 integrity checks alone cannot detect this ABI mismatch. See
 [client updates](updates.md) for the upgrade procedure.
 
+## New chat messages do not open on one device
+
+The 1.0 chat format cannot be read by an app still on 0.20 or older. Update Fedi3 on
+every device of the account, and ask the contact to update if the messages do not open
+on their side. See [updating to 1.0](post_quantum.md#updating-to-10).
+
 ## QR pairing opens a generator instead of the camera
 
 Settings → Link a new device exports the account already signed in on that device. Show this QR on the existing PC; on the new phone use Login → Log in with QR. For a new computer do the opposite: open Log in → Log in with QR there, and on the phone choose **Scan the code of a computer**. Do not create a second account with the same username to link a device.
 
-Up to 0.20.1 the scanner reads only the middle of the picture: if the camera opens but nothing happens, move the phone back until the code takes less than half the width of the screen, and keep it in the middle.
+Since 1.0.0 the scanner reads the whole picture and says which code is needed. Up to 0.20.1 it reads only the middle of the picture: if the camera opens but nothing happens, move the phone back until the code takes less than half the width of the screen, and keep it in the middle.
 
 `pairing upload failed: 401 invalid token` means the relay rejected the exporting device’s account token. It does not indicate a camera permission problem. Generate the QR on a working device and preserve any existing local profile before recovering a phone configured with different credentials. Do not reset relay tokens or delete application data as a troubleshooting shortcut.

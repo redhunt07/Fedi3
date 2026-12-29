@@ -53,7 +53,7 @@ To build the native core and the AppImage see [build_linux.md](build_linux.md).
 
 Prebuilt packages for Linux, Windows and Android are on the
 [latest release page](https://github.com/redhunt07/Fedi3/releases/latest). Verify each file against `checksums.txt` before you
-run it. Android packages are signed with the project's debug certificate and are
+run it. Android packages are signed with the project's own certificate and are
 installed by hand; see the [app guide](app_guide.md#installing-on-android).
 
 ## Environment verification

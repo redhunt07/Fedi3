@@ -74,8 +74,8 @@ Desktop client:
 | <img src="assets/screenshots/desktop-timeline.png" width="360" alt="Fedi3: Home feed"> | <img src="assets/screenshots/desktop-chat.png" width="360" alt="Fedi3: Chat"> | <img src="assets/screenshots/desktop-notifications.png" width="360" alt="Fedi3: Notifications"> |
 | **Profile** | **Composer** | **Relays** |
 | <img src="assets/screenshots/desktop-profile.png" width="360" alt="Fedi3: Profile"> | <img src="assets/screenshots/desktop-composer.png" width="360" alt="Fedi3: Composer"> | <img src="assets/screenshots/desktop-relays.png" width="360" alt="Fedi3: Relays"> |
-| **Settings** |  |  |
-| <img src="assets/screenshots/desktop-settings.png" width="360" alt="Fedi3: Settings"> |  |  |
+| **Settings** | **News** |  |
+| <img src="assets/screenshots/desktop-settings.png" width="360" alt="Fedi3: Settings"> | <img src="assets/screenshots/desktop-news.png" width="360" alt="Fedi3: News"> |  |
 
 Android client:
 
@@ -86,6 +86,8 @@ Android client:
 | <img src="assets/screenshots/android-profile.png" width="220" alt="Fedi3: Profile"> | <img src="assets/screenshots/android-settings.png" width="220" alt="Fedi3: Settings"> | <img src="assets/screenshots/android-poll-quote.png" width="220" alt="Fedi3: Poll and quote"> |
 | **Network search** | **Posts for friends** | **Conversation** |
 | <img src="assets/screenshots/android-search.png" width="220" alt="Fedi3: Search"> | <img src="assets/screenshots/android-private.png" width="220" alt="Fedi3: Posts for friends"> | <img src="assets/screenshots/android-conversation.png" width="220" alt="Fedi3: Conversation"> |
+| **News** |  |  |
+| <img src="assets/screenshots/android-news.png" width="220" alt="Fedi3: News"> |  |  |
 
 Animated tour:
 
@@ -328,7 +330,8 @@ From the [latest release](https://github.com/redhunt07/Fedi3/releases/latest), d
 older 32-bit ARM phones (from 0.12.10) or `app-x86_64-release.apk` for emulators.
 Verify its SHA256 against `checksums.txt`.
 
-These packages are signed with the project's debug certificate and are not Play
+These are release builds, signed with the project's own certificate (its name reads
+"Android Debug"), and are not Play
 Store distributions. An update must carry the same certificate. If you have to
 change certificate and reinstall, export a backup and save the recovery key first.
 

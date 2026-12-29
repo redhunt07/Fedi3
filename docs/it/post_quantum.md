@@ -80,8 +80,9 @@ la firma RSA e `pq_signature_b64` quella ML-DSA-65, sugli stessi byte; una volta
 mittente pubblica una chiave di firma, un envelope senza la seconda firma è rifiutato.
 
 I formati precedenti alla 1.0 (solo Kyber768 per la chat, una chiave derivata da RSA per
-lo stato dell'account, RSA-OAEP per la coda e per le consegne P2P) non vengono più
-scritti. Lo stato dell'account nel vecchio formato viene ancora letto una volta e
+lo stato dell'account, RSA-OAEP per le consegne P2P) non vengono più scritti. Un relay
+1.0 usa ancora RSA-OAEP per la coda di un account il cui core non ha pubblicato una
+chiave ibrida. Lo stato dell'account nel vecchio formato viene ancora letto una volta e
 ricaricato nel nuovo.
 
 ## Post di rete

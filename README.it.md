@@ -21,7 +21,7 @@ e collega le persone direttamente, peer to peer. Nessuna istanza da affittare o 
 [FAQ](docs/it/faq.md) ·
 [English](README.md)
 
-<img src="docs/assets/screenshots/fedi3-tour.gif" width="880" alt="Tour animato di Fedi3 su desktop e Android: feed, chat, post per gli amici, sondaggi e citazioni, conversazioni, ricerca, profilo, relay e impostazioni">
+<img src="docs/assets/screenshots/fedi3-tour.gif" width="880" alt="Tour animato di Fedi3 su desktop e Android: feed, notizie, chat, post per gli amici, sondaggi e citazioni, conversazioni, ricerca, profilo, relay e impostazioni">
 
 </div>
 
@@ -54,6 +54,7 @@ custodisce l'identità, firma i post e cifra i messaggi.
 | **Amici e comunità** | Post che leggono solo gli amici che scegli, e comunità private con i loro membri. Sono cifrati da un capo all'altro come la chat e non vengono mai pubblicati. |
 | **Una Home su misura** | Segui hashtag e crei liste di persone, ognuna nella sua scheda. Silenzi parole e hashtag. Dopo alcune ore di assenza, «Cosa mi sono perso» riporta ciò che non vorresti perdere, senza tracciare quello che leggi. |
 | **Ricerca nella rete** | Cerchi in tutta la rete Fedi3, con filtri per account, media, link, sondaggi e periodo. Si trovano solo i post pubblici e il dispositivo controlla ogni risultato. |
+| **Notizie** | Leggi nell'app i feed RSS, Atom e JSON di siti, blog e giornali. Fonti e articoli letti sono gli stessi su tutti i dispositivi e il relay non sa cosa leggi. |
 | **Conversazioni leggibili** | Una risposta mostra il post a cui risponde, e una conversazione si apre con i post precedenti sopra e le risposte sotto. |
 | **Più account** | Tieni più account nella stessa app, ognuno con chiave e dati propri, e porti da Mastodon le persone che segui con un file CSV. |
 | **Strumenti di tutela** | Blocca, silenzia e segnala da ogni post, profilo, reel o chat. Verifica un contatto con un numero o un codice QR e blocca l'app con PIN o impronta. |
@@ -63,8 +64,10 @@ custodisce l'identità, firma i post e cifra i messaggi.
 
 ## Screenshot
 
-| Chat | Profilo |
+| Home | Notizie |
 | :---: | :---: |
+| <img src="docs/assets/screenshots/desktop-timeline.png" width="430" alt="Feed su desktop"> | <img src="docs/assets/screenshots/desktop-news.png" width="430" alt="Notizie dai siti seguiti su desktop"> |
+| **Chat** | **Profilo** |
 | <img src="docs/assets/screenshots/desktop-chat.png" width="430" alt="Chat cifrata su desktop"> | <img src="docs/assets/screenshots/desktop-profile.png" width="430" alt="Pagina profilo su desktop"> |
 | **Relay** | **Notifiche** |
 | <img src="docs/assets/screenshots/desktop-relays.png" width="430" alt="Elenco e telemetria dei relay"> | <img src="docs/assets/screenshots/desktop-notifications.png" width="430" alt="Notifiche su desktop"> |
@@ -103,8 +106,8 @@ Poi apri Fedi3, scegli un nome utente e un relay dall'elenco, oppure prosegui
 senza. La [guida dell'app](docs/it/app_guide.md) accompagna il primo avvio.
 
 - Su Linux serve un Secret Service attivo, per esempio GNOME Keyring o KWallet.
-- I pacchetti Android sono firmati con il certificato debug già in uso nel progetto e
-  si installano a mano; un aggiornamento deve avere lo stesso certificato.
+- I pacchetti Android sono firmati con il certificato del progetto (si chiama
+  "Android Debug", ma l'app è compilata come release) e si installano a mano; un aggiornamento deve avere lo stesso certificato.
 - Non ci sono ancora pacchetti iOS e macOS.
 - Le ricette AUR, Flatpak e F-Droid sono in [`packaging/`](packaging/aur); vedi [distribuzione](docs/it/distribution.md).
 

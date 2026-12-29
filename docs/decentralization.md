@@ -49,7 +49,7 @@ The account directory follows the account: a directory of the same user name las
 When a core is offline the relay keeps incoming requests encrypted:
 
 1. the relay reads the user's public key from the actor cache;
-2. it generates a one-time AES-256-GCM key, encrypts the body and the key with RSA-OAEP-SHA256;
+2. it encrypts the body with AES-256-GCM, using a one-time key agreed with X25519 + ML-KEM-768 under the hybrid key the account publishes (for an account whose core is older than 1.0 and publishes none, the key is wrapped with RSA-OAEP-SHA256);
 3. it stores only the ciphertext and metadata in the database (original signed headers, encryption mark, length);
 4. on reconnection it sends the core an **envelope** on `POST /_fedi3/spool/envelope` with the ciphertext;
 5. the core decrypts with the private key (which never leaves the device), rebuilds the original request with the signed headers and processes it.
@@ -58,7 +58,7 @@ Consequences:
 
 - the relay database (and its backups) do not contain the text of pending messages;
 - the relay no longer has to decrypt at flush: it forwards only ciphertext;
-- the `Date` validity window is extended by the time spent in the spool (maximum 7 days), through the unsigned header `X-Fedi3-Spooled-Skew-Secs`;
+- the `Date` validity window is extended by the time spent in the spool (maximum 7 days): the relay writes the time of arrival in the envelope (`spooled_at_ms`) and the core trusts it only when it comes through the authenticated tunnel;
 - if the public key is not yet in cache (first contact), the relay falls back to the plaintext spool.
 
 Declared limit: the relay sees the body **at the moment of receipt** (it must route it and verify the signature). Encryption protects data at rest and the flush path, not the entry instant.

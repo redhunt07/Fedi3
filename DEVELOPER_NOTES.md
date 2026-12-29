@@ -80,6 +80,7 @@ flutter run
 - `docs/app_guide.md`: app usage and Linux build steps.
 - `docs/feed_ranking.md`: order of Home and Reels (Highlights), its formula and what it never uses;
   also "What I missed" (`catchup.rs`) and the boosts of one post shown once.
+- `docs/post_quantum.md`: hybrid encryption and signatures, what they cover and what they do not.
 - `docs/multi_device_sync.md`: multi-device identity, QR pairing and chat spool contract.
 - `docs/ops_backup_restore.md`: backup/restore guidance.
 - `docs/troubleshooting.md`: common issues.
@@ -135,6 +136,8 @@ flutter run
 - `crates/fedi3_protocol/`: protocol types and shared models.
 - `crates/fedi3_media/`: media codec/compression shared by core and relay.
 - `crates/fedi3_p2p_infra/`: P2P mailbox and infra services.
+- `crates/fedi3_push_gateway/`: reference push gateway (UnifiedPush/Web Push, ntfy, APNs).
+- `crates/fedi3_relayctl/`: relay admin and debug CLI.
 
 ### Flutter
 - `app/lib/core/`: FFI and core API bindings.

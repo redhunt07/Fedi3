@@ -127,13 +127,16 @@ del suo documento actor, e aggiunge la firma come membro `fedi3Proof`:
 ```json
 "fedi3Proof": { "type": "fedi3-rsa-sha256-2026",
                 "keyId": "https://relay.example/users/alice#main-key",
-                "signature": "<base64 RSA-SHA256>" }
+                "signature": "<base64 RSA-SHA256>",
+                "pqAlg": "ml-dsa-65",
+                "pqSignature": "<base64 ML-DSA-65>" }
 ```
 
 I byte firmati sono `fedi3-public-post-v1\n` seguiti dall'attività senza `fedi3Proof`, come
 JSON con i membri di ogni oggetto ordinati per nome e senza spazi. Il dispositivo che riceve
 legge la chiave dal documento actor dell'account indicato come `actor` e scarta l'attività
-quando non ha firma, quando la chiave è di un altro account, quando la firma non corrisponde
+quando non ha firma, quando l'autore pubblica una chiave ML-DSA-65 e manca la seconda
+firma, quando la chiave è di un altro account, quando la firma non corrisponde
 o quando un post al suo interno nomina un altro autore. Cerca al massimo 30 account
 sconosciuti al minuto. I client fino alla 0.12.16 non firmano: i loro post non arrivano più
 via gossip e vengono letti dal relay del loro autore, qualche minuto dopo. Continuano a

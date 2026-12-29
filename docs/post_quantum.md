@@ -76,7 +76,8 @@ length only reveals its order of magnitude. `signature_b64` is the RSA signature
 signing key, an envelope without the second signature is refused.
 
 The formats before 1.0 (Kyber768 alone for chat, a key derived from RSA for the account
-state, RSA-OAEP for the spool and for P2P deliveries) are no longer written. Account
+state, RSA-OAEP for P2P deliveries) are no longer written. A 1.0 relay still uses
+RSA-OAEP for the spool of an account whose core has not published a hybrid key. Account
 state in the old format is still read once and uploaded again in the new one.
 
 ## Network posts

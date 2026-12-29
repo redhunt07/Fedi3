@@ -82,8 +82,8 @@ Client desktop:
 | <img src="../assets/screenshots/desktop-timeline.png" width="360" alt="Fedi3: Feed"> | <img src="../assets/screenshots/desktop-chat.png" width="360" alt="Fedi3: Chat"> | <img src="../assets/screenshots/desktop-notifications.png" width="360" alt="Fedi3: Notifiche"> |
 | **Profilo** | **Composer** | **Relay** |
 | <img src="../assets/screenshots/desktop-profile.png" width="360" alt="Fedi3: Profilo"> | <img src="../assets/screenshots/desktop-composer.png" width="360" alt="Fedi3: Composer"> | <img src="../assets/screenshots/desktop-relays.png" width="360" alt="Fedi3: Relay"> |
-| **Impostazioni** |  |  |
-| <img src="../assets/screenshots/desktop-settings.png" width="360" alt="Fedi3: Impostazioni"> |  |  |
+| **Impostazioni** | **Notizie** |  |
+| <img src="../assets/screenshots/desktop-settings.png" width="360" alt="Fedi3: Impostazioni"> | <img src="../assets/screenshots/desktop-news.png" width="360" alt="Fedi3: Notizie"> |  |
 
 Client Android:
 
@@ -94,6 +94,8 @@ Client Android:
 | <img src="../assets/screenshots/android-profile.png" width="220" alt="Fedi3: Profilo"> | <img src="../assets/screenshots/android-settings.png" width="220" alt="Fedi3: Impostazioni"> | <img src="../assets/screenshots/android-poll-quote.png" width="220" alt="Fedi3: Sondaggio e citazione"> |
 | **Ricerca nella rete** | **Post per gli amici** | **Conversazione** |
 | <img src="../assets/screenshots/android-search.png" width="220" alt="Fedi3: Ricerca"> | <img src="../assets/screenshots/android-private.png" width="220" alt="Fedi3: Post per gli amici"> | <img src="../assets/screenshots/android-conversation.png" width="220" alt="Fedi3: Conversazione"> |
+| **Notizie** |  |  |
+| <img src="../assets/screenshots/android-news.png" width="220" alt="Fedi3: Notizie"> |  |  |
 
 Tour animato:
 
@@ -340,7 +342,8 @@ Dall'[ultima release](https://github.com/redhunt07/Fedi3/releases/latest) scaric
 per i vecchi telefoni ARM a 32 bit (dalla 0.12.10) o `app-x86_64-release.apk` per
 gli emulatori. Verifica lo SHA256 con `checksums.txt`.
 
-Questi pacchetti sono firmati con il certificato debug del progetto e non sono
+Questi pacchetti sono compilati come release, firmati con il certificato del progetto
+(si chiama "Android Debug"), e non sono
 distribuzioni Play Store. Un aggiornamento deve avere lo stesso certificato. Se devi
 cambiare certificato e reinstallare, esporta prima un backup e salva la chiave di
 recupero.

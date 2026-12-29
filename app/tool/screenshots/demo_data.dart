@@ -40,6 +40,72 @@ const _people = [
 
 _Person _person(String user) => _people.firstWhere((p) => p.user == user);
 
+/// Followed sites of the news reader: name and folder.
+const _newsFeeds = [
+  ('The Ridge Journal', 'Mountains'),
+  ('Open Web Weekly', 'Technology'),
+  ('City on Two Wheels', ''),
+];
+
+/// Articles: feed, title, first lines, picture and age in minutes.
+const _news = [
+  (
+    0,
+    'First snow on the ridge: what changes on the high paths',
+    'The shelters stay open until the weekend. Bring crampons above 1800 metres and start early.',
+    'dawn.jpg',
+    18
+  ),
+  (
+    1,
+    'Why small servers keep the web healthy',
+    'Three people who run a community server for their town explain what it costs and what it gives back.',
+    'city.jpg',
+    64
+  ),
+  (
+    2,
+    'Ten kilometres of new bike lanes along the river',
+    'The first stretch opens in spring, with a bridge for bikes and pedestrians near the old mill.',
+    'lake.jpg',
+    150
+  ),
+  (
+    0,
+    'A forest that grew back by itself',
+    'Forty years after the fire, researchers walked the same path again and counted the trees.',
+    'forest.jpg',
+    320
+  ),
+  (
+    1,
+    'A feed is still the best way to follow a site',
+    'No account, no ranking: the site publishes, your reader collects.',
+    'coffee.jpg',
+    540
+  ),
+];
+
+Map<String, dynamic> _newsItem(int index) {
+  final (feed, title, summary, picture, minutes) = _news[index];
+  return {
+    'id': 'news-$index',
+    'feed_url': 'https://news$feed.example/feed.xml',
+    'feed_title': _newsFeeds[feed].$1,
+    'title': title,
+    'link': 'https://news$feed.example/$index',
+    'author': '',
+    'summary': summary,
+    'image_url': '$_home/media/$picture',
+    'published_ms': DateTime.now()
+        .subtract(Duration(minutes: minutes))
+        .millisecondsSinceEpoch,
+    'read': index == 3,
+    'saved': index == 1,
+    'content_html': '<p>$summary</p>',
+  };
+}
+
 CoreConfig demoConfig() => CoreConfig(
       username: 'nina',
       domain: 'relay.fedi3.example',
@@ -555,6 +621,30 @@ Object? demoResponse(Uri url) {
         'software': {'name': software, 'version': '1.0.0'},
         'metadata': {'nodeName': name},
       };
+    case '/_fedi3/news':
+      return {
+        'saved': 2,
+        'refreshing': false,
+        'feeds': [
+          for (final (i, (title, folder)) in _newsFeeds.indexed)
+            {
+              'url': 'https://news$i.example/feed.xml',
+              'title': title,
+              'site_url': 'https://news$i.example',
+              'folder': folder,
+              'icon_url': '',
+              'error': '',
+              'unread': _news.where((n) => n.$1 == i).length,
+            },
+        ],
+      };
+    case '/_fedi3/news/items':
+      return {
+        'items': [for (final (i, _) in _news.indexed) _newsItem(i)],
+        'next': null,
+      };
+    case '/_fedi3/news/item':
+      return _newsItem(int.parse(url.queryParameters['id']!.split('-').last));
     case '/_fedi3/feeds':
       return {
         'tags': ['hiking', 'openprotocols'],

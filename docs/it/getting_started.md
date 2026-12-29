@@ -53,7 +53,7 @@ Per compilare il core nativo e l'AppImage vedi [build_linux.md](build_linux.md).
 
 I pacchetti per Linux, Windows e Android sono nella
 [pagina dell'ultima release](https://github.com/redhunt07/Fedi3/releases/latest). Verifica ogni file con `checksums.txt` prima di
-eseguirlo. I pacchetti Android sono firmati con il certificato debug del progetto e
+eseguirlo. I pacchetti Android sono firmati con il certificato del progetto e
 si installano a mano; vedi la [guida dell'app](app_guide.md#installazione-su-android).
 
 ## Verifica dell'ambiente

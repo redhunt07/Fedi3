@@ -358,7 +358,8 @@ sovrascrivere l’identità.
 
 I dispositivi abbinati replicano campi del profilo, follower, seguiti, richieste,
 post propri, outbox, reazioni e metadati degli allegati. I record AES-256-GCM sono
-cifrati con materiale derivato dalla chiave privata condivisa e firmati RSA. Il
+cifrati con una chiave derivata dall'identità di chat condivisa dai dispositivi
+collegati (vedi [post_quantum.md](post_quantum.md)) e firmati RSA. Il
 relay conserva record opachi tramite GET/PUT autenticati
 `/_fedi3/account/{user}/state`; i peer dello stesso account li scambiano anche via
 `/.fedi3/device/account` con richieste firmate. I file multimediali restano nel

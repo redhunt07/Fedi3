@@ -127,13 +127,16 @@ its actor document, and adds the signature as the member `fedi3Proof`:
 ```json
 "fedi3Proof": { "type": "fedi3-rsa-sha256-2026",
                 "keyId": "https://relay.example/users/alice#main-key",
-                "signature": "<base64 RSA-SHA256>" }
+                "signature": "<base64 RSA-SHA256>",
+                "pqAlg": "ml-dsa-65",
+                "pqSignature": "<base64 ML-DSA-65>" }
 ```
 
 The signed bytes are `fedi3-public-post-v1\n` followed by the activity without `fedi3Proof`,
 as JSON with the members of every object sorted by name and no white space. A receiving
 device reads the key from the actor document of the account named as `actor` and drops the
-activity when it has no signature, when the key belongs to another account, when the
+activity when it has no signature, when the author publishes an ML-DSA-65 key and the
+second signature is missing, when the key belongs to another account, when the
 signature does not match, or when a post inside it names another author. It looks up at most
 30 unknown accounts a minute. Clients up to 0.12.16 do not sign: their posts no longer arrive
 by gossip and are read from the relay of their author instead, a few minutes later. They

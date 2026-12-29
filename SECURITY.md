@@ -9,8 +9,8 @@ Security fixes go into the latest release of the current minor line.
 
 | Version line | Status |
 | :--- | :--- |
-| 0.12.x | **Supported**: receives security fixes |
-| 0.11.x and older | Best effort: fixes only when they are low risk and easy to backport |
+| 1.0.x | **Supported**: receives security fixes |
+| 0.20.x and older | Best effort: fixes only when they are low risk and easy to backport |
 
 Run the [latest release](https://github.com/redhunt07/Fedi3/releases/latest); older builds may miss
 security fixes. Release tags follow `vX.Y.Z` and match `app/pubspec.yaml`.
@@ -69,12 +69,14 @@ In scope:
   verification, key handling, local API authentication, chat encryption, P2P
   transport, FFI boundary.
 - **Protocol** (`crates/fedi3_protocol`): signature formats, key encoding,
-  DID derivation, RSA-OAEP envelopes and shared crypto helpers.
+  DID derivation, hybrid (X25519 + ML-KEM-768) and RSA-OAEP envelopes,
+  ML-DSA-65 signatures and shared crypto helpers.
 - **P2P infrastructure** (`crates/fedi3_p2p_infra`): mailbox and circuit-relay
   services, peer identity and message routing.
 - **App** (`app/`): token storage in the OS keyring (Android's keep-alive engine
-  additionally uses an app-private plaintext configuration cache), handling of federated
-  HTML and media, URL opening, backup format, permission handling.
+  additionally uses an app-private configuration cache, encrypted with a key of the
+  Android Keystore), handling of federated HTML and
+  media, articles of the news reader, URL opening, backup format, permission handling.
 - **Deployment** (`deploy/`, `docker-compose.yml`, scripts): TLS termination,
   container hardening, secret handling, backup and restore paths.
 
@@ -96,16 +98,17 @@ Out of scope:
   tunnel**, authenticated by a per-user bearer token.
 - Federated inbound requests must carry a valid **HTTP Signature**; the
   signature must be bound to the activity `actor`.
-- Private keys live in the core data directory with restrictive permissions; the
-  relay never sees them.
+- Private keys live in the core data directory, encrypted (AES-256-GCM) with a device
+  key that stays in the credential store of the system or, on Android, is protected by
+  the Android Keystore. The relay never sees them.
 - Chat, account state, device history and P2P requests use **hybrid post-quantum**
   encryption (X25519 + ML-KEM-768). See [docs/post_quantum.md](docs/post_quantum.md) for
   what it covers and what it does not.
 - Chat envelopes, published chat keys and network posts are signed with RSA and
   ML-DSA-65, and both signatures must verify. The offline relay spool, P2P
   mailboxes and the WebRTC data channel are sealed with the same hybrid key
-  exchange. There is no full ratcheting or forward-secrecy guarantee. Formats
-  from before 1.0 (Kyber768 chat, RSA-OAEP spool) are no longer written.
+  exchange. There is no full ratcheting or forward-secrecy guarantee. The chat
+  format from before 1.0 (Kyber768) is no longer written.
 - Files sent in chat are sealed on the device with AES-256-GCM and one random key
   per file, which travels only inside the encrypted message. The storage sees the
   size of the file. Media in posts is public or access-controlled, not encrypted.
@@ -113,8 +116,8 @@ Out of scope:
   contact the user verified (safety number or QR code) it also holds outgoing
   messages until the user accepts it.
 - The optional **app lock** (PIN, biometrics) covers the interface of an unlocked
-  device. It is not encryption at rest: whoever can read the data directory can
-  read the keys and the messages in it.
+  device. It is not encryption at rest: the account keys are encrypted on the disk,
+  the messages and the rest of the data directory are not.
 - The relay stores tokens as SHA-256 hashes; admin access requires a bearer token
   of at least 32 characters.
 - **Identity anchor (optional)**: the actor `id`/`url`/key can live on a separate
@@ -123,8 +126,9 @@ Out of scope:
   points there. The anchor host serves only public documents; the private key
   never leaves the core.
 - **Blind spool**: activities waiting for an offline core are stored encrypted
-  (AES-256-GCM with a one-time key wrapped by RSA-OAEP-SHA256 under the user's
-  public key). The relay forwards ciphertext envelopes to
+  (AES-256-GCM, with a key agreed with X25519 + ML-KEM-768 under the hybrid key the
+  account publishes; RSA-OAEP-SHA256 for an account whose core is older than 1.0 and
+  publishes none). The relay forwards ciphertext envelopes to
   `POST /_fedi3/spool/envelope`; the core alone decrypts, rebuilds the signed
   request and verifies it. If the public key is not cached yet, the relay falls
   back to plaintext spool for that item.
@@ -164,9 +168,10 @@ Out of scope:
 - The relay sees the plaintext body when it first receives an activity (it must
   route and check the signature); encryption protects the spool at rest and the
   flush path, not the ingress instant.
-- The extended Date skew for spooled envelopes relies on the unsigned
-  `X-Fedi3-Spooled-Skew-Secs` header, capped at seven days. A sender can always
-  use it, but the signature is still verified against the signed headers.
+- The core accepts an older `Date` on a spooled envelope for the time the relay says
+  it waited, capped at seven days. Only an envelope that arrives over the
+  authenticated tunnel of the relay gets this, and the signature is still verified
+  against the signed headers. A malicious relay can use it to deliver late.
 
 ### Outbound destination enforcement (SSRF)
 
@@ -180,19 +185,19 @@ operator-configured storage/search clients are separate; Meilisearch redirects
 are disabled. The explicit LAN escape hatches still disable address filtering.
 This is destination filtering, not a sandbox for a compromised host.
 
-## Dependency audit — 8 November 2026
+## Dependency audit — 1.0.0, 29 December 2026
 
-The two remaining vulnerability findings from the 7 November audit were removed
-from the release dependency graph, without ignoring either advisory:
+The two vulnerability findings of the audit of 7 November 2026 were removed from
+the release dependency graph, without ignoring either advisory:
 
 - RSA operations now use AWS-LC through `fedi3_protocol::crypto`. The vulnerable
   RustCrypto `rsa` dependency is absent. Existing PKCS#8/SPKI PEM files, derived
   DIDs, PKCS#1 v1.5 SHA256 signatures and OAEP SHA256/MGF1-SHA256 envelopes
   retain their original formats. Existing identity files are validated, never
   rewritten or regenerated on a parse error.
-- WebRTC uses 0.21.1 with its AWS-LC provider. The previous `webrtc-dtls` and
+- WebRTC uses 0.21.5 with its AWS-LC provider. The previous `webrtc-dtls` and
   `crypto-bigint` 0.5.5 graph is absent. The remaining `crypto-bigint` version is
-  patched 0.7.10, used by the S3 signing stack.
+  patched 0.7.12, used by the S3 signing stack.
 
 `cargo audit` reports **zero vulnerabilities**, with an empty ignore list. One
 unmaintained-dependency notice remains (paste); it does not fail the current
