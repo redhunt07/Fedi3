@@ -233,6 +233,7 @@ void main() {
     await _settle(tester);
 
     for (final (label, file) in const [
+      ('News', 'desktop-news'),
       ('Notifications', 'desktop-notifications'),
       ('Relays', 'desktop-relays'),
       ('Settings', 'desktop-settings'),
@@ -257,6 +258,9 @@ void main() {
       padding: const EdgeInsets.only(top: 28, bottom: 16),
     );
     await _save(tester, 'android-timeline', ratio);
+    await _open(tester, find.text('News'));
+    await _save(tester, 'android-news', ratio);
+    await _open(tester, find.text('Home'));
     await _open(tester, find.text('Account'));
     await _save(tester, 'android-profile', ratio);
     await _open(tester, find.byTooltip('Settings'));

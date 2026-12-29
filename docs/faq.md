@@ -69,6 +69,11 @@ owner/admin/member roles.
 
 ## Are calls end-to-end encrypted?
 
+Between a few people, yes: every audio and video frame gets a second AES-GCM layer,
+with a key that travels only inside the encrypted call signals. A contact on a version
+before 1.0, conferences with many participants and lives have the encryption of WebRTC
+alone. See [post_quantum.md](post_quantum.md).
+
 Calls use WebRTC with E2E chat signaling; media flows on its own connection. 1:1
 and group audio/video calls are supported, with screen sharing, selectable audio
 devices and ICE restart. On Android/iOS you can switch between the front and back
@@ -95,10 +100,12 @@ the background. See the [app guide](app_guide.md).
 
 ## Where are the settings?
 
-Settings is a hub with subpages: Account, Profile, Follow requests, Saved,
-Privacy, Security, Moderation, Networking, Relays, UI, Translation, Audio, Backup,
-Advanced and Updates. Announcements open from the app bar. On mobile, push
-settings are under Security.
+Settings lists its pages by topic: the account (profile, follow requests, saved and
+scheduled posts, invitations, starter packs, import of who you follow), privacy,
+security and moderation, appearance and language, translation, audio, client updates,
+linked devices and backup. **Advanced** holds the server, network, relays and developer
+tools. The field at the top searches all the options. Announcements open from the app
+bar; push settings are under Security.
 
 ## How do I discover a relay?
 
@@ -204,6 +211,20 @@ merged by date. Posts for followers, direct posts, posts for friends and chats
 are never searched. The filters (account, media, links, polls, period) reach posts
 that are not on your device only when your relay runs 0.20.0 or later; **This
 device only** searches without asking the relay.
+
+## Can I read news sites in Fedi3?
+
+Yes, since 1.0. **News** reads the feeds of sites, blogs and newspapers (RSS, Atom, JSON
+Feed) inside the app, with folders and OPML import and export. Your sources and what
+you have read follow you to your other devices, encrypted; the articles go straight
+from the site to your device, so the relay does not learn what you read. See the
+[app guide](app_guide.md#timeline).
+
+## The app asks me to create a new recovery key. Why?
+
+Accounts made before 1.0 have a recovery key that does not resist a quantum computer.
+Open **Security → Show recovery key → Create a new key** and save the new one: the old
+one stops working. Your account, contacts and messages stay as they are.
 
 ## Do polls, quotes and reply limits work with Mastodon?
 

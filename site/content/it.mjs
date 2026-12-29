@@ -71,7 +71,7 @@ const home = {
         { src: 'assets/img/desktop-chat.webp', alt: 'Chat cifrata end-to-end di Fedi3 con l\'elenco delle conversazioni accanto', w: 1280, h: 720 },
         { src: 'assets/img/desktop-profile.webp', alt: 'Profilo Fedi3 con post federati, campi personalizzati e follower', w: 1280, h: 720 },
         { src: 'assets/img/desktop-relays.webp', alt: 'Pagina dei relay di Fedi3 con telemetria e relay conosciuti', w: 1280, h: 720 },
-        { src: 'assets/img/desktop-settings.webp', alt: 'Impostazioni di Fedi3 con stato, account e dispositivi', w: 1280, h: 720 },
+        { src: 'assets/img/desktop-news.webp', alt: 'Notizie in Fedi3: gli articoli dei siti seguiti, con le fonti accanto', w: 1280, h: 720 },
       ]),
     },
     {
@@ -798,7 +798,7 @@ const download = {
       body: `<div class="cards">
   <div class="card"><h3>Linux</h3><p>AppImage x86_64 e pacchetto Debian/Ubuntu amd64. Il core locale è incluso nel pacchetto.</p><p><a href="${LATEST}">Scarica per Linux</a></p></div>
   <div class="card"><h3>Windows</h3><p>Pacchetto x64 con core locale incluso. Firma e cifratura girano sulla macchina.</p><p><a href="${LATEST}">Scarica per Windows</a></p></div>
-  <div class="card"><h3>Android</h3><p>APK arm64-v8a e x86_64, più armeabi-v7a per i vecchi telefoni dalla 0.12.10. Usano il certificato debug già in uso nel progetto e gli aggiornamenti richiedono lo stesso.</p><p><a href="${LATEST}">Scarica per Android</a></p></div>
+  <div class="card"><h3>Android</h3><p>APK arm64-v8a e x86_64, più armeabi-v7a per i vecchi telefoni dalla 0.12.10. Sono compilati come release e firmati con il certificato del progetto: gli aggiornamenti richiedono lo stesso.</p><p><a href="${LATEST}">Scarica per Android</a></p></div>
 </div>` + `<p class="sub gap">iOS e macOS sono nel progetto Flutter ma non hanno pacchetti pubblicati in questa release. La versione è <strong>${VERSION}</strong> (build ${BUILD}), licenza ${LICENSE}.</p>`,
     },
     {

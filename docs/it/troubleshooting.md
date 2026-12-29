@@ -189,10 +189,17 @@ dati e credenziali nel portachiavi. Il controllo SHA256 non rileva questo
 conflitto ABI. Vedi [aggiornamenti del client](updates.md) per la procedura di
 aggiornamento.
 
+## I nuovi messaggi di chat non si aprono su un dispositivo
+
+Il formato delle chat della 1.0 non è leggibile da un'app ferma alla 0.20 o precedente.
+Aggiorna Fedi3 su tutti i dispositivi dell'account, e chiedi al contatto di aggiornare
+se i messaggi non si aprono dal suo lato. Vedi
+[aggiornare alla 1.0](post_quantum.md#aggiornare-alla-10).
+
 ## Il collegamento QR apre il generatore invece della fotocamera
 
 Impostazioni → Collega un nuovo dispositivo esporta l’account già connesso su quel dispositivo. Mostrare il QR sul PC esistente; sul nuovo telefono usare Login → Accedi con QR. Per un nuovo computer si fa il contrario: aprire lì Login → Accedi con QR e sul telefono scegliere **Scansiona il codice di un computer**. Non creare un secondo account con lo stesso nome per collegare un dispositivo.
 
-Fino alla 0.20.1 lo scanner legge solo il centro dell’immagine: se la fotocamera si apre ma non succede nulla, allontanare il telefono finché il codice occupa meno di metà della larghezza dello schermo e tenerlo al centro.
+Dalla 1.0.0 lo scanner legge l’intera immagine e dice quale codice serve. Fino alla 0.20.1 legge solo il centro dell’immagine: se la fotocamera si apre ma non succede nulla, allontanare il telefono finché il codice occupa meno di metà della larghezza dello schermo e tenerlo al centro.
 
 `pairing upload failed: 401 invalid token` indica che il relay ha rifiutato il token del dispositivo che sta esportando l’account. Non è un errore dei permessi della fotocamera. Generare il QR da un dispositivo funzionante e conservare l’eventuale profilo locale prima di recuperare un telefono configurato con credenziali diverse. Non resettare i token del relay né cancellare i dati dell’app come tentativo di risoluzione.

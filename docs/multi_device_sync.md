@@ -344,8 +344,8 @@ key in an established account stops startup without replacing identity files.
 
 Paired devices replicate profile fields, followers, following, follow requests,
 owned posts and outbox entries, reactions and attachment metadata. AES-256-GCM
-records are encrypted with key material derived from the shared account private
-key and signed with RSA. The relay stores opaque records and exposes authenticated
+records are encrypted with a key derived from the chat identity shared by the linked
+devices (see [post_quantum.md](post_quantum.md)) and signed with RSA. The relay stores opaque records and exposes authenticated
 GET/PUT `/_fedi3/account/{user}/state`; same-account peers also exchange records
 through signed `/.fedi3/device/account` requests. Media bytes remain at their
 configured storage backend; this protocol does not copy arbitrary local media

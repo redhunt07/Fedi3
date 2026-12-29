@@ -86,7 +86,7 @@ const home = {
         { src: 'assets/img/desktop-chat.webp', alt: 'Fedi3 end-to-end encrypted chat with the conversation list beside it', w: 1280, h: 720 },
         { src: 'assets/img/desktop-profile.webp', alt: 'Fedi3 profile with federated posts, profile fields and followers', w: 1280, h: 720 },
         { src: 'assets/img/desktop-relays.webp', alt: 'Fedi3 relay page with telemetry and known relays', w: 1280, h: 720 },
-        { src: 'assets/img/desktop-settings.webp', alt: 'Fedi3 settings with status, account and devices', w: 1280, h: 720 },
+        { src: 'assets/img/desktop-news.webp', alt: 'News in Fedi3: articles from the followed sites, with the sources beside them', w: 1280, h: 720 },
       ]),
     },
     {
@@ -813,7 +813,7 @@ const download = {
       body: `<div class="cards">
   <div class="card"><h3>Linux</h3><p>x86_64 AppImage and Debian/Ubuntu amd64 package. The local core is included in the package.</p><p><a href="${LATEST}">Download for Linux</a></p></div>
   <div class="card"><h3>Windows</h3><p>x64 package with the local core included. Signing and encryption run on the machine.</p><p><a href="${LATEST}">Download for Windows</a></p></div>
-  <div class="card"><h3>Android</h3><p>arm64-v8a and x86_64 APKs, plus armeabi-v7a for older phones from 0.12.10. They carry the existing debug certificate of the project, and updates require the same one.</p><p><a href="${LATEST}">Download for Android</a></p></div>
+  <div class="card"><h3>Android</h3><p>arm64-v8a and x86_64 APKs, plus armeabi-v7a for older phones from 0.12.10. They are release builds signed with the project's own certificate, and updates require the same one.</p><p><a href="${LATEST}">Download for Android</a></p></div>
 </div>` + `<p class="sub gap">iOS and macOS are in the Flutter project but have no published packages in this release. The version is <strong>${VERSION}</strong> (build ${BUILD}), licence ${LICENSE}.</p>`,
     },
     {

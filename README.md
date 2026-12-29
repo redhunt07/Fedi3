@@ -21,7 +21,7 @@ and connects people directly, peer to peer. No instance to rent or to trust with
 [FAQ](docs/faq.md) ·
 [Italiano](README.it.md)
 
-<img src="docs/assets/screenshots/fedi3-tour.gif" width="880" alt="Animated tour of Fedi3 on the desktop and on Android: home feed, chat, posts for friends, polls and quotes, conversations, search, profile, relays and settings">
+<img src="docs/assets/screenshots/fedi3-tour.gif" width="880" alt="Animated tour of Fedi3 on the desktop and on Android: home feed, news, chat, posts for friends, polls and quotes, conversations, search, profile, relays and settings">
 
 </div>
 
@@ -63,8 +63,10 @@ your identity, signs your posts and encrypts your messages.
 
 ## Screenshots
 
-| Chat | Profile |
+| Home | News |
 | :---: | :---: |
+| <img src="docs/assets/screenshots/desktop-timeline.png" width="430" alt="Home feed on the desktop"> | <img src="docs/assets/screenshots/desktop-news.png" width="430" alt="News from followed sites on the desktop"> |
+| **Chat** | **Profile** |
 | <img src="docs/assets/screenshots/desktop-chat.png" width="430" alt="Encrypted chat on the desktop"> | <img src="docs/assets/screenshots/desktop-profile.png" width="430" alt="Profile page on the desktop"> |
 | **Relays** | **Notifications** |
 | <img src="docs/assets/screenshots/desktop-relays.png" width="430" alt="Relay list and telemetry"> | <img src="docs/assets/screenshots/desktop-notifications.png" width="430" alt="Notifications on the desktop"> |
@@ -103,7 +105,8 @@ Then open Fedi3, choose a username and pick a relay from the list, or continue
 without one. The [app guide](docs/app_guide.md) walks through the first start.
 
 - Linux needs a running Secret Service, such as GNOME Keyring or KWallet.
-- Android packages are signed with the project's existing debug certificate and are
+- Android packages are signed with the project's own certificate (its name reads
+  "Android Debug", the app itself is a release build) and are
   installed by hand; an update must carry the same certificate.
 - There are no iOS or macOS packages yet.
 - AUR, Flatpak and F-Droid recipes are in [`packaging/`](packaging/aur); see [distribution](docs/distribution.md).

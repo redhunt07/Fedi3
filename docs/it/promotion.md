@@ -113,7 +113,7 @@ maintainer disponibile a rispondere per qualche ora, funziona meglio.
 > end-to-end e un livello P2P ti rende raggiungibile senza server. ActivityPub ti
 > tiene collegato a Mastodon e Misskey. Linux, Windows e Android con checksum.
 > https://fedi3.redhunt07.ovh/it — la pagina del relay ora mostra la rete in tempo reale.
-> `<una riga sulle novità di questa release>` I file media non sono E2EE.
+> `<una riga sulle novità di questa release>` I media nei post pubblici non sono cifrati.
 > #fediverso #ActivityPub #softwarelibero
 
 ### Annuncio di release (inglese, breve)
@@ -124,7 +124,7 @@ maintainer disponibile a rispondere per qualche ora, funziona meglio.
 > connected to Mastodon and Misskey. Linux, Windows, Android, checksums
 > published.
 > https://fedi3.redhunt07.ovh/
-> `<one line on what is new in this release>` Media files are not E2EE.
+> `<one line on what is new in this release>` Media in public posts is not encrypted.
 > #FediVerse #ActivityPub #OpenSource
 
 ### Show HN

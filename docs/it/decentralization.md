@@ -49,7 +49,7 @@ La cartella dell'account segue l'account: una cartella dello stesso nome utente 
 Quando un core è offline il relay conserva le richieste in arrivo cifrate:
 
 1. il relay legge la chiave pubblica dell'utente dall'actor cache;
-2. genera una chiave AES-256-GCM usa-e-getta, cifra il corpo e la chiave con RSA-OAEP-SHA256;
+2. cifra il corpo con AES-256-GCM, usando una chiave usa-e-getta concordata con X25519 + ML-KEM-768 sulla chiave ibrida pubblicata dall'account (per un account il cui core è precedente alla 1.0 e non ne pubblica una, la chiave è cifrata con RSA-OAEP-SHA256);
 3. salva nel database solo il ciphertext e i metadati (header firmati originali, marca di cifratura, lunghezza);
 4. alla riconnessione invia al core un **envelope** su `POST /_fedi3/spool/envelope` con il ciphertext;
 5. il core decifra con la chiave privata (che non lascia mai il dispositivo), ricostruisce la richiesta originale con gli header firmati e la processa.
@@ -58,7 +58,7 @@ Conseguenze:
 
 - il database del relay (e i suoi backup) non contengono il testo dei messaggi in attesa;
 - il relay non deve più decifrare al flush: inoltra solo ciphertext;
-- la finestra di validità della `Date` viene estesa al tempo trascorso nello spool (massimo 7 giorni), tramite l'header non firmato `X-Fedi3-Spooled-Skew-Secs`;
+- la finestra di validità della `Date` viene estesa al tempo trascorso nello spool (massimo 7 giorni): il relay scrive nell'envelope il momento di arrivo (`spooled_at_ms`) e il core si fida solo se arriva dal tunnel autenticato;
 - se la chiave pubblica non è ancora in cache (primo contatto), il relay ripiega sullo spool in chiaro.
 
 Limite dichiarato: il relay vede il corpo **al momento della ricezione** (deve instradarlo e verificare la firma). La cifratura protegge i dati a riposo e il percorso di flush, non l'istante di ingresso.

@@ -5,7 +5,7 @@ APKs derive their version code from the build number: `1000 + build` for
 armeabi-v7a, `2000 + build` for arm64-v8a and `4000 + build` for x86_64. In the
 commands below replace `<version>` with the release you are packaging. Keep the signing key already trusted
 by installed clients. GitHub Actions reads the existing key from repository
-secrets; it fails instead of silently publishing with a different debug key.
+secrets; it fails instead of silently publishing with a different key.
 Never commit `key.properties`, keystores or operational access notes.
 
 ## GitHub release

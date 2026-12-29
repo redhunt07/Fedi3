@@ -73,6 +73,11 @@ dell'interlocutore. I gruppi hanno ruoli owner/admin/member.
 
 ## Le chiamate sono cifrate end-to-end?
 
+Tra poche persone sì: ogni fotogramma audio e video riceve un secondo strato AES-GCM,
+con una chiave che viaggia solo dentro i segnali cifrati della chiamata. Un contatto
+fermo a una versione precedente alla 1.0, le conferenze con molti partecipanti e le
+dirette hanno la sola cifratura di WebRTC. Vedi [post_quantum.md](post_quantum.md).
+
 Le chiamate usano WebRTC con signaling E2E nella chat; i media viaggiano su una
 connessione propria. Sono supportate chiamate audio/video 1:1 e di gruppo, con
 condivisione schermo, dispositivi audio selezionabili e ICE restart. Su
@@ -100,10 +105,12 @@ in background. Vedi la [guida dell'app](app_guide.md).
 
 ## Dove sono le impostazioni?
 
-Le impostazioni sono un hub con sottopagine: Account, Profilo, Richieste di
-follow, Salvati, Privacy, Sicurezza, Moderazione, Rete, Relay, UI, Traduzione,
-Audio, Backup, Avanzate e Aggiornamenti. Gli annunci si aprono dalla barra
-dell'app. Su mobile, le impostazioni push sono sotto Sicurezza.
+Le impostazioni sono divise per argomento: l'account (profilo, richieste di follow,
+post salvati e programmati, inviti, pacchetti iniziali, importazione di chi segui),
+privacy, sicurezza e moderazione, aspetto e lingua, traduzione, audio, aggiornamenti
+del client, dispositivi collegati e backup. **Avanzate** contiene server, rete, relay e
+strumenti per sviluppatori. Il campo in alto cerca tra tutte le opzioni. Gli annunci si
+aprono dalla barra dell'app; le notifiche push sono sotto Sicurezza.
 
 ## Come scopro un relay?
 
@@ -213,6 +220,21 @@ Fedi3, uniti per data. I post per i follower, quelli diretti, quelli per gli ami
 e le chat non vengono mai cercati. I filtri (account, media, link, sondaggi,
 periodo) raggiungono i post che non sono sul dispositivo solo se il tuo relay usa
 la 0.20.0 o successiva; **Solo questo dispositivo** cerca senza interrogare il relay.
+
+## Posso leggere i siti di notizie in Fedi3?
+
+Sì, dalla 1.0. **Notizie** legge i feed di siti, blog e giornali (RSS, Atom, JSON Feed)
+dentro l'app, con cartelle e importazione ed esportazione OPML. Le tue fonti e ciò che
+hai letto ti seguono sugli altri dispositivi, cifrati; gli articoli vanno direttamente
+dal sito al tuo dispositivo, quindi il relay non sa che cosa leggi. Vedi la
+[guida dell'app](app_guide.md#timeline).
+
+## L'app mi chiede di creare una nuova chiave di recupero. Perché?
+
+Gli account creati prima della 1.0 hanno una chiave di recupero che non resiste a un
+computer quantistico. Apri **Sicurezza → Mostra chiave di recupero → Crea una nuova
+chiave** e salva quella nuova: la vecchia smette di funzionare. Account, contatti e
+messaggi restano come sono.
 
 ## Sondaggi, citazioni e limiti alle risposte funzionano con Mastodon?
 
