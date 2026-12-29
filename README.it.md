@@ -54,6 +54,7 @@ custodisce l'identità, firma i post e cifra i messaggi.
 | **Amici e comunità** | Post che leggono solo gli amici che scegli, e comunità private con i loro membri. Sono cifrati da un capo all'altro come la chat e non vengono mai pubblicati. |
 | **Una Home su misura** | Segui hashtag e crei liste di persone, ognuna nella sua scheda. Silenzi parole e hashtag. Dopo alcune ore di assenza, «Cosa mi sono perso» riporta ciò che non vorresti perdere, senza tracciare quello che leggi. |
 | **Ricerca nella rete** | Cerchi in tutta la rete Fedi3, con filtri per account, media, link, sondaggi e periodo. Si trovano solo i post pubblici e il dispositivo controlla ogni risultato. |
+| **Notizie** | Leggi nell'app i feed RSS, Atom e JSON di siti, blog e giornali. Fonti e articoli letti sono gli stessi su tutti i dispositivi e il relay non sa cosa leggi. |
 | **Conversazioni leggibili** | Una risposta mostra il post a cui risponde, e una conversazione si apre con i post precedenti sopra e le risposte sotto. |
 | **Più account** | Tieni più account nella stessa app, ognuno con chiave e dati propri, e porti da Mastodon le persone che segui con un file CSV. |
 | **Strumenti di tutela** | Blocca, silenzia e segnala da ogni post, profilo, reel o chat. Verifica un contatto con un numero o un codice QR e blocca l'app con PIN o impronta. |

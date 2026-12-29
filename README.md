@@ -53,6 +53,7 @@ your identity, signs your posts and encrypts your messages.
 | **Friends and communities** | Posts that only the friends you choose can read, and private communities with their own members. Both are end-to-end encrypted like the chat and are never published. |
 | **A Home you shape** | Follow hashtags and make lists of people, each in its own tab. Mute words and hashtags. After some hours away, "What I missed" brings back what you would not want to lose, without tracking what you read. |
 | **Network search** | Search the whole Fedi3 network, with filters for account, media, links, polls and period. Only public posts are found, and the device checks every result. |
+| **News** | Read the RSS, Atom and JSON feeds of sites, blogs and newspapers inside the app. Sources and read articles are the same on all your devices, and the relay does not know what you read. |
 | **Readable conversations** | A reply shows the post it answers, and a conversation opens with the earlier posts above and the replies below. |
 | **Several accounts** | Keep more than one account in the same app, each with its own key and data, and bring the people you follow from Mastodon with a CSV file. |
 | **Safety tools** | Block, mute and report from any post, profile, reel or chat. Verify a contact with a number or a QR code, and lock the app with a PIN or fingerprint. |
