@@ -17,9 +17,11 @@ import 'package:media_kit/media_kit.dart';
 import 'state/app_state.dart';
 import 'state/config_store.dart';
 import 'ui/app_root.dart';
+import 'ui/utils/chat_preview.dart';
 import 'core/core_api.dart';
 import 'core/fedi3_core.dart' show CorePowerMode;
 import 'l10n/l10n_ext.dart';
+import 'model/chat_models.dart';
 import 'services/app_lock.dart';
 import 'services/recents_privacy.dart';
 import 'services/core_event_stream.dart';
@@ -285,7 +287,8 @@ Future<void> backgroundMain() async {
               // With the app locked, the text is not shown outside of it.
               final preview = AppLock.instance.enabledOnDisk
                   ? l10n.chatNewMessageBody
-                  : (item['last_message_preview'] as String?) ?? '';
+                  : chatThreadPreview(l10n, ChatThreadItem.fromJson(item)) ??
+                      l10n.chatNewMessageBody;
               final title = (item['title'] as String?) ?? '';
               final who = title.isNotEmpty
                   ? title

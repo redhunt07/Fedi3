@@ -15,6 +15,8 @@ class CustomEmojiText extends StatelessWidget {
     required this.emojis,
     this.style,
     this.emojiSize,
+    this.maxLines,
+    this.overflow,
   });
 
   final String text;
@@ -25,6 +27,8 @@ class CustomEmojiText extends StatelessWidget {
 
   /// Height of an inline emoji; defaults to a little above the line.
   final double? emojiSize;
+  final int? maxLines;
+  final TextOverflow? overflow;
 
   static final RegExp _shortcode = RegExp(r':[A-Za-z0-9_+-]+:');
 
@@ -46,7 +50,9 @@ class CustomEmojiText extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (!has(text, emojis)) return Text(text, style: style);
+    if (!has(text, emojis)) {
+      return Text(text, style: style, maxLines: maxLines, overflow: overflow);
+    }
     final size = emojiSize ?? ((style?.fontSize ?? 15.5) * 1.3);
     final spans = <InlineSpan>[];
     var last = 0;
@@ -74,6 +80,10 @@ class CustomEmojiText extends StatelessWidget {
     if (last < text.length) {
       spans.add(TextSpan(text: text.substring(last)));
     }
-    return Text.rich(TextSpan(style: style, children: spans));
+    return Text.rich(
+      TextSpan(style: style, children: spans),
+      maxLines: maxLines,
+      overflow: overflow,
+    );
   }
 }

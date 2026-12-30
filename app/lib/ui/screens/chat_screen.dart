@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import '../utils/chat_notice.dart';
+import '../utils/chat_preview.dart';
 import '../utils/app_sheet.dart';
 import 'dart:async';
 import 'dart:math' as math;
@@ -20,8 +20,10 @@ import '../../model/core_config.dart';
 import '../../services/actor_repository.dart';
 import '../../services/core_event_stream.dart';
 import '../../state/app_state.dart';
+import '../../state/emoji_store.dart';
 import '../widgets/chat/chat_avatar.dart';
 import '../widgets/chat/swipe_action.dart';
+import '../widgets/custom_emoji_text.dart';
 import '../widgets/fedi3_ui.dart';
 import '../widgets/skeleton.dart';
 import '../widgets/network_error_card.dart';
@@ -70,6 +72,9 @@ class _ChatScreenState extends State<ChatScreen>
   String? _next;
   List<ChatThreadItem> _threads = const [];
   final Map<String, ActorProfile> _peerProfiles = {};
+
+  /// Custom emoji seen across the app, for messages that carry none.
+  Map<String, String> _customEmoji = const {};
   final Set<String> _peerProfilesInFlight = <String>{};
   StreamSubscription<CoreEvent>? _streamSub;
   Timer? _streamDebounce;
@@ -85,6 +90,7 @@ class _ChatScreenState extends State<ChatScreen>
     WidgetsBinding.instance
         .addPostFrameCallback((_) => _loadThreads(reset: true));
     _markSeen();
+    unawaited(_loadCustomEmoji());
     _poll = visiblePeriodic(
         const Duration(seconds: 20), () => _loadThreads(reset: true));
     _activity = AppActivity.changes.listen((foreground) {
@@ -122,6 +128,12 @@ class _ChatScreenState extends State<ChatScreen>
     _loadRetry?.cancel();
     widget.appState.removeListener(_appStateListener);
     super.dispose();
+  }
+
+  Future<void> _loadCustomEmoji() async {
+    final map = await EmojiStore.read();
+    if (!mounted || map.isEmpty) return;
+    setState(() => _customEmoji = map);
   }
 
   Future<void> _markSeen() async {
@@ -529,10 +541,9 @@ class _ChatScreenState extends State<ChatScreen>
             : (thread.title?.trim().isNotEmpty == true
                 ? thread.title!.trim()
                 : context.l10n.chatGroup);
-        final preview = chatSystemNotice(context, thread.lastMessageAction) ??
-            (thread.lastMessagePreview?.trim().isNotEmpty == true
-                ? thread.lastMessagePreview!.trim()
-                : context.l10n.chatNoMessages);
+        final preview = chatThreadPreview(context.l10n, thread) ??
+            context.l10n.chatNoMessages;
+        final previewIcon = chatThreadPreviewIcon(thread);
         final ts = thread.lastMessageMs ?? thread.updatedAtMs;
         final when =
             ts > 0 ? DateTime.fromMillisecondsSinceEpoch(ts) : DateTime.now();
@@ -644,9 +655,18 @@ class _ChatScreenState extends State<ChatScreen>
                           const SizedBox(height: 3),
                           Row(
                             children: [
+                              if (previewIcon != null) ...[
+                                Icon(previewIcon,
+                                    size: 16, color: scheme.onSurfaceVariant),
+                                const SizedBox(width: 5),
+                              ],
                               Expanded(
-                                child: Text(
+                                child: CustomEmojiText(
                                   preview,
+                                  emojis: {
+                                    ..._customEmoji,
+                                    ...thread.lastMessageEmojis,
+                                  },
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
