@@ -5,6 +5,24 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.0.2] - 2026-12-30
+
+- News: a source added on another device shows its articles as soon as it
+  arrives, without having to pull down the list.
+- Reels: the selected item of the bottom bar can be read in the light theme too.
+- Posts: custom emoji in the name of the author and in the "Boost by" line are
+  drawn instead of their code.
+- Settings, Status: the four states are written at the same size, also on narrow
+  phones.
+- Android: messages and calls now wake the app when it is closed, with no setup. Google
+  only wakes the phone and sees no sender or text. **Settings → Security → Background
+  notifications → How news arrives** can switch to a UnifiedPush app, which turns Google
+  off, or to the direct connection used so far. Phones without Google services and relays
+  that are not updated keep the direct connection.
+- Relay: wakes Android phones by itself, with a key it creates at the first use. No push
+  gateway or account is needed any more, and
+  `FEDI3_RELAY_PUSH_VAPID_PUBLIC_KEY` is no longer read.
+
 ## [1.0.1] - 2026-12-30
 
 - Phones use less data and battery with the app closed: when a message or a notice

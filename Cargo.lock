@@ -1598,7 +1598,7 @@ dependencies = [
 
 [[package]]
 name = "fedi3_core"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "aes-gcm",
  "anyhow",
@@ -1644,7 +1644,7 @@ dependencies = [
 
 [[package]]
 name = "fedi3_media"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "anyhow",
  "blurhash",
@@ -1654,7 +1654,7 @@ dependencies = [
 
 [[package]]
 name = "fedi3_p2p_infra"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1674,7 +1674,7 @@ dependencies = [
 
 [[package]]
 name = "fedi3_protocol"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "aes-gcm",
  "anyhow",
@@ -1695,7 +1695,7 @@ dependencies = [
 
 [[package]]
 name = "fedi3_push_gateway"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "anyhow",
  "axum",
@@ -1711,7 +1711,7 @@ dependencies = [
 
 [[package]]
 name = "fedi3_relay"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "aes-gcm",
  "anyhow",
@@ -1754,7 +1754,7 @@ dependencies = [
 
 [[package]]
 name = "fedi3_relayctl"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "anyhow",
  "clap",
