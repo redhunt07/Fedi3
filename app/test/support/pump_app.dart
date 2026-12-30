@@ -44,9 +44,12 @@ Future<Directory> setUpPumpEnv(WidgetTester tester) async {
 }
 
 /// Lets real file access finish between frames: `pumpAndSettle` alone never
-/// does, so a progress indicator that waits for it would spin forever.
+/// does, so a progress indicator that waits for it would spin forever. On a
+/// busy machine 15 rounds can be too few: it goes on while something still
+/// moves, for five seconds at most.
 Future<void> settleWithIo(WidgetTester tester) async {
-  for (var i = 0; i < 15; i++) {
+  final binding = tester.binding;
+  for (var i = 0; i < 15 || (i < 500 && binding.hasScheduledFrame); i++) {
     await tester
         .runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
     await tester.pump(const Duration(milliseconds: 20));

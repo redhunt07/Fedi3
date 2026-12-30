@@ -217,7 +217,7 @@ const sitemap = `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
 ${urls.map((u) => `  <url>
     <loc>${SITE}/${u}</loc>
-    <lastmod>2026-12-29</lastmod>
+    <lastmod>2026-12-30</lastmod>
     <changefreq>monthly</changefreq>
     <priority>${u === '' || u === 'it/' ? '1.0' : u.includes('vs/') || u === 'download/' || u === 'it/download/' ? '0.9' : '0.8'}</priority>
   </url>`).join('\n')}
@@ -228,6 +228,13 @@ write('sitemap.xml', sitemap);
 // ---------------------------------------------------------------- feed
 
 const feedEntries = [
+  {
+    title: 'Fedi3 1.0.1: meno dati e batteria sui telefoni, anteprime delle chat complete',
+    link: `${REPO}/releases/tag/v1.0.1`,
+    date: '2026-12-30',
+    updated: '2026-12-30T01:30:00Z',
+    summary: 'Ad app chiusa i telefoni scaricano solo il messaggio o l\'avviso arrivato, i dispositivi collegati non si scambiano più copie intere dello stato dell\'account, l\'elenco delle chat descrive GIF, foto, video, audio e file, e sul computer Notizie si riempie appena Fedi3 è online.',
+  },
   {
     title: 'Fedi3 1.0.0: la prima versione ufficiale, con crittografia post-quantum e Notizie',
     link: `${REPO}/releases/tag/v1.0.0`,

@@ -4,6 +4,10 @@ Official updates from the maintainers. This page is read directly from the Git
 repository and the client checks it periodically. The Italian counterpart is
 [ANNOUNCEMENTS.it.md](ANNOUNCEMENTS.it.md).
 
+## 2026-12-30 — Fedi3 1.0.1
+
+Fedi3 1.0.1 fixes 1.0 on Linux, Windows and Android. With the app closed phones use less data and battery, because a message or a notice makes them fetch only that, and linked devices no longer send each other whole copies of the account state while the relay already copies the changes. The chat list says what the last message holds even when it is a GIF, a photo, a video, an audio or a file. On the computer News fills as soon as Fedi3 is online. Update every device to get the whole saving; accounts, followers, posts and chat stay the same. [Release and downloads](https://github.com/redhunt07/Fedi3/releases/tag/v1.0.1) · [Notes and limitations](docs/releases/v1.0.1.md)
+
 ## 2026-12-29 — Fedi3 1.0.0
 
 Fedi3 1.0.0 is the first official version, for Linux, Windows and Android: the beta phase is over. What Fedi3 devices and relays exchange now uses hybrid post-quantum encryption, and calls between a few people are encrypted a second time. News brings the RSS, Atom and JSON feeds of sites, blogs and newspapers into the app, the same on all your devices. The QR scanner reads the whole picture, followers and following show everyone, and pages and menus share the look of the Home. Update the relay first and then all your devices: a device left on 0.20 cannot read new chat messages. If the app asks you to create a new recovery key, do it in Security and keep the new one. Accounts, followers, posts and chat stay the same. [Release and downloads](https://github.com/redhunt07/Fedi3/releases/tag/v1.0.0) · [Notes and limitations](docs/releases/v1.0.0.md)
