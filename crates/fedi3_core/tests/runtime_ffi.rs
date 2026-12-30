@@ -136,8 +136,10 @@ async fn r06_two_cores_get_independent_handles_and_ports() {
     let dir_b = fedi3_core::test_support::TempDir::new("ffi-b");
     let port_a = free_port();
     let port_b = free_port();
-    let (code_a, handle_a, _) = call_start(&base_config(port_a, dir_a.path()));
-    let (code_b, handle_b, _) = call_start(&base_config(port_b, dir_b.path()));
+    let (code_a, handle_a, err_a) = call_start(&base_config(port_a, dir_a.path()));
+    let (code_b, handle_b, err_b) = call_start(&base_config(port_b, dir_b.path()));
+    // The core routes panics to its own log: print the reason so that a failure shows it.
+    println!("start: a={code_a} {err_a:?}, b={code_b} {err_b:?}");
     assert_eq!(code_a, 0);
     assert_eq!(code_b, 0);
     assert_ne!(handle_a, handle_b);
