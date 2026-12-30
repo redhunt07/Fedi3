@@ -5,6 +5,23 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-30
+
+- Phones use less data and battery with the app closed: when a message or a notice
+  wakes Fedi3, it fetches only that. It used to read again the latest posts of
+  everyone who is followed, each time. The Home catches up when the app is opened.
+- Linked devices no longer send each other the whole state of the account every half
+  minute while the relay already copies what changes: several megabytes each time.
+- Fixed: the list of chats said "No messages" when the last message was a GIF, a
+  photo, a video, a voice message or a file without text. It now says what it is,
+  and so do the notification and the quote of a reply.
+- Fixed: the list of chats draws custom emoji instead of their code, and no longer
+  shows the text of a last message that was deleted.
+- Fixed: on the computer the News section could stay on a notice about being
+  offline, with the sources listed beside it, when the app had opened it before
+  the connection was up. It now fills as soon as Fedi3 is online, and the notice
+  no longer talks about blocks.
+
 ## [1.0.0] - 2026-12-29
 
 - Maintenance for 1.0: the Rust and Flutter libraries are brought up to date
