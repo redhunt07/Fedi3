@@ -229,6 +229,13 @@ write('sitemap.xml', sitemap);
 
 const feedEntries = [
   {
+    title: 'Fedi3 1.0.2: messaggi e chiamate arrivano ad app chiusa, senza configurare nulla',
+    link: `${REPO}/releases/tag/v1.0.2`,
+    date: '2026-12-30',
+    updated: '2026-12-30T11:00:00Z',
+    summary: 'Su Android Google sveglia l\'app quando arriva qualcosa, senza vedere chi ha scritto né cosa. Chi preferisce può scegliere un\'app UnifiedPush, che disattiva Google, o la connessione diretta. Quattro piccole correzioni per Notizie, reel, emoji personalizzate e stato.',
+  },
+  {
     title: 'Fedi3 1.0.1: meno dati e batteria sui telefoni, anteprime delle chat complete',
     link: `${REPO}/releases/tag/v1.0.1`,
     date: '2026-12-30',

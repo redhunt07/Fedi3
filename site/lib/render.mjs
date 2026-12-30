@@ -10,8 +10,8 @@
 // (site/assets/brand.css): fixed nav, one screen per section, 12-column splits,
 // cards, screenshots, FAQ grid and the closing screen.
 
-export const VERSION = '1.0.1';
-export const BUILD = '6056';
+export const VERSION = '1.0.2';
+export const BUILD = '6057';
 export const REPO = 'https://github.com/redhunt07/Fedi3';
 export const RELAY = 'https://fedi3.redhunt07.ovh';
 export const RELAY_DIRECTORY = `${REPO}/blob/main/relays/relays.json`;
