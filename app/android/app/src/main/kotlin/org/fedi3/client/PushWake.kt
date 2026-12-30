@@ -70,6 +70,7 @@ object PushWake {
     private const val GOOGLE = "google"
 
     private var channel: MethodChannel? = null
+    private var listener: BinaryMessenger? = null
     private val main = Handler(Looper.getMainLooper())
 
     private fun prefs(context: Context): SharedPreferences =
@@ -87,12 +88,19 @@ object PushWake {
 
     fun listen(context: Context, messenger: BinaryMessenger) {
         val app = context.applicationContext
+        listener = messenger
         channel = MethodChannel(messenger, CHANNEL_NAME).apply {
             setMethodCallHandler { call, result -> onCall(app, call, result) }
         }
     }
 
-    fun stopListening() {
+    /**
+     * Android can open the new interface before it closes the old one: the end of
+     * the old must not cut off the new.
+     */
+    fun stopListening(messenger: BinaryMessenger) {
+        if (messenger !== listener) return
+        listener = null
         channel?.setMethodCallHandler(null)
         channel = null
     }

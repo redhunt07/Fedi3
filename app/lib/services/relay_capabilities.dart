@@ -117,12 +117,15 @@ class RelayCapabilities {
     );
   }
 
+  static const _timeout = Duration(seconds: 4);
+
   static Future<http.Response> _request(
     CoreConfig config,
     String capability,
     String method, {
     Object? body,
     String? installationId,
+    Duration timeout = _timeout,
   }) async {
     final request = http.Request(method, _endpoint(config, capability))
       ..followRedirects = false
@@ -134,11 +137,11 @@ class RelayCapabilities {
       request.headers['Content-Type'] = 'application/json';
       request.body = jsonEncode(body);
     }
-    return _sendBounded(request);
+    return _sendBounded(request, timeout: timeout);
   }
 
   static Future<http.Response> _sendBounded(http.Request request,
-      {int limit = 65536}) async {
+      {int limit = 65536, Duration timeout = _timeout}) async {
     // Streaming limit also applies when Content-Length is absent or dishonest.
     return (() async {
       final response = await CoreHttp.client.send(request);
@@ -151,7 +154,7 @@ class RelayCapabilities {
       }
       return http.Response.bytes(bytes, response.statusCode);
     })()
-        .timeout(const Duration(seconds: 4));
+        .timeout(timeout);
   }
 
   /// Platform connectors call this after obtaining an endpoint/device token.
@@ -162,12 +165,16 @@ class RelayCapabilities {
     if (!['unifiedpush', 'apns'].contains(provider)) {
       throw ArgumentError.value(provider, 'provider');
     }
-    final response = await _request(config, 'push', 'PUT', body: {
-      if (installationId != null) 'installation_id': installationId,
-      'provider': provider,
-      'token': token,
-      if (webpushKeys != null) 'webpush_keys': webpushKeys,
-    });
+    // The relay looks up the host of the address first, which alone takes seconds
+    // where a name server does not answer.
+    final response = await _request(config, 'push', 'PUT',
+        timeout: const Duration(seconds: 20),
+        body: {
+          if (installationId != null) 'installation_id': installationId,
+          'provider': provider,
+          'token': token,
+          if (webpushKeys != null) 'webpush_keys': webpushKeys,
+        });
     if (response.statusCode != 200) {
       throw StateError('Push registration failed (${response.statusCode})');
     }
