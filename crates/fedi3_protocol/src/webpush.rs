@@ -5,11 +5,11 @@
 
 //! Web Push message encryption (RFC 8188 / RFC 8291) and VAPID authentication.
 //!
-//! UnifiedPush distributors fall into two groups:
-//! - Web Push distributors (e.g. NextPush) return subscription keys; the
-//!   gateway encrypts the wakeup and signs the request with VAPID.
-//! - Plain HTTP distributors (e.g. ntfy) return a topic URL; the gateway POSTs
-//!   the opaque JSON wakeup to it without encryption.
+//! Endpoints of phones fall into two groups:
+//! - Web Push services (Google, NextPush) return subscription keys; the sender
+//!   encrypts the wakeup and signs the request with VAPID.
+//! - Plain HTTP distributors (some ntfy versions) return a topic URL; the sender
+//!   POSTs the opaque JSON wakeup to it without encryption.
 //!
 //! Both modes carry only `{"event":"sync"}`; message contents stay in the
 //! relay spool.
@@ -17,12 +17,12 @@
 use std::net::IpAddr;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::net::is_public_ip;
 use aes_gcm::aead::{Aead, KeyInit};
 use aes_gcm::{Aes128Gcm, Nonce};
 use anyhow::{anyhow, bail, Context, Result};
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
-use fedi3_protocol::net::is_public_ip;
 use hkdf::Hkdf;
 use p256::ecdh::EphemeralSecret;
 use p256::ecdsa::signature::Signer;
@@ -34,17 +34,18 @@ use rand::rand_core::UnwrapErr;
 use rand::rngs::SysRng;
 use rand::Rng;
 use reqwest::{Client, StatusCode, Url};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use sha2::Sha256;
 
 /// Record size used by browsers and UnifiedPush distributors (RFC 8188).
 const RECORD_SIZE: u32 = 4096;
 const MAX_TTL_SECS: u64 = 86_400;
 const VAPID_LIFETIME_SECS: u64 = 12 * 3600;
-const WAKE_PAYLOAD: &[u8] = br#"{"event":"sync"}"#;
+/// All a wakeup says; who wrote and what stays on the relay.
+pub const WAKE_PAYLOAD: &[u8] = br#"{"event":"sync"}"#;
 
 /// Subscription keys returned by a Web Push distributor.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct WebPushKeys {
     pub pub_key: String,
@@ -234,6 +235,8 @@ pub async fn send_webpush(
         .header("Content-Encoding", "aes128gcm")
         .header("Content-Type", "application/octet-stream")
         .header("TTL", ttl.to_string())
+        // Otherwise a sleeping phone hears of it only when it wakes up by itself.
+        .header("Urgency", "high")
         .header("Authorization", authorization)
         .body(encrypted.body.clone())
         .send()
@@ -252,6 +255,8 @@ pub async fn send_plain(client: &Client, endpoint: &Url, ttl_secs: u64) -> Resul
         .post(endpoint.clone())
         .header("Content-Type", "application/json")
         .header("TTL", ttl.to_string())
+        // Otherwise a sleeping phone hears of it only when it wakes up by itself.
+        .header("Urgency", "high")
         .body(WAKE_PAYLOAD.to_vec())
         .send()
         .await

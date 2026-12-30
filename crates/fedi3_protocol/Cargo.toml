@@ -13,6 +13,8 @@ serde = { version = "1", features = ["derive"] }
 [features]
 crypto = ["dep:aws-lc-rs", "dep:pem-rfc7468", "dep:anyhow", "dep:x-wing", "dep:aes-gcm", "dep:hkdf", "dep:base64"]
 net = ["dep:reqwest", "dep:tokio"]
+# Wakeups for phones over Web Push, signed and encrypted.
+webpush = ["net", "dep:aes-gcm", "dep:anyhow", "dep:base64", "dep:hkdf", "dep:p256", "dep:rand"]
 # Mozilla trust roots, for the platforms listed under `target` below.
 mozilla-roots = ["net", "reqwest/rustls", "dep:webpki-root-certs"]
 
@@ -61,4 +63,13 @@ optional = true
 
 [dependencies.base64]
 version = "0.23"
+optional = true
+
+[dependencies.p256]
+version = "0.14"
+features = ["ecdh", "ecdsa"]
+optional = true
+
+[dependencies.rand]
+version = "0.10"
 optional = true

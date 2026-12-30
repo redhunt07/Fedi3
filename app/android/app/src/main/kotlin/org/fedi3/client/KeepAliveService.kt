@@ -15,6 +15,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
+import android.util.Log
 
 import io.flutter.FlutterInjector
 import io.flutter.embedding.engine.FlutterEngine
@@ -22,8 +23,10 @@ import io.flutter.embedding.engine.dart.DartExecutor
 import io.flutter.plugin.common.MethodChannel
 
 /**
- * Keeps the app process alive while the UI is in the background so new activity
- * still reaches the user without a push provider.
+ * Brings new activity to the user while the UI is in the background.
+ *
+ * On a phone that push wakes up (see [PushWake]) it runs for the time it takes to
+ * fetch and show the news. On the others it stays and waits for them by itself.
  *
  * The service hosts its own headless Flutter engine that runs the
  * `backgroundMain` entrypoint. That entrypoint is push-only: it keeps a request
@@ -36,6 +39,7 @@ class KeepAliveService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     private var engine: FlutterEngine? = null
+    private var channel: MethodChannel? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private var wakeLock: PowerManager.WakeLock? = null
 
@@ -63,6 +67,13 @@ class KeepAliveService : Service() {
                     releaseWakeLock()
                     result.success(null)
                 }
+                // Asked when there is nothing left to do: with push the phone is
+                // woken up again, without it the service has to stay.
+                "finish" -> {
+                    val stops = PushWake.works(this)
+                    if (stops) stopSelf()
+                    result.success(stops)
+                }
                 else -> result.notImplemented()
             }
         }
@@ -78,6 +89,7 @@ class KeepAliveService : Service() {
         DeviceKey.listen(this, flutterEngine.dartExecutor.binaryMessenger)
         flutterEngine.dartExecutor.executeDartEntrypoint(entrypoint)
         engine = flutterEngine
+        this.channel = channel
         watchNetwork(channel)
     }
 
@@ -129,6 +141,13 @@ class KeepAliveService : Service() {
             prefs(this).edit().putString(KEY_TEXT, text).apply()
         }
         startForegroundNotification(text)
+        val running = engine != null
+        if (intent?.getBooleanExtra(EXTRA_WAKE, false) == true) {
+            // The phone may sleep again as soon as the push is delivered.
+            wakeLock?.acquire(WAKE_MS)
+            // A request left open while the phone slept may be a dead one.
+            if (running) channel?.invokeMethod("wake", null)
+        }
         ensureEngine()
         return START_STICKY
     }
@@ -182,6 +201,7 @@ class KeepAliveService : Service() {
         networkCallback = null
         engine?.destroy()
         engine = null
+        channel = null
         releaseWakeLock()
         super.onDestroy()
     }
@@ -195,6 +215,9 @@ class KeepAliveService : Service() {
         private const val KEY_ENABLED = "enabled"
         private const val KEY_TEXT = "text"
         const val EXTRA_TEXT = "text"
+        private const val EXTRA_WAKE = "wake"
+        private const val WAKE_MS = 30_000L
+        private const val TAG = "KeepAliveService"
 
         /**
          * The service is on from the first start, before the app has passed its text:
@@ -224,6 +247,23 @@ class KeepAliveService : Service() {
                 context.startForegroundService(intent)
             } else {
                 context.startService(intent)
+            }
+        }
+
+        /** Something is waiting at the relay. */
+        fun wake(context: Context) {
+            if (!isEnabled(context) || MainActivity.inFront) return
+            val intent = Intent(context, KeepAliveService::class.java).putExtra(EXTRA_WAKE, true)
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    context.startForegroundService(intent)
+                } else {
+                    context.startService(intent)
+                }
+            } catch (error: IllegalStateException) {
+                // Android refuses it to an app with battery limits when Google did not
+                // deliver the push as urgent. The next one or the app fetches the news.
+                Log.w(TAG, "Not allowed to start in the background", error)
             }
         }
 

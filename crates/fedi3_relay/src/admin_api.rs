@@ -1059,11 +1059,11 @@ async fn check_services(state: &AppState, checks: &mut Checks) {
     let optional = [
         (
             "push",
-            operations::gateway_config().is_some(),
+            !push::providers().is_empty(),
             ("Mobile notifications", "Notifiche sui telefoni"),
             both(
-                "No push gateway: a phone gets its notifications only while the app is running.",
-                "Nessun gateway push: un telefono riceve le notifiche solo con l'app in funzione.",
+                "Push is turned off: a phone gets its notifications only while the app keeps running.",
+                "Il push è disattivato: un telefono riceve le notifiche solo finché l'app resta in funzione.",
             ),
         ),
         (

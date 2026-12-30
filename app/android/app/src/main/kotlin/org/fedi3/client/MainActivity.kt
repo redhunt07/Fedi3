@@ -45,7 +45,10 @@ class MainActivity : FlutterFragmentActivity() {
     }
 
     override fun onDestroy() {
-        if (current === this) current = null
+        if (current === this) {
+            current = null
+            inFront = false
+        }
         main.removeCallbacks(stopKeepAlive)
         overLock.dispose()
         super.onDestroy()
@@ -73,6 +76,7 @@ class MainActivity : FlutterFragmentActivity() {
         photoConverter = PhotoConverter(flutterEngine.dartExecutor.binaryMessenger)
         documentSaver.listen(flutterEngine.dartExecutor.binaryMessenger)
         DeviceKey.listen(this, flutterEngine.dartExecutor.binaryMessenger)
+        PushWake.listen(this, flutterEngine.dartExecutor.binaryMessenger)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -199,6 +203,7 @@ class MainActivity : FlutterFragmentActivity() {
         // The call lives in this engine and ends with it.
         CallService.onHangUp = null
         CallService.stop(this)
+        PushWake.stopListening(flutterEngine.dartExecutor.binaryMessenger)
         videoCompressor?.dispose()
         videoCompressor = null
         photoConverter?.dispose()
@@ -209,6 +214,7 @@ class MainActivity : FlutterFragmentActivity() {
     override fun onResume() {
         super.onResume()
         resumed = true
+        inFront = true
         // The UI is visible again: the activity's engine already delivers
         // notifications, so the keep-alive service is not needed. Under the
         // lock screen Android can resume and pause the activity at once: the
@@ -222,6 +228,7 @@ class MainActivity : FlutterFragmentActivity() {
         // the five second startForeground window cannot be lost behind a slow
         // Flutter engine teardown in onStop.
         resumed = false
+        inFront = false
         startKeepAlive()
         super.onPause()
     }
@@ -291,6 +298,10 @@ class MainActivity : FlutterFragmentActivity() {
         private const val STAYS_OPEN_MS = 1_500L
         private const val CALL_COMES_MS = 10_000L
         private var current: MainActivity? = null
+
+        /** The interface is in view and hears of news by itself. */
+        var inFront = false
+            private set
 
         /**
          * A call reached the service while the activity is hidden. Android does

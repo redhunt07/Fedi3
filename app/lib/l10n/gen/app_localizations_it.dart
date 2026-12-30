@@ -1418,7 +1418,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get backgroundServiceHint =>
-      'Mantiene le notifiche attive mentre l\'app è in background. Fedi3 si risveglia solo quando arriva qualcosa di nuovo, quindi nessun core o swarm P2P resta attivo in idle. Viene mostrata una piccola notifica persistente.';
+      'Messaggi, chiamate e avvisi arrivano anche con l\'app chiusa.';
 
   @override
   String get backgroundServiceRunning => 'Servizio attivo';
@@ -1431,7 +1431,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get backgroundSetupBody =>
-      'Fedi3 non usa un server di Google per svegliare il telefono: Android ha bisogno del tuo permesso per fargli ricevere chiamate e messaggi quando è chiuso.';
+      'Android ha bisogno del tuo permesso per far ricevere a Fedi3 chiamate e messaggi quando è chiuso.';
 
   @override
   String get backgroundSetupNotifications => 'Notifiche';
@@ -1488,6 +1488,56 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get backgroundServiceNotificationBody => 'Controllo nuove attività';
+
+  @override
+  String get pushSourceTitle => 'Come arrivano le novità';
+
+  @override
+  String get pushSourceGoogle => 'Google';
+
+  @override
+  String pushSourceApp(String app) {
+    return '$app (UnifiedPush)';
+  }
+
+  @override
+  String get pushSourceDirect => 'Connessione diretta';
+
+  @override
+  String get pushWorks =>
+      'Il telefono viene svegliato solo quando arriva qualcosa. Il segnale non dice chi ha scritto né cosa.';
+
+  @override
+  String get pushStarting =>
+      'Collegamento in corso. Nel frattempo Fedi3 controlla da sé.';
+
+  @override
+  String get pushDirect =>
+      'Fedi3 resta attivo e controlla da sé. Consuma più batteria.';
+
+  @override
+  String get pushNoGoogle =>
+      'Questo telefono non ha i servizi Google: Fedi3 resta attivo e controlla da sé.';
+
+  @override
+  String get pushNoApp =>
+      'L\'app che avevi scelto non è più installata: Fedi3 resta attivo e controlla da sé.';
+
+  @override
+  String get pushNoRelay =>
+      'Il tuo relay non sa ancora svegliare il telefono: Fedi3 resta attivo e controlla da sé.';
+
+  @override
+  String get pushNoAccountRelay =>
+      'Il tuo account non usa un relay, quindi niente può svegliare il telefono: Fedi3 resta attivo da sé. Consuma più batteria.';
+
+  @override
+  String get pushRefused =>
+      'Il servizio di push non risponde: Fedi3 resta attivo e controlla da sé. Riprova quando apri l\'app.';
+
+  @override
+  String get pushNeedsApp =>
+      'Per usare UnifiedPush installa un\'app come ntfy, poi torna qui.';
 
   @override
   String get composeAddMediaTitle => 'Aggiungi media';

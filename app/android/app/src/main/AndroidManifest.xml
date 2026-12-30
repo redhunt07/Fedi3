@@ -60,11 +60,20 @@
             </intent-filter>
         </activity>
         <!-- Keeps the process (and the local core plus its event streams) alive
-             while the UI is in the background so notifications keep arriving. -->
+             while the UI is in the background so notifications keep arriving.
+             With push it runs only for the time a wakeup takes. -->
         <service
             android:name=".KeepAliveService"
             android:exported="false"
             android:foregroundServiceType="dataSync|remoteMessaging" />
+        <!-- Wakeups from Google or from an app of UnifiedPush. -->
+        <service
+            android:name=".PushWakeService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="org.unifiedpush.android.connector.PUSH_EVENT"/>
+            </intent-filter>
+        </service>
         <service
             android:name=".ScreenShareService"
             android:exported="false"

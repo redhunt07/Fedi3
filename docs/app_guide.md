@@ -303,10 +303,10 @@ that you see only the posts on the device.
 
 ## Notifications
 
-- Notifications are local; no external push service is needed.
+- The app builds every notification on the phone. A push only wakes it, with no sender or text.
 - On Android the `POST_NOTIFICATIONS` permission is needed (requested on startup) and the `INTERNET` permission.
-- Android keeps a foreground service running while the app is in the background. The service hosts a headless Flutter engine that polls the relay chat spool and starts the local core only when there is something to deliver; the core then posts chat, call and activity notifications and stops again after a quiet period, so no core or P2P swarm stays alive while idle. It is controlled in **Settings > Security > Background notifications**; a small persistent notification is shown while it runs.
-- UnifiedPush (when the relay exposes a push provider) covers the case where Android reclaims the process.
+- On Android the app is woken by Google with no setup. **Settings > Security > Background notifications > How news arrives** can switch to a UnifiedPush app, which turns Google off, or to the direct connection. The direct connection is also the fallback on phones without Google services and with relays that do not offer push.
+- With the direct connection Android keeps a foreground service running while the app is in the background; with push the service runs only for as long as a wakeup needs it. The service hosts a headless Flutter engine that polls the relay chat spool and starts the local core only when there is something to deliver; the core then posts chat, call and activity notifications and stops again after a quiet period, so no core or P2P swarm stays alive while idle. It is controlled in **Settings > Security > Background notifications**; a small persistent notification is shown while it runs.
 - The notification list updates at the top without clearing those already read. It is grouped into today, yesterday, this week and earlier; what arrived since the last visit is highlighted, and notifications about a post show its first photo unless it has a content warning.
 
 ## Settings

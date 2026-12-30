@@ -624,11 +624,11 @@
   "composePublic": "Public",
   "composePublicHint": "If off: followers-only",
   "backgroundServiceTitle": "Background notifications",
-  "backgroundServiceHint": "Keep notifications arriving while the app is in the background. Fedi3 wakes only when something new arrives, so no core or P2P swarm stays running while idle. A small persistent notification is shown.",
+  "backgroundServiceHint": "Messages, calls and notifications arrive while the app is closed.",
   "backgroundServiceRunning": "Service active",
   "backgroundServiceIdle": "Service paused (app in foreground)",
   "backgroundSetupTitle": "Don't miss calls and messages",
-  "backgroundSetupBody": "Fedi3 has no Google server that wakes your phone, so Android needs your permission to let it receive calls and messages while it is closed.",
+  "backgroundSetupBody": "Android needs your permission to let Fedi3 receive calls and messages while it is closed.",
   "backgroundSetupNotifications": "Notifications",
   "backgroundSetupNotificationsHint": "Shows new messages and who is calling.",
   "backgroundSetupServiceHint": "Waits for news while the app is closed.",
@@ -645,6 +645,26 @@
   "backgroundFullScreenTitle": "Show calls on the locked screen",
   "backgroundFullScreenHint": "Android does not let an incoming call turn the screen on. Tap to allow it.",
   "backgroundServiceNotificationBody": "Checking for new activity",
+  "pushSourceTitle": "How news arrives",
+  "pushSourceGoogle": "Google",
+  "pushSourceApp": "{app} (UnifiedPush)",
+  "@pushSourceApp": {
+    "placeholders": {
+      "app": {
+        "type": "String"
+      }
+    }
+  },
+  "pushSourceDirect": "Direct connection",
+  "pushWorks": "Your phone is woken up only when something arrives. The signal does not say who wrote or what.",
+  "pushStarting": "Connecting. Until then Fedi3 checks by itself.",
+  "pushDirect": "Fedi3 stays on and checks by itself. It uses more battery.",
+  "pushNoGoogle": "This phone has no Google services, so Fedi3 stays on and checks by itself.",
+  "pushNoApp": "The app you chose is no longer installed, so Fedi3 stays on and checks by itself.",
+  "pushNoRelay": "Your relay cannot wake up the phone yet, so Fedi3 stays on and checks by itself.",
+  "pushNoAccountRelay": "Your account uses no relay, so nothing can wake up the phone: Fedi3 stays on by itself. It uses more battery.",
+  "pushRefused": "The push service does not answer, so Fedi3 stays on and checks by itself. It tries again when you open the app.",
+  "pushNeedsApp": "To use UnifiedPush, install an app such as ntfy and come back here.",
   "composeAddMediaTitle": "Add media",
   "composeAddMediaHint": "Images, videos or audio",
   "composeDropMediaTitle": "Drop your media here",

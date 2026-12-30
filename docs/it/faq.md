@@ -88,15 +88,17 @@ quando un percorso diretto è impossibile.
 ## Ci sono suoni di notifica?
 
 Sì. Il client include tre suoni: attività della timeline, messaggi di chat e
-chiamate in arrivo. Su Android un servizio foreground keep-alive mantiene le
-notifiche quando l'app è chiusa; il push è opt-in in
-**Impostazioni → Sicurezza → Notifiche push** e richiede un gateway configurato
-sul relay.
+chiamate in arrivo.
 
 ## Android mantiene le notifiche quando l'app è chiusa?
 
-Sì. Un servizio foreground keep-alive mantiene vivo un engine Flutter headless che
-interroga lo spool del relay per attività di timeline, chat e chiamate in arrivo e
+Sì, senza configurare nulla. Google sveglia l'app quando arriva un messaggio o una
+chiamata; il risveglio non contiene mittente né testo. In **Impostazioni → Sicurezza →
+Notifiche in background** puoi scegliere invece un'app UnifiedPush, che disattiva
+Google, o la connessione diretta.
+
+La connessione diretta si usa anche senza i servizi Google o quando il relay non offre
+il push. Tiene attivo un servizio foreground con un engine Flutter headless che interroga lo spool del relay per attività di timeline, chat e chiamate in arrivo e
 risveglia il core locale solo quando c'è qualcosa da consegnare, con suoni distinti
 per attività, chat e chiamate. Da Android 14 dichiara `remoteMessaging` e sotto usa
 `dataSync`; Android 15 limita i servizi `dataSync` a sei ore al giorno. Un'ottimizzazione

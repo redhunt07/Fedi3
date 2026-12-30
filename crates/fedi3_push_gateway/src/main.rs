@@ -10,8 +10,6 @@
 //! subscription (VAPID) or publishes it to a topic-style endpoint such as
 //! ntfy. It never sees message contents.
 
-mod webpush;
-
 use std::collections::HashMap;
 use std::env;
 use std::net::SocketAddr;
@@ -25,6 +23,7 @@ use axum::http::{header::AUTHORIZATION, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::Router;
+use fedi3_protocol::webpush;
 use serde::Deserialize;
 use subtle::ConstantTimeEq;
 use tracing::{info, warn};
@@ -265,7 +264,7 @@ async fn wake(State(state): State<Arc<AppState>>, headers: HeaderMap, body: Byte
                         .into_response();
                 }
             };
-            let encrypted = match webpush::encrypt(&target, br#"{"event":"sync"}"#) {
+            let encrypted = match webpush::encrypt(&target, webpush::WAKE_PAYLOAD) {
                 Ok(encrypted) => encrypted,
                 Err(error) => {
                     return (

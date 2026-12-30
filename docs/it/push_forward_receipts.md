@@ -1,6 +1,6 @@
 # Push nativi e forward verificabili
 
-Fedi3 supporta notifiche push native opt-in su Android e iOS e un registro
+Fedi3 supporta notifiche push native su Android e iOS e un registro
 transazionale dei forward le cui voci possono essere verificate in modo
 indipendente dall'operatore del relay. Questa pagina copre i connettori mobile,
 il contratto relay/gateway, i formati delle ricevute e gli strumenti di verifica.
@@ -9,28 +9,41 @@ Per la policy di retention e trasparenza lato relay, vedere
 
 ## Connettori mobile
 
-Il push è opt-in in **Impostazioni → Sicurezza → Notifiche push**. Il relay deve
-annunciare un gateway configurato prima che l'app richieda il permesso di sistema.
-I servizi dei provider e le loro credenziali restano configurati dall'operatore;
-nessun account provider, abbonamento o servizio push pubblico viene creato
-silenziosamente.
+Un push sveglia l'app quando è chiusa. Dice solo che c'è qualcosa da leggere:
+non contiene mittente, conversazione o testo. L'app poi prende i contenuti dal suo
+relay e mostra la vera notifica di chat, chiamata o attività.
 
-Android usa il connettore nativo ufficiale UnifiedPush (tramite
-`unifiedpush_android`). Scegliere un distributore installato. Il connettore gestisce
-token di registrazione, rinnovo dell'endpoint, validazione del mittente e
-decifratura Web Push. Fedi3 invia al proprio relay l'endpoint e la sua chiave di
-cifratura P-256/segreto auth. Solo JSON decifrato e limitato con
-`event: "sync"` è accettato come wakeup. Nessun mittente, conversazione o testo
-di messaggio è inserito nel payload push.
+### Android
 
-Se Android avvia un motore Flutter headless, Fedi3 esegue il servizio solo-push
-descritto sotto: interroga lo spool chat del relay e avvia il core locale
-on-demand quando ci sono nuovi elementi, così mostra le notifiche reali di chat,
-chiamate e attività invece di un segnaposto generico. Un core lasciato attivo da
-un motore precedente viene adottato, non duplicato. Il permesso per le notifiche
-viene richiesto durante l'attivazione esplicita; i callback in background
-controllano solo il
-permesso e non tentano mai di mostrare un prompt.
+Funziona senza configurare nulla. L'app sceglie come farsi svegliare in quest'ordine:
+
+1. **Google**, predefinito. L'app si registra con i servizi Google del telefono
+   tramite Web Push (`embedded-fcm-distributor`). Non ci sono progetti Firebase,
+   `google-services.json` o account Google del relay: la registrazione è legata alla
+   chiave VAPID pubblica del relay, quindi ogni relay può svegliare i propri utenti.
+2. **UnifiedPush**, per chi lo preferisce. In **Impostazioni → Sicurezza → Notifiche
+   in background**, **Come arrivano le novità** elenca le app UnifiedPush presenti
+   sul telefono (ad esempio ntfy). Sceglierne una toglie la registrazione da Google.
+3. **Connessione diretta**, il servizio permanente descritto
+   [più sotto](#modalità-solo-push-integrata-senza-app-di-terze-parti). Si usa quando
+   viene scelta, quando il telefono non ha i servizi Google e quando il relay non
+   offre il push. Un account senza relay la usa sempre e tiene acceso il core, perché
+   nessuno potrebbe inviare il risveglio.
+
+Il servizio permanente si spegne solo quando si è visto che il push funziona: il
+relay ha accettato l'indirizzo e un risveglio è davvero arrivato. Per questo il
+relay ne invia uno subito dopo ogni registrazione. Da quel momento è il risveglio ad
+avviare il servizio, che si ferma da solo dopo 30 secondi senza niente da fare. Se
+l'indirizzo viene rifiutato o revocato, torna il servizio permanente.
+
+Il risveglio è cifrato per il telefono (RFC 8291). Google o l'app UnifiedPush vedono
+che un telefono viene svegliato e quando, non da chi né perché. Android può ritardare
+i risvegli che spesso finiscono senza una notifica visibile.
+
+### iOS
+
+Il push è opt-in in **Impostazioni → Sicurezza → Notifiche push** e richiede un relay
+con un gateway configurato.
 
 Su iOS, registrazione/rotazione del dispositivo APNs, fallimento della
 registrazione e callback delle notifiche in background sono implementati in
@@ -47,23 +60,33 @@ Il rinnovo dell'endpoint viene ritentato quando la UI torna in primo piano. La
 disattivazione locale blocca subito i callback e richiede revoca al relay e
 deregistrazione nativa. Cambi di account e di relay invalidano lo scope della
 registrazione. La revoca sul relay può fallire offline: il connettore locale resta
-disabilitato e la registrazione sul server scade dopo 30 giorni, salvo
-revoca/sostituzione precedente. Al momento è conservata una sola installazione
-mobile per account sul relay.
+disabilitato e la registrazione sul server scade dopo 180 giorni, o appena il
+servizio push dice che l'indirizzo non esiste più. Ogni installazione ha un
+`installation_id` indipendente conservato nel portachiavi del sistema. Per ogni
+account si conservano fino a 32 registrazioni attive. `DELETE` porta
+`X-Fedi3-Push-Installation` e revoca solo quel dispositivo. Le richieste senza
+identificatore modificano solo lo slot storico.
 
-## Configurazione e protocollo del gateway
+## Configurazione del relay e protocollo
 
-Impostare questi valori nel `.env` privato del relay, poi ricreare il servizio:
+Per Android non c'è nulla da configurare. Il relay crea la propria chiave VAPID al
+primo uso, la conserva nel database e parla direttamente con i servizi push. Gli serve
+l'uscita HTTPS verso di loro (`fcm.googleapis.com` per Google). Un backup del database
+comprende la chiave; se la chiave va persa, le app si registrano di nuovo da sole.
+
+- `FEDI3_RELAY_PUSH_PROVIDERS`: `unifiedpush,apns` per impostazione predefinita.
+  `unifiedpush` copre Google e le app UnifiedPush. `apns` vale solo con un gateway.
+  Un valore vuoto spegne il push e le app Android usano la connessione diretta.
+
+Apple richiede le credenziali di un team Apple, quindi passa da un gateway fornito
+dall'operatore (quello di questo repository non parla con Apple):
 
 - `FEDI3_RELAY_PUSH_GATEWAY_URL`: endpoint HTTPS pubblico che implementa il
   contratto seguente.
 - `FEDI3_RELAY_PUSH_GATEWAY_TOKEN`: almeno 32 caratteri casuali, condivisi con
   quel gateway.
-- `FEDI3_RELAY_PUSH_PROVIDERS`: solo i provider effettivamente supportati dal
-  gateway, ad esempio `unifiedpush,apns`.
-- `FEDI3_RELAY_PUSH_VAPID_PUBLIC_KEY`: chiave pubblica P-256 non compressa di 65
-  byte, opzionale, base64url senza padding, corrispondente alla chiave privata
-  VAPID del gateway.
+
+`FEDI3_RELAY_PUSH_VAPID_PUBLIC_KEY` non viene più letta.
 
 `GET /_fedi3/relay/push-config` espone solo impostazioni enabled/provider/VAPID
 pubblico. `PUT /_fedi3/relay/push/{username}` richiede il Bearer token
@@ -73,78 +96,53 @@ dell'account e accetta:
 {"provider":"unifiedpush","token":"https://push.example/opaque-endpoint","webpush_keys":{"pub_key":"BASE64URL_P256","auth":"BASE64URL_AUTH"}}
 ```
 
+`webpush_keys` si può omettere per i distributori basati su topic come ntfy.
+
 Per APNs usare `{"provider":"apns","token":"HEX_DEVICE_TOKEN"}` senza chiavi Web
 Push. La registrazione richiede un account abilitato, valida la forma di
-provider/token/chiavi e rifiuta destinazioni push HTTP private. L'endpoint viene
-rinnovato per 30 giorni. `DELETE` lo revoca; una `GET` autenticata restituisce
+provider/token/chiavi e rifiuta destinazioni push HTTP private. La registrazione
+dura 180 giorni. `DELETE` lo revoca; una `GET` autenticata restituisce
 solo `pending_items`. Token e metadati di cifratura non sono mai restituiti dalle
 API pubbliche di discovery.
 
-Il gateway riceve una POST HTTPS autenticata con:
+Il primo risveglio parte subito dopo una registrazione, così l'app sa se il push
+funziona (al massimo dieci al minuto per account). I successivi partono subito; due
+per lo stesso account entro cinque secondi diventano uno alla fine della pausa, così
+una chiamata subito dopo un messaggio squilla comunque. Ciascuno viene ritentato dopo
+uno e quattro secondi se il servizio push non risponde. Una risposta 404 o 410 toglie
+la registrazione. I fallimenti non eliminano lo spool.
+
+Per APNs il gateway riceve una POST HTTPS autenticata con:
 
 ```json
-{"provider":"unifiedpush","token":"https://push.example/opaque-endpoint","event":"sync","ttl_secs":86400,"webpush_keys":{"pub_key":"BASE64URL_P256","auth":"BASE64URL_AUTH"}}
+{"provider":"apns","token":"HEX_DEVICE_TOKEN","event":"sync","ttl_secs":86400}
 ```
 
-Per le sottoscrizioni Web Push deve cifrare i messaggi UnifiedPush secondo
-RFC 8291, traducendo `pub_key` nel `p256dh` della sottoscrizione, e usare la
-chiave privata VAPID configurata dove richiesto. Quando `webpush_keys` è
-assente (distributori basati su topic come ntfy) deve inviare in chiaro
-`{"event":"sync"}` all'endpoint pubblico del topic, senza cifratura né VAPID.
-Per APNs deve usare team/key/topic appropriati e
-l'endpoint sandbox o production, con payload
+Deve usare team/key/topic appropriati e l'endpoint sandbox o production, con payload
 `{"aps":{"content-available":1},"fedi3":{"event":"sync"}}`,
-`apns-push-type: background`, priorità 5 e un identificatore di coalescing. Il
-gateway deve autenticare il chiamante, limitare le destinazioni, unire i retry e
-rispettare il TTL; conosce la destinazione del dispositivo, non i contenuti della
-chat né le credenziali dell'account. Il repository include un gateway di
-riferimento in `crates/fedi3_push_gateway`; nessun gateway viene attivato se non
-sono configurati il profilo Compose `push` e le impostazioni push del relay. I
-fallimenti dei provider non eliminano lo spool.
+`apns-push-type: background`, priorità 5 e un identificatore di coalescing. Il gateway
+deve autenticare il chiamante, unire i retry e rispettare il TTL; conosce la
+destinazione del dispositivo, non i contenuti della chat né le credenziali
+dell'account.
 
-## Gateway self-hosted e ntfy
+## ntfy self-hosted
 
-`crates/fedi3_push_gateway` implementa il contratto qui sopra e supporta due
-trasporti UnifiedPush:
+Un relay può anche offrire un server ntfy a chi sceglie UnifiedPush. Il profilo
+Compose `push` avvia `ntfy` e `push_gateway`; impostare `FEDI3_NTFY_BASE_URL` nel
+`.env` privato di quel relay. `deploy/push_gateway/Caddyfile.example` mostra due
+layout:
 
-- Distributori Web Push (ad esempio NextPush) che restituiscono
-  `pub_key`/`auth`: il gateway cifra il wakeup (RFC 8188/8291) e lo autentica
-  con VAPID.
-- Distributori basati su topic (ad esempio ntfy): l'endpoint è un URL pubblico
-  del topic e `webpush_keys` è omesso; il gateway invia `{"event":"sync"}` in
-  chiaro.
+- Un sottodominio dedicato (richiede un record DNS): `ntfy.example.org`.
+- Stesso dominio del relay, per relay senza sottodomini DNS: ntfy sotto `/ntfy`.
 
-Il relay accetta entrambi: `webpush_keys` viene validato se presente ed è
-opzionale altrimenti. Il client mobile registra endpoint senza chiavi e accetta
-sia wakeup decifrati sia wakeup in chiaro.
-
-Ogni relay esegue la propria istanza di gateway e ntfy, e ogni URL è specifico
-del relay. Il profilo Compose `push` avvia `push_gateway` e `ntfy`; impostare
-`FEDI3_NTFY_BASE_URL`, `FEDI3_PUSH_GATEWAY_PATH` e le impostazioni push del
-relay nel `.env` privato di quel relay. `deploy/push_gateway/Caddyfile.example`
-mostra due layout:
-
-- Sottodomini dedicati (richiedono record DNS): `ntfy.example.org` e
-  `push.example.org`.
-- Stesso dominio del relay, per relay senza sottodomini DNS: ntfy sotto `/ntfy`
-  e gateway sotto `/_fedi3/push`, con
-  `FEDI3_RELAY_PUSH_GATEWAY_URL=https://relay.example.org/_fedi3/push`.
-
-VAPID è opzionale per il trasporto ntfy in chiaro. Generare una coppia con
-`fedi3_push_gateway --generate-vapid` quando si usa anche un distributore Web
-Push, poi impostare la chiave privata sul gateway e la chiave pubblica
-corrispondente in `FEDI3_RELAY_PUSH_VAPID_PUBLIC_KEY` del relay.
-
-Il relay limita i tentativi di wakeup a uno per account al minuto. Un worker
-separato ritenta gli account offline in batch cursore di 64, otto richieste
-concorrenti, timeout HTTP di quattro secondi e nessun redirect. Non blocca la
-pulizia dello spool. Senza configurazione del gateway non viene tentato alcun
-wakeup in uscita.
+Le app che non restituiscono chiavi di cifratura ricevono `{"event":"sync"}` in
+chiaro. `push_gateway` (`crates/fedi3_push_gateway`) parla con gli stessi servizi e
+resta per i relay precedenti a questa modifica, che non svegliano i telefoni da soli.
 
 ## Modalità solo-push integrata (senza app di terze parti)
 
-Android include anche una modalità integrata che non richiede alcun distributore:
-il foreground service dell'app funziona in modalità solo-push. Invece di tenere
+Android ha anche una modalità che non richiede né Google né un'altra app: il
+foreground service dell'app funziona in modalità solo-push. Invece di tenere
 vivi il core locale e lo swarm P2P, il servizio tiene aperta una richiesta allo
 spool chat del relay via HTTPS autenticato (`GET /_fedi3/chat/spool?wait=50` con
 il Bearer token dell'account) e ricorda l'ultimo id visto in `relay_spool.json`.
@@ -162,8 +160,7 @@ Le chiamate sono protette: la schermata di chiamata mantiene il core attivo
 finché la chiamata è in corso, così una chiamata avviata da una notifica non
 viene chiusa dal timer di quiete. Tornando alla UI il core riparte normalmente.
 Gli account solo-P2P (senza tunnel relay) tengono il core attivo, perché non c'è
-uno spool relay da interrogare. Il percorso UnifiedPush / gateway descritto sopra
-resta disponibile e opzionale; le due modalità possono coesistere.
+uno spool relay da interrogare.
 
 Android può comunque ritardare il servizio per risparmiare batteria e, da Android
 14, può impedire a una chiamata in arrivo di accendere lo schermo. Quando uno di

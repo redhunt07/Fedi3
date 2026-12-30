@@ -42,8 +42,6 @@ dependencies:
   cryptography: ^2.9.0
   crypto: ^3.0.7
   flutter_secure_storage: ^11.2.0
-  unifiedpush_android: ^3.5.0
-  unifiedpush_platform_interface: ^4.0.0
   qr_flutter: ^4.1.0
   flutter_zxing: ^4.2.0
   material_ui: ^1.11.0

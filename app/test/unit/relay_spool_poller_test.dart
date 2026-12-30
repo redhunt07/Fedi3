@@ -292,7 +292,7 @@ void main() {
     held.last.complete(answer(5));
     await Future<void>.delayed(const Duration(milliseconds: 100));
     expect(asked.length, 3);
-    poller.networkChanged();
+    poller.askAgain();
     await waitForRequests(4);
     await poller.stop();
     held.last.complete(answer(5));

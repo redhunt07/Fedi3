@@ -17,6 +17,16 @@ class BackgroundWake {
 
   static Future<void> release() => _call('release');
 
+  /// Nothing is left to do. True when the service stops, because push starts it
+  /// again; false when it has to stay and wait for news.
+  static Future<bool> finish() async {
+    try {
+      return await channel.invokeMethod<bool>('finish') ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   static Future<void> _call(String method, [Object? arguments]) async {
     try {
       await channel.invokeMethod<void>(method, arguments);
@@ -25,9 +35,10 @@ class BackgroundWake {
     }
   }
 
-  /// Calls [changed] each time the phone moves to another network.
-  static void onNetworkChanged(void Function() changed) =>
+  /// Calls [ask] when an open request may be dead: the phone moved to another
+  /// network, or a push says that there is news.
+  static void onAskAgain(void Function() ask) =>
       channel.setMethodCallHandler((call) async {
-        if (call.method == 'networkChanged') changed();
+        if (call.method == 'networkChanged' || call.method == 'wake') ask();
       });
 }

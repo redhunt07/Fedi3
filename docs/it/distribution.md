@@ -18,6 +18,10 @@ dipendenza Google per lo scanner della fotocamera. `scripts/prepare_fdroid.py`
 `scripts/build_android_fdroid.sh` compila una sola ABI per il percorso di build
 dai sorgenti.
 
+Il push tramite Google (`embedded-fcm-distributor`, Apache-2.0) non contiene librerie
+Google: parla con i Play Services del telefono quando ci sono. Senza, l'app usa la
+propria connessione al relay.
+
 Lo scanner della fotocamera è mostrato solo su Android e iOS (ogni punto di uso
 controlla la piattaforma). Da `flutter_zxing` 4 il suo zxing-cpp viene compilato
 su ogni piattaforma, Linux compreso: si compila con la libreria GCC 12 di Ubuntu 22.04 (clang 16 o successivo) e

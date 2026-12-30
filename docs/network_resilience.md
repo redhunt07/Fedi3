@@ -20,30 +20,23 @@ provide the provisioning contract used by the native platform connectors:
 
 - `PUT /_fedi3/relay/push/{username}` with the account's relay Bearer token and
   `{"provider":"unifiedpush","token":"opaque endpoint or device token"}`
-  (or `apns`). Returns `expires_at_ms`; renew before 30 days.
-- `DELETE` on the same path revokes the registration. Only one installation per
-  account is currently retained; registration replaces the previous one.
+  (or `apns`). Returns `expires_at_ms`, 180 days later; the app renews it by itself.
+- `DELETE` on the same path revokes the registration of that installation. Up to 32
+  installations per account are kept.
 - Disabled accounts cannot register or receive wakeups. Account deletion removes
   its registration. Unregistration clears the stored device token. Expiry stops
   wakeups; an expired token remains in metadata until replacement/revocation/deletion.
 
-Both `FEDI3_RELAY_PUSH_GATEWAY_URL` (public HTTPS) and
-`FEDI3_RELAY_PUSH_GATEWAY_TOKEN` (at least 32 random characters) are required.
-Without them registration returns 503 and no pushes are attempted. The gateway
-receives authenticated JSON: `provider`, `token`, `event:"sync"`, `ttl_secs`
-and, for Web Push UnifiedPush distributors, `webpush_keys`. Topic-style
-distributors such as ntfy omit the keys and receive the plain `{"event":"sync"}`
-wakeup. It must validate device endpoints, coalesce notifications, discard
-expired jobs, and implement the provider protocol. No content, sender, account name, private
-key or account relay token enters that JSON. The gateway learns the destination.
-Relay attempts are limited to one/account/minute and bounded to four seconds;
-failures leave the spool intact. Gateway redirects are disabled.
+Android phones need no configuration: the relay creates its own VAPID key and speaks
+over Web Push to Google or to the UnifiedPush app of the phone. The wakeup is
+`{"event":"sync"}`, encrypted for the phone; no content, sender, account name, private
+key or relay token is in it. Failures leave the spool intact.
 
-Native Android UnifiedPush and iOS APNs connectors are implemented. See
-[push_forward_receipts.md](push_forward_receipts.md) for platform behavior,
-provider configuration, build/signing requirements and verification limits.
-No external push gateway is activated by default; the repository ships a
-self-hosted gateway (`crates/fedi3_push_gateway`) for relays that want one.
+Apple needs a gateway: both `FEDI3_RELAY_PUSH_GATEWAY_URL` (public HTTPS) and
+`FEDI3_RELAY_PUSH_GATEWAY_TOKEN` (at least 32 random characters) are required.
+Without them registering an iPhone returns 503. Gateway redirects are disabled.
+See [push_forward_receipts.md](push_forward_receipts.md) for the order in which
+Android chooses, the settings, build/signing requirements and verification limits.
 
 References: [UnifiedPush Android protocol](https://unifiedpush.org/developers/spec/android/),
 [Apple background pushes](https://developer.apple.com/documentation/usernotifications/pushing-background-updates-to-your-app).

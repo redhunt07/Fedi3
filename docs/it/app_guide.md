@@ -315,10 +315,10 @@ risultati dice che vedi solo i post sul dispositivo.
 
 ## Notifiche
 
-- Le notifiche sono locali; non serve un servizio push esterno.
+- Ogni notifica è costruita dall'app sul telefono. Un push la sveglia soltanto, senza mittente né testo.
 - Su Android serve il permesso `POST_NOTIFICATIONS` (richiesto all'avvio) e il permesso `INTERNET`.
-- Android mantiene attivo un servizio in primo piano mentre l'app è in background. Il servizio ospita un motore Flutter headless che interroga lo spool chat del relay e avvia il core locale solo quando c'è qualcosa da consegnare; il core pubblica le notifiche di chat, chiamate e attività e si ferma di nuovo dopo un periodo di quiete, quindi nessun core o swarm P2P resta attivo in idle. Si controlla in **Impostazioni > Sicurezza > Notifiche in background**; durante l'esecuzione viene mostrata una piccola notifica persistente.
-- UnifiedPush (quando il relay espone un provider push) copre il caso in cui Android recupera il processo.
+- Su Android l'app viene svegliata da Google senza configurare nulla. **Impostazioni > Sicurezza > Notifiche in background > Come arrivano le novità** permette di passare a un'app UnifiedPush, che disattiva Google, o alla connessione diretta. La connessione diretta è anche la riserva sui telefoni senza servizi Google e con i relay che non offrono il push.
+- Con la connessione diretta Android mantiene attivo un servizio in primo piano mentre l'app è in background; con il push il servizio resta attivo solo il tempo che serve a un risveglio. Il servizio ospita un motore Flutter headless che interroga lo spool chat del relay e avvia il core locale solo quando c'è qualcosa da consegnare; il core pubblica le notifiche di chat, chiamate e attività e si ferma di nuovo dopo un periodo di quiete, quindi nessun core o swarm P2P resta attivo in idle. Si controlla in **Impostazioni > Sicurezza > Notifiche in background**; durante l'esecuzione viene mostrata una piccola notifica persistente.
 - La lista delle notifiche si aggiorna in testa senza azzerare quelle già lette. È divisa in oggi, ieri, questa settimana e precedenti; ciò che è arrivato dall'ultima visita è evidenziato, e le notifiche su un post ne mostrano la prima foto, se non ha un avviso sul contenuto.
 
 ## Impostazioni

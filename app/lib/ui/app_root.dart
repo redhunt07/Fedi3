@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'dart:ui' show AppExitResponse;
+import '../services/android_push.dart';
 import '../services/app_activity.dart';
 import '../services/app_lock.dart';
 import '../services/background_presence.dart';
@@ -131,6 +132,7 @@ class _AppRootState extends State<AppRoot> with WidgetsBindingObserver {
       AppActivity.update(state);
       debugPrint('[app] $state');
       MobilePushService.instance.setForeground(AppActivity.foreground);
+      AndroidPush.instance.setForeground(AppActivity.foreground);
       // The native core polls the network on a foreground cadence. Once the
       // UI is no longer visible, stretch it: on a phone the radio is the
       // single largest battery consumer of a backgrounded client.

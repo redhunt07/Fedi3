@@ -4,7 +4,6 @@ Funzioni:
 - Identità e dati restano sul dispositivo; il relay conserva solo le buste sigillate delle chat e inoltra il traffico ActivityPub.
 - Sync multi-dispositivo via P2P, con pairing QR per collegare un nuovo telefono o PC e trasferire account, profilo e cronologia chat.
 - Chat dirette e di gruppo, note vocali e video, chiamate con condivisione schermo.
-- Notifiche in background solo-push: un servizio in primo piano interroga lo spool del relay e avvia il core solo quando arriva qualcosa, poi lo ferma.
+- Notifiche e chiamate con l'app chiusa, senza configurare nulla: Google sveglia l'app senza vedere mittente né testo. Al suo posto si può usare un'app UnifiedPush o una connessione diretta al relay.
 - Timeline ActivityPub complete, profili, richieste di follow e strumenti di moderazione.
-- Push gateway self-hosted opzionale (Web Push o ntfy) configurato per relay.
 - Nessun tracking proprietario, nessun bisogno dei Google Play Services.
