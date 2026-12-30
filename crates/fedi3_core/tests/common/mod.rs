@@ -10,15 +10,23 @@
 use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
 use http::{HeaderMap, Method, Uri};
 use sha2::Digest as _;
-use std::sync::OnceLock;
+use std::collections::BTreeSet;
+use std::sync::{Mutex, OnceLock};
 
 pub const INTERNAL_TOKEN: &str = "test-internal-token-0123456789abcdef";
 
 pub fn free_port() -> u16 {
-    let l = std::net::TcpListener::bind("127.0.0.1:0").expect("bind ephemeral");
-    let port = l.local_addr().expect("local addr").port();
-    drop(l);
-    port
+    // The port is released before the core binds it, so the system may hand the same one to
+    // another test of this binary in the meantime: never give out a port twice.
+    static GIVEN: Mutex<BTreeSet<u16>> = Mutex::new(BTreeSet::new());
+    loop {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").expect("bind ephemeral");
+        let port = l.local_addr().expect("local addr").port();
+        let mut given = GIVEN.lock().unwrap_or_else(|e| e.into_inner());
+        if given.insert(port) {
+            return port;
+        }
+    }
 }
 
 /// Federation code rejects private addresses (SSRF guard) by default; the test harness runs
