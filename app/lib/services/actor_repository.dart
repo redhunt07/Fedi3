@@ -27,6 +27,7 @@ class ActorProfile {
     required this.url,
     required this.fields,
     required this.fedi3PeerId,
+    this.emojis = const {},
   });
 
   final String id;
@@ -42,6 +43,9 @@ class ActorProfile {
   final String url;
   final List<ProfileFieldKV> fields;
   final String fedi3PeerId;
+
+  /// The custom emoji of the name and the bio: `:shortcode:` to image URL.
+  final Map<String, String> emojis;
 
   String get displayName => name.isNotEmpty ? name : preferredUsername;
   bool get isFedi3 => fedi3PeerId.isNotEmpty;
@@ -80,6 +84,10 @@ class ActorProfile {
       url: _address(json['url']),
       fields: fields,
       fedi3PeerId: fedi3PeerId,
+      emojis: {
+        for (final e in NoteEmoji.parseList(json['tag']))
+          ':${e.name.replaceAll(':', '')}:': e.iconUrl,
+      },
     );
   }
 }

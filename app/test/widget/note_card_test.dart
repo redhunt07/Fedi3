@@ -476,4 +476,50 @@ void main() {
     expect(IconTheme.of(tester.element(find.byIcon(Icons.download))).color,
         Colors.white);
   });
+
+  testWidgets('a custom emoji in the name of who boosted is drawn',
+      (tester) async {
+    await setUpPumpEnv(tester);
+    const booster = 'https://other.test/users/emoji-fan';
+    CoreHttp.useTestClient(FakeHttpClient()
+      ..handler = (request) => FakeHttpResponse(
+          body: request.url.toString().contains('emoji-fan')
+              ? jsonEncode({
+                  'id': booster,
+                  'type': 'Person',
+                  'name': 'Ada :fox:',
+                  'tag': [
+                    {
+                      'type': 'Emoji',
+                      'name': ':fox:',
+                      'icon': {'url': 'https://other.test/fox.png'},
+                    }
+                  ],
+                })
+              : '{}'));
+    addTearDown(CoreHttp.reset);
+    final app = await _runningApp();
+    final item = _item();
+    await pumpScreen(
+        tester,
+        SingleChildScrollView(
+            child: NoteCard(
+                appState: app,
+                item: TimelineItem(
+                  activityId: item.activityId,
+                  activityType: 'Announce',
+                  actor: booster,
+                  note: item.note,
+                  boostedBy: booster,
+                  inReplyToPreview: null,
+                  quotePreview: null,
+                ))));
+    await tester.pump(const Duration(milliseconds: 100));
+    final line = find.textContaining('Ada', findRichText: true);
+    expect(line, findsOneWidget);
+    final image = tester
+        .widget<Image>(find.descendant(of: line, matching: find.byType(Image)));
+    expect((image.image as NetworkImage).url, 'https://other.test/fox.png');
+    await tester.pumpWidget(const SizedBox());
+  });
 }

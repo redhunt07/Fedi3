@@ -230,6 +230,25 @@ void main() {
     expect(profile.fields.single.name, 'Site');
   });
 
+  test('the custom emoji of a name come with the profile', () {
+    ActorProfile named(Object? tag) => ActorProfile.tryParse({
+          'id': 'https://a.test/bob',
+          'type': 'Person',
+          'name': 'Bob :fox:',
+          'tag': tag,
+        })!;
+    Map<String, Object> fox(String name) => {
+          'type': 'Emoji',
+          'name': name,
+          'icon': {'type': 'Image', 'url': 'https://a.test/fox.png'},
+        };
+    const expected = {':fox:': 'https://a.test/fox.png'};
+    expect(named([fox(':fox:')]).emojis, expected);
+    // Some servers leave the colons out, or give the only tag alone.
+    expect(named(fox('fox')).emojis, expected);
+    expect(named(null).emojis, isEmpty);
+  });
+
   test('outboxes with addresses, whole profiles and conversations', () async {
     const bob = 'https://a.test/bob';
     Map<String, dynamic> note(int n) =>

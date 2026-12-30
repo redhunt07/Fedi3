@@ -14,6 +14,7 @@ import 'package:fedi3/ui/screens/compose_screen.dart';
 import 'package:fedi3/ui/screens/news_screen.dart';
 import 'package:fedi3/ui/screens/news_sources_screen.dart';
 import 'package:fedi3/ui/screens/timelines_screen.dart';
+import 'package:fedi3/ui/shell.dart';
 import 'package:fedi3/ui/widgets/feed_tabs_bar.dart';
 import 'package:fedi3/ui/widgets/news/news_feed_view.dart';
 import 'package:fedi3/ui/widgets/news/news_reader.dart';
@@ -36,6 +37,9 @@ class _News {
   final refreshes = <bool>[];
   final readAll = <Map<String, dynamic>>[];
   String? addError;
+
+  /// What the stream of the core says at every connection.
+  String event = '';
 
   void follow(String url, String title, {String folder = ''}) => feeds[url] = {
         'url': url,
@@ -74,6 +78,9 @@ class _News {
         : const <String, dynamic>{};
     Object? answer = const <String, dynamic>{'ok': true};
     switch ((request.method, path)) {
+      case ('GET', '/_fedi3/stream'):
+        return FakeHttpResponse(
+            body: event, headers: const {'content-type': 'text/event-stream'});
       case ('GET', '/_fedi3/news'):
         answer = {
           'saved': items.where((i) => i['saved'] == true).length,
@@ -118,7 +125,15 @@ class _News {
         }
       case ('POST', '/_fedi3/news/refresh'):
         refreshes.add(body['force'] == true);
-        answer = {'ok': true, 'started': false};
+        // Downloads what this device never read.
+        final fresh = feeds.values.where((f) => f['checked_at_ms'] == 0);
+        answer = {'ok': true, 'started': fresh.isNotEmpty};
+        for (final feed in fresh.toList()) {
+          feed['checked_at_ms'] = 1;
+          publish('synced', feed['url'] as String, 'From the other device',
+              hour: 9);
+          event = 'data: {"kind":"news","ts_ms":2}\n\n';
+        }
       case ('POST', '/_fedi3/news/feeds/add'):
         if (addError != null) {
           return FakeHttpResponse(
@@ -342,5 +357,48 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(NewsArticleCard), findsNWidgets(2));
     await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a feed added on another device is downloaded when it arrives',
+      (tester) async {
+    _wide(tester);
+    final (app, news) = await _start(tester);
+    await pumpScreen(tester, Shell(appState: app));
+    await tester.pump(const Duration(seconds: 1));
+    final before = news.refreshes.length;
+    expect(NewsStore.instance.feeds, hasLength(1));
+
+    news.follow(_paper, 'The Paper');
+    news.feeds[_paper]!['checked_at_ms'] = 0;
+    news.event = 'data: {"kind":"account","ts_ms":1}\n\n';
+    for (var i = 0; i < 40; i++) {
+      await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 5)));
+      await tester.pump(const Duration(milliseconds: 500));
+    }
+    // Once, and not again when the core says that it is done.
+    expect(news.refreshes.skip(before), [false]);
+    expect(NewsStore.instance.hasNewFeeds, isFalse);
+    expect(NewsStore.instance.feed(_paper)!.unread, 1);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 3));
+  });
+
+  testWidgets('a feed that cannot be downloaded is not asked without end',
+      (tester) async {
+    final (app, news) = await _start(tester);
+    final api = CoreApi(config: app.config!);
+    final store = NewsStore.instance;
+    news.follow(_paper, 'The Paper');
+    news.feeds[_paper]!['checked_at_ms'] = 0;
+    await store.load(api);
+    expect(store.hasNewFeeds, isTrue);
+    await store.refresh(api);
+    // The core did not manage to note that it tried.
+    news.feeds[_paper]!['checked_at_ms'] = 0;
+    await store.changed(api);
+    expect(store.hasNewFeeds, isFalse);
+    await store.refresh(api);
+    expect(news.refreshes, [false]);
   });
 }
