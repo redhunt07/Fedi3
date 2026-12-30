@@ -426,7 +426,7 @@ async fn send(state: &AppState, registration: &PushRegistration) -> Result<Statu
     let client = CLIENT.get_or_init(|| {
         fedi3_protocol::net::guard_client(reqwest::Client::builder(), false)
             .redirect(reqwest::redirect::Policy::none())
-            .timeout(Duration::from_secs(5))
+            .timeout(Duration::from_secs(10))
             .build()
             .expect("valid HTTP client configuration")
     });

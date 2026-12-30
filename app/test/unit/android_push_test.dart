@@ -184,6 +184,21 @@ void main() {
     expect(sent('PUT'), 0);
   });
 
+  testWidgets('a relay slow to look up the address is waited for',
+      (tester) async {
+    client.handler = (request) async {
+      if (request.method == 'PUT') {
+        await Future<void>.delayed(const Duration(seconds: 9));
+      }
+      return client.routes['${request.method} ${request.url.path}']!;
+    };
+    push.start(buildTestAppState(config: config));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 10));
+    await tester.pump();
+    expect(phone.onRelay, isTrue);
+  });
+
   test('an account without a relay keeps the service', () async {
     push.start(buildTestAppState(
         config: config.copyWith(relayWs: '', relayToken: '')));

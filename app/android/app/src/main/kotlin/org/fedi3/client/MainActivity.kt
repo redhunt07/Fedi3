@@ -203,7 +203,7 @@ class MainActivity : FlutterFragmentActivity() {
         // The call lives in this engine and ends with it.
         CallService.onHangUp = null
         CallService.stop(this)
-        PushWake.stopListening()
+        PushWake.stopListening(flutterEngine.dartExecutor.binaryMessenger)
         videoCompressor?.dispose()
         videoCompressor = null
         photoConverter?.dispose()
