@@ -4,6 +4,10 @@ Aggiornamenti ufficiali dai maintainer. Questa pagina è letta direttamente dal
 repository Git e il client la controlla periodicamente. La controparte inglese è
 [ANNOUNCEMENTS.md](ANNOUNCEMENTS.md).
 
+## 2026-12-30 — Fedi3 1.0.2
+
+Con Fedi3 1.0.2 messaggi e chiamate svegliano l'app Android anche quando è chiusa, senza configurare nulla. Google sveglia soltanto il telefono e non vede chi ha scritto né cosa. Se preferisci, in Sicurezza puoi scegliere un'app UnifiedPush, che disattiva Google, o la connessione diretta usata finora. I telefoni senza servizi Google e gli account senza relay continuano come prima. Insieme arrivano quattro piccole correzioni per Notizie, reel, emoji personalizzate e impostazione dello stato. Chi gestisce un relay lo aggiorna perché possa svegliare i telefoni dei suoi utenti: non servono account né chiavi. Account, follower, post e chat restano gli stessi. [Release e download](https://github.com/redhunt07/Fedi3/releases/tag/v1.0.2) · [Note e limiti](docs/releases/v1.0.2.md)
+
 ## 2026-12-30 — Fedi3 1.0.1
 
 Fedi3 1.0.1 corregge la 1.0 su Linux, Windows e Android. Ad app chiusa i telefoni usano meno dati e batteria, perché un messaggio o un avviso fa scaricare solo quello, e i dispositivi collegati non si scambiano più copie intere dello stato dell'account mentre il relay copia già le modifiche. L'elenco delle chat dice che cosa contiene l'ultimo messaggio anche quando è una GIF, una foto, un video, un audio o un file. Sul computer Notizie si riempie appena Fedi3 è online. Aggiorna tutti i dispositivi per avere il risparmio completo; account, follower, post e chat restano gli stessi. [Release e download](https://github.com/redhunt07/Fedi3/releases/tag/v1.0.1) · [Note e limiti](docs/releases/v1.0.1.md)
