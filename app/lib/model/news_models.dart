@@ -16,6 +16,7 @@ class NewsFeed {
     this.unread = 0,
     this.iconUrl = '',
     this.error = '',
+    this.neverRead = false,
   });
 
   final String url;
@@ -29,6 +30,9 @@ class NewsFeed {
 
   /// Why the last download failed, empty when it did not.
   final String error;
+
+  /// This device has not downloaded it yet: it was added on another one.
+  final bool neverRead;
 
   static NewsFeed? tryParse(Object? raw) {
     if (raw is! Map) return null;
@@ -44,6 +48,7 @@ class NewsFeed {
       unread: raw['unread'] is num ? (raw['unread'] as num).toInt() : 0,
       iconUrl: text('icon_url'),
       error: text('error'),
+      neverRead: raw['checked_at_ms'] == 0,
     );
   }
 }

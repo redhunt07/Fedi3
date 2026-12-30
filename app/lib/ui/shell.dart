@@ -120,6 +120,8 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
       if (!foreground) return;
       _incomingCalls.poll();
       _checkLimitsSoon();
+      // One that arrived in the background was not downloaded.
+      if (NewsStore.instance.hasNewFeeds) unawaited(_refreshNews());
     });
     unawaited(_checkLimits());
     // Some phones take a permission away a few seconds after an update.
@@ -439,7 +441,12 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
 
   Future<void> _newsChanged(CoreConfig cfg) async {
     try {
-      await NewsStore.instance.changed(CoreApi(config: cfg));
+      final api = CoreApi(config: cfg);
+      await NewsStore.instance.changed(api);
+      // A feed added on another device arrives without its articles.
+      if (NewsStore.instance.hasNewFeeds && AppActivity.foreground) {
+        await NewsStore.instance.refresh(api);
+      }
     } catch (_) {
       // The next event or round reads it again.
     }
@@ -850,6 +857,11 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
               );
             }
             // The bar goes dark over the full-screen videos.
+            final barTheme = Theme.of(context).navigationBarTheme;
+            Color overVideo(Set<WidgetState> states) =>
+                states.contains(WidgetState.selected)
+                    ? Colors.white
+                    : Colors.white70;
             return Theme(
               data: Theme.of(context).copyWith(
                 colorScheme: ColorScheme.fromSeed(
@@ -857,12 +869,21 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
                   brightness: Brightness.dark,
                   surface: Colors.black,
                 ),
-                navigationBarTheme:
-                    Theme.of(context).navigationBarTheme.copyWith(
-                          backgroundColor: Colors.black,
-                          surfaceTintColor: Colors.transparent,
-                          indicatorColor: Colors.transparent,
-                        ),
+                navigationBarTheme: barTheme.copyWith(
+                  backgroundColor: Colors.black,
+                  surfaceTintColor: Colors.transparent,
+                  indicatorColor: Colors.transparent,
+                  // The app theme has the colors of its own bar here,
+                  // dark ones when the theme is light.
+                  iconTheme: WidgetStateProperty.resolveWith((states) =>
+                      (barTheme.iconTheme?.resolve(states) ??
+                              const IconThemeData())
+                          .copyWith(color: overVideo(states))),
+                  labelTextStyle: WidgetStateProperty.resolveWith((states) =>
+                      (barTheme.labelTextStyle?.resolve(states) ??
+                              const TextStyle())
+                          .copyWith(color: overVideo(states))),
+                ),
               ),
               child: bar,
             );
