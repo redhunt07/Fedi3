@@ -2753,6 +2753,12 @@ abstract class AppLocalizations {
   /// **'Your relay cannot wake up the phone yet, so Fedi3 stays on and checks by itself.'**
   String get pushNoRelay;
 
+  /// No description provided for @pushNoAccountRelay.
+  ///
+  /// In en, this message translates to:
+  /// **'Your account uses no relay, so nothing can wake up the phone: Fedi3 stays on by itself. It uses more battery.'**
+  String get pushNoAccountRelay;
+
   /// No description provided for @pushRefused.
   ///
   /// In en, this message translates to:

@@ -27,7 +27,8 @@ It works without any setup. The app picks how to be woken in this order:
 3. **Direct connection**, the permanent service described
    [below](#integrated-push-only-mode-no-third-party-app). It is used when it is
    chosen, when the phone has no Google services, and when the relay does not
-   offer push.
+   offer push. An account without a relay always uses it, and keeps the core running,
+   because nobody could send the wakeup.
 
 The permanent service is given up only when push has been seen to work: the relay
 has accepted the address and a wakeup has really arrived. The relay sends one right

@@ -32,6 +32,9 @@ enum PushSource {
   /// The same, because the app of UnifiedPush is gone.
   noApp,
 
+  /// The same, because the account has no relay: nobody could send wakeups.
+  noAccountRelay,
+
   /// The same, because the relay cannot send wakeups.
   noRelay,
 
@@ -179,10 +182,14 @@ class AndroidPush extends ChangeNotifier {
       google => state['google'] == true ? state['self'] as String : null,
       _ => apps.containsKey(choice) ? choice : null,
     };
-    if (config == null || distributor == null || !await _wanted()) {
+    final hasRelay = config != null &&
+        config.relayWs.trim().isNotEmpty &&
+        config.relayToken.trim().isNotEmpty;
+    if (!hasRelay || distributor == null || !await _wanted()) {
       if (config != null) await _revoke(config, installation);
       source = switch (choice) {
         service => PushSource.service,
+        _ when config != null && !hasRelay => PushSource.noAccountRelay,
         google when state['google'] != true => PushSource.noGoogle,
         google => PushSource.service,
         _ when distributor == null => PushSource.noApp,

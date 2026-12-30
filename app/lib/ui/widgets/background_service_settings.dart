@@ -80,6 +80,7 @@ class _BackgroundServiceSettingsState extends State<BackgroundServiceSettings> {
           PushSource.service => l10n.pushDirect,
           PushSource.noGoogle => l10n.pushNoGoogle,
           PushSource.noApp => l10n.pushNoApp,
+          PushSource.noAccountRelay => l10n.pushNoAccountRelay,
           PushSource.noRelay => l10n.pushNoRelay,
           PushSource.refused => l10n.pushRefused,
         },

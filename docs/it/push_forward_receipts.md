@@ -27,7 +27,8 @@ Funziona senza configurare nulla. L'app sceglie come farsi svegliare in quest'or
 3. **Connessione diretta**, il servizio permanente descritto
    [più sotto](#modalità-solo-push-integrata-senza-app-di-terze-parti). Si usa quando
    viene scelta, quando il telefono non ha i servizi Google e quando il relay non
-   offre il push.
+   offre il push. Un account senza relay la usa sempre e tiene acceso il core, perché
+   nessuno potrebbe inviare il risveglio.
 
 Il servizio permanente si spegne solo quando si è visto che il push funziona: il
 relay ha accettato l'indirizzo e un risveglio è davvero arrivato. Per questo il

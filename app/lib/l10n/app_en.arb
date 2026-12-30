@@ -662,6 +662,7 @@
   "pushNoGoogle": "This phone has no Google services, so Fedi3 stays on and checks by itself.",
   "pushNoApp": "The app you chose is no longer installed, so Fedi3 stays on and checks by itself.",
   "pushNoRelay": "Your relay cannot wake up the phone yet, so Fedi3 stays on and checks by itself.",
+  "pushNoAccountRelay": "Your account uses no relay, so nothing can wake up the phone: Fedi3 stays on by itself. It uses more battery.",
   "pushRefused": "The push service does not answer, so Fedi3 stays on and checks by itself. It tries again when you open the app.",
   "pushNeedsApp": "To use UnifiedPush, install an app such as ntfy and come back here.",
   "composeAddMediaTitle": "Add media",

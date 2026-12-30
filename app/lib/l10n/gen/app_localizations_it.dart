@@ -1528,6 +1528,10 @@ class AppLocalizationsIt extends AppLocalizations {
       'Il tuo relay non sa ancora svegliare il telefono: Fedi3 resta attivo e controlla da sé.';
 
   @override
+  String get pushNoAccountRelay =>
+      'Il tuo account non usa un relay, quindi niente può svegliare il telefono: Fedi3 resta attivo da sé. Consuma più batteria.';
+
+  @override
   String get pushRefused =>
       'Il servizio di push non risponde: Fedi3 resta attivo e controlla da sé. Riprova quando apri l\'app.';
 

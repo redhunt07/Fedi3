@@ -184,6 +184,15 @@ void main() {
     expect(sent('PUT'), 0);
   });
 
+  test('an account without a relay keeps the service', () async {
+    push.start(buildTestAppState(
+        config: config.copyWith(relayWs: '', relayToken: '')));
+    await settle();
+    expect(push.source, PushSource.noAccountRelay);
+    expect(phone.registrations, 0);
+    expect(client.requests, isEmpty);
+  });
+
   test('a refusal is not asked again at once', () async {
     phone.nextAddress = null;
     push.start(buildTestAppState(config: config));

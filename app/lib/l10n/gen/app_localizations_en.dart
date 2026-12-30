@@ -1520,6 +1520,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Your relay cannot wake up the phone yet, so Fedi3 stays on and checks by itself.';
 
   @override
+  String get pushNoAccountRelay =>
+      'Your account uses no relay, so nothing can wake up the phone: Fedi3 stays on by itself. It uses more battery.';
+
+  @override
   String get pushRefused =>
       'The push service does not answer, so Fedi3 stays on and checks by itself. It tries again when you open the app.';
 

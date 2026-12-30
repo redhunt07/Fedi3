@@ -661,6 +661,7 @@
   "pushNoGoogle": "Questo telefono non ha i servizi Google: Fedi3 resta attivo e controlla da sé.",
   "pushNoApp": "L'app che avevi scelto non è più installata: Fedi3 resta attivo e controlla da sé.",
   "pushNoRelay": "Il tuo relay non sa ancora svegliare il telefono: Fedi3 resta attivo e controlla da sé.",
+  "pushNoAccountRelay": "Il tuo account non usa un relay, quindi niente può svegliare il telefono: Fedi3 resta attivo da sé. Consuma più batteria.",
   "pushRefused": "Il servizio di push non risponde: Fedi3 resta attivo e controlla da sé. Riprova quando apri l'app.",
   "pushNeedsApp": "Per usare UnifiedPush installa un'app come ntfy, poi torna qui.",
   "composeAddMediaTitle": "Aggiungi media",
