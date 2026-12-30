@@ -1,4 +1,5 @@
 import '../utils/chat_notice.dart';
+import '../utils/chat_preview.dart';
 import '../utils/app_sheet.dart';
 import '../../services/user_activity.dart';
 import '../../services/app_activity.dart';
@@ -2992,8 +2993,9 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
 
   Widget _systemNotice(BuildContext context, ChatPayload payload,
       ChatMessageItem message, bool isSelf) {
-    final label =
-        chatSystemNotice(context, payload.action) ?? payload.text?.trim() ?? '';
+    final label = chatSystemNotice(context.l10n, payload.action) ??
+        payload.text?.trim() ??
+        '';
     if (label.isEmpty) return const SizedBox.shrink();
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
@@ -3066,14 +3068,14 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
   }
 
   String _replyPreview(ChatMessageItem message) {
+    if (message.deleted) return context.l10n.chatMessageDeleted;
     final payload = message.payload;
     if (payload == null) return message.bodyJson;
     final text = payload.text?.trim();
     if (text != null && text.isNotEmpty) return text;
-    if (payload.attachments?.isNotEmpty ?? false) {
-      return context.l10n.chatReplyAttachment;
-    }
-    return context.l10n.chatMessageEmpty;
+    return chatAttachmentsLabel(
+            context.l10n, payload.attachments ?? const <ChatAttachment>[]) ??
+        context.l10n.chatMessageEmpty;
   }
 
   ChatMessageItem? _findMessageById(String id) {

@@ -17,6 +17,26 @@ pub struct ChatThread {
     pub last_message_preview: Option<String>,
     /// Change to the group that the last message tells about, for the app to translate.
     pub last_message_action: Option<String>,
+    /// Files of the last message, with only what a preview says about them: the
+    /// addresses, which hold the keys, stay in the message.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub last_message_attachments: Vec<serde_json::Value>,
+    /// Custom emoji named in the preview, as in the message.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub last_message_emojis: Vec<serde_json::Value>,
+    /// The last message was deleted: nothing of what it said is in the preview.
+    pub last_message_deleted: bool,
+}
+
+/// What a preview needs to know of an attachment.
+fn attachment_summary(attachment: &serde_json::Value) -> serde_json::Value {
+    let mut out = serde_json::Map::new();
+    for key in ["mediaType", "name", "note"] {
+        if let Some(value) = attachment.get(key).filter(|v| !v.is_null()) {
+            out.insert(key.to_string(), value.clone());
+        }
+    }
+    out.into()
 }
 
 impl SocialDb {
@@ -257,7 +277,8 @@ impl SocialDb {
             SELECT * FROM (
               SELECT t.thread_id, t.kind, t.title, t.created_at_ms, t.updated_at_ms,
                      m.created_at_ms, m.body_json,
-                     MIN(COALESCE(m.created_at_ms, t.created_at_ms), ?1) AS position
+                     MIN(COALESCE(m.created_at_ms, t.created_at_ms), ?1) AS position,
+                     COALESCE(m.deleted, 0)
               FROM chat_threads t
               LEFT JOIN chat_messages m ON m.message_id = (
                   SELECT message_id FROM chat_messages WHERE thread_id=t.thread_id ORDER BY created_at_ms DESC LIMIT 1
@@ -282,8 +303,15 @@ impl SocialDb {
             let last_message_ms: Option<i64> = row.get(5)?;
             let last_body: Option<String> = row.get(6)?;
             last_position = Some(row.get(7)?);
-            let last =
-                last_body.and_then(|body| serde_json::from_str::<serde_json::Value>(&body).ok());
+            let last_message_deleted = row.get::<_, i64>(8)? != 0;
+            let last = last_body
+                .filter(|_| !last_message_deleted)
+                .and_then(|body| serde_json::from_str::<serde_json::Value>(&body).ok());
+            let list = |key: &str| {
+                last.as_ref()
+                    .and_then(|body| body.get(key)?.as_array().cloned())
+                    .unwrap_or_default()
+            };
             let text = |key: &str| Some(last.as_ref()?.get(key)?.as_str()?.to_string());
             let preview = text("text");
             let action = text("action").filter(|_| text("op").as_deref() == Some("system"));
@@ -296,6 +324,12 @@ impl SocialDb {
                 last_message_ms,
                 last_message_preview: preview,
                 last_message_action: action,
+                last_message_attachments: list("attachments")
+                    .iter()
+                    .map(attachment_summary)
+                    .collect(),
+                last_message_emojis: list("emojis"),
+                last_message_deleted,
             });
         }
         Ok(CollectionPage {

@@ -634,6 +634,20 @@ class AppLocalizationsEn extends AppLocalizations {
   String get chatMediaFallback => 'Attachment';
 
   @override
+  String get chatPreviewPhoto => 'Photo';
+
+  @override
+  String get chatPreviewVideo => 'Video';
+
+  @override
+  String get chatPreviewAudio => 'Audio';
+
+  @override
+  String chatPreviewAttachments(int count) {
+    return '$count attachments';
+  }
+
+  @override
   String get chatNewMessage => 'New message';
 
   @override
@@ -684,9 +698,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get chatReplyClear => 'Cancel reply';
-
-  @override
-  String get chatReplyAttachment => 'Attachment';
 
   @override
   String get chatReplyUnknown => 'Original message';

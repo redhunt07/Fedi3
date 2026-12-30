@@ -233,6 +233,17 @@
   "chatForwardTitle": "Inoltra a…",
   "chatForwarded": "Messaggio inoltrato",
   "chatMediaFallback": "Allegato",
+  "chatPreviewPhoto": "Foto",
+  "chatPreviewVideo": "Video",
+  "chatPreviewAudio": "Audio",
+  "chatPreviewAttachments": "{count} allegati",
+  "@chatPreviewAttachments": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "chatNewMessage": "Nuovo messaggio",
   "chatNewMessageBody": "Hai ricevuto un nuovo messaggio.",
   "chatOpen": "Apri",
@@ -250,7 +261,6 @@
   "chatStatusSeen": "Visto",
   "chatReply": "Rispondi",
   "chatReplyClear": "Annulla risposta",
-  "chatReplyAttachment": "Allegato",
   "chatReplyUnknown": "Messaggio originale",
   "chatMembers": "Membri",
   "chatRename": "Rinomina chat",

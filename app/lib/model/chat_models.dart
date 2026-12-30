@@ -15,6 +15,9 @@ class ChatThreadItem {
     required this.lastMessageMs,
     required this.lastMessagePreview,
     this.lastMessageAction,
+    this.lastMessageAttachments = const [],
+    this.lastMessageEmojis = const {},
+    this.lastMessageDeleted = false,
     this.peerUsernames = const [],
     this.peerActors = const [],
   });
@@ -29,6 +32,13 @@ class ChatThreadItem {
 
   /// Change to the group that the last message tells about.
   final String? lastMessageAction;
+
+  /// Files of the last message: only type, name and whether it is a note.
+  final List<ChatAttachment> lastMessageAttachments;
+
+  /// Custom `:shortcode:` emoji named in the preview, as name to URL.
+  final Map<String, String> lastMessageEmojis;
+  final bool lastMessageDeleted;
   final List<String> peerUsernames;
   final List<String> peerActors;
 
@@ -42,6 +52,13 @@ class ChatThreadItem {
       lastMessageMs: (json['last_message_ms'] as num?)?.toInt(),
       lastMessagePreview: json['last_message_preview']?.toString(),
       lastMessageAction: json['last_message_action']?.toString(),
+      lastMessageAttachments: (json['last_message_attachments'] as List?)
+              ?.whereType<Map>()
+              .map((m) => ChatAttachment.fromJson(m.cast<String, dynamic>()))
+              .toList(growable: false) ??
+          const [],
+      lastMessageEmojis: ChatPayload._parseEmojis(json['last_message_emojis']),
+      lastMessageDeleted: json['last_message_deleted'] == true,
       peerUsernames: (json['peer_usernames'] as List?)
               ?.map((e) => e.toString())
               .where((e) => e.isNotEmpty)
