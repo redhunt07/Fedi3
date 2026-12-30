@@ -1313,6 +1313,8 @@ enum PollResult {
     More,
     /// The relay held the request, so the next one can follow immediately.
     Held,
+    /// The power profile changed before the answer: ask again with its wait.
+    Changed,
     /// The relay is unreachable or answers at once: wait before asking again.
     Idle,
 }
@@ -1338,6 +1340,7 @@ pub fn start_chat_spool_worker(
         // The first poll does not wait: a client that just came online sees
         // pending envelopes at once.
         let mut wait = 0;
+        let mut early_retries = 5;
         loop {
             // Leaving the background must not wait for a request held for longer.
             let result = tokio::select! {
@@ -1359,11 +1362,19 @@ pub fn start_chat_spool_worker(
             // Setting up a live takes several round trips and its viewers give
             // up on a silent broadcaster, so nothing may slow the poll then.
             let live = poller.state.live.active().await;
+            // The core of a phone was started for something that waits on the relay,
+            // perhaps a call: a network that is not up yet must not cost the whole
+            // pause of the background.
+            let hurry = poller.account_seen.is_none() && early_retries > 0;
+            if hurry {
+                early_retries -= 1;
+            }
             let pause = async {
                 match result {
                     PollResult::More => {}
+                    PollResult::Changed => tokio::time::sleep(CHAT_SPOOL_MIN_GAP).await,
                     PollResult::Held if wait > 0 => tokio::time::sleep(CHAT_SPOOL_MIN_GAP).await,
-                    _ if live => tokio::time::sleep(Duration::from_secs(1)).await,
+                    _ if live || hurry => tokio::time::sleep(Duration::from_secs(1)).await,
                     _ => {
                         crate::power::sleep(
                             CHAT_SPOOL_POLL_SECS,
@@ -1477,7 +1488,7 @@ impl SpoolPoller {
         let fetched = tokio::select! {
             page = self.fetch(cursor, wait) => page,
             // A different power profile wants a different wait.
-            _ = crate::power::changed() => return PollResult::Held,
+            _ = crate::power::changed() => return PollResult::Changed,
         };
         let page = match fetched {
             Ok(page) => page,
