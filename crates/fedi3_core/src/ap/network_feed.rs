@@ -63,9 +63,11 @@ pub(crate) fn start_worker(
             }
         }
         while !*shutdown.borrow() {
-            tokio::select! {
-                _ = sync_once(&state) => {}
-                _ = shutdown.changed() => break,
+            if crate::power::catch_up_due(last_run(&state), now_ms()) {
+                tokio::select! {
+                    _ = sync_once(&state) => {}
+                    _ = shutdown.changed() => break,
+                }
             }
             tokio::select! {
                 _ = crate::power::sleep(300, 900, 1800) => {}
@@ -77,16 +79,19 @@ pub(crate) fn start_worker(
 
 /// For a refresh asked by the user.
 pub(super) async fn sync_if_due(state: &ApState) {
-    let last = state
+    if !(0..MIN_INTERVAL_MS).contains(&(now_ms() - last_run(state))) {
+        sync_once(state).await;
+    }
+}
+
+fn last_run(state: &ApState) -> i64 {
+    state
         .social
         .get_local_meta(LAST_RUN_KEY)
         .ok()
         .flatten()
-        .and_then(|v| v.parse::<i64>().ok())
-        .unwrap_or(0);
-    if !(0..MIN_INTERVAL_MS).contains(&(now_ms() - last)) {
-        sync_once(state).await;
-    }
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0)
 }
 
 async fn sync_once(state: &ApState) {

@@ -56,10 +56,12 @@ pub fn set_mode(mode: u8) -> bool {
     if mode > DOZE {
         return false;
     }
-    MODE.store(mode, Ordering::Relaxed);
     // Wake every worker that is currently sleeping in a slow cadence so a
-    // returning foreground client is served immediately.
-    changed_notify().notify_waiters();
+    // returning foreground client is served immediately. Saying the same mode
+    // again, as the Android service does at every start of the core, wakes nobody.
+    if MODE.swap(mode, Ordering::Relaxed) != mode {
+        changed_notify().notify_waiters();
+    }
     true
 }
 
@@ -92,18 +94,55 @@ pub async fn changed() {
     changed_notify().notified().await;
 }
 
-/// Sleeps for the current cadence, returning early when the profile changes.
+/// Sleeps for the current cadence, returning early when the UI comes back.
+/// Leaving the foreground only makes the wait longer: a phone must not start
+/// a round of requests each time the app is put away.
 pub async fn sleep(foreground: u64, background: u64, doze: u64) {
-    let secs = interval_secs(foreground, background, doze);
-    tokio::select! {
-        _ = tokio::time::sleep(Duration::from_secs(secs)) => {}
-        _ = changed() => {}
+    let started = tokio::time::Instant::now();
+    loop {
+        let changed = changed_notify().notified();
+        let secs = interval_secs(foreground, background, doze);
+        tokio::select! {
+            _ = tokio::time::sleep_until(started + Duration::from_secs(secs)) => return,
+            _ = changed => {
+                if is_foreground() {
+                    return;
+                }
+            }
+        }
     }
+}
+
+/// On a phone with a relay, the core is started in the background only to deliver
+/// what the relay announced, many times a day and for a minute or two. Reading the
+/// feeds of everyone again each time cost far more traffic than the delivery.
+const MOBILE_CATCH_UP: Duration = Duration::from_secs(6 * 60 * 60);
+
+/// Whether the feeds may be read again, `last_ms` being the previous time.
+/// Always true with the UI in view, and on a computer.
+pub fn catch_up_due(last_ms: i64, now_ms: i64) -> bool {
+    let restrained = cfg!(any(target_os = "android", target_os = "ios"))
+        && !is_foreground()
+        && relay_available();
+    !restrained || elapsed(last_ms, now_ms, MOBILE_CATCH_UP)
+}
+
+/// A mark in the future, left by a wrong clock, counts as elapsed.
+pub fn elapsed(last_ms: i64, now_ms: i64, pause: Duration) -> bool {
+    !(0..pause.as_millis() as i64).contains(&(now_ms - last_ms))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_pause_is_over_after_its_time_or_with_a_wrong_clock() {
+        let pause = Duration::from_secs(1);
+        assert!(!elapsed(5_000, 5_999, pause));
+        assert!(elapsed(5_000, 6_000, pause));
+        assert!(elapsed(9_000, 5_000, pause));
+    }
 
     #[test]
     fn cadence_follows_the_profile() {

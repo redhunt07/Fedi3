@@ -12,6 +12,7 @@ use reqwest::header::ACCEPT;
 use serde::Deserialize;
 use serde_json::Value;
 use std::sync::Arc;
+use std::time::Duration;
 use tokio::sync::watch;
 use tracing::{debug, warn};
 
@@ -53,42 +54,63 @@ pub fn start_legacy_sync_worker(
     mut shutdown: watch::Receiver<bool>,
 ) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
-        // Recover missed posts on startup, without waiting five minutes. A round asks many
-        // servers and can last minutes: a stop must not wait for it, or closing the app and
-        // switching account hang until the shutdown deadline.
-        if !*shutdown.borrow() {
-            tokio::select! {
-                done = run_once_with_limits(&state, &delivery, &social, 10, 400) => {
-                    if let Err(e) = done {
-                        warn!("initial legacy sync error: {e:#}");
+        // The first round recovers the posts missed while the core was down. After that
+        // the instance keeps pulling what it follows, Misskey-like, even if it missed
+        // inbox deliveries while offline.
+        while !*shutdown.borrow() {
+            let last = last_run(&social);
+            let now = crate::ap::now_ms();
+            if crate::power::elapsed(last, now, MIN_PAUSE) && crate::power::catch_up_due(last, now)
+            {
+                let in_view = crate::power::is_foreground();
+                let (pages, items) = if crate::power::elapsed(last, now, LONG_ABSENCE) {
+                    (10, 400)
+                } else {
+                    (2, 200)
+                };
+                set_last_run(&social, now);
+                // A round asks many servers and can last minutes: a stop must not wait for
+                // it, or closing the app and switching account hang until the deadline.
+                tokio::select! {
+                    done = run_once_with_limits(&state, &delivery, &social, pages, items) => {
+                        if let Err(e) = done {
+                            warn!("legacy sync error: {e:#}");
+                        }
+                    }
+                    _ = shutdown.changed() => {
+                        // The app was closed half way: the next opening reads the rest.
+                        if in_view {
+                            set_last_run(&social, last);
+                        }
+                        return;
                     }
                 }
-                _ = shutdown.changed() => return,
             }
-        }
-        // Misskey-like "home enrichment" requires that the instance keeps pulling what it follows
-        // even if it missed inbox deliveries while offline.
-        loop {
             tokio::select! {
                 _ = crate::power::sleep(300, 900, 1800) => {}
-                changed = shutdown.changed() => {
-                    if changed.is_err() || *shutdown.borrow() { break; }
-                    continue;
-                }
-            }
-            if *shutdown.borrow() {
-                break;
-            }
-            tokio::select! {
-                done = run_once(&state, &delivery, &social) => {
-                    if let Err(e) = done {
-                        warn!("legacy sync error: {e:#}");
-                    }
-                }
                 _ = shutdown.changed() => break,
             }
         }
     })
+}
+
+/// The core restarts often on a phone: rounds closer than this find nothing new.
+const MIN_PAUSE: Duration = Duration::from_secs(4 * 60);
+/// After this long without a round, more pages are read.
+const LONG_ABSENCE: Duration = Duration::from_secs(30 * 60);
+const LAST_RUN_KEY: &str = "legacy_sync_last_run_ms";
+
+fn last_run(social: &SocialDb) -> i64 {
+    social
+        .get_local_meta(LAST_RUN_KEY)
+        .ok()
+        .flatten()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0)
+}
+
+fn set_last_run(social: &SocialDb, at_ms: i64) {
+    let _ = social.set_local_meta(LAST_RUN_KEY, &at_ms.to_string());
 }
 
 pub async fn run_legacy_sync_now(
@@ -104,10 +126,6 @@ pub async fn run_legacy_sync_now(
 /// Reads the latest public posts of one account from its server.
 pub(crate) async fn pull_actor(state: &ap::ApState, actor_url: &str) -> Result<()> {
     poll_actor_outbox(state, &state.delivery, &state.social, actor_url, 2, 60).await
-}
-
-async fn run_once(state: &ap::ApState, delivery: &Delivery, social: &SocialDb) -> Result<()> {
-    run_once_with_limits(state, delivery, social, 2, 200).await
 }
 
 async fn run_once_with_limits(
