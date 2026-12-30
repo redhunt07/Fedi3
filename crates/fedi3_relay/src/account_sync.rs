@@ -340,7 +340,7 @@ pub(super) async fn put_state(
         Ok(_) => {
             state.account_events.wake(&wake_user);
             if wake {
-                operations::notify_user(&state, &wake_user);
+                push::notify_user(&state, &wake_user);
             }
             StatusCode::NO_CONTENT.into_response()
         }

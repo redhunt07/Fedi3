@@ -623,11 +623,11 @@
   "composePublic": "Pubblico",
   "composePublicHint": "Se off: solo follower",
   "backgroundServiceTitle": "Notifiche in background",
-  "backgroundServiceHint": "Mantiene le notifiche attive mentre l'app è in background. Fedi3 si risveglia solo quando arriva qualcosa di nuovo, quindi nessun core o swarm P2P resta attivo in idle. Viene mostrata una piccola notifica persistente.",
+  "backgroundServiceHint": "Messaggi, chiamate e avvisi arrivano anche con l'app chiusa.",
   "backgroundServiceRunning": "Servizio attivo",
   "backgroundServiceIdle": "Servizio in pausa (app in primo piano)",
   "backgroundSetupTitle": "Non perdere chiamate e messaggi",
-  "backgroundSetupBody": "Fedi3 non usa un server di Google per svegliare il telefono: Android ha bisogno del tuo permesso per fargli ricevere chiamate e messaggi quando è chiuso.",
+  "backgroundSetupBody": "Android ha bisogno del tuo permesso per far ricevere a Fedi3 chiamate e messaggi quando è chiuso.",
   "backgroundSetupNotifications": "Notifiche",
   "backgroundSetupNotificationsHint": "Mostra i nuovi messaggi e chi ti chiama.",
   "backgroundSetupServiceHint": "Aspetta le novità mentre l'app è chiusa.",
@@ -644,6 +644,25 @@
   "backgroundFullScreenTitle": "Mostra le chiamate a schermo bloccato",
   "backgroundFullScreenHint": "Android non permette a una chiamata in arrivo di accendere lo schermo. Tocca per consentirlo.",
   "backgroundServiceNotificationBody": "Controllo nuove attività",
+  "pushSourceTitle": "Come arrivano le novità",
+  "pushSourceGoogle": "Google",
+  "pushSourceApp": "{app} (UnifiedPush)",
+  "@pushSourceApp": {
+    "placeholders": {
+      "app": {
+        "type": "String"
+      }
+    }
+  },
+  "pushSourceDirect": "Connessione diretta",
+  "pushWorks": "Il telefono viene svegliato solo quando arriva qualcosa. Il segnale non dice chi ha scritto né cosa.",
+  "pushStarting": "Collegamento in corso. Nel frattempo Fedi3 controlla da sé.",
+  "pushDirect": "Fedi3 resta attivo e controlla da sé. Consuma più batteria.",
+  "pushNoGoogle": "Questo telefono non ha i servizi Google: Fedi3 resta attivo e controlla da sé.",
+  "pushNoApp": "L'app che avevi scelto non è più installata: Fedi3 resta attivo e controlla da sé.",
+  "pushNoRelay": "Il tuo relay non sa ancora svegliare il telefono: Fedi3 resta attivo e controlla da sé.",
+  "pushRefused": "Il servizio di push non risponde: Fedi3 resta attivo e controlla da sé. Riprova quando apri l'app.",
+  "pushNeedsApp": "Per usare UnifiedPush installa un'app come ntfy, poi torna qui.",
   "composeAddMediaTitle": "Aggiungi media",
   "composeAddMediaHint": "Immagini, video o audio",
   "composeDropMediaTitle": "Trascina qui i tuoi media",

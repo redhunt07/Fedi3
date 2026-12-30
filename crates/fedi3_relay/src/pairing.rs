@@ -103,6 +103,17 @@ pub(super) fn is_presence_envelope(envelope: &str) -> bool {
         .is_ok_and(|env| env.thread_id.starts_with(PRESENCE_THREAD_PREFIX))
 }
 
+/// Whether the envelope is a copy for the other devices of the same account.
+async fn sent_by(state: &AppState, user: &str, envelope: &str) -> bool {
+    let Ok(env) = serde_json::from_str::<fedi3_protocol::chat::ChatEnvelope>(envelope) else {
+        return false;
+    };
+    let actor = state.db.get_actor_cache(user).await.ok().flatten();
+    actor
+        .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+        .is_some_and(|actor| actor["id"] == env.sender_actor)
+}
+
 pub(super) async fn spool_chat_envelope(
     state: AppState,
     user: String,
@@ -165,7 +176,10 @@ pub(super) async fn spool_chat_envelope(
             .into_response();
     }
     state.account_events.wake(&user);
-    operations::notify_user(&state, &user);
+    // The other devices of the sender read their copy the next time they are open.
+    if !sent_by(&state, &user, &envelope).await {
+        push::notify_user(&state, &user);
+    }
     // Live delivery is best effort. The chat spool already owns durability, so a
     // tunnel that is down must neither turn into a sender retry nor leave a second
     // copy in the request spool.

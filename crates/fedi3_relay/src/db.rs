@@ -708,6 +708,16 @@ CREATE INDEX IF NOT EXISTS forward_receipts_created ON forward_receipts(created_
         })
     }
 
+    /// Keeps the value already stored, also when another process stores one at the same time.
+    pub(super) fn relay_meta_init(&self, key: &str, value: &str) -> Result<String> {
+        self.execute(
+            "INSERT INTO relay_meta(key, value) VALUES (?1, ?2) ON CONFLICT(key) DO NOTHING",
+            &[&key, &value],
+        )?;
+        self.relay_meta_get(key)?
+            .ok_or_else(|| anyhow::anyhow!("{key} not stored"))
+    }
+
     pub(super) fn relay_meta_set(&self, key: &str, value: &str) -> Result<()> {
         self.execute(
             "INSERT INTO relay_meta(key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value",

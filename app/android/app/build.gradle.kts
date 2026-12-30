@@ -91,5 +91,10 @@ dependencies {
     // Converts videos before they are sent (VideoCompressor.kt).
     implementation("androidx.media3:media3-transformer:1.11.1")
     implementation("androidx.media3:media3-effect:1.11.1")
+    // Wakeups (PushWake.kt): the connector of UnifiedPush, and Google as one of its
+    // services. The second talks to the Play Services of the phone over Web Push: no
+    // library of Google, no Firebase project and no key inside the app.
+    implementation("org.unifiedpush.android:connector:3.3.5")
+    implementation("org.unifiedpush.android:embedded-fcm-distributor:3.1.0")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
 }

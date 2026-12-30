@@ -37,6 +37,9 @@ pub struct RelayHttpResponse {
 #[cfg(feature = "net")]
 pub mod net;
 
+#[cfg(feature = "webpush")]
+pub mod webpush;
+
 pub mod receipts;
 pub mod search;
 

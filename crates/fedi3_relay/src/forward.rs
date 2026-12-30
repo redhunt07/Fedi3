@@ -875,7 +875,7 @@ pub(super) async fn spool_request(
     counter.fetch_add(1, Ordering::Relaxed);
     if queued {
         receipts::spooled(state, user, method, path, query, body, headers).await;
-        operations::notify_user(state, user);
+        push::notify_spooled(state, user);
     }
     queued
 }

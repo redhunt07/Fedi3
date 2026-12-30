@@ -1,7 +1,6 @@
 # Native push and verifiable forwards
 
-Fedi3 supports opt-in native push notifications on Android and iOS, and a
-transactional forward journal whose entries can be verified independently of the
+Fedi3 supports native push notifications on Android and iOS, and a
 relay operator. This page covers the mobile connectors, the relay/gateway
 contract, the receipt formats and the verification tools. For the relay-side
 retention and transparency policy, see
@@ -9,25 +8,41 @@ retention and transparency policy, see
 
 ## Mobile connectors
 
-Push is opt-in in **Settings → Security → Push notifications**. The relay must
-advertise a configured gateway before the app requests system permission.
-Provider services and their credentials remain operator-configured; no provider
-account, subscription or public push service is silently created.
+A push wakes the app when it is closed. It says only that there is something to
+read: no sender, conversation or message text is in it. The app then fetches the
+content from its relay and shows the real chat, call or activity notification.
 
-Android uses the official UnifiedPush native connector (through
-`unifiedpush_android`). Choose an installed distributor. The connector handles
-registration tokens, endpoint renewal, sender validation and Web Push decryption.
-Fedi3 sends the endpoint and its P-256 encryption key/auth secret to its relay.
-Only decrypted, bounded JSON with `event: "sync"` is accepted as a wakeup.
-No sender, conversation or message text is placed in a push payload.
+### Android
 
-If Android starts a headless Flutter engine, Fedi3 runs the push-only service
-described below: it polls the relay chat spool and starts the local core on
-demand when new items exist, so the real chat, call and activity notifications
-are shown instead of a generic placeholder. A core left running by a previous
-engine is adopted rather than duplicated. Notifications permission is requested
-during explicit activation; background callbacks only check permission and never
-attempt a permission prompt.
+It works without any setup. The app picks how to be woken in this order:
+
+1. **Google**, the default. The app registers with the Google services of the
+   phone over Web Push (`embedded-fcm-distributor`). There is no Firebase project,
+   no `google-services.json` and no Google account of the relay: the registration
+   is bound to the public VAPID key of the relay, so every relay can wake its own
+   users.
+2. **UnifiedPush**, for who prefers it. In **Settings → Security → Background
+   notifications**, **How news arrives** lists the UnifiedPush apps on the phone
+   (for example ntfy). Choosing one removes the registration at Google.
+3. **Direct connection**, the permanent service described
+   [below](#integrated-push-only-mode-no-third-party-app). It is used when it is
+   chosen, when the phone has no Google services, and when the relay does not
+   offer push.
+
+The permanent service is given up only when push has been seen to work: the relay
+has accepted the address and a wakeup has really arrived. The relay sends one right
+after each registration for this. From then on a wakeup starts the service, which
+stops by itself after 30 seconds with nothing to do. If the address is refused or
+revoked, the permanent service comes back.
+
+The wakeup is encrypted for the phone (RFC 8291). Google or the UnifiedPush app
+sees that a phone is woken and when, not by whom or for what. Android may delay
+wakeups that often end without a visible notification.
+
+### iOS
+
+Push is opt-in in **Settings → Security → Push notifications** and needs a relay
+with a configured gateway.
 
 On iOS, APNs device registration/rotation, registration failure and background
 notification callbacks are implemented in `AppDelegate.swift`. Native callbacks
@@ -42,21 +57,29 @@ Endpoint renewal is retried when the UI resumes. Local disable blocks callbacks
 immediately and requests relay revocation and native unregistration. Account and
 relay changes invalidate the registration scope. Relay revocation can fail while
 offline: the local connector remains disabled, and the server registration expires
-after 30 days unless revoked/replaced earlier. Each installation has an independent `installation_id` persisted in the OS
+after 180 days, or as soon as the push service says that the address is gone. Each installation has an independent `installation_id` persisted in the OS
 keyring. Up to 32 active registrations are retained per account. DELETE carries
 `X-Fedi3-Push-Installation` and revokes only that device. Requests without an ID
 modify the legacy slot only.
 
-## Gateway configuration and protocol
+## Relay configuration and protocol
 
-Set these in the relay's private `.env`, then recreate the relay service:
+For Android there is nothing to configure. The relay creates its own VAPID key at
+the first use, keeps it in its database and speaks to the push services itself. It
+needs outbound HTTPS to them (`fcm.googleapis.com` for Google). A backup of the
+database includes the key; if the key is lost, the apps register again by themselves.
+
+- `FEDI3_RELAY_PUSH_PROVIDERS`: `unifiedpush,apns` by default. `unifiedpush` covers
+  Google and the UnifiedPush apps. `apns` counts only with a gateway. An empty value
+  turns push off, and the Android apps use the direct connection.
+
+Apple needs the credentials of an Apple team, so it goes through a gateway that the
+operator provides (the one in this repository does not speak to Apple):
 
 - `FEDI3_RELAY_PUSH_GATEWAY_URL`: public HTTPS endpoint implementing the contract below.
 - `FEDI3_RELAY_PUSH_GATEWAY_TOKEN`: at least 32 random characters, shared with that gateway.
-- `FEDI3_RELAY_PUSH_PROVIDERS`: only providers actually supported by the gateway,
-  e.g. `unifiedpush,apns`.
-- `FEDI3_RELAY_PUSH_VAPID_PUBLIC_KEY`: optional 65-byte uncompressed P-256 public
-  key, base64url without padding, matching the gateway's private VAPID key.
+
+`FEDI3_RELAY_PUSH_VAPID_PUBLIC_KEY` is no longer read.
 
 `GET /_fedi3/relay/push-config` exposes only enabled/provider/public-VAPID settings.
 `PUT /_fedi3/relay/push/{username}` requires the account's Bearer token and accepts:
@@ -70,71 +93,46 @@ endpoint is then a public topic URL.
 
 For APNs use `{"provider":"apns","token":"HEX_DEVICE_TOKEN"}` without Web Push
 keys. Registration requires an enabled account, validates provider/token/key
-shape and rejects private HTTP push destinations. The endpoint is renewed for
-30 days. `DELETE` revokes it; authenticated `GET` returns only `pending_items`.
+shape and rejects private HTTP push destinations. The registration lasts
+180 days. `DELETE` revokes it; authenticated `GET` returns only `pending_items`.
 Tokens and encryption metadata are never returned by public discovery APIs.
 
-The gateway receives an authenticated HTTPS POST with:
+The first wakeup leaves right after a registration, so that the app knows whether
+push works (at most ten per account per minute). Later ones leave at once; two for
+the same account within five seconds become one at the end of the pause, so a call
+right after a message still rings. Each is asked again after one and four seconds if
+the push service does not answer. An answer 404 or 410 removes the registration.
+Failures do not delete the spool.
+
+For APNs the gateway receives an authenticated HTTPS POST with:
 
 ```json
-{"provider":"unifiedpush","token":"https://push.example/opaque-endpoint","event":"sync","ttl_secs":86400,"webpush_keys":{"pub_key":"BASE64URL_P256","auth":"BASE64URL_AUTH"}}
+{"provider":"apns","token":"HEX_DEVICE_TOKEN","event":"sync","ttl_secs":86400}
 ```
 
-For Web Push subscriptions it must encrypt UnifiedPush messages according to
-RFC 8291, translating `pub_key` to the Web Push subscription's `p256dh`, and use
-its configured VAPID private key where required. When `webpush_keys` is absent
-(topic-style distributors such as ntfy), it must POST the plain `{"event":"sync"}`
-wakeup to the public topic endpoint without encryption or VAPID. For APNs it must use the appropriate team/key/topic and sandbox
-or production endpoint, with payload
-`{"aps":{"content-available":1},"fedi3":{"event":"sync"}}`,
+It must use the appropriate team/key/topic and sandbox or production endpoint, with
+payload `{"aps":{"content-available":1},"fedi3":{"event":"sync"}}`,
 `apns-push-type: background`, priority 5 and a coalescing identifier. The gateway
-must authenticate the caller, restrict destinations, coalesce retries and respect
-TTL; it learns the device destination, not chat contents or account credentials.
-The repository ships a reference gateway in `crates/fedi3_push_gateway`; no
-gateway is activated unless the `push` Compose profile and the relay push
-settings are configured. Provider failures do not delete the spool.
+must authenticate the caller, coalesce retries and respect TTL; it learns the device
+destination, not chat contents or account credentials.
 
-The relay limits wake attempts to one/account/minute. A separate worker retries
-pending offline accounts in cursor-based batches of 64, eight concurrent requests,
-with per-device three-second attempt bounds and no redirects. A bounded batch
-of at most 32 installations has a 100-second total deadline. It does not hold up spool cleanup.
-Without gateway configuration no outbound wakeups are attempted.
+## Self-hosted ntfy
 
-## Self-hosted gateway and ntfy
-
-`crates/fedi3_push_gateway` implements the contract above. It supports two
-UnifiedPush transports:
-
-- Web Push distributors (for example NextPush) that return `pub_key`/`auth`:
-  the gateway encrypts the wakeup (RFC 8188/8291) and authenticates it with
-  VAPID.
-- Topic-style distributors (for example ntfy): the endpoint is a public topic
-  URL and `webpush_keys` is omitted; the gateway POSTs `{"event":"sync"}` to it.
-
-The relay accepts both: `webpush_keys` is validated when present and optional
-otherwise. The mobile client registers keyless endpoints and accepts clear
-wakeups as well as decrypted ones.
-
-Each relay runs its own gateway and ntfy instance, and every URL is per relay.
-The `push` Compose profile starts `push_gateway` and `ntfy`; set
-`FEDI3_NTFY_BASE_URL`, `FEDI3_PUSH_GATEWAY_PATH` and the relay push settings in
-that relay's private `.env`. `deploy/push_gateway/Caddyfile.example` shows two
+A relay can also offer an ntfy server to the people who choose UnifiedPush. The
+`push` Compose profile starts `ntfy` and `push_gateway`; set `FEDI3_NTFY_BASE_URL`
+in that relay's private `.env`. `deploy/push_gateway/Caddyfile.example` shows two
 layouts:
 
-- Dedicated subdomains (DNS records required): `ntfy.example.org` and
-  `push.example.org`.
-- Same domain as the relay, for relays without DNS subdomains: ntfy under
-  `/ntfy` and the gateway under `/_fedi3/push`, with
-  `FEDI3_RELAY_PUSH_GATEWAY_URL=https://relay.example.org/_fedi3/push`.
+- A dedicated subdomain (DNS record required): `ntfy.example.org`.
+- Same domain as the relay, for relays without DNS subdomains: ntfy under `/ntfy`.
 
-VAPID is optional for the plain ntfy transport. Generate a key pair with
-`fedi3_push_gateway --generate-vapid` when a Web Push distributor is also used,
-then set the private key on the gateway and the matching public key in the
-relay's `FEDI3_RELAY_PUSH_VAPID_PUBLIC_KEY`.
+Apps that return no encryption keys receive the plain `{"event":"sync"}`.
+`push_gateway` (`crates/fedi3_push_gateway`) speaks to the same services and is
+still there for relays older than this change, which do not wake phones by themselves.
 
 ## Integrated push-only mode (no third-party app)
 
-Android also ships an integrated mode that needs no distributor: the app's own
+Android also has a mode that needs neither Google nor another app: the app's own
 foreground service runs in push-only mode. Instead of keeping the local core and
 the P2P swarm alive, the service keeps one request open at the relay chat spool
 over authenticated HTTPS (`GET /_fedi3/chat/spool?wait=50` with the account's
@@ -152,8 +150,7 @@ no P2P swarm; on a Xiaomi 2201123G (Android 15) the service's idle CPU is about
 Calls are protected: the call screen holds the core while a call is active, so a
 call started from a notification is not torn down by the quiet timer. Returning
 to the UI restarts the core normally. P2P-only accounts (no relay tunnel) keep
-the core running, because there is no relay spool to poll. The UnifiedPush /
-gateway path above remains available and optional; both modes can coexist.
+the core running, because there is no relay spool to poll.
 
 Android can still delay the service to save battery, and since Android 14 it can
 keep an incoming call from turning the screen on. When one of these limits is in
@@ -264,5 +261,5 @@ commitments until normal prefix pruning. Older relay binaries ignore the additiv
 journal tables; deployment rollback does not require dropping them.
 
 References: [UnifiedPush Android](https://unifiedpush.org/developers/spec/android/),
-[official Flutter native connector](https://pub.dev/packages/unifiedpush_android),
+[Web Push](https://www.rfc-editor.org/rfc/rfc8030),
 [Apple APNs registration](https://developer.apple.com/documentation/usernotifications/registering-your-app-with-apns).

@@ -10,7 +10,7 @@ base64 = "0.23"
 bytes = "1"
 futures-util = "0.3"
 http = "1"
-fedi3_protocol = { path = "../fedi3_protocol", features = ["net", "crypto"] }
+fedi3_protocol = { path = "../fedi3_protocol", features = ["net", "crypto", "webpush"] }
 fedi3_media = { path = "../fedi3_media" }
 rusqlite = { version = "0.44", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }

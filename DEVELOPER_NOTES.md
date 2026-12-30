@@ -136,7 +136,7 @@ flutter run
 - `crates/fedi3_protocol/`: protocol types and shared models.
 - `crates/fedi3_media/`: media codec/compression shared by core and relay.
 - `crates/fedi3_p2p_infra/`: P2P mailbox and infra services.
-- `crates/fedi3_push_gateway/`: reference push gateway (UnifiedPush/Web Push, ntfy, APNs).
+- `crates/fedi3_push_gateway/`: reference push gateway for older relays (no APNs). The relay speaks Web Push itself (`fedi3_relay/src/push.rs`).
 - `crates/fedi3_relayctl/`: relay admin and debug CLI.
 
 ### Flutter

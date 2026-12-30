@@ -21,8 +21,8 @@ class _MobilePushSettingsState extends State<MobilePushSettings> {
           icon: Icons.notifications_none_rounded,
           title: it ? 'Notifiche push' : 'Push notifications',
           subtitle: it
-              ? 'UnifiedPush su Android, APNs su iOS. Richiede un provider configurato sul relay.'
-              : 'UnifiedPush on Android, APNs on iOS. Requires a configured relay provider.',
+              ? 'Usa il servizio di Apple (APNs). Richiede un provider configurato sul relay.'
+              : 'Uses Apple\'s service (APNs). Requires a configured relay provider.',
           value: service.enabled,
           onChanged: busy ? null : (value) => _change(value)),
       ValueListenableBuilder(
@@ -52,10 +52,6 @@ class _MobilePushSettingsState extends State<MobilePushSettings> {
         return it
             ? 'Rinnovo sul relay in attesa. Riproverà alla riapertura.'
             : 'Relay renewal pending. Retries when the app resumes.';
-      case 'registration_vapidRequired':
-        return it
-            ? 'Il distributore richiede una chiave VAPID sul relay.'
-            : 'Distributor requires a relay VAPID key.';
       case 'revocation_pending':
         return it
             ? 'Revoca sul relay in attesa. Riprova prima di cambiare account.'
@@ -77,31 +73,15 @@ class _MobilePushSettingsState extends State<MobilePushSettings> {
     try {
       final service = MobilePushService.instance;
       if (value) {
-        final distributors = await service.distributors();
-        String? selected;
-        if (distributors.isNotEmpty && mounted) {
-          selected = await showDialog<String>(
-              context: context,
-              builder: (context) => SimpleDialog(
-                  title: Text(context.l10n.localeName == 'it'
-                      ? 'Scegli distributore'
-                      : 'Choose distributor'),
-                  children: distributors
-                      .map((name) => SimpleDialogOption(
-                          onPressed: () => Navigator.pop(context, name),
-                          child: Text(name)))
-                      .toList()));
-          if (selected == null) return;
-        }
-        await service.enable(distributor: selected);
+        await service.enable();
       } else {
         await service.disable();
       }
     } catch (_) {
       if (mounted) {
         error = context.l10n.localeName == 'it'
-            ? 'Registrazione non riuscita: verifica il distributore e la configurazione push del relay.'
-            : 'Registration failed: check the distributor and relay push configuration.';
+            ? 'Registrazione non riuscita: verifica la configurazione push del relay.'
+            : 'Registration failed: check the relay push configuration.';
       }
     } finally {
       if (mounted) setState(() => busy = false);

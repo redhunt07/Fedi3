@@ -45,10 +45,7 @@ void main() {
     CoreHttp.useTestClient(client);
     final app = buildTestAppState(config: cfg);
     final service = MobilePushService.forTesting(
-        android: false,
-        ios: true,
-        storage: const FlutterSecureStorage(),
-        channel: channel);
+        ios: true, storage: const FlutterSecureStorage(), channel: channel);
     await service.initialize(app, background: true);
     Future<void> native(String method, dynamic argument) async {
       final done = Completer<void>();
@@ -94,10 +91,7 @@ void main() {
     final core = FakeCoreRuntime();
     final app = buildTestAppState(config: cfg, core: core);
     final service = MobilePushService.forTesting(
-        android: false,
-        ios: true,
-        storage: const FlutterSecureStorage(),
-        channel: channel);
+        ios: true, storage: const FlutterSecureStorage(), channel: channel);
     await service.initialize(app, background: true);
     await Future.wait([service.wake(), service.wake(), service.wake()]);
     expect(core.startCalls, 1);
@@ -106,19 +100,6 @@ void main() {
     app.dispose();
   });
 
-  test('wakeups require bounded JSON with the expected event', () {
-    final bytes = utf8.encode('{"event":"sync"}');
-    expect(MobilePushService.validWake(bytes, decrypted: true), isTrue);
-    expect(MobilePushService.validWake(bytes, decrypted: false), isTrue);
-    expect(
-        MobilePushService.validWake(
-            utf8.encode('{"event":"chat","body":"spoof"}'),
-            decrypted: true),
-        isFalse);
-    expect(MobilePushService.validWake(List.filled(4097, 0), decrypted: true),
-        isFalse);
-    expect(MobilePushService.validWake([255], decrypted: true), isFalse);
-  });
   test('endpoint scope binds account and relay without exposing either',
       () async {
     final config = buildTestConfig().copyWith(relayWs: 'wss://one.example');

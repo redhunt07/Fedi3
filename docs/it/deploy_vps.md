@@ -33,8 +33,8 @@ Il deployment usa `docker-compose.yml` nella directory
   compatibile Redis e ricerca opzionale).
 - `p2p_infra`: nodo libp2p con relay server, Kademlia e mailbox.
 - `turn`: coturn con credenziali, IP esterno e range UDP.
-- `push_gateway` e `ntfy` (profilo `push`): gateway Web Push self-hosted ed
-  endpoint UnifiedPush/ntfy per le notifiche in background.
+- `push_gateway` e `ntfy` (profilo `push`): server UnifiedPush opzionale per chi lo
+  preferisce a Google. Il relay sveglia i telefoni anche senza.
 
 I servizi Compose sono selezionati tramite profili. Questo deployment imposta
 `COMPOSE_PROFILES=relay,caddy,p2p,turn,search,push` in `.env`; senza quel
@@ -112,7 +112,11 @@ postura attuale è verificata dal vivo, non presunta:
 
 ## Notifiche push (opzionale)
 
-Il profilo Compose `push` avvia `push_gateway` e `ntfy`. Questo deployment usa
+Il relay sveglia i telefoni Android senza configurazione, tramite Google o l'app
+UnifiedPush scelta dall'utente; gli serve solo l'uscita HTTPS. Vedere
+[push_forward_receipts.md](push_forward_receipts.md).
+
+Il profilo Compose `push` aggiunge un server ntfy self-hosted e `push_gateway`. Questo deployment usa
 hostname dedicati configurati in `.env`:
 
 ```text
@@ -128,8 +132,8 @@ FEDI3_NTFY_BASE_URL=https://ntfy.redhunt07.ovh
 Il Caddyfile contiene i site block per `{$FEDI3_NTFY_DOMAIN}` e
 `{$FEDI3_PUSH_DOMAIN}`. Se le variabili non sono impostate i blocchi cadono su
 `*.invalid` e non ricevono traffico, quindi un deployment senza push continua a
-funzionare. VAPID è opzionale per il trasporto ntfy puro: lascia vuoto
-`FEDI3_RELAY_PUSH_VAPID_PUBLIC_KEY` se non usi un distributore Web Push.
+funzionare. Il relay crea la propria chiave VAPID: `FEDI3_RELAY_PUSH_VAPID_PUBLIC_KEY`
+non viene più letta.
 
 Verifica dello stack:
 

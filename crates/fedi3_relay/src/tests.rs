@@ -1061,7 +1061,7 @@ pub(super) async fn test_state(cfg: RelayConfig) -> (AppState, PathBuf) {
         cfg,
         db: Arc::new(DbDispatch::new(db)),
         limiter,
-        push_tasks: Arc::new(Semaphore::new(8)),
+        push: Default::default(),
         account_events: Default::default(),
         receipts: Default::default(),
         signers: Default::default(),

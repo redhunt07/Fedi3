@@ -105,9 +105,9 @@ class RelaySpoolPoller {
     timer.cancel();
   }
 
-  /// The phone changed network: the open request can wait forever, so it is
-  /// replaced by a new one.
-  void networkChanged() {
+  /// The open request can wait forever, for example after a change of network, so
+  /// it is replaced by a new one.
+  void askAgain() {
     if (!_started) return;
     if (_ownsClient) {
       final old = _client;

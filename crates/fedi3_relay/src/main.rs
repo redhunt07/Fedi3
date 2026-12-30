@@ -93,6 +93,7 @@ mod operations;
 mod origin;
 mod outbox_index;
 mod pairing;
+mod push;
 mod rate_limit;
 mod receipt_db;
 mod receipts;
@@ -223,7 +224,7 @@ struct AppState {
     cfg: RelayConfig,
     db: Arc<DbDispatch>,
     limiter: Arc<RateLimiter>,
-    push_tasks: Arc<Semaphore>,
+    push: Arc<push::Push>,
     account_events: Arc<device_sync::AccountEvents>,
     receipts: Arc<receipts::ReceiptQueue>,
     upload_memory: Arc<Semaphore>,
@@ -379,7 +380,7 @@ async fn main() {
         cfg,
         db: Arc::new(DbDispatch::new(db)),
         limiter,
-        push_tasks: Arc::new(Semaphore::new(8)),
+        push: Default::default(),
         account_events: Default::default(),
         receipts: Default::default(),
         signers: Default::default(),
@@ -408,7 +409,7 @@ async fn main() {
         |state| async move { sync_peer_users(&state).await },
     );
 
-    tokio::spawn(operations::retry_push_worker(state.clone()));
+    tokio::spawn(push::retry_push_worker(state.clone()));
     admin_settings::load(&state).await;
     admin_stats::start_sampler(&state);
     let purge_state = state.clone();
@@ -469,7 +470,7 @@ async fn main() {
         .route("/invite/{user}", get(landing::invite))
         .route("/tunnel/{user}", get(tunnel_ws))
         .route("/register", post(register))
-        .route("/_fedi3/relay/push-config", get(operations::push_config))
+        .route("/_fedi3/relay/push-config", get(push::push_config))
         .route("/_fedi3/relay/forward-log", get(receipts::public_log))
         .route(
             "/_fedi3/relay/receipts/{user}",
@@ -483,9 +484,9 @@ async fn main() {
         )
         .route(
             "/_fedi3/relay/push/{user}",
-            put(operations::push_register)
-                .delete(operations::push_unregister)
-                .get(operations::push_status)
+            put(push::push_register)
+                .delete(push::push_unregister)
+                .get(push::push_status)
                 .layer(axum::extract::DefaultBodyLimit::max(8192)),
         )
         .route("/_fedi3/relay/turn/{user}", get(operations::turn_pool))

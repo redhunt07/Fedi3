@@ -83,15 +83,16 @@ still required when a direct path is impossible.
 ## Are there notification sounds?
 
 Yes. The client bundles three sounds: timeline activity, chat messages and
-incoming calls. On Android a keep-alive foreground service keeps notifications
-running when the app is closed; push is opt-in under
-**Settings → Security → Push notifications** and requires a configured relay
-gateway.
+incoming calls.
 
 ## Does Android keep notifications when the app is closed?
 
-Yes. A keep-alive foreground service keeps a headless Flutter engine alive that
-polls the relay spool for timeline, chat and incoming-call activity and wakes the
+Yes, with no setup. Google wakes the app when a message or a call arrives; the wakeup
+carries no sender or text. In **Settings → Security → Background notifications** you can
+choose a UnifiedPush app instead, which turns Google off, or the direct connection.
+
+The direct connection is also used without Google services or when the relay does not
+offer push. It keeps a foreground service with a headless Flutter engine that polls the relay spool for timeline, chat and incoming-call activity and wakes the
 local core only when there is something to deliver, with separate sounds for
 activity, chat and calls. Android 14+ declares `remoteMessaging` and falls back
 to `dataSync` below; Android 15 caps `dataSync` services at six hours per day.

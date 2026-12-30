@@ -28,6 +28,10 @@ Google dependency for the camera scanner. `scripts/prepare_fdroid.py` is
 therefore a no-op kept only for recipe compatibility.
 `scripts/build_android_fdroid.sh` compiles one ABI for the source-build path.
 
+Push through Google (`embedded-fcm-distributor`, Apache-2.0) contains no Google
+library: it talks to the Play Services of the phone when they are there. Without them
+the app uses its own connection to the relay.
+
 The camera scanner is only ever shown on Android and iOS (every call site gates
 on the platform). Since `flutter_zxing` 4 its zxing-cpp is compiled on every
 platform, Linux included: it builds against the GCC 12 library of Ubuntu 22.04 (clang 16 or newer) and links

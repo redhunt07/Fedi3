@@ -97,7 +97,7 @@ pub(super) async fn get_settings(
                 "FEDI3_RELAY_SEARCH_BACKEND": cfg.search_backend,
                 "FEDI3_RELAY_REDIS_URL": cfg.redis_url.is_some(),
                 "FEDI3_RELAY_TELEMETRY_TOKEN": cfg.telemetry_token.is_some(),
-                "FEDI3_RELAY_PUSH_GATEWAY_URL": operations::gateway_config().is_some(),
+                "FEDI3_RELAY_PUSH_GATEWAY_URL": push::gateway_config().is_some(),
                 "FEDI3_P2P_INFRA_PEER_ID": cfg.p2p_infra_peer_id,
             },
         },

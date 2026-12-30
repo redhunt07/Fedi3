@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/l10n_ext.dart';
 import 'settings_group.dart';
+import '../../services/android_push.dart';
 import '../../services/background_service.dart';
 import '../../services/limits_notice.dart';
 
@@ -53,12 +54,55 @@ class _BackgroundServiceSettingsState extends State<BackgroundServiceSettings> {
     });
   }
 
+  /// Stands for UnifiedPush on a phone without an app of it.
+  static const _noApp = 'none';
+
+  Future<void> _choose(String value) async {
+    if (value == _noApp) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(context.l10n.pushNeedsApp)));
+      return;
+    }
+    await AndroidPush.instance.choose(value);
+  }
+
+  Widget _source(BuildContext context) {
+    final push = AndroidPush.instance;
+    final l10n = context.l10n;
+    return ListenableBuilder(
+      listenable: push,
+      builder: (context, _) => SettingsChoice<String>(
+        icon: Icons.bolt_rounded,
+        title: l10n.pushSourceTitle,
+        subtitle: switch (push.source) {
+          PushSource.push => l10n.pushWorks,
+          PushSource.starting => l10n.pushStarting,
+          PushSource.service => l10n.pushDirect,
+          PushSource.noGoogle => l10n.pushNoGoogle,
+          PushSource.noApp => l10n.pushNoApp,
+          PushSource.noRelay => l10n.pushNoRelay,
+          PushSource.refused => l10n.pushRefused,
+        },
+        value: push.choice,
+        options: {
+          AndroidPush.google: l10n.pushSourceGoogle,
+          for (final app in push.apps.entries)
+            app.key: l10n.pushSourceApp(app.value),
+          if (push.apps.isEmpty) _noApp: 'UnifiedPush',
+          AndroidPush.service: l10n.pushSourceDirect,
+        },
+        onChanged: _choose,
+      ),
+    );
+  }
+
   Future<void> _change(bool value) async {
     setState(() => _busy = true);
     final enabled = await BackgroundService.setEnabled(
       value,
       statusText: context.l10n.backgroundServiceNotificationBody,
     );
+    await AndroidPush.instance.sync();
     // Who turns it off here knows it: no page has to tell.
     await LimitsNotice.due(await BackgroundService.limits());
     final running = await BackgroundService.isRunning();
@@ -82,6 +126,7 @@ class _BackgroundServiceSettingsState extends State<BackgroundServiceSettings> {
           value: _enabled,
           onChanged: _busy ? null : _change,
         ),
+        if (_enabled) _source(context),
         for (final (limit, icon, title, hint) in [
           (
             'notifications',

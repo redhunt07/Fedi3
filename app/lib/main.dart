@@ -22,6 +22,7 @@ import 'core/core_api.dart';
 import 'core/fedi3_core.dart' show CorePowerMode;
 import 'l10n/l10n_ext.dart';
 import 'model/chat_models.dart';
+import 'services/android_push.dart';
 import 'services/app_lock.dart';
 import 'services/recents_privacy.dart';
 import 'services/core_event_stream.dart';
@@ -52,12 +53,10 @@ Future<void> main(List<String> args) async {
       }
     });
     if (kDebugMode) debugPrint('[startup] binding ready');
-    final headlessPush =
-        Platform.isAndroid && args.contains('--unifiedpush-bg');
     // D6/H-55: media_kit ships libmpv on Linux too, so it must always be
     // initialized. A failure here must not prevent the app from starting.
     try {
-      if (!headlessPush) MediaKit.ensureInitialized();
+      MediaKit.ensureInitialized();
     } catch (_) {
       // Media playback will degrade gracefully; the rest of the app works.
     }
@@ -73,14 +72,13 @@ Future<void> main(List<String> args) async {
       ConfigStore.useBaseDirectory(Directory('${support.path}${sep}config'));
       coreDataDirBase = '${support.path}${sep}core';
     }
-    final appState = await AppState.load(watchdogEnabled: !headlessPush);
+    final appState = await AppState.load();
     appState.useCoreDataDirBase(coreDataDirBase);
     if (kDebugMode) debugPrint('[startup] app state loaded');
     try {
-      await MobilePushService.instance
-          .initialize(appState, background: headlessPush);
+      await MobilePushService.instance.initialize(appState);
     } catch (_) {}
-    if (headlessPush) return;
+    AndroidPush.instance.start(appState);
     if (kDebugMode) debugPrint('[startup] push service done');
     await TelemetryService.init(() => appState.prefs);
     if (kDebugMode) debugPrint('[startup] telemetry done, runApp');
@@ -168,12 +166,14 @@ Future<void> backgroundMain() async {
   IncomingCallNotifications? calls;
   Timer? quiet;
   Timer? hardStop;
+  Timer? finish;
   var coreUp = false;
   var starting = false;
 
   late final void Function() armQuiet;
   late final void Function() armHardStop;
   late final Future<void> Function({bool force}) stopBackgroundCore;
+  late final void Function() armFinish;
 
   armQuiet = () {
     quiet?.cancel();
@@ -227,8 +227,35 @@ Future<void> backgroundMain() async {
         debugPrint('[bg] core stop error: $e');
       }
       debugPrint('[bg] core stopped (idle)');
+      armFinish();
       await BackgroundWake.release();
     }
+  };
+
+  // While the interface is in the foreground it owns the core and delivers
+  // everything through its own event stream. The service must then stay out of
+  // the way: starting, adopting or stopping a core would make the two fight
+  // over the single Rust process and cycle it (presence drops, calls miss).
+  // Null means the app is closed (no interface isolate) — the service owns the
+  // core then.
+  Future<bool> uiOwnsCore() async =>
+      (await BackgroundPresence.probe())?.foreground ?? false;
+
+  // With push there is nothing to wait for: the service ends once the core is
+  // down, and the next wakeup starts it. Without push it stays, and asks again
+  // only after it had something to do.
+  armFinish = () {
+    finish?.cancel();
+    finish = Timer(const Duration(seconds: 30), () async {
+      // The end of the core arms it again.
+      if (coreUp || starting) return;
+      if (await uiOwnsCore() ||
+          await CallActivityMarker.isActive() ||
+          await appState.probeCoreHealth()) {
+        return armFinish();
+      }
+      await BackgroundWake.finish();
+    });
   };
 
   Future<void> showPendingActivityAlerts() async {
@@ -328,15 +355,6 @@ Future<void> backgroundMain() async {
     }
   }
 
-  // While the interface is in the foreground it owns the core and delivers
-  // everything through its own event stream. The service must then stay out of
-  // the way: starting, adopting or stopping a core would make the two fight
-  // over the single Rust process and cycle it (presence drops, calls miss).
-  // Null means the app is closed (no interface isolate) — the service owns the
-  // core then.
-  Future<bool> uiOwnsCore() async =>
-      (await BackgroundPresence.probe())?.foreground ?? false;
-
   final poller = RelaySpoolPoller(
     config: cfg,
     directory: support,
@@ -363,7 +381,10 @@ Future<void> backgroundMain() async {
     },
   );
   if (poller.enabled) {
-    BackgroundWake.onNetworkChanged(poller.networkChanged);
+    BackgroundWake.onAskAgain(() {
+      armFinish();
+      poller.askAgain();
+    });
     await poller.start();
     debugPrint('[bg] push-only spool poller started');
     // Adopt a core left running by a previous engine, a call hold or a race
@@ -387,6 +408,7 @@ Future<void> backgroundMain() async {
         }
       }());
     });
+    armFinish();
   } else {
     // P2P-only account: no relay spool to poll, keep the core running.
     await startBackgroundCore(pushOnly: false);

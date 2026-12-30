@@ -3094,7 +3094,7 @@ paths:
           description: Database non disponibile
     put:
       tags: [relay]
-      summary: Registrazione push indipendente per installazione tramite gateway configurato
+      summary: Registrazione push indipendente per installazione, seguita da un risveglio di conferma
       security:
         - relayToken: []
       requestBody:
@@ -3133,13 +3133,13 @@ paths:
                       maxLength: 22
       responses:
         '200':
-          description: Registrazione sostituita, expires_at_ms a 30 giorni
+          description: Registrazione sostituita, expires_at_ms a 180 giorni
         '400':
           description: Registrazione non valida
         '401':
           description: Token non valido o account disabilitato
         '503':
-          description: Gateway non configurato o database non disponibile
+          description: Provider non attivo (apns richiede un gateway) o database non disponibile
     delete:
       tags: [relay]
       summary: Revoca soltanto la registrazione push di questa installazione

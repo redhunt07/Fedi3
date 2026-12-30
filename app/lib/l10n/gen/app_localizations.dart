@@ -2570,7 +2570,7 @@ abstract class AppLocalizations {
   /// No description provided for @backgroundServiceHint.
   ///
   /// In en, this message translates to:
-  /// **'Keep notifications arriving while the app is in the background. Fedi3 wakes only when something new arrives, so no core or P2P swarm stays running while idle. A small persistent notification is shown.'**
+  /// **'Messages, calls and notifications arrive while the app is closed.'**
   String get backgroundServiceHint;
 
   /// No description provided for @backgroundServiceRunning.
@@ -2594,7 +2594,7 @@ abstract class AppLocalizations {
   /// No description provided for @backgroundSetupBody.
   ///
   /// In en, this message translates to:
-  /// **'Fedi3 has no Google server that wakes your phone, so Android needs your permission to let it receive calls and messages while it is closed.'**
+  /// **'Android needs your permission to let Fedi3 receive calls and messages while it is closed.'**
   String get backgroundSetupBody;
 
   /// No description provided for @backgroundSetupNotifications.
@@ -2692,6 +2692,78 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Checking for new activity'**
   String get backgroundServiceNotificationBody;
+
+  /// No description provided for @pushSourceTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'How news arrives'**
+  String get pushSourceTitle;
+
+  /// No description provided for @pushSourceGoogle.
+  ///
+  /// In en, this message translates to:
+  /// **'Google'**
+  String get pushSourceGoogle;
+
+  /// No description provided for @pushSourceApp.
+  ///
+  /// In en, this message translates to:
+  /// **'{app} (UnifiedPush)'**
+  String pushSourceApp(String app);
+
+  /// No description provided for @pushSourceDirect.
+  ///
+  /// In en, this message translates to:
+  /// **'Direct connection'**
+  String get pushSourceDirect;
+
+  /// No description provided for @pushWorks.
+  ///
+  /// In en, this message translates to:
+  /// **'Your phone is woken up only when something arrives. The signal does not say who wrote or what.'**
+  String get pushWorks;
+
+  /// No description provided for @pushStarting.
+  ///
+  /// In en, this message translates to:
+  /// **'Connecting. Until then Fedi3 checks by itself.'**
+  String get pushStarting;
+
+  /// No description provided for @pushDirect.
+  ///
+  /// In en, this message translates to:
+  /// **'Fedi3 stays on and checks by itself. It uses more battery.'**
+  String get pushDirect;
+
+  /// No description provided for @pushNoGoogle.
+  ///
+  /// In en, this message translates to:
+  /// **'This phone has no Google services, so Fedi3 stays on and checks by itself.'**
+  String get pushNoGoogle;
+
+  /// No description provided for @pushNoApp.
+  ///
+  /// In en, this message translates to:
+  /// **'The app you chose is no longer installed, so Fedi3 stays on and checks by itself.'**
+  String get pushNoApp;
+
+  /// No description provided for @pushNoRelay.
+  ///
+  /// In en, this message translates to:
+  /// **'Your relay cannot wake up the phone yet, so Fedi3 stays on and checks by itself.'**
+  String get pushNoRelay;
+
+  /// No description provided for @pushRefused.
+  ///
+  /// In en, this message translates to:
+  /// **'The push service does not answer, so Fedi3 stays on and checks by itself. It tries again when you open the app.'**
+  String get pushRefused;
+
+  /// No description provided for @pushNeedsApp.
+  ///
+  /// In en, this message translates to:
+  /// **'To use UnifiedPush, install an app such as ntfy and come back here.'**
+  String get pushNeedsApp;
 
   /// No description provided for @composeAddMediaTitle.
   ///

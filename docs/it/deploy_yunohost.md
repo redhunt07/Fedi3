@@ -273,6 +273,10 @@ YunoHost e il firewall nftables generato da YunoHost. Postura verificata:
 
 ### Notifiche push (layout sullo stesso dominio)
 
+I telefoni Android vengono svegliati senza configurazione (vedere
+[push_forward_receipts.md](push_forward_receipts.md)). Questa sezione aggiunge un server
+ntfy self-hosted per chi sceglie UnifiedPush.
+
 Il deployment di riferimento esegue il profilo Compose `push` e monta i due
 servizi su path del dominio del relay: ntfy sotto `/ntfy` e il gateway sotto
 `/_fedi3/push`. Aggiungi a `.env`:
@@ -282,7 +286,6 @@ COMPOSE_PROFILES=relay,p2p,turn,push
 FEDI3_RELAY_PUSH_GATEWAY_URL=https://<domain>/_fedi3/push
 FEDI3_RELAY_PUSH_GATEWAY_TOKEN=<almeno 32 caratteri>
 FEDI3_RELAY_PUSH_PROVIDERS=unifiedpush
-FEDI3_RELAY_PUSH_VAPID_PUBLIC_KEY=
 FEDI3_PUSH_GATEWAY_PATH=/_fedi3/push
 FEDI3_PUSH_GATEWAY_VAPID_SUBJECT=mailto:admin@example.org
 FEDI3_PUSH_GATEWAY_VAPID_PRIVATE_KEY=
