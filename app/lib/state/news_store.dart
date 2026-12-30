@@ -24,6 +24,10 @@ class NewsStore extends ChangeNotifier {
   bool _loaded = false;
   DateTime? _askedAt;
 
+  /// New feeds the core was already asked to download: one that stays new
+  /// anyway waits for the next round.
+  final Set<String> _askedNew = {};
+
   /// Latest answer wins: an older one must not undo a change made meanwhile.
   int _generation = 0;
 
@@ -42,6 +46,13 @@ class NewsStore extends ChangeNotifier {
   bool get loaded => _loaded;
   int get revision => _revision;
   bool get isEmpty => _feeds.isEmpty;
+
+  Iterable<String> get _newFeeds => _feeds
+      .where((f) => f.neverRead && !_askedNew.contains(f.url))
+      .map((f) => f.url);
+
+  /// Whether a feed that arrived from another device has no articles here yet.
+  bool get hasNewFeeds => _newFeeds.isNotEmpty;
 
   int get unread => _feeds.fold(0, (total, feed) => total + feed.unread);
 
@@ -73,6 +84,7 @@ class NewsStore extends ChangeNotifier {
     _feeds = feeds is List
         ? feeds.map(NewsFeed.tryParse).nonNulls.toList()
         : const [];
+    _askedNew.removeWhere((url) => feed(url)?.neverRead != true);
     _saved = news['saved'] is num ? (news['saved'] as num).toInt() : 0;
     _refreshing = news['refreshing'] == true;
     _loaded = true;
@@ -92,12 +104,16 @@ class NewsStore extends ChangeNotifier {
   }
 
   /// Downloads the feeds that are due. Without [force] it asks the core at
-  /// most once in [refreshEvery].
+  /// most once in [refreshEvery], unless there are feeds never downloaded.
   Future<void> refresh(CoreApi api, {bool force = false}) async {
     if (_feeds.isEmpty && _loaded) return;
     final now = DateTime.now();
     final asked = _askedAt;
-    if (!force && asked != null && now.difference(asked) < refreshEvery) {
+    final newFeeds = _newFeeds.toList();
+    if (!force &&
+        newFeeds.isEmpty &&
+        asked != null &&
+        now.difference(asked) < refreshEvery) {
       return;
     }
     _askedAt = now;
@@ -106,7 +122,11 @@ class NewsStore extends ChangeNotifier {
     try {
       // A download that was already running tells when it ends; ask the core
       // where it is, in case it ended meanwhile.
-      if (!await api.refreshNews(force: force)) await load(api);
+      if (await api.refreshNews(force: force)) {
+        _askedNew.addAll(newFeeds);
+      } else {
+        await load(api);
+      }
     } catch (_) {
       _refreshing = false;
       _askedAt = asked;
@@ -165,6 +185,7 @@ class NewsStore extends ChangeNotifier {
     _refreshing = false;
     _loaded = false;
     _askedAt = null;
+    _askedNew.clear();
     view.value = const NewsView();
     reading.value = null;
     notifyListeners();

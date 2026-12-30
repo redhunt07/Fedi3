@@ -33,6 +33,7 @@ import '../utils/note_text.dart';
 import '../utils/post_layout.dart';
 import 'account_moderation.dart';
 import 'actor_hover_card.dart';
+import 'custom_emoji_text.dart';
 import 'double_tap_heart.dart';
 import 'inline_media_tile.dart';
 import 'feed_order.dart';
@@ -337,13 +338,14 @@ class _NoteCardState extends State<_NoteCardBody> {
                             size: 16, color: Color(UiTokens.boost)),
                         const SizedBox(width: 8),
                         Expanded(
-                          child: Text(
+                          child: CustomEmojiText(
                             widget.item.alsoBoostedBy == 0
                                 ? context.l10n
                                     .noteBoostedBy(_boostActor!.displayName)
                                 : context.l10n.noteBoostedByMany(
                                     _boostActor!.displayName,
                                     widget.item.alsoBoostedBy),
+                            emojis: _boostActor!.emojis,
                             style: TextStyle(
                                 color: scheme.onSurfaceVariant,
                                 fontWeight: FontWeight.w600,
@@ -376,8 +378,9 @@ class _NoteCardState extends State<_NoteCardBody> {
                                     actorUrl: note.attributedTo,
                                     onTap: () => _openProfile(
                                         context, note.attributedTo),
-                                    child: Text(
+                                    child: CustomEmojiText(
                                       display,
+                                      emojis: _noteActor?.emojis ?? const {},
                                       style: const TextStyle(
                                           fontWeight: FontWeight.w700,
                                           fontSize: 15.5,
