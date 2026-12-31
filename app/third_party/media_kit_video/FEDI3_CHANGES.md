@@ -12,3 +12,5 @@ original one.
   OpenGL context of Flutter on a thread where it is never current, and always
   fell back on the processor.
 - Linux: the software renderer keeps the shape of videos taller than 1080 lines.
+- Linux: with the NVIDIA driver, CUDA is not started. On Wayland, libva gets the
+  display only if the compositor offers wl_drm, without which it crashes.

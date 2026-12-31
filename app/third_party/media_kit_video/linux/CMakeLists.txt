@@ -29,6 +29,8 @@ if(MEDIA_KIT_LIBS_AVAILABLE)
   find_package(PkgConfig REQUIRED)
   pkg_check_modules(mpv IMPORTED_TARGET mpv)
   pkg_check_modules(epoxy IMPORTED_TARGET epoxy)
+  # GTK already loads it.
+  pkg_check_modules(wayland_client REQUIRED IMPORTED_TARGET wayland-client)
 
   set_target_properties(
     ${PLUGIN_NAME} PROPERTIES
@@ -55,6 +57,7 @@ if(MEDIA_KIT_LIBS_AVAILABLE)
     flutter
     PkgConfig::GTK
     PkgConfig::mpv
+    PkgConfig::wayland_client
     PkgConfig::epoxy
   )
 else()

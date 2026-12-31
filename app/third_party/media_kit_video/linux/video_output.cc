@@ -42,6 +42,32 @@ struct _VideoOutput {
 
 G_DEFINE_TYPE(VideoOutput, video_output, G_TYPE_OBJECT)
 
+// Whether libva can use this Wayland display. Up to 2.20 (Ubuntu 24.04) it
+// crashes where the compositor does not offer wl_drm, as in a virtual machine.
+static gboolean wayland_has_drm(wl_display* display) {
+  static const wl_registry_listener listener = {
+      [](void* data, wl_registry*, uint32_t, const char* interface, uint32_t) {
+        if (g_strcmp0(interface, "wl_drm") == 0) {
+          *static_cast<gboolean*>(data) = TRUE;
+        }
+      },
+      [](void*, wl_registry*, uint32_t) {},
+  };
+  // A queue of its own: the events of GTK stay where they are.
+  wl_event_queue* queue = wl_display_create_queue(display);
+  wl_display* wrapper =
+      static_cast<wl_display*>(wl_proxy_create_wrapper(display));
+  wl_proxy_set_queue(reinterpret_cast<wl_proxy*>(wrapper), queue);
+  wl_registry* registry = wl_display_get_registry(wrapper);
+  wl_proxy_wrapper_destroy(wrapper);
+  gboolean found = FALSE;
+  wl_registry_add_listener(registry, &listener, &found);
+  wl_display_roundtrip_queue(display, queue);
+  wl_registry_destroy(registry);
+  wl_event_queue_destroy(queue);
+  return found;
+}
+
 // The EGL display of the window, initialized. Flutter asks for it in the same
 // way (fl_opengl_manager.cc), and EGL returns one handle per native display.
 static EGLDisplay flutter_egl_display() {
@@ -211,6 +237,12 @@ VideoOutput* video_output_new(FlTextureRegistrar* texture_registrar,
   self->configuration.enable_hardware_acceleration = TRUE;
 #endif
   mpv_set_option_string(self->handle, "video-sync", "audio");
+  // Otherwise CUDA starts inside the app with each video, also when it is the
+  // processor that decodes.
+  if (g_file_test("/proc/driver/nvidia/version", G_FILE_TEST_EXISTS) ||
+      g_file_test("/sys/module/nvidia", G_FILE_TEST_EXISTS)) {
+    mpv_set_option_string(self->handle, "gpu-hwdec-interop", "no");
+  }
   // Causes frame drops with `pulse` audio output. (SlotSun/dart_simple_live#42)
   // mpv_set_option_string(self->handle, "video-timing-offset", "0");
   gboolean hardware_acceleration_supported = FALSE;
@@ -273,8 +305,13 @@ VideoOutput* video_output_new(FlTextureRegistrar* texture_registrar,
               // VAAPI acceleration requires passing X11/Wayland display
               GdkDisplay* display = gdk_display_get_default();
               if (GDK_IS_WAYLAND_DISPLAY(display)) {
-                params[2].type = MPV_RENDER_PARAM_WL_DISPLAY;
-                params[2].data = gdk_wayland_display_get_wl_display(display);
+                wl_display* native = gdk_wayland_display_get_wl_display(display);
+                // Without it the processor decodes, and the picture is still
+                // drawn by the graphics card.
+                if (wayland_has_drm(native)) {
+                  params[2].type = MPV_RENDER_PARAM_WL_DISPLAY;
+                  params[2].data = native;
+                }
               } else if (GDK_IS_X11_DISPLAY(display)) {
                 params[2].type = MPV_RENDER_PARAM_X11_DISPLAY;
                 params[2].data = gdk_x11_display_get_xdisplay(display);

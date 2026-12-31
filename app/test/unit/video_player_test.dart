@@ -104,6 +104,14 @@ void main() {
     await failure.timeout(const Duration(seconds: 10));
   });
 
+  test('the NVIDIA driver is recognized', () {
+    final root = Directory.systemTemp.createTempSync();
+    addTearDown(() => root.deleteSync(recursive: true));
+    expect(hasNvidiaDriver(root: root.path), isFalse);
+    File('${root.path}/proc/driver/nvidia/version').createSync(recursive: true);
+    expect(hasNvidiaDriver(root: root.path), isTrue);
+  });
+
   test('the filter follows the rotation of the file', () {
     expect(rotationFilter(0), isEmpty);
     expect(rotationFilter(90), contains('transpose=clock'));

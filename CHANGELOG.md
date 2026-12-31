@@ -7,6 +7,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 - Reels on Linux: fix a crash while going through the videos, or leaving them, on
   computers without a working sound system.
+- Linux with an NVIDIA card: videos are decoded by the processor, without the video
+  decoders of the driver.
 - Linux and Windows: closing a video while it is being drawn no longer uses memory
   that was just freed.
 - Linux: videos are drawn by the graphics card instead of the processor, and those

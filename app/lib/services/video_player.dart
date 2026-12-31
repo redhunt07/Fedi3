@@ -57,6 +57,9 @@ Player createVideoPlayer({
         // one before: older builds have no PipeWire.
         await set('ao', 'pulse,alsa');
         await set('ao', 'pipewire,pulse,alsa,jack');
+        // Its decoders (VDPAU, CUDA) come from the driver of the computer and
+        // run inside the app, once per player: the processor is enough here.
+        if (hasNvidiaDriver()) await set('hwdec', 'no');
       }
       if (observing) return;
       observing = true;
@@ -75,6 +78,12 @@ Player createVideoPlayer({
   }
   return player;
 }
+
+/// Whether the NVIDIA driver is loaded. [root] is for tests.
+@visibleForTesting
+bool hasNvidiaDriver({String root = ''}) =>
+    File('$root/proc/driver/nvidia/version').existsSync() ||
+    Directory('$root/sys/module/nvidia').existsSync();
 
 /// Emits when [player] cannot open or play its file.
 ///
