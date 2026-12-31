@@ -181,6 +181,7 @@ mod tests {
             ("DELETE FROM outbox_items", "outbox_items"),
             ("INSERT INTO following VALUES('https://one.example/actor',1,1)", "following"),
             ("INSERT INTO object_tags(object_id,tag_type,name) VALUES('mine','Hashtag','cats')", "object_tags"),
+            ("INSERT INTO object_views VALUES('mine','https://one.example/actor',1)", "object_views"),
             ("INSERT INTO account_profile VALUES(1,'{\"display_name\":\"Alice\"}')", "profile"),
             ("DELETE FROM objects WHERE object_id='mine'", "objects"),
         ] {

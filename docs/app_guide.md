@@ -26,6 +26,13 @@ cached copies may retain their media. Reels leave the Reels section after 24 hou
 too, and stay in the **Media** gallery of their author's profile. Neither appears
 in the timelines or among the posts of a profile.
 
+Under your own story you see how many people watched it: tap the number, or swipe up, for
+the list of who they are, those who liked it first. Only you see it, until a day after the
+story expires. The views of a reel are a public number, in the player and in the **Media**
+gallery, and nobody sees the names. Each person counts once, and only those who use a
+version of Fedi3 that sends views. So the author of a story you watch knows that you
+watched it.
+
 Transport uses Fedi3's normal ActivityPub Create(Note) with
 `fedi3MediaKind` (`story` or `reel`), one media attachment, and a
 core-generated RFC 3339 `expiresAt` for stories. It uses the configured

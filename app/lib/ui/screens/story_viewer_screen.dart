@@ -15,6 +15,7 @@ import '../../services/busy_activity.dart';
 import '../../core/core_api.dart';
 import '../../l10n/l10n_ext.dart';
 import '../../model/note_models.dart';
+import '../../model/post_views.dart';
 import '../../services/actor_repository.dart';
 import '../../services/core_event_stream.dart';
 import '../../model/core_config.dart';
@@ -30,6 +31,7 @@ import '../widgets/fedi_media_player.dart';
 import '../widgets/live/live_overlay.dart';
 import '../widgets/over_media.dart';
 import '../widgets/create_sheet.dart';
+import '../widgets/story_viewers.dart';
 import 'live_screen.dart';
 import 'visual_feed_screen.dart';
 
@@ -742,7 +744,12 @@ class _StoryViewerScreenState extends State<StoryViewerScreen>
 
   StoryGroup get _current => widget.groups[_group];
 
-  bool get _paused => _held || _typing;
+  /// Who watched the story of this account that is in front.
+  final _views = ValueNotifier(const PostViews());
+  StreamSubscription<CoreEvent>? _viewEvents;
+  bool _viewersOpen = false;
+
+  bool get _paused => _held || _typing || _viewersOpen;
 
   @override
   void initState() {
@@ -753,11 +760,22 @@ class _StoryViewerScreenState extends State<StoryViewerScreen>
       setState(() => _typing = typing);
       _applyPause();
     });
+    final cfg = widget.appState.config;
+    if (cfg != null && _isSelf(cfg, _current.actor)) {
+      _viewEvents = CoreEventStream(config: cfg)
+          .stream(kind: 'post_views', reconnect: true)
+          .listen((event) {
+        final note = _current.noteAt(_item);
+        if (event.activityId == note.id) unawaited(_loadViews(note));
+      }, onError: (Object _) {});
+    }
     _start();
   }
 
   @override
   void dispose() {
+    unawaited(_viewEvents?.cancel());
+    _views.dispose();
     _progress.dispose();
     _drag.dispose();
     _pages.dispose();
@@ -786,6 +804,8 @@ class _StoryViewerScreenState extends State<StoryViewerScreen>
       ..duration = video ? _videoFallback : _imageDuration
       ..value = 0;
     unawaited(_loadMyLike(note));
+    _views.value = const PostViews();
+    if (_owns(note)) unawaited(_loadViews(note));
     if (video) {
       if (!_paused) _progress.forward();
       WidgetsBinding.instance.addPostFrameCallback((_) => _prepareNext());
@@ -965,6 +985,30 @@ class _StoryViewerScreenState extends State<StoryViewerScreen>
     } catch (_) {}
   }
 
+  Future<void> _loadViews(Note note) async {
+    final cfg = widget.appState.config;
+    if (cfg == null) return;
+    try {
+      final views = await CoreApi(config: cfg).fetchPostViews(note.id);
+      if (!mounted || views == null) return;
+      if (_current.noteAt(_item).id == note.id) _views.value = views;
+    } catch (_) {
+      // The next view brings them again.
+    }
+  }
+
+  /// The story waits while the list is open.
+  Future<void> _openViewers() async {
+    if (_viewersOpen || _closing) return;
+    setState(() => _viewersOpen = true);
+    _applyPause();
+    unawaited(_loadViews(_current.noteAt(_item)));
+    await showStoryViewers(context, appState: widget.appState, views: _views);
+    if (!mounted) return;
+    setState(() => _viewersOpen = false);
+    _applyPause();
+  }
+
   Future<void> _toggleLike(Note note) async {
     final cfg = widget.appState.config;
     if (cfg == null) return;
@@ -1083,6 +1127,13 @@ class _StoryViewerScreenState extends State<StoryViewerScreen>
                 if (_closing) return;
                 if (_drag.value > 120 || (d.primaryVelocity ?? 0) > 700) {
                   _close();
+                  return;
+                }
+                if (_drag.value == 0 &&
+                    (d.primaryVelocity ?? 0) < -300 &&
+                    _owns(_current.noteAt(_item))) {
+                  ExpandRoute.seeThrough(context, false);
+                  unawaited(_openViewers());
                   return;
                 }
                 await _drag.animateTo(0,
@@ -1420,6 +1471,12 @@ class _StoryViewerScreenState extends State<StoryViewerScreen>
                         ),
                       ),
                     if (canReply) _replyBar(context, note),
+                    if (own)
+                      ValueListenableBuilder(
+                        valueListenable: _views,
+                        builder: (context, views, _) =>
+                            StoryViewersBar(views: views, onTap: _openViewers),
+                      ),
                   ],
                 ),
               )),

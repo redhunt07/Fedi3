@@ -7,7 +7,8 @@
 //!
 //! The list lives in the local database, so it survives a restart, and reaches
 //! the account's other devices through the encrypted chat spool. What was
-//! watched while the relay was unreachable is sent when it is back.
+//! watched while the relay was unreachable is sent when it is back. The device that
+//! watched them also tells their authors (see `ap::views`).
 
 use std::time::Duration;
 
@@ -76,10 +77,15 @@ fn insert_dated<'a>(
         if id.is_empty() || id.len() > MAX_ID_LEN || seen_at_ms <= oldest {
             continue;
         }
-        added += tx.execute(
+        let new = tx.execute(
             "INSERT OR IGNORE INTO stories_seen(note_id,seen_at_ms,announced) VALUES(?1,?2,?3)",
             params![id, seen_at_ms, announced],
         )?;
+        // What another device watched, that device tells the author.
+        if new > 0 && !announced {
+            tx.execute("INSERT OR IGNORE INTO views_due(note_id) VALUES(?1)", [id])?;
+        }
+        added += new;
     }
     tx.execute("DELETE FROM stories_seen WHERE seen_at_ms<=?1", [oldest])?;
     tx.commit()?;
@@ -217,13 +223,18 @@ pub fn start_worker(
     tokio::spawn(async move {
         let mut retry = RETRY_MIN;
         loop {
-            let sent = match announce_pending(&state).await {
+            let views = crate::ap::views::send_views(&state).await;
+            if let Err(e) = &views {
+                warn!("views not sent to the authors: {e:#}");
+            }
+            let announced = match announce_pending(&state).await {
                 Ok(sent) => sent,
                 Err(e) => {
                     warn!("watched stories not sent to the other devices: {e}");
                     false
                 }
             };
+            let sent = announced && views.is_ok();
             let wait = async {
                 if sent {
                     state.stories_seen.notified().await;
@@ -276,5 +287,14 @@ mod tests {
         assert_eq!(pending(&db).unwrap().len(), 2);
         mark_announced(&db, &ids(&["a"])).unwrap();
         assert_eq!(pending(&db).unwrap(), ["b"]);
+
+        // The authors hear of what was watched here, once.
+        assert_eq!(
+            insert(&db, &ids(&["elsewhere"]), now_ms(), true).unwrap(),
+            1
+        );
+        assert_eq!(db.views_due(10).unwrap(), ["a", "b"]);
+        db.views_sent(&ids(&["a"])).unwrap();
+        assert_eq!(db.views_due(10).unwrap(), ["b"]);
     }
 }

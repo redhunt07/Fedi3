@@ -20,6 +20,8 @@ import '../../state/moderation_store.dart';
 import '../widgets/followed_feeds_actions.dart';
 import '../widgets/account_moderation.dart';
 import '../widgets/network_error_card.dart';
+import '../widgets/over_media.dart';
+import '../widgets/story_viewers.dart' show compactCount;
 import '../widgets/collapsing_header.dart';
 import '../widgets/profile_header.dart';
 import '../widgets/skeleton.dart';
@@ -495,8 +497,7 @@ class _ProfileScreenState extends State<ProfileScreen>
         child: Builder(builder: (context) {
           final edge = postsEdgeToEdge(context);
           final items = _filteredOutbox(tab);
-          final media =
-              tab == 2 ? _mediaItems(items) : const <NoteAttachment>[];
+          final media = tab == 2 ? _mediaItems(items) : const <_GalleryItem>[];
           final empty = tab == 2 ? media.isEmpty : items.isEmpty;
           if (empty && _outboxNext != null) {
             // Nothing to scroll: look in the older pages.
@@ -540,15 +541,16 @@ class _ProfileScreenState extends State<ProfileScreen>
                     itemCount: media.length,
                     itemBuilder: (context, index) => _MediaTile(
                       url: resolveLocalMediaUrl(
-                          widget.appState.config, media[index].url),
-                      mediaType: media[index].mediaType,
-                      previewUrl: media[index].previewUrl,
+                          widget.appState.config, media[index].file.url),
+                      mediaType: media[index].file.mediaType,
+                      previewUrl: media[index].file.previewUrl,
+                      views: media[index].views,
                       onTap: () => Navigator.of(context)
                           .push(mediaViewerRoute(MediaViewerScreen(
                         appState: widget.appState,
-                        url: media[index].url,
-                        mediaType: media[index].mediaType,
-                        attachments: media,
+                        url: media[index].file.url,
+                        mediaType: media[index].file.mediaType,
+                        attachments: [for (final item in media) item.file],
                         initialIndex: index,
                       ))),
                     ),
@@ -934,10 +936,18 @@ class _ProfileScreenState extends State<ProfileScreen>
     }
   }
 
-  List<NoteAttachment> _mediaItems(List<Map<String, dynamic>> items) => [
+  List<_GalleryItem> _mediaItems(List<Map<String, dynamic>> items) => [
         for (final activity in items)
-          ...NoteAttachment.ofPost(_noteMap(activity) ?? const {})
-              .where((item) => item.url.trim().isNotEmpty),
+          if (_noteMap(activity) case final note?)
+            for (final file in NoteAttachment.ofPost(note))
+              if (file.url.trim().isNotEmpty)
+                (
+                  file: file,
+                  views: switch (note['fedi3ViewCount']) {
+                    final int views => views,
+                    _ => null,
+                  },
+                ),
       ];
 
   void _openEditProfile() {
@@ -1032,6 +1042,10 @@ class _ProfileScreenState extends State<ProfileScreen>
   }
 }
 
+/// A file of the media gallery, with how many people watched it when it is a
+/// reel.
+typedef _GalleryItem = ({NoteAttachment file, int? views});
+
 /// Square of the media gallery.
 class _MediaTile extends StatelessWidget {
   const _MediaTile({
@@ -1039,11 +1053,13 @@ class _MediaTile extends StatelessWidget {
     required this.mediaType,
     required this.onTap,
     this.previewUrl,
+    this.views,
   });
 
   final String url;
   final String mediaType;
   final String? previewUrl;
+  final int? views;
   final VoidCallback onTap;
 
   @override
@@ -1105,6 +1121,38 @@ class _MediaTile extends StatelessWidget {
                   size: 24,
                   color: Colors.white,
                   shadows: [Shadow(blurRadius: 6)]),
+            ),
+          if (views case final views?)
+            Positioned(
+              left: 6,
+              right: 6,
+              bottom: 5,
+              child: Semantics(
+                label: context.l10n
+                    .reelsViews(views, compactCount(context, views)),
+                excludeSemantics: true,
+                child: OverMedia(
+                  child: Row(
+                    children: [
+                      const Icon(Icons.play_arrow_outlined,
+                          size: 18, color: Colors.white),
+                      const SizedBox(width: 2),
+                      Flexible(
+                        child: Text(
+                          compactCount(context, views),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
             ),
           Material(
             type: MaterialType.transparency,

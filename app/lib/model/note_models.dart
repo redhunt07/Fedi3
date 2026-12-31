@@ -245,6 +245,7 @@ class Note {
     this.poll,
     this.replyCount = 0,
     this.quoteCount = 0,
+    this.viewCount,
   });
 
   final String id;
@@ -277,6 +278,9 @@ class Note {
 
   /// Posts quoting this one that reached this device.
   final int quoteCount;
+
+  /// People who watched a reel, null while unknown.
+  final int? viewCount;
 
   bool get isStory => visualKind == 'story';
   bool get isReel => visualKind == 'reel';
@@ -429,6 +433,10 @@ class Note {
       quoteCount: switch (json['fedi3QuoteCount']) {
         final int count => count,
         _ => 0,
+      },
+      viewCount: switch (json['fedi3ViewCount']) {
+        final int count => count,
+        _ => null,
       },
     );
   }

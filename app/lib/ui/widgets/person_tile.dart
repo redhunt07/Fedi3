@@ -33,6 +33,7 @@ class PersonTile extends StatelessWidget {
     this.subtitle,
     this.trailing,
     this.showStatus = true,
+    this.badge,
   });
 
   final AppState appState;
@@ -51,6 +52,9 @@ class PersonTile extends StatelessWidget {
   final String? subtitle;
   final Widget? trailing;
   final bool showStatus;
+
+  /// Over the bottom corner of the picture.
+  final Widget? badge;
 
   static Future<ActorProfile?> _find(String actorUrl) async {
     try {
@@ -74,16 +78,25 @@ class PersonTile extends StatelessWidget {
     final handle = actorHandle(actorUrl, profile);
     final name = profile?.displayName.trim() ?? '';
     final below = subtitle ?? (name.isEmpty && title == null ? null : handle);
+    final picture = StatusAvatar(
+      imageUrl: profile?.iconUrl ?? '',
+      size: 42,
+      showStatus: showStatus,
+      statusKey: actorUrl,
+    );
     return ListTile(
       minTileHeight: 60,
       contentPadding: const EdgeInsets.symmetric(horizontal: 16),
       horizontalTitleGap: 12,
-      leading: StatusAvatar(
-        imageUrl: profile?.iconUrl ?? '',
-        size: 42,
-        showStatus: showStatus,
-        statusKey: actorUrl,
-      ),
+      leading: badge == null
+          ? picture
+          : Stack(
+              clipBehavior: Clip.none,
+              children: [
+                picture,
+                Positioned(right: -5, bottom: -3, child: badge!),
+              ],
+            ),
       title: Text(
         name.isNotEmpty ? name : (title ?? handle),
         maxLines: 1,

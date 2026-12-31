@@ -287,6 +287,14 @@ older than this version ignore it. `GET /_fedi3/stories/seen` lists the watched 
 A new device receives the whole list with the chat snapshot of the QR, and again with the
 first page of the history that it reads from another device.
 
+The device that watched them also tells their authors, with a signed ActivityPub `View`
+addressed to the author alone, whose `object` is the list of the notes. The author's devices
+count each person once and share the views with each other (`object_views`, an extended
+family of the account state). For a reel only a digest of the viewer is stored, and the
+number is published as `views` in its Note. `GET /_fedi3/views?object=` gives the number
+and, for the account's own stories, the viewers; the `post_views` UI event says that a post
+has a new one.
+
 ## Media of the other clients
 
 The app asks its local core for the account's media. When the file or its

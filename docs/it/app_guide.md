@@ -28,6 +28,13 @@ possono conservare il contenuto. Anche i reel lasciano la sezione Reel dopo 24 o
 restano nella galleria **Media** del profilo dell'autore. Né le storie né i reel
 compaiono nelle timeline o tra i post di un profilo.
 
+Sotto la tua storia vedi quante persone l'hanno guardata: tocca il numero, o scorri verso
+l'alto, per l'elenco di chi sono, prima chi ha messo like. Lo vedi solo tu, fino a un giorno
+dopo la scadenza della storia. Le visualizzazioni di un reel sono un numero pubblico, nel
+player e nella galleria **Media**, e nessuno vede i nomi. Ogni persona conta una volta, e
+solo se usa una versione di Fedi3 che invia le visualizzazioni. Quindi l'autore di una
+storia che guardi sa che l'hai guardata.
+
 Il trasporto usa il normale Create(Note) ActivityPub di Fedi3 con
 `fedi3MediaKind` (`story` o `reel`), un allegato multimediale e
 `expiresAt` RFC 3339 generato dal core per le storie. Si utilizzano la

@@ -20,6 +20,7 @@ import '../model/interaction.dart';
 import '../model/poll.dart';
 import '../model/scheduled_post.dart';
 import '../model/private_post.dart';
+import '../model/post_views.dart';
 import 'core_http.dart';
 
 /// Classification of every failure the app can get from the core or the relay.
@@ -2704,6 +2705,18 @@ class CoreApi {
     );
     final items = _decodeMap(resp, 'stories seen')['items'];
     return items is List ? items.whereType<String>().toList() : const [];
+  }
+
+  /// Views of a reel, or of a story of this account with who watched it. Null
+  /// when they are not known.
+  Future<PostViews?> fetchPostViews(String objectId) async {
+    final resp = await _request(
+      method: 'GET',
+      uri: _internal('/_fedi3/views', {'object': objectId}),
+      headers: _jsonHeaders,
+      okStatus: const {200},
+    );
+    return PostViews.tryParse(_decodeMap(resp, 'views'));
   }
 
   Future<void> markStoriesSeen(List<String> ids) async {
