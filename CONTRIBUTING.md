@@ -96,6 +96,7 @@ docs(relay): document the PostgreSQL quota settings
 
 Run the checks that cover your change, and run the full suite before requesting
 review. CI runs the same commands on every pull request.
+A change of documents, announcements or the site alone skips the ones about the code.
 
 ```bash
 # Rust workspace
