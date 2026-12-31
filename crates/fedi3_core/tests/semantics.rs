@@ -465,6 +465,7 @@ fn the_list_of_chats_tells_what_a_message_without_text_holds() {
     assert_eq!(emoji["last_message_preview"], ":cat:");
     assert_eq!(emoji["last_message_emojis"][0]["url"], "https://e/c.png");
     assert_eq!(emoji["last_message_deleted"], false);
+    assert_eq!(emoji["last_message_sender"], BOB);
 
     db.mark_chat_message_deleted("m-urn:chat:emoji").unwrap();
     let page = db.list_chat_threads(10, None).unwrap();

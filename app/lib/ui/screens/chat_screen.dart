@@ -285,13 +285,17 @@ class _ChatScreenState extends State<ChatScreen>
     });
   }
 
+  String get _selfActor {
+    final cfg = widget.appState.config;
+    if (cfg == null) return '';
+    return '${cfg.publicBaseUrl.replaceAll(RegExp(r'/+$'), '')}/users/${cfg.username}';
+  }
+
   void _updateUnreadCounts(List<ChatThreadItem> items) {
     final prefs = widget.appState.prefs;
     var unread = 0;
     for (final t in items) {
-      final lastMs = t.lastMessageMs;
-      if (lastMs == null) continue;
-      if (lastMs > prefs.threadSeenMs(t.threadId)) unread += 1;
+      if (t.isUnread(prefs.threadSeenMs(t.threadId), _selfActor)) unread += 1;
     }
     widget.appState.setUnreadChats(unread);
   }
@@ -548,7 +552,7 @@ class _ChatScreenState extends State<ChatScreen>
         final when =
             ts > 0 ? DateTime.fromMillisecondsSinceEpoch(ts) : DateTime.now();
         final seenMs = widget.appState.prefs.threadSeenMs(thread.threadId);
-        final isUnread = thread.lastMessageMs != null && ts > seenMs;
+        final isUnread = thread.isUnread(seenMs, _selfActor);
         final isPinned = pinnedIds.contains(thread.threadId);
         final scheme = Theme.of(context).colorScheme;
         final wide =
