@@ -965,7 +965,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get threadEarlierMissing =>
-      'The earlier posts of this conversation cannot be reached.';
+      'The server of the earlier posts of this conversation is not answering now.';
+
+  @override
+  String get threadEarlierHidden =>
+      'This answers a post that was deleted or is not public, so you cannot see it.';
 
   @override
   String get noteReactionLoading => 'Loading reactions…';

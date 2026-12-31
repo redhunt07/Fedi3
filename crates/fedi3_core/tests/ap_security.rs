@@ -370,6 +370,57 @@ async fn i06_post_with_wrong_digest_is_401() {
     assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
 }
 
+/// The newer signatures of the fediverse (RFC 9421), the only ones that Loops sends.
+#[tokio::test]
+async fn i06b_a_message_signature_is_accepted() {
+    use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
+    use sha2::Digest as _;
+
+    let core = TestCore::new().unwrap();
+    let mock = MockActorServer::new("bob").await.unwrap();
+    let signer = Signer::new(mock.key_id.clone());
+    let note = format!("{}/objects/new-signature", mock.actor_url);
+    let body = json_body(&create_note(&mock.actor_url, &note, "x"));
+    let url = core.url("/inbox");
+    let digest = format!("sha-256=:{}:", B64.encode(sha2::Sha256::digest(&body)));
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let send = |created: u64, signed_url: String, body: Vec<u8>| {
+        let params = format!(
+            r#"("@method" "@target-uri" "content-digest");created={created};keyid="{}""#,
+            signer.key_id
+        );
+        let base = format!(
+            "\"@method\": POST\n\"@target-uri\": {signed_url}\n\"content-digest\": {digest}\n\"@signature-params\": {params}"
+        );
+        let signature =
+            fedi3_core::http_sig::sign_bytes_rsa_sha256(&signer.private_pem, base.as_bytes())
+                .unwrap();
+        TestCore::client()
+            .post(&url)
+            .header("content-type", "application/activity+json")
+            .header("content-digest", &digest)
+            .header("signature-input", format!("sig1={params}"))
+            .header("signature", format!("sig1=:{}:", B64.encode(signature)))
+            .body(body)
+            .send()
+    };
+    let refused = StatusCode::UNAUTHORIZED;
+    let old = send(now - 3600, url.clone(), body.clone()).await.unwrap();
+    assert_eq!(old.status(), refused);
+    let elsewhere = send(now, core.url("/outbox"), body.clone()).await.unwrap();
+    assert_eq!(elsewhere.status(), refused);
+    let changed = send(now, url.clone(), b"{}".to_vec()).await.unwrap();
+    assert_eq!(changed.status(), refused);
+    assert!(stored_object(&core, &note).is_none());
+
+    let sent = send(now, url.clone(), body.clone()).await.unwrap();
+    assert!(sent.status().is_success(), "{}", text(sent).await);
+    assert!(stored_object(&core, &note).is_some());
+}
+
 #[tokio::test]
 async fn i07_date_skew_beyond_300s_is_401() {
     let core = TestCore::new().unwrap();

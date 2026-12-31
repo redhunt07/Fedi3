@@ -48,8 +48,8 @@ class ResilienceStatus {
   final String primaryBase;
   final bool primaryConnected;
 
-  /// Since when the relay does not answer; null while connected or when this
-  /// device never reached it.
+  /// How long the relay has not answered this device while the core was running;
+  /// null while connected.
   final Duration? downFor;
   final bool? primaryReachableNow;
   final BackupRelayStatus? backup;
@@ -57,8 +57,13 @@ class ResilienceStatus {
   /// A previous relay that still has to learn where the account moved.
   final String? oldRelayPending;
 
+  /// A relay that answers a probe is not gone: the connection is still being
+  /// opened, as in the first seconds after the app starts.
   bool get relayLooksGone =>
-      !primaryConnected && downFor != null && downFor! >= outageAfter;
+      !primaryConnected &&
+      primaryReachableNow != true &&
+      downFor != null &&
+      downFor! >= outageAfter;
 
   /// The relay is silent, the backup answers: it is the relay, not the device.
   bool get shouldOfferBackup =>
@@ -90,11 +95,11 @@ class ResilienceStatus {
     );
   }
 
-  /// Reads the status; when the relay has been silent for a while and a backup
-  /// exists, asks again with a live probe of both relays.
+  /// Reads the status; when the relay has been silent for a while, asks again
+  /// with a live probe of the relays.
   static Future<ResilienceStatus> load(CoreApi api) async {
     final status = fromJson(await api.fetchResilience());
-    if (!status.relayLooksGone || status.backup == null) return status;
+    if (!status.relayLooksGone) return status;
     return fromJson(await api.fetchResilience(probe: true));
   }
 }

@@ -2432,6 +2432,9 @@ paths:
       x-fedi3-client-scope: read
       tags: [core]
       summary: Recupera un oggetto ActivityPub in cache
+      description: |
+        Con `net=1` (solo per l'app) un post che manca viene chiesto al suo server con una
+        richiesta firmata.
       parameters:
         - name: url
           in: query
@@ -2439,6 +2442,12 @@ paths:
           schema:
             type: string
             format: uri
+        - name: net
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: ['1']
       responses:
         '200':
           description: Oggetto
@@ -2447,6 +2456,10 @@ paths:
               schema:
                 type: object
                 additionalProperties: true
+        '404':
+          description: Non presente; con `net=1`, cancellato o non visibile a questo account
+        '502':
+          description: Con `net=1`, il server del post ora non risponde
   /_fedi3/ap/fetch:
     get:
       security: [{internalToken: []}]

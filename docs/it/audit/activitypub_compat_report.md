@@ -11,7 +11,7 @@ Snapshot iniziale del lavoro di hardening ActivityPub.
 - Signature parsing esteso per tollerare `hs2019`, `created`, `expires`.
 
 ## Known Deviations
-- Il path legacy `Signature` resta il meccanismo principale; `HTTP Message Signatures / RFC 9421` non è ancora implementato end-to-end.
+- Il path legacy `Signature` resta il meccanismo principale; `HTTP Message Signatures / RFC 9421` sono accettate sulle richieste in arrivo; quelle in uscita usano lo schema precedente.
 - Il core resta focalizzato su chiavi RSA per la verifica federata.
 - Il gate interop con Mastodon containerizzato non è ancora aggiunto come job dedicato in CI.
 

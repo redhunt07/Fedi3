@@ -138,3 +138,46 @@ async fn opening_a_conversation_reads_its_replies_from_their_server() {
     assert_eq!(contents(&again), ["first", "second"]);
     server.abort();
 }
+
+/// The app climbs a conversation through the core, whose requests are signed, and learns
+/// whether a post is not for this account or its server is only silent for now.
+#[tokio::test]
+async fn a_post_that_never_arrived_is_read_signed_or_explained() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let post = note(&base, "strict", None, PUBLIC);
+    let app = axum::Router::new().fallback(
+        move |uri: axum::http::Uri, headers: axum::http::HeaderMap| {
+            let post = post.clone();
+            async move {
+                use axum::http::StatusCode;
+                let status = match uri.path().rsplit('/').next().unwrap() {
+                    // A server that answers only to signed requests, as many do.
+                    "strict" if headers.contains_key("signature") => StatusCode::OK,
+                    "strict" => StatusCode::UNAUTHORIZED,
+                    "gone" => StatusCode::GONE,
+                    "broken" => StatusCode::SERVICE_UNAVAILABLE,
+                    _ => StatusCode::NOT_FOUND,
+                };
+                (status, axum::Json(post))
+            }
+        },
+    );
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let core = TestCore::with_config(|_| {}).unwrap();
+    std::panic::set_hook(Box::new(|panic| eprintln!("{panic}")));
+
+    let ask = |name: &str, net: &str| {
+        let url = urlencoding::encode(&format!("{base}/users/dana/notes/{name}")).into_owned();
+        let path = format!("/_fedi3/object?url={url}{net}");
+        let core = &core;
+        async move { core.get(&path).await.status().as_u16() }
+    };
+    // Without asking the network only what is on this device is shown.
+    assert_eq!(ask("strict", "").await, 404);
+    assert_eq!(ask("strict", "&net=1").await, 200);
+    assert_eq!(ask("strict", "").await, 200);
+    assert_eq!(ask("private", "&net=1").await, 404);
+    assert_eq!(ask("gone", "&net=1").await, 404);
+    assert_eq!(ask("broken", "&net=1").await, 502);
+}

@@ -113,6 +113,13 @@ void main() {
       expect(s.downFor, const Duration(hours: 1));
     });
 
+    test('a relay that answers is not gone, whatever the last connection', () {
+      final s = ResilienceStatus.fromJson(
+          _status(downForSecs: 9 * 3600, primaryUp: true));
+      expect(s.relayLooksGone, isFalse);
+      expect(s.shouldOfferBackup, isFalse);
+    });
+
     test('nothing answers: it is the device, not the relay', () {
       final s = ResilienceStatus.fromJson(_status(
           downForSecs: 3600,

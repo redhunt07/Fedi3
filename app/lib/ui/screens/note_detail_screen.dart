@@ -10,7 +10,6 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/core_api.dart';
 import '../../l10n/l10n_ext.dart';
 import '../../model/note_models.dart';
-import '../../services/object_repository.dart';
 import '../../state/app_state.dart';
 import '../theme/ui_tokens.dart';
 import '../utils/post_layout.dart';
@@ -50,6 +49,9 @@ class _NoteDetailScreenState extends State<NoteDetailScreen> {
   late final TimelineItem? _current =
       TimelineItem.tryFromActivity(widget.activity);
   String? _rootId;
+
+  /// The first post read answers one that is deleted or not for this account.
+  bool _earlierHidden = false;
   bool _loading = false;
   bool _looking = false;
   bool _newestFirst = false;
@@ -69,6 +71,7 @@ class _NoteDetailScreenState extends State<NoteDetailScreen> {
     setState(() {
       _loading = true;
       _error = null;
+      _earlierHidden = false;
       _posts
         ..clear()
         ..[current.note.id] = current;
@@ -106,10 +109,13 @@ class _NoteDetailScreenState extends State<NoteDetailScreen> {
   Future<String> _loadAncestors(CoreApi api, Note from) async {
     var top = from;
     for (var i = 0; i < _maxAncestors && top.inReplyTo.isNotEmpty; i++) {
-      final object = await api.fetchCachedObject(top.inReplyTo) ??
-          await ObjectRepository.instance.fetchObject(top.inReplyTo);
+      final found = await api.lookUpPost(top.inReplyTo);
+      final object = found.object;
       final item = object == null ? null : _itemOf(object);
-      if (item == null) break;
+      if (item == null) {
+        _earlierHidden = found.hidden;
+        break;
+      }
       _posts[item.note.id] = item;
       top = item.note;
     }
@@ -263,7 +269,12 @@ class _NoteDetailScreenState extends State<NoteDetailScreen> {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (earlierMissing) _Notice(text: l.threadEarlierMissing),
+          if (earlierMissing)
+            _earlierHidden
+                ? _Notice(text: l.threadEarlierHidden)
+                : _Notice(
+                    text: l.threadEarlierMissing,
+                    onRetry: () => unawaited(_load())),
           node,
           if (!_loading || _posts.length > 1)
             _RepliesBar(
@@ -330,10 +341,11 @@ class _ThreadEntry {
 
 /// A line of the page that is not a post.
 class _Notice extends StatelessWidget {
-  const _Notice({required this.text, this.busy = false});
+  const _Notice({required this.text, this.busy = false, this.onRetry});
 
   final String text;
   final bool busy;
+  final VoidCallback? onRetry;
 
   @override
   Widget build(BuildContext context) {
@@ -354,6 +366,10 @@ class _Notice extends StatelessWidget {
             child: Text(text,
                 style: TextStyle(color: color, fontSize: UiTokens.textMeta)),
           ),
+          if (onRetry != null)
+            TextButton(
+                onPressed: onRetry,
+                child: Text(context.l10n.networkErrorRetry)),
         ],
       ),
     );

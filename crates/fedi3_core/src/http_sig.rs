@@ -6,6 +6,7 @@
 use anyhow::{anyhow, Context, Result};
 use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
 use fedi3_protocol::crypto;
+use fedi3_protocol::message_signature::{self, MessageSignature, SignedRequest};
 use http::{HeaderMap, Method, Uri};
 use httpdate::parse_http_date;
 use serde::Deserialize;
@@ -437,12 +438,123 @@ pub fn build_signing_string(
 pub const REQUIRED_POST_SIGNED_HEADERS: &[&str] = &["(request-target)", "host", "date", "digest"];
 
 pub fn require_min_signed_headers(signed_headers: &[String]) -> Result<()> {
+    require_signed_headers(signed_headers, true)
+}
+
+/// A request without a body has no digest to sign.
+fn require_signed_headers(signed_headers: &[String], has_body: bool) -> Result<()> {
     for required in REQUIRED_POST_SIGNED_HEADERS {
+        if *required == "digest" && !has_body {
+            continue;
+        }
         if !signed_headers.iter().any(|h| h == required) {
             return Err(anyhow!("signed headers missing: {required}"));
         }
     }
     Ok(())
+}
+
+/// What a request says about its signer, in either of the two schemes of the fediverse.
+#[derive(Debug)]
+pub struct RequestSignature {
+    pub key_id: String,
+    pub signing_string: String,
+    pub signature: Vec<u8>,
+}
+
+/// A signature that cannot be verified: a short name of the problem, and the answer.
+pub type SignatureProblem = (&'static str, String);
+
+/// The key named by a signed request, not verified. `None` when it is not signed.
+pub fn signature_key_id(method: &Method, uri: &Uri, headers: &HeaderMap) -> Option<String> {
+    if message_signature::is_present(&|name| joined_header(headers, name)) {
+        let read = read_message_signature(method, uri, headers, "https", false).ok()?;
+        return Some(read.key_id);
+    }
+    let raw = headers.get("Signature")?.to_str().ok()?;
+    Some(parse_signature_header(raw).ok()?.key_id)
+}
+
+/// Checks everything that does not need the key of the signer: the digest of the body, the
+/// age of the request and what the signature covers. `body` is `None` for a GET. `scheme`
+/// is the one of this server's public address, which a signature by RFC 9421 names.
+pub fn read_request_signature(
+    method: &Method,
+    uri: &Uri,
+    headers: &HeaderMap,
+    scheme: &str,
+    body: Option<&[u8]>,
+    max_skew: Duration,
+) -> std::result::Result<RequestSignature, SignatureProblem> {
+    if message_signature::is_present(&|name| joined_header(headers, name)) {
+        if let Some(body) = body {
+            let digest = joined_header(headers, "content-digest");
+            message_signature::check_content_digest(digest.as_deref(), body)
+                .map_err(|e| ("digest invalid", format!("digest invalid: {e}")))?;
+        }
+        let read = read_message_signature(method, uri, headers, scheme, body.is_some())
+            .map_err(|e| ("bad Signature", format!("bad Signature: {e}")))?;
+        read.check_age(max_skew)
+            .map_err(|e| ("date invalid", format!("date invalid: {e}")))?;
+        return Ok(RequestSignature {
+            key_id: read.key_id,
+            signing_string: read.base,
+            signature: read.signature,
+        });
+    }
+
+    // POSTs must carry a valid Digest and sign it: otherwise a MITM can rewrite the body/path.
+    if let Some(body) = body {
+        verify_digest(headers, body, true)
+            .map_err(|e| ("digest invalid", format!("digest invalid: {e}")))?;
+    }
+    verify_date(headers, max_skew).map_err(|e| ("date invalid", format!("date invalid: {e}")))?;
+    let raw = headers
+        .get("Signature")
+        .and_then(|v| v.to_str().ok())
+        .ok_or_else(|| ("missing Signature", "missing Signature header".to_string()))?;
+    let params = parse_signature_header(raw)
+        .map_err(|e| ("bad Signature", format!("bad Signature: {e}")))?;
+    let incomplete = |e| {
+        (
+            "signed headers incomplete",
+            format!("bad signed headers: {e}"),
+        )
+    };
+    require_signed_headers(&params.headers, body.is_some()).map_err(incomplete)?;
+    let signing_string =
+        build_signing_string(method, uri, headers, &params.headers).map_err(incomplete)?;
+    Ok(RequestSignature {
+        key_id: params.key_id,
+        signing_string,
+        signature: params.signature,
+    })
+}
+
+fn read_message_signature(
+    method: &Method,
+    uri: &Uri,
+    headers: &HeaderMap,
+    scheme: &str,
+    has_body: bool,
+) -> Result<MessageSignature> {
+    let request = SignedRequest {
+        method: method.as_str(),
+        scheme,
+        target: uri.path_and_query().map_or("/", |target| target.as_str()),
+        header: &|name| joined_header(headers, name),
+    };
+    MessageSignature::read(&request, has_body)
+}
+
+fn joined_header(headers: &HeaderMap, name: &str) -> Option<String> {
+    let values = headers
+        .get_all(name)
+        .iter()
+        .map(|v| v.to_str().map(str::trim))
+        .collect::<std::result::Result<Vec<_>, _>>()
+        .ok()?;
+    (!values.is_empty()).then(|| values.join(", "))
 }
 
 /// Verify a `Digest` header. When `required` is true a missing header is an error (POST);

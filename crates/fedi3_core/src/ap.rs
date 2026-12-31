@@ -25,8 +25,9 @@ use crate::delivery::{extract_recipients, is_public_activity, Delivery};
 use crate::delivery_queue::{DeliveryQueue, PostDeliveryMode};
 use crate::http_retry::send_with_retry_metrics;
 use crate::http_sig::{
-    build_signing_string, parse_signature_header, require_min_signed_headers,
-    sign_request_rsa_sha256, verify_date, verify_digest, verify_signature_rsa_sha256, KeyResolver,
+    build_signing_string, parse_signature_header, read_request_signature,
+    require_min_signed_headers, sign_request_rsa_sha256, signature_key_id, verify_date,
+    verify_digest, verify_signature_rsa_sha256, KeyResolver,
 };
 use crate::media_backend as media_store;
 use crate::net_metrics::NetMetrics;
@@ -837,56 +838,29 @@ fn effective_max_date_skew(state: &ApState, parts: &http::request::Parts) -> Dur
     state.max_date_skew + Duration::from_secs(waited.min(MAX_SPOOL_SKEW_SECS))
 }
 
+/// The scheme of this account's public address: requests come through the relay without it.
+fn public_scheme(state: &ApState) -> &str {
+    let base = state.cfg.public_base_url.as_str();
+    base.split_once("://").map_or("https", |(scheme, _)| scheme)
+}
+
 async fn verify_signature_if_present(
     state: &ApState,
     parts: &http::request::Parts,
 ) -> Result<(), Response<Body>> {
     // For GET requests, Signature is optional in the wild.
-    let Some(sig_header) = parts
-        .headers
-        .get("Signature")
-        .or_else(|| parts.headers.get("signature"))
-        .and_then(|v| v.to_str().ok())
-    else {
+    if !parts.headers.contains_key("signature") {
         return Ok(());
-    };
-
-    if let Err(e) = verify_date(&parts.headers, effective_max_date_skew(state, parts)) {
-        return Err(simple(
-            StatusCode::UNAUTHORIZED,
-            &format!("date invalid: {e}"),
-        ));
     }
-
-    let sig = match parse_signature_header(sig_header) {
-        Ok(v) => v,
-        Err(e) => {
-            return Err(simple(
-                StatusCode::UNAUTHORIZED,
-                &format!("bad Signature: {e}"),
-            ))
-        }
-    };
-    // For GET-like requests the body is absent, so Digest is not required; the path, host and
-    // date must still be covered by the signature.
-    for required in ["(request-target)", "host", "date"] {
-        if !sig.headers.iter().any(|h| h == required) {
-            return Err(simple(
-                StatusCode::UNAUTHORIZED,
-                &format!("bad signed headers: missing {required}"),
-            ));
-        }
-    }
-    let signing_string =
-        match build_signing_string(&parts.method, &parts.uri, &parts.headers, &sig.headers) {
-            Ok(s) => s,
-            Err(e) => {
-                return Err(simple(
-                    StatusCode::UNAUTHORIZED,
-                    &format!("bad signed headers: {e}"),
-                ))
-            }
-        };
+    let sig = read_request_signature(
+        &parts.method,
+        &parts.uri,
+        &parts.headers,
+        public_scheme(state),
+        None,
+        effective_max_date_skew(state, parts),
+    )
+    .map_err(|(_, answer)| simple(StatusCode::UNAUTHORIZED, &answer))?;
     let summary = match state
         .key_resolver
         .resolve_actor_summary_for_key_id(&sig.key_id)
@@ -901,7 +875,7 @@ async fn verify_signature_if_present(
         }
     };
     if let Err(e) =
-        verify_signature_rsa_sha256(&summary.public_key_pem, &signing_string, &sig.signature)
+        verify_signature_rsa_sha256(&summary.public_key_pem, &sig.signing_string, &sig.signature)
     {
         return Err(simple(
             StatusCode::UNAUTHORIZED,
@@ -913,15 +887,12 @@ async fn verify_signature_if_present(
 
 /// H-39: best-effort requester actor from a (already verified) HTTP Signature keyId.
 async fn signature_requester_actor(state: &ApState, headers: &HeaderMap) -> Option<String> {
-    let raw = headers
-        .get("Signature")
-        .or_else(|| headers.get("signature"))
-        .and_then(|v| v.to_str().ok())?;
-    let params = parse_signature_header(raw).ok()?;
+    // The method and the address do not matter to know which key signed.
+    let key_id = signature_key_id(&Method::GET, &Uri::from_static("/"), headers)?;
     // The verification has just read this key: the answer comes from memory.
     let summary = state
         .key_resolver
-        .resolve_actor_summary_for_key_id(&params.key_id)
+        .resolve_actor_summary_for_key_id(&key_id)
         .await
         .ok()?;
     Some(summary.actor_url.trim_end_matches('/').to_string())
@@ -939,8 +910,28 @@ async fn object_get(state: &ApState, req: Request<Body>) -> Response<Body> {
         if let Err(resp) = verify_signature_if_present(state, &parts).await {
             return resp;
         }
+    } else if query_text(parts.uri.query().unwrap_or(""), "net").as_deref() == Some("1") {
+        return post_or_reason(state, &parts.headers, &object_url).await;
     }
     object_response(state, &parts.headers, &object_url).await
+}
+
+/// A post for the app, read from its server when this device does not hold it. The request
+/// is signed: many servers answer nothing to one that is not. 404 says that the post is
+/// deleted or not for this account, 502 that its server gives no answer now.
+async fn post_or_reason(state: &ApState, headers: &HeaderMap, url: &str) -> Response<Body> {
+    use objects::MissingPost;
+    const TIMEOUT: Duration = Duration::from_secs(12);
+
+    let found = tokio::time::timeout(TIMEOUT, objects::look_up_post(state, url))
+        .await
+        .unwrap_or(Err(MissingPost::Unanswered));
+    match found {
+        // From the store, which adds what only this account sees.
+        Ok(post) => object_response(state, headers, post["id"].as_str().unwrap_or(url)).await,
+        Err(MissingPost::Hidden) => simple(StatusCode::NOT_FOUND, "deleted or not visible"),
+        Err(MissingPost::Unanswered) => simple(StatusCode::BAD_GATEWAY, "server does not answer"),
+    }
 }
 
 fn is_internal(state: &ApState, headers: &HeaderMap) -> bool {

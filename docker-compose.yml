@@ -210,6 +210,9 @@ services:
       - FEDI3_DOMAIN=${FEDI3_DOMAIN:-}
       - FEDI3_NTFY_DOMAIN=${FEDI3_NTFY_DOMAIN:-http://ntfy.invalid}
       - FEDI3_PUSH_DOMAIN=${FEDI3_PUSH_DOMAIN:-http://push.invalid}
+      # Behind a CDN: its address ranges, and the header with the visitor's address.
+      - FEDI3_TRUSTED_PROXIES=${FEDI3_TRUSTED_PROXIES:-private_ranges}
+      - FEDI3_CLIENT_IP_HEADERS=${FEDI3_CLIENT_IP_HEADERS:-X-Forwarded-For}
     ports:
       - "80:80"
       - "443:443"
