@@ -49,6 +49,18 @@ Player createVideoPlayer({
       // sets this by itself on Windows). By default libmpv holds that thread
       // until each frame is due, which leaves no time to scroll or animate.
       if (Platform.isLinux) await set('video-timing-offset', '0');
+      if (Platform.isLinux) {
+        // Without a working sound system libmpv falls back on SDL, which is one
+        // for the whole process: with several players, as in the reels, one
+        // that closes takes it away from one that opens and the app crashes.
+        // libmpv refuses a list with an output it does not know, and keeps the
+        // one before: older builds have no PipeWire.
+        await set('ao', 'pulse,alsa');
+        await set('ao', 'pipewire,pulse,alsa,jack');
+        // Its decoders (VDPAU, CUDA) come from the driver of the computer and
+        // run inside the app, once per player: the processor is enough here.
+        if (hasNvidiaDriver()) await set('hwdec', 'no');
+      }
       if (observing) return;
       observing = true;
       await native.observeProperty(
@@ -66,6 +78,12 @@ Player createVideoPlayer({
   }
   return player;
 }
+
+/// Whether the NVIDIA driver is loaded. [root] is for tests.
+@visibleForTesting
+bool hasNvidiaDriver({String root = ''}) =>
+    File('$root/proc/driver/nvidia/version').existsSync() ||
+    Directory('$root/sys/module/nvidia').existsSync();
 
 /// Emits when [player] cannot open or play its file.
 ///

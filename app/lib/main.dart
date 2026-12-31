@@ -29,6 +29,7 @@ import 'services/core_event_stream.dart';
 import 'services/call_activity_marker.dart';
 import 'services/desktop_tray.dart';
 import 'services/incoming_call_notifications.dart';
+import 'services/libmpv.dart';
 import 'services/notification_service.dart';
 import 'services/background_presence.dart';
 import 'services/background_wake.dart';
@@ -57,7 +58,7 @@ Future<void> main(List<String> args) async {
     // D6/H-55: media_kit ships libmpv on Linux too, so it must always be
     // initialized. A failure here must not prevent the app from starting.
     try {
-      MediaKit.ensureInitialized();
+      MediaKit.ensureInitialized(libmpv: loadedLibmpv());
     } catch (_) {
       // Media playback will degrade gracefully; the rest of the app works.
     }

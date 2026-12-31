@@ -54,6 +54,12 @@ dependencies:
   local_auth: ^3.0.4
   local_auth_android: ^2.4.0
 
+dependency_overrides:
+  # 2.0.1 with fixes for videos closed while they are drawn, which crash the
+  # app: see third_party/media_kit_video/FEDI3_CHANGES.md.
+  media_kit_video:
+    path: third_party/media_kit_video
+
 dev_dependencies:
   camera_platform_interface: ^2.15.0
   file_selector_platform_interface: ^2.7.0
