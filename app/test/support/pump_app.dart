@@ -6,6 +6,7 @@
 import 'dart:io';
 
 import 'package:fedi3/l10n/gen/app_localizations.dart';
+import 'package:fedi3/services/chat_outbox.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
@@ -40,6 +41,7 @@ Future<void> mockPathProvider(WidgetTester tester, Directory dir) async {
 Future<Directory> setUpPumpEnv(WidgetTester tester) async {
   final dir = Directory.systemTemp.createTempSync('fedi3_widget_test_');
   await mockPathProvider(tester, dir);
+  ChatOutbox.instance.reset();
   return dir;
 }
 

@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:fedi3/core/core_http.dart';
@@ -14,9 +15,11 @@ import 'package:fedi3/ui/screens/media_viewer_screen.dart';
 import 'package:fedi3/ui/widgets/chat/message_parts.dart';
 import 'package:fedi3/ui/widgets/inline_media_tile.dart';
 import 'package:fedi3/ui/screens/profile_screen.dart';
+import 'package:fedi3/ui/widgets/voice/voice_recorder.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 import 'package:media_kit/media_kit.dart';
 
 import '../support/fake_core.dart';
@@ -293,7 +296,7 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('failed chat delivery preserves the complete draft for retry',
+  testWidgets('a message that failed stays in the chat and can be tried again',
       (tester) async {
     await setUpPumpEnv(tester);
     final client =
@@ -314,12 +317,19 @@ void main() {
     await tester.pump();
     await tester.tap(find.byIcon(Icons.send_rounded));
     await tester.pumpAndSettle();
-    expect(tester.widget<TextField>(field).controller!.text, draft);
-    client.json('POST', '/_fedi3/chat/send', {'message_id': 'sent'});
-    // The failure notice lies over the send button and offers to try again.
-    await tester.tap(find.widgetWithText(SnackBarAction, 'Retry'));
-    await tester.pumpAndSettle();
     expect(tester.widget<TextField>(field).controller!.text, isEmpty);
+    expect(find.textContaining('Could not send'), findsOneWidget);
+    expect(find.textContaining('must survive a network error'), findsOneWidget);
+
+    // It is still there after leaving the chat.
+    await tester.pumpWidget(const SizedBox());
+    await pumpScreen(tester,
+        ChatThreadScreen(appState: app, threadId: 't1', title: 'Thread'));
+    await tester.pumpAndSettle();
+    client.json('POST', '/_fedi3/chat/send', {'message_id': 'sent'});
+    await tester.tap(find.widgetWithText(TextButton, 'Retry'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Could not send'), findsNothing);
     final indices = [
       for (var i = 0; i < client.requests.length; i++)
         if (client.requests[i].url.path == '/_fedi3/chat/send') i
@@ -329,7 +339,90 @@ void main() {
     final second = jsonDecode(client.requestBodies[indices[1]]) as Map;
     expect(first['client_message_id'], isNotEmpty);
     expect(second['client_message_id'], first['client_message_id']);
+    expect(second['text'], draft.trim());
+    await tester.pumpWidget(const SizedBox());
   });
+
+  testWidgets('a slow send never holds the field nor sends twice',
+      (tester) async {
+    await setUpPumpEnv(tester);
+    final stored = <Map<String, dynamic>>[];
+    final answers = <Completer<void>>[];
+    final client = _attachmentClient(_textMessage('m0', 1000, 'hi'));
+    client.handler = (request) async {
+      final path = request.url.path;
+      if (path == '/_fedi3/chat/send') {
+        final body = jsonDecode((request as http.Request).body) as Map;
+        final answer = Completer<void>();
+        answers.add(answer);
+        await answer.future;
+        final id = 'sent-${stored.length + 1}';
+        stored.insert(0, {
+          ..._textMessage(id, DateTime.now().millisecondsSinceEpoch,
+              body['text'] as String),
+          'sender_actor': 'https://example.test/users/alice',
+        });
+        return FakeHttpResponse(body: jsonEncode({'message_id': id}));
+      }
+      if (path == '/_fedi3/chat/threads/t1') {
+        return FakeHttpResponse(
+            body: jsonEncode({
+          'items': [...stored, _textMessage('m0', 1000, 'hi')],
+          'next': null,
+        }));
+      }
+      return client.routes['${request.method} $path'] ??
+          FakeHttpResponse(body: '{}');
+    };
+    CoreHttp.useTestClient(client);
+    addTearDown(CoreHttp.reset);
+    final app = await _runningApp();
+    await pumpScreen(tester,
+        ChatThreadScreen(appState: app, threadId: 't1', title: 'Thread'));
+    await tester.pumpAndSettle();
+
+    final field = find.byType(TextField).last;
+    String draft() => tester.widget<TextField>(field).controller!.text;
+    await tester.enterText(field, 'first');
+    for (var i = 0; i < 4; i++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    }
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.enter);
+    await tester.sendKeyRepeatEvent(LogicalKeyboardKey.enter);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+    // In the chat and out of the field before the core answers.
+    expect(draft(), isEmpty);
+    expect(find.text('first'), findsOneWidget);
+    expect(answers, hasLength(1));
+
+    // Written meanwhile: it leaves after the first, on its own.
+    await tester.enterText(field, 'second');
+    await tester.pump();
+    await tester.tap(find.byIcon(Icons.send_rounded));
+    await tester.pump();
+    // The button is now the microphone: the end of a double tap.
+    await tester.tap(find.byIcon(Icons.mic_rounded));
+    await tester.pump();
+    expect(find.byType(VoiceRecorder), findsNothing);
+    await tester.enterText(field, 'a draft');
+    expect(answers, hasLength(1));
+
+    answers[0].complete();
+    await tester.pumpAndSettle();
+    expect(answers, hasLength(2));
+    answers[1].complete();
+    await tester.pumpAndSettle();
+
+    expect(answers, hasLength(2));
+    expect(find.text('first'), findsOneWidget);
+    expect(find.text('second'), findsOneWidget);
+    expect(tester.getTopLeft(find.text('first')).dy,
+        lessThan(tester.getTopLeft(find.text('second')).dy));
+    expect(draft(), 'a draft');
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('AW-09 chat sends the typed message with the correct payload',
       (tester) async {
     await setUpPumpEnv(tester);

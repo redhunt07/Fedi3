@@ -17,6 +17,9 @@ pub(super) struct ChatSendReq {
     pub(super) attachments: Option<Vec<chat::ChatAttachment>>,
     #[serde(default)]
     pub(super) emojis: Option<Vec<chat::ChatEmoji>>,
+    /// `false` answers as soon as the message is stored. The delivery is then
+    /// announced by a `receipt` event.
+    pub(super) wait: Option<bool>,
 }
 
 #[derive(Debug, serde::Deserialize)]
@@ -368,7 +371,8 @@ pub(super) async fn chat_send_post(state: &ApState, req: Request<Body>) -> Respo
     let recipients = members.iter().filter(|actor| **actor != self_actor).count();
     // Preserve immediate delivery counts for fast peers, but never wait for a
     // slow remote server beyond this local acknowledgement budget.
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+    let budget = if input.wait.unwrap_or(true) { 2 } else { 0 };
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(budget);
     let sent = loop {
         let sent = state
             .social
