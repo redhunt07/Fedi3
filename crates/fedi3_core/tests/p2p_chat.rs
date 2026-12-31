@@ -580,12 +580,17 @@ async fn notices_and_reactions_reach_a_member_that_was_unreachable() {
         )
         .await;
     assert!(renamed.status().is_success());
+    let asked = std::time::Instant::now();
     let sent = post(
         &a,
         "/_fedi3/chat/send",
-        json!({ "thread_id": thread, "recipients": [], "text": "hello" }),
+        json!({ "thread_id": thread, "recipients": [], "text": "hello", "wait": false }),
     )
     .await;
+    assert!(
+        asked.elapsed() < Duration::from_secs(2),
+        "a member who is offline must not hold the answer"
+    );
     assert_eq!((&sent["sent"], &sent["queued"]), (&json!(0), &json!(1)));
     let message = sent["message_id"].as_str().unwrap();
     post(

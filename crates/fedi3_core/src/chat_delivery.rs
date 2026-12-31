@@ -6,6 +6,7 @@
 use crate::ap::{canonical_actor_url, local_actor, now_ms, ApState};
 use crate::chat::{self, ChatBundle, ChatEnvelope, ChatPayload, ChatSendOutcome};
 use crate::social_db::ChatPendingDelivery;
+use crate::ui_events::UiEvent;
 use anyhow::Result;
 use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
 use fedi3_protocol::RelayHttpRequest;
@@ -289,6 +290,14 @@ async fn deliver(
         let _ = state
             .social
             .upsert_chat_message_status(envelope_id, actor, status);
+        if status == "sent" {
+            // The open chat turns the clock into a tick without waiting for its poll.
+            let _ = state.ui_events.send(UiEvent::new(
+                "chat",
+                Some("receipt".to_string()),
+                Some(thread_id.to_string()),
+            ));
+        }
     }
     Ok(outcome)
 }

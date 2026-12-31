@@ -3,6 +3,7 @@ import '../utils/chat_preview.dart';
 import '../utils/app_sheet.dart';
 import '../../services/user_activity.dart';
 import '../../services/app_activity.dart';
+import '../../services/chat_outbox.dart';
 import '../../services/media_upload_service.dart';
 /*
  * SPDX-FileCopyrightText: 2026 RedHunt07 - FEDI3 Project
@@ -124,10 +125,11 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
   Timer? _streamRetry;
   Timer? _loadRetry;
   Timer? _typingDebounce;
-  final List<_PickedMedia> _media = [];
-  String? _sendClientId;
-  String? _sendFingerprint;
-  bool _sending = false;
+  final List<PickedMedia> _media = [];
+
+  /// The send button records when the field is empty: a second tap right after
+  /// a send must not open the recorder.
+  DateTime _sentAt = DateTime(0);
   int _sendingNotes = 0;
 
   /// Voice and video messages that did not leave. They exist only here.
@@ -212,6 +214,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
     }
     _composerCtrl.addListener(_onComposerChanged);
     ModerationStore.instance.addListener(_onModeration);
+    ChatOutbox.instance.addListener(_onOutbox);
     VoicePlayer.instance.next = _nextVoice;
     unawaited(_loadModeration());
   }
@@ -237,6 +240,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
     _messagePoll?.cancel();
     _activity?.cancel();
     ModerationStore.instance.removeListener(_onModeration);
+    ChatOutbox.instance.removeListener(_onOutbox);
     // Another chat may have opened in the meantime.
     if (VoicePlayer.instance.next == _nextVoice) {
       VoicePlayer.instance.next = null;
@@ -679,6 +683,10 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
     final known = _messages.map((m) => m.messageId).toSet();
     final self = _selfActor();
     final newest = _messages.first.createdAtMs;
+    // Already on screen while it was leaving.
+    known.addAll(ChatOutbox.instance
+        .accepted(self, widget.threadId)
+        .map((m) => m.messageId!));
     for (final m in items) {
       if (known.contains(m.messageId) || m.createdAtMs < newest) continue;
       if (m.payload?.op == 'react') continue;
@@ -739,6 +747,10 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
     final quiet = reset && _messages.isNotEmpty && _error == null;
     _loading = true;
     if (!quiet) setState(() => _error = null);
+    // This answer holds what the core has already accepted.
+    final accepted = reset
+        ? ChatOutbox.instance.accepted(_selfActor(), widget.threadId)
+        : const <OutgoingMessage>[];
     try {
       final api = CoreApi(config: cfg);
       final resp = await api.fetchChatMessages(
@@ -796,6 +808,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
         }
         _absorbEmoji(items);
       }
+      ChatOutbox.instance.remove(accepted);
       if (items.isNotEmpty) {
         final selfActor = _selfActor();
         final pendingSeen = items
@@ -1066,70 +1079,70 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
     ];
   }
 
-  Future<void> _sendMessage() async {
-    if (_sending) return;
+  /// The message leaves the field at once and is drawn in the chat while the
+  /// outbox sends it, so that writing never waits for a delivery.
+  void _sendMessage() {
     final cfg = widget.appState.config;
     if (cfg == null) return;
-    final draft = _composerCtrl.text;
-    final text = draft.trim();
+    final text = _composerCtrl.text.trim();
     if (text.isEmpty && _media.isEmpty) return;
-    final media = List.of(_media);
-    final reply = _replyTo;
+    final message = OutgoingMessage(
+      clientId: _newClientId(),
+      account: _selfActor(),
+      threadId: widget.threadId,
+      text: text,
+      media: List.of(_media),
+      replyTo: _replyTo?.messageId,
+      emojis: _emojiFor(text),
+    );
+    _sentAt = DateTime.now();
+    _composerCtrl.clear();
+    _arrived.add(message.item.messageId);
+    setState(() {
+      _media.clear();
+      _replyTo = null;
+    });
     _focusComposer();
-    setState(() => _sending = true);
-    try {
-      final api = CoreApi(config: cfg);
-      final attachments = <Map<String, dynamic>>[];
-      for (final m in media) {
-        // Kept for a retry, so that a failed send does not upload it again.
-        attachments.add(m.uploaded ??= await MediaUploadService.uploadChat(api,
-            bytes: m.bytes, filename: m.name));
-      }
-      final fingerprint =
-          jsonEncode([widget.threadId, text, attachments, reply?.messageId]);
-      if (_sendFingerprint != fingerprint || _sendClientId == null) {
-        _sendFingerprint = fingerprint;
-        _sendClientId = _newClientId();
-      }
-      await api.sendChatMessage(
-        threadId: widget.threadId,
-        clientMessageId: _sendClientId,
-        recipients: const [],
-        text: text,
-        attachments: attachments,
-        replyTo: reply?.messageId,
-        emojis: _emojiFor(text),
-      );
-      if (!mounted) return;
-      _sendClientId = null;
-      _sendFingerprint = null;
-      _error = null;
-      ScaffoldMessenger.maybeOf(context)?.hideCurrentSnackBar();
-      if (_composerCtrl.text == draft) _composerCtrl.clear();
-      if (identical(_replyTo, reply)) _replyTo = null;
-      _media.removeWhere(media.contains);
-      await _loadMessages(reset: true);
-    } catch (e) {
-      if (mounted) {
-        // The draft and the attachments stay so the send can be retried; the
-        // error must be visible even when the thread already has messages.
-        final reason = e is MediaTooLargeException
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _scrollToLatest();
+    });
+    unawaited(_deliver(cfg, message));
+  }
+
+  Future<void> _deliver(CoreConfig cfg, OutgoingMessage message) async {
+    await ChatOutbox.instance.send(cfg, message);
+    if (mounted && !message.failed) await _loadMessages(reset: true);
+  }
+
+  void _onOutbox() {
+    if (mounted) setState(() {});
+  }
+
+  /// What is leaving and is not in the loaded messages yet, newest first.
+  List<OutgoingMessage> _outgoing() {
+    final waiting = ChatOutbox.instance.waiting(_selfActor(), widget.threadId);
+    if (waiting.isEmpty) return const [];
+    final loaded = _messages.map((m) => m.messageId).toSet();
+    return waiting.reversed
+        .where((m) => !loaded.contains(m.messageId))
+        .toList(growable: false);
+  }
+
+  Widget _buildNotSent(OutgoingMessage message) {
+    final error = message.error;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(48, 2, 10, 0),
+      child: _buildFailure(
+        error is MediaTooLargeException
             ? context.l10n.visualFileTooLarge
-            : e.toString();
-        setState(() => _error = reason);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(context.l10n.chatSendFailed(reason)),
-            action: SnackBarAction(
-              label: context.l10n.retry,
-              onPressed: _sendMessage,
-            ),
-          ),
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _sending = false);
-    }
+            : error.toString(),
+        onRetry: () {
+          final cfg = widget.appState.config;
+          if (cfg != null) unawaited(_deliver(cfg, message));
+        },
+        onDiscard: () => ChatOutbox.instance.discard(message),
+      ),
+    );
   }
 
   /// A series of voice messages plays without a tap on each one.
@@ -1149,6 +1162,11 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
         ?.where((a) => a.note && _isAudio(a.mediaType, a.url, a.name))
         .firstOrNull;
     return note == null ? null : _attachmentUrl(note);
+  }
+
+  void _recordVoice() {
+    if (DateTime.now().difference(_sentAt) < const Duration(seconds: 1)) return;
+    unawaited(_recordNote(video: false));
   }
 
   Future<void> _recordNote({required bool video}) async {
@@ -1202,25 +1220,33 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
     }
   }
 
-  Widget _buildUnsentNote(_UnsentNote unsent) => Row(
+  Widget _buildUnsentNote(_UnsentNote unsent) => _buildFailure(
+        unsent.error,
+        onRetry: () => _sendNote(unsent),
+        onDiscard: () => setState(() => _unsentNotes.remove(unsent)),
+      );
+
+  Widget _buildFailure(String error,
+          {required VoidCallback onRetry, required VoidCallback onDiscard}) =>
+      Row(
         children: [
           Icon(Icons.error_outline_rounded,
               color: Theme.of(context).colorScheme.error),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
-              context.l10n.chatSendFailed(unsent.error),
+              context.l10n.chatSendFailed(error),
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
             ),
           ),
           TextButton(
-            onPressed: () => _sendNote(unsent),
+            onPressed: onRetry,
             child: Text(context.l10n.retry),
           ),
           IconButton(
             tooltip: context.l10n.voiceDiscard,
-            onPressed: () => setState(() => _unsentNotes.remove(unsent)),
+            onPressed: onDiscard,
             icon: const Icon(Icons.delete_outline_rounded),
           ),
         ],
@@ -1236,7 +1262,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
       for (final f in files) {
         final bytes = await f.readAsBytes();
         final name = f.name.isNotEmpty ? f.name : 'file';
-        _media.add(_PickedMedia(name: name, bytes: bytes));
+        _media.add(PickedMedia(name: name, bytes: bytes));
       }
       if (mounted) setState(() {});
     } catch (e) {
@@ -1642,8 +1668,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
               }
               final bytes = resp.bodyBytes;
               final name = 'gif-${gif.id}.gif';
-              setState(
-                  () => _media.add(_PickedMedia(name: name, bytes: bytes)));
+              setState(() => _media.add(PickedMedia(name: name, bytes: bytes)));
             } catch (e) {
               if (mounted) setState(() => _error = e.toString());
             }
@@ -2253,8 +2278,13 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
   }
 
   Widget _buildMessages() {
-    if (_loading && _messages.isEmpty) return const ConversationSkeleton();
-    if (_error != null && _messages.isEmpty) {
+    final outgoing = {
+      if (_searchQuery.trim().isEmpty)
+        for (final m in _outgoing()) m.item: m,
+    };
+    final nothing = _messages.isEmpty && outgoing.isEmpty;
+    if (_loading && nothing) return const ConversationSkeleton();
+    if (_error != null && nothing) {
       return Padding(
         padding: const EdgeInsets.all(16),
         child: NetworkErrorCard(
@@ -2263,13 +2293,13 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
         ),
       );
     }
-    if (_messages.isEmpty) {
+    if (nothing) {
       return Center(child: Text(context.l10n.chatEmpty));
     }
     final selfActor = _selfActor();
     final query = _searchQuery.trim().toLowerCase();
     final found = query.isEmpty
-        ? _messages
+        ? [...outgoing.keys, ..._messages]
         : (_searchResults.isNotEmpty
             ? _searchResults
             : _messages
@@ -2333,7 +2363,10 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
               else
                 _buildMessage(message, place,
                     isSelf: isSelf,
-                    allSeen: isSelf && message.createdAtMs <= seenCutoffMs),
+                    allSeen: isSelf && message.createdAtMs <= seenCutoffMs,
+                    outgoing: outgoing[message]),
+              if (outgoing[message] case final waiting? when waiting.failed)
+                _buildNotSent(waiting),
             ],
           ),
         );
@@ -2387,10 +2420,13 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
   }
 
   Widget _buildMessage(ChatMessageItem message, MessagePlace place,
-      {required bool isSelf, required bool allSeen}) {
+      {required bool isSelf,
+      required bool allSeen,
+      OutgoingMessage? outgoing}) {
     final scheme = Theme.of(context).colorScheme;
     final payload = message.payload;
-    final text = _messageText(message);
+    final text = outgoing?.text ?? _messageText(message);
+    final files = outgoing?.media ?? const <PickedMedia>[];
     final attachments = message.deleted
         ? const <ChatAttachment>[]
         : payload?.attachments ?? const <ChatAttachment>[];
@@ -2406,6 +2442,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
         ? _customEmoji
         : {..._customEmoji, ...payload.emojis};
     final bigEmoji = attachments.isEmpty &&
+        files.isEmpty &&
         replyId.isEmpty &&
         !message.deleted &&
         (_fewEmoji.hasMatch(text) ||
@@ -2433,6 +2470,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
         ),
       if (attachments.isNotEmpty)
         _buildAttachments(attachments, isSelf: isSelf),
+      for (final file in files) _buildLeavingFile(file),
       Padding(
         padding: media
             ? const EdgeInsets.fromLTRB(8, 5, 8, 2)
@@ -2476,7 +2514,8 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
           : CrossAxisAlignment.start,
       children: body,
     );
-    final canAct = !message.deleted && message.messageId.isNotEmpty;
+    final canAct =
+        outgoing == null && !message.deleted && message.messageId.isNotEmpty;
     Widget bubble = Semantics(
       onLongPressHint: canAct ? context.l10n.chatMoreActions : null,
       child: GestureDetector(
@@ -2579,6 +2618,39 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
       ),
     );
   }
+
+  /// A file of a message that is leaving: it has no address yet.
+  Widget _buildLeavingFile(PickedMedia file) => Padding(
+        padding: const EdgeInsets.only(bottom: 4),
+        child: _looksLikeImage(file.name)
+            ? ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: Image.memory(
+                  file.bytes,
+                  width: 248,
+                  height: 186,
+                  cacheWidth: 640,
+                  fit: BoxFit.cover,
+                  gaplessPlayback: true,
+                  errorBuilder: (_, __, ___) => _leavingFileName(file.name),
+                ),
+              )
+            : _leavingFileName(file.name),
+      );
+
+  Widget _leavingFileName(String name) => Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.insert_drive_file, color: Colors.white, size: 20),
+          const SizedBox(width: 8),
+          Flexible(
+            child: Text(name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: Colors.white)),
+          ),
+        ],
+      );
 
   /// A symbol with its colour and presentation marks.
   static const _symbol =
@@ -2846,8 +2918,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
                   ),
                   IconButton(
                     tooltip: context.l10n.chatReplyClear,
-                    onPressed:
-                        _sending ? null : () => setState(() => _replyTo = null),
+                    onPressed: () => setState(() => _replyTo = null),
                     icon: const Icon(Icons.close),
                   ),
                 ],
@@ -2871,9 +2942,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
                           : const Icon(Icons.insert_drive_file, size: 18),
                       label: Text(_media[i].name,
                           maxLines: 1, overflow: TextOverflow.ellipsis),
-                      onDeleted: _sending
-                          ? null
-                          : () => setState(() => _media.removeAt(i)),
+                      onDeleted: () => setState(() => _media.removeAt(i)),
                     ),
                 ],
               ),
@@ -2893,7 +2962,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
                 IconButton(
                   tooltip: context.l10n.composeAttachments,
                   visualDensity: VisualDensity.compact,
-                  onPressed: _sending ? null : _openAttachMenu,
+                  onPressed: _openAttachMenu,
                   icon: const Icon(Icons.add_circle_outline_rounded, size: 22),
                 ),
                 Expanded(
@@ -2919,7 +2988,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
                 IconButton(
                   tooltip: context.l10n.composeEmojiButton,
                   visualDensity: VisualDensity.compact,
-                  onPressed: _sending ? null : _insertEmoji,
+                  onPressed: _insertEmoji,
                   icon: const Icon(Icons.emoji_emotions_outlined, size: 20),
                 ),
                 const SizedBox(width: 4),
@@ -2928,13 +2997,9 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
                   builder: (context, draft, _) {
                     final empty = draft.text.trim().isEmpty && _media.isEmpty;
                     return _ChatSendButton(
-                      sending: _sending || (empty && _sendingNotes > 0),
+                      sending: empty && _sendingNotes > 0,
                       record: empty,
-                      onPressed: _sending
-                          ? null
-                          : empty
-                              ? () => _recordNote(video: false)
-                              : _sendMessage,
+                      onPressed: empty ? _recordVoice : _sendMessage,
                     );
                   },
                 ),
@@ -3022,13 +3087,11 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _composerFocus.requestFocus();
-      final length = _composerCtrl.text.length;
-      _composerCtrl.selection = TextSelection.collapsed(offset: length);
     });
   }
 
   KeyEventResult _handleComposerKey(FocusNode node, KeyEvent event) {
-    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    if (event is KeyUpEvent) return KeyEventResult.ignored;
     final key = event.logicalKey;
     if (key != LogicalKeyboardKey.enter &&
         key != LogicalKeyboardKey.numpadEnter) {
@@ -3038,7 +3101,8 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
       _insertNewline();
       return KeyEventResult.handled;
     }
-    unawaited(_sendMessage());
+    // A key held down is one send.
+    if (event is KeyDownEvent) _sendMessage();
     return KeyEventResult.handled;
   }
 
@@ -3423,14 +3487,6 @@ class _DeliveryCheck extends StatelessWidget {
     return Icon(summary?.icon ?? Icons.schedule,
         size: 15, color: allSeen ? const Color(0xFF67E8F9) : color);
   }
-}
-
-class _PickedMedia {
-  _PickedMedia({required this.name, required this.bytes});
-
-  final String name;
-  final Uint8List bytes;
-  Map<String, dynamic>? uploaded;
 }
 
 class _StatusSummary {
