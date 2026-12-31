@@ -37,7 +37,9 @@ import '../utils/media_url.dart';
 import '../utils/save_media.dart';
 import '../widgets/chat/chat_avatar.dart';
 import '../widgets/chat/message_parts.dart';
+import '../widgets/chat/message_readers.dart';
 import '../widgets/chat/swipe_action.dart';
+import '../widgets/chat/typing_line.dart';
 import '../widgets/custom_emoji_text.dart';
 import '../widgets/network_error_card.dart';
 import '../widgets/inline_media_tile.dart';
@@ -50,6 +52,7 @@ import '../widgets/emoji_picker.dart';
 import '../widgets/status_avatar.dart';
 import '../../state/peer_presence_store.dart';
 import '../../state/chat_status_store.dart';
+import '../../state/chat_typing.dart';
 import '../../state/emoji_store.dart';
 import '../../state/moderation_store.dart';
 import 'package:http/http.dart' as http;
@@ -123,7 +126,6 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
   Timer? _streamDebounce;
   Timer? _streamRetry;
   Timer? _loadRetry;
-  Timer? _typingDebounce;
   final List<_PickedMedia> _media = [];
   String? _sendClientId;
   String? _sendFingerprint;
@@ -137,7 +139,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
   final Set<String> _seenMessageIds = <String>{};
   Map<String, List<_ReactionItem>> _reactions = const {};
   ChatMessageItem? _replyTo;
-  final Map<String, int> _typingActors = {};
+  final ChatTyping _typing = ChatTyping();
 
   /// Messages that came while the chat was open and are not drawn yet.
   final Set<String> _arrived = {};
@@ -147,6 +149,9 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
   Map<String, ActorProfile> _profiles = const {};
   List<ContactKey> _contactKeys = const [];
   int _lastTypingSentMs = 0;
+  String _lastTyped = '';
+  bool _onScreen = true;
+  late final AppLifecycleListener _lifecycle;
   CoreConfig? _streamConfig;
   late bool _lastRunning;
   late final VoidCallback _appStateListener;
@@ -188,6 +193,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
         _loadMessages(reset: true);
       }
     });
+    _lifecycle = AppLifecycleListener(onResume: () => _markRead(_messages));
     _lastRunning = widget.appState.isRunning;
     _appStateListener = () {
       final running = widget.appState.isRunning;
@@ -217,6 +223,28 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final onScreen = TickerMode.valuesOf(context).enabled;
+    if (onScreen == _onScreen) return;
+    _onScreen = onScreen;
+    if (onScreen) {
+      // Not during build: it may change the preferences.
+      scheduleMicrotask(() => _markRead(_messages));
+    }
+  }
+
+  /// Whether somebody can be looking at the chat. It stays open below another
+  /// section or page, and a window on a computer stays open behind others.
+  bool get _inView {
+    if (!mounted || !_onScreen || !AppActivity.foreground) return false;
+    final phone = defaultTargetPlatform == TargetPlatform.android ||
+        defaultTargetPlatform == TargetPlatform.iOS;
+    return phone ||
+        WidgetsBinding.instance.lifecycleState != AppLifecycleState.inactive;
+  }
+
+  @override
   void didUpdateWidget(covariant ChatThreadScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.title != oldWidget.title) {
@@ -232,7 +260,8 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
     _streamDebounce?.cancel();
     _streamRetry?.cancel();
     _loadRetry?.cancel();
-    _typingDebounce?.cancel();
+    _typing.dispose();
+    _lifecycle.dispose();
     _searchDebounce?.cancel();
     _messagePoll?.cancel();
     _activity?.cancel();
@@ -290,13 +319,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
       }
       if ((ev.activityId ?? '') != widget.threadId) return;
       final ty = ev.activityType ?? '';
-      if (ty.startsWith('typing:')) {
-        final actor = ty.substring('typing:'.length).trim();
-        if (actor.isNotEmpty) {
-          _markTyping(actor);
-        }
-        return;
-      }
+      if (_typing.handle(ev.activityId, ty)) return;
       // Calls ring for every chat in the shell.
       if (ty == 'call') return;
       if (ty == 'react') {
@@ -334,34 +357,31 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
     });
   }
 
-  void _markTyping(String actor) {
-    final now = DateTime.now().millisecondsSinceEpoch;
-    setState(() => _typingActors[actor] = now + 4000);
-    Future.delayed(const Duration(seconds: 4), () {
-      if (!mounted) return;
-      final expires = _typingActors[actor];
-      if (expires != null && expires <= DateTime.now().millisecondsSinceEpoch) {
-        setState(() => _typingActors.remove(actor));
-      }
-    });
-  }
-
+  /// Tells the others that something is being written: at the first letter, then
+  /// again and again as long as it goes on.
   void _onComposerChanged() {
-    final cfg = widget.appState.config;
-    if (cfg == null) return;
     final text = _composerCtrl.text.trim();
-    if (text.isEmpty) return;
+    if (text == _lastTyped) return;
+    _lastTyped = text;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    if (text.isEmpty) {
+      // Sent or deleted: what comes next is told again soon.
+      _lastTypingSentMs = min(
+          _lastTypingSentMs,
+          now -
+              ChatTyping.repeat.inMilliseconds +
+              ChatTyping.afterMessage.inMilliseconds);
+      return;
+    }
     // An on-screen keyboard sends no key events.
     UserActivity.touch();
-    _typingDebounce?.cancel();
-    _typingDebounce = Timer(const Duration(milliseconds: 600), () async {
-      final now = DateTime.now().millisecondsSinceEpoch;
-      if (now - _lastTypingSentMs < 2000) return;
-      _lastTypingSentMs = now;
-      try {
-        await CoreApi(config: cfg).sendChatTyping(threadId: widget.threadId);
-      } catch (_) {}
-    });
+    final cfg = widget.appState.config;
+    if (cfg == null || !widget.appState.isRunning) return;
+    if (now - _lastTypingSentMs < ChatTyping.repeat.inMilliseconds) return;
+    _lastTypingSentMs = now;
+    unawaited(CoreApi(config: cfg)
+        .sendChatTyping(threadId: widget.threadId)
+        .catchError((_) {}));
   }
 
   Future<void> _loadContactKeys() async {
@@ -796,47 +816,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
         }
         _absorbEmoji(items);
       }
-      if (items.isNotEmpty) {
-        final selfActor = _selfActor();
-        final pendingSeen = items
-            .where((m) =>
-                m.messageId.isNotEmpty &&
-                m.senderActor != selfActor &&
-                !_seenMessageIds.contains(m.messageId))
-            .toList();
-        if (pendingSeen.isNotEmpty) {
-          // A receipt costs a signed, encrypted envelope per recipient device.
-          // Receipts are cumulative (see _seenCutoffMs), so only the newest
-          // unseen message of each sender needs one; opening a chat with 60
-          // unread messages used to send 60 receipts to every member.
-          final newestBySender = <String, ChatMessageItem>{};
-          for (final m in pendingSeen) {
-            final best = newestBySender[m.senderActor];
-            if (best == null || m.createdAtMs > best.createdAtMs) {
-              newestBySender[m.senderActor] = m;
-            }
-          }
-          final receipts = newestBySender.values.toSet();
-          for (final m in pendingSeen) {
-            if (!receipts.contains(m)) _seenMessageIds.add(m.messageId);
-          }
-          // Receipts go out in the background: the core answers at once and
-          // the open chat never waits for delivery to the other devices.
-          unawaited(Future.wait(receipts.map((m) async {
-            _seenMessageIds.add(m.messageId);
-            try {
-              await api.markChatSeen(
-                  threadId: m.threadId, messageId: m.messageId);
-            } catch (_) {
-              // Retry on the next load if the receipt could not be sent.
-              _seenMessageIds.remove(m.messageId);
-            }
-          })));
-        }
-        // Written to the disk: the ticks and the reactions do not wait for it.
-        unawaited(_markSeen());
-        unawaited(_markThreadSeen(latestMs: items.first.createdAtMs));
-      }
+      _markRead(items);
       final ids =
           items.map((m) => m.messageId).where((id) => id.isNotEmpty).toList();
       if (ids.isNotEmpty) {
@@ -862,6 +842,52 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
     }
   }
 
+  /// Tells the senders that [items] were read, once somebody can see them.
+  void _markRead(List<ChatMessageItem> items) {
+    final cfg = widget.appState.config;
+    if (items.isEmpty || cfg == null || !_inView) return;
+    if (!widget.appState.isRunning) return;
+    final selfActor = _selfActor();
+    final pendingSeen = items
+        .where((m) =>
+            m.messageId.isNotEmpty &&
+            m.senderActor != selfActor &&
+            !_seenMessageIds.contains(m.messageId))
+        .toList();
+    if (pendingSeen.isNotEmpty) {
+      // A receipt costs a signed, encrypted envelope per recipient device.
+      // Receipts are cumulative (see _seenCutoffMs), so only the newest
+      // unseen message of each sender needs one; opening a chat with 60
+      // unread messages used to send 60 receipts to every member.
+      final newestBySender = <String, ChatMessageItem>{};
+      for (final m in pendingSeen) {
+        final best = newestBySender[m.senderActor];
+        if (best == null || m.createdAtMs > best.createdAtMs) {
+          newestBySender[m.senderActor] = m;
+        }
+      }
+      final receipts = newestBySender.values.toSet();
+      for (final m in pendingSeen) {
+        if (!receipts.contains(m)) _seenMessageIds.add(m.messageId);
+      }
+      // Receipts go out in the background: the core answers at once and
+      // the open chat never waits for delivery to the other devices.
+      final api = CoreApi(config: cfg);
+      unawaited(Future.wait(receipts.map((m) async {
+        _seenMessageIds.add(m.messageId);
+        try {
+          await api.markChatSeen(threadId: m.threadId, messageId: m.messageId);
+        } catch (_) {
+          // Retry on the next load if the receipt could not be sent.
+          _seenMessageIds.remove(m.messageId);
+        }
+      })));
+    }
+    // Written to the disk: the ticks and the reactions do not wait for it.
+    unawaited(_markSeen());
+    unawaited(_markThreadSeen(latestMs: items.first.createdAtMs));
+  }
+
   void _scheduleRetryIfOffline(String msg) {
     if (!mounted) return;
     if (!widget.appState.isRunning) return;
@@ -879,24 +905,58 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
     });
   }
 
-  /// Newest own message that every recipient has seen. Receipts are
-  /// cumulative: reading a message means having read everything before it.
+  /// Newest own message that somebody has seen. Receipts are cumulative:
+  /// reading a message means having read everything before it.
   int _seenCutoffMs(String selfActor) {
     var cutoff = 0;
     for (final m in _messages) {
       if (m.senderActor != selfActor || m.createdAtMs <= cutoff) continue;
-      final summary = _statusMap[m.messageId];
-      if (summary != null && summary.seen >= _seenTarget) {
-        cutoff = m.createdAtMs;
-      }
+      if ((_statusMap[m.messageId]?.seen ?? 0) > 0) cutoff = m.createdAtMs;
     }
     return cutoff;
   }
 
-  /// Readers needed for "seen by everyone". Until the member list loads (or
-  /// when it cannot be loaded) a direct chat needs one reader: the ticks
-  /// used to stay grey forever when the member request failed.
-  int get _seenTarget => _recipients.isEmpty ? 1 : _recipients.length;
+  /// The members beside this account: who read [message], in the order they did,
+  /// and who has not yet.
+  ({List<MessageReader> readers, List<MessageReader> others}) _readersOf(
+      ChatMessageItem message) {
+    final summary = _statusMap[message.messageId];
+    final readers = <MessageReader>[];
+    final others = <MessageReader>[];
+    for (final actor in {..._recipients, ...?summary?.readAt.keys}) {
+      final at = summary?.readAt[actor];
+      (at == null ? others : readers).add(MessageReader(
+        actor: actor,
+        name: _nameOf(actor),
+        profile: _profiles[actor],
+        readAtMs: at,
+        note: _statusLabel(summary?.reached[actor]),
+      ));
+    }
+    readers.sort((a, b) => a.readAtMs!.compareTo(b.readAtMs!));
+    return (readers: readers, others: others);
+  }
+
+  String _statusLabel(String? status) => switch (status) {
+        'delivered' => context.l10n.chatStatusDelivered,
+        'sent' => context.l10n.chatStatusSent,
+        'queued' => context.l10n.chatStatusQueued,
+        _ => context.l10n.chatStatusPending,
+      };
+
+  Future<void> _openReaders(ChatMessageItem message) {
+    final (:readers, :others) = _readersOf(message);
+    return showAppSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (_) => MessageReadersSheet(
+        appState: widget.appState,
+        readers: readers,
+        others: others,
+      ),
+    );
+  }
 
   Future<void> _loadCustomEmoji() async {
     final map = await EmojiStore.read();
@@ -946,13 +1006,18 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
       final raw = resp['items'];
       if (raw is! List) return;
       final fresh = <String, _StatusSummary>{};
+      final selfActor = _selfActor();
       for (final it in raw) {
         if (it is! Map) continue;
         final msgId = it['message_id']?.toString() ?? '';
         final status = it['status']?.toString() ?? '';
         if (msgId.isEmpty || status.isEmpty) continue;
         final current = fresh[msgId] ?? _StatusSummary();
-        current.add(status);
+        final actor = it['actor_id']?.toString() ?? '';
+        // What this account read on its own says nothing about the others.
+        if (actor == selfActor) continue;
+        current.add(status,
+            actor: actor, atMs: (it['updated_at_ms'] as num?)?.toInt() ?? 0);
         fresh[msgId] = current;
       }
       final cached = await ChatStatusStore.readAll();
@@ -1957,49 +2022,49 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(fontSize: 17, height: 1.25)),
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (!widget.isGroup && _recipients.length == 1)
-                          Flexible(
-                            child: ValueListenableBuilder<
-                                Map<String, PresenceStatus>>(
-                              valueListenable:
-                                  PeerPresenceStore.instance.statusByActor,
-                              builder: (context, map, _) {
-                                final actor = presenceActorKey(
-                                    _profiles[_recipients.first]?.statusKey ??
-                                        _recipients.first);
-                                final status =
-                                    map[actor] ?? PresenceStatus.offline;
-                                return Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Container(
-                                      width: 7,
-                                      height: 7,
-                                      decoration: BoxDecoration(
-                                        shape: BoxShape.circle,
-                                        color: _presenceColor(status),
+                    ListenableBuilder(
+                      listenable: _typing,
+                      builder: (context, line) {
+                        final writing = _typing.of(widget.threadId);
+                        if (writing.isEmpty) return line!;
+                        return TypingLine(
+                          names: writing.map(_nameOf).toList(growable: false),
+                          group: widget.isGroup || _recipients.length > 1,
+                          style: Theme.of(context).textTheme.labelSmall,
+                        );
+                      },
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (!widget.isGroup && _recipients.length == 1)
+                            Flexible(
+                              child: ValueListenableBuilder<
+                                  Map<String, PresenceStatus>>(
+                                valueListenable:
+                                    PeerPresenceStore.instance.statusByActor,
+                                builder: (context, map, _) {
+                                  final actor = presenceActorKey(
+                                      _profiles[_recipients.first]?.statusKey ??
+                                          _recipients.first);
+                                  final status =
+                                      map[actor] ?? PresenceStatus.offline;
+                                  return Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Container(
+                                        width: 7,
+                                        height: 7,
+                                        decoration: BoxDecoration(
+                                          shape: BoxShape.circle,
+                                          color: _presenceColor(status),
+                                        ),
                                       ),
-                                    ),
-                                    const SizedBox(width: 4),
-                                    Flexible(
-                                        child: Text(
-                                      _presenceLabel(context, status),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .labelSmall
-                                          ?.copyWith(
-                                            color: Theme.of(context)
-                                                .colorScheme
-                                                .onSurfaceVariant,
-                                          ),
-                                    )),
-                                    const SizedBox(width: 6),
-                                    Text('·',
+                                      const SizedBox(width: 4),
+                                      Flexible(
+                                          child: Text(
+                                        _presenceLabel(context, status),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
                                         style: Theme.of(context)
                                             .textTheme
                                             .labelSmall
@@ -2007,47 +2072,27 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
                                               color: Theme.of(context)
                                                   .colorScheme
                                                   .onSurfaceVariant,
-                                            )),
-                                    const SizedBox(width: 6),
-                                  ],
-                                );
-                              },
-                            ),
-                          )
-                        else if (widget.isGroup || _recipients.isNotEmpty)
-                          Text(
-                            '${context.l10n.chatMembers} ${_recipients.length + 1} · ',
-                            style: Theme.of(context)
-                                .textTheme
-                                .labelSmall
-                                ?.copyWith(
-                                  color: Theme.of(context)
-                                      .colorScheme
-                                      .onSurfaceVariant,
-                                ),
-                          ),
-                        Icon(
-                            verified
-                                ? Icons.verified_user_outlined
-                                : Icons.lock_outline_rounded,
-                            size: 11,
-                            semanticLabel: verified
-                                ? context.l10n.chatVerifiedBadge
-                                : context.l10n.chatE2eBadge,
-                            color:
-                                Theme.of(context).colorScheme.onSurfaceVariant),
-                        const SizedBox(width: 3),
-                        // Every chat is encrypted: a phone shows the padlock.
-                        if (verified ||
-                            MediaQuery.sizeOf(context).width >=
-                                UiTokens.desktopBreakpoint)
-                          Flexible(
-                            child: Text(
-                              verified
-                                  ? context.l10n.chatVerifiedBadge
-                                  : context.l10n.chatE2eBadge,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                      )),
+                                      const SizedBox(width: 6),
+                                      Text('·',
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .labelSmall
+                                              ?.copyWith(
+                                                color: Theme.of(context)
+                                                    .colorScheme
+                                                    .onSurfaceVariant,
+                                              )),
+                                      const SizedBox(width: 6),
+                                    ],
+                                  );
+                                },
+                              ),
+                            )
+                          else if (widget.isGroup || _recipients.isNotEmpty)
+                            Text(
+                              '${context.l10n.chatMembers} ${_recipients.length + 1} · ',
                               style: Theme.of(context)
                                   .textTheme
                                   .labelSmall
@@ -2057,8 +2102,41 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
                                         .onSurfaceVariant,
                                   ),
                             ),
-                          ),
-                      ],
+                          Icon(
+                              verified
+                                  ? Icons.verified_user_outlined
+                                  : Icons.lock_outline_rounded,
+                              size: 11,
+                              semanticLabel: verified
+                                  ? context.l10n.chatVerifiedBadge
+                                  : context.l10n.chatE2eBadge,
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .onSurfaceVariant),
+                          const SizedBox(width: 3),
+                          // Every chat is encrypted: a phone shows the padlock.
+                          if (verified ||
+                              MediaQuery.sizeOf(context).width >=
+                                  UiTokens.desktopBreakpoint)
+                            Flexible(
+                              child: Text(
+                                verified
+                                    ? context.l10n.chatVerifiedBadge
+                                    : context.l10n.chatE2eBadge,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .labelSmall
+                                    ?.copyWith(
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .onSurfaceVariant,
+                                    ),
+                              ),
+                            ),
+                        ],
+                      ),
                     ),
                   ],
                 ),
@@ -2214,42 +2292,10 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
             if (key.changed) _buildKeyWarning(key),
           if (_pin != null) _buildPinBanner(),
           Expanded(child: _buildMessages()),
-          if (_typingActors.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(18, 6, 16, 2),
-              child: Row(
-                children: [
-                  const TypingDots(),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      _typingLabel(context),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                          color: Theme.of(context).colorScheme.onSurfaceVariant,
-                          fontSize: 12.5),
-                    ),
-                  ),
-                ],
-              ),
-            ),
           SafeArea(top: false, child: _buildComposer()),
         ],
       ),
     );
-  }
-
-  String _typingLabel(BuildContext context) {
-    final names = _typingActors.keys.toList();
-    if (names.isEmpty) return '';
-    if (names.length == 1) {
-      return context.l10n.chatTyping(names.first);
-    }
-    if (names.length == 2) {
-      return context.l10n.chatTypingMany('${names[0]} & ${names[1]}');
-    }
-    return context.l10n.chatTypingMany('${names[0]} +${names.length - 1}');
   }
 
   Widget _buildMessages() {
@@ -2597,7 +2643,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
       {required bool isSelf, required bool allSeen}) {
     final when = DateTime.fromMillisecondsSinceEpoch(message.createdAtMs);
     final summary = isSelf ? _statusMap[message.messageId] : null;
-    final seen = allSeen || (summary != null && summary.seen >= _seenTarget);
+    final seen = allSeen || (summary != null && summary.seen > 0);
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -2621,9 +2667,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
           Tooltip(
             message: summary == null
                 ? context.l10n.chatStatusPending
-                : seen
-                    ? context.l10n.chatStatusSeenAll
-                    : summary.tooltip(context),
+                : _statusTooltip(summary, seen: seen),
             child: _DeliveryCheck(
               summary: summary,
               allSeen: seen,
@@ -2633,6 +2677,17 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
         ],
       ],
     );
+  }
+
+  /// In a group the ticks light up with the first reader: here is how many.
+  String _statusTooltip(_StatusSummary summary, {required bool seen}) {
+    if (!seen) return summary.tooltip(context);
+    if (_recipients.length < 2) return context.l10n.chatStatusSeen;
+    final count = summary.readAt.length;
+    if (count >= _recipients.length) return context.l10n.chatStatusSeenAll;
+    return count == 0
+        ? context.l10n.chatStatusSeen
+        : context.l10n.chatSeenBy(count);
   }
 
   static const _quickReactions = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
@@ -2645,6 +2700,8 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
     };
     final pinned = _pin?['message_id'] == message.messageId;
     final text = message.payload?.text?.trim() ?? '';
+    final readers = _readersOf(message).readers;
+    final group = widget.isGroup || _recipients.length > 1;
     final action = await showAppSheet<VoidCallback>(
       context: context,
       showDragHandle: true,
@@ -2702,6 +2759,22 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
                   ),
                 ),
                 const Divider(height: 1),
+                if (isSelf && group)
+                  ListTile(
+                    leading: const Icon(Icons.done_all_rounded),
+                    title: Text(readers.isEmpty
+                        ? l10n.chatSeenByNobody
+                        : l10n.chatSeenBy(readers.length)),
+                    trailing: ReaderAvatars(readers),
+                    onTap: () => Navigator.of(context)
+                        .pop(() => unawaited(_openReaders(message))),
+                  )
+                else if (isSelf && readers.isNotEmpty)
+                  ListTile(
+                    leading: const Icon(Icons.done_all_rounded),
+                    title: Text(l10n.chatSeenAt(
+                        readTime(context, readers.first.readAtMs!))),
+                  ),
                 tile(
                     Icons.reply_rounded, l10n.chatReply, () => _reply(message)),
                 tile(Icons.forward_rounded, l10n.chatForward,
@@ -3444,11 +3517,27 @@ class _StatusSummary {
       sent == other.sent &&
       delivered == other.delivered &&
       seen == other.seen &&
-      queued == other.queued;
+      queued == other.queued &&
+      mapEquals(readAt, other.readAt) &&
+      mapEquals(reached, other.reached);
 
-  void add(String status) {
+  /// When each member read the message.
+  final Map<String, int> readAt = {};
+
+  /// How far it got for each of the others.
+  final Map<String, String> reached = {};
+
+  void add(String status, {String actor = '', int atMs = 0}) {
     final s = status.toLowerCase();
-    if (s == 'seen') {
+    final read = s == 'seen' || s == 'read';
+    if (actor.isNotEmpty) {
+      if (read) {
+        readAt[actor] = atMs;
+      } else {
+        reached[actor] = s;
+      }
+    }
+    if (read) {
       seen += 1;
     } else if (s == 'delivered') {
       delivered += 1;

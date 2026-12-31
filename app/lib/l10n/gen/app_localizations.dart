@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:material_ui/material_ui.dart' show GlobalMaterialLocalizations;
 import 'package:intl/intl.dart' as intl;
 
 import 'app_localizations_en.dart';
@@ -78,8 +78,7 @@ abstract class AppLocalizations {
   /// delegates.
   ///
   /// Returns a list of localizations delegates containing this delegate along with
-  /// GlobalMaterialLocalizations.delegate, GlobalCupertinoLocalizations.delegate,
-  /// and GlobalWidgetsLocalizations.delegate.
+  /// GlobalMaterialLocalizations.delegates.
   ///
   /// Additional delegates can be added by appending to this list in
   /// MaterialApp. This list does not have to be used at all if a custom list
@@ -87,9 +86,7 @@ abstract class AppLocalizations {
   static const List<LocalizationsDelegate<dynamic>> localizationsDelegates =
       <LocalizationsDelegate<dynamic>>[
     delegate,
-    GlobalMaterialLocalizations.delegate,
-    GlobalCupertinoLocalizations.delegate,
-    GlobalWidgetsLocalizations.delegate,
+    ...GlobalMaterialLocalizations.delegates,
   ];
 
   /// A list of this localizations delegate's supported locales.
@@ -1598,11 +1595,47 @@ abstract class AppLocalizations {
   /// **'{name} is typing…'**
   String chatTyping(String name);
 
+  /// No description provided for @chatTypingDirect.
+  ///
+  /// In en, this message translates to:
+  /// **'typing…'**
+  String get chatTypingDirect;
+
+  /// No description provided for @chatTypingTwo.
+  ///
+  /// In en, this message translates to:
+  /// **'{first} and {second} are typing…'**
+  String chatTypingTwo(String first, String second);
+
   /// No description provided for @chatTypingMany.
   ///
   /// In en, this message translates to:
-  /// **'{names} are typing…'**
-  String chatTypingMany(String names);
+  /// **'Several people are typing…'**
+  String get chatTypingMany;
+
+  /// No description provided for @chatSeenBy.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{Seen by 1 person} other{Seen by {count} people}}'**
+  String chatSeenBy(int count);
+
+  /// No description provided for @chatSeenNotYet.
+  ///
+  /// In en, this message translates to:
+  /// **'Not seen yet'**
+  String get chatSeenNotYet;
+
+  /// No description provided for @chatSeenByNobody.
+  ///
+  /// In en, this message translates to:
+  /// **'Nobody has seen it yet'**
+  String get chatSeenByNobody;
+
+  /// No description provided for @chatSeenAt.
+  ///
+  /// In en, this message translates to:
+  /// **'Seen: {when}'**
+  String chatSeenAt(String when);
 
   /// No description provided for @coreStart.
   ///

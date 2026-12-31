@@ -469,6 +469,7 @@ async fn route_request(state: &ApState, req: Request<Body>) -> Response<Body> {
         ("POST", "/_fedi3/chat/edit") => chat_edit_post(state, req).await,
         ("POST", "/_fedi3/chat/delete") => chat_delete_post(state, req).await,
         ("POST", "/_fedi3/chat/seen") => chat_seen_post(state, req).await,
+        ("POST", "/_fedi3/chat/typing") => chat_typing_post(state, req).await,
         ("POST", "/_fedi3/chat/status") => chat_status_post(state, req).await,
         ("GET", "/_fedi3/presence") => presence_get(state, req).await,
         ("POST", "/_fedi3/presence") => presence_post(state, req).await,
