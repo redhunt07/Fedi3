@@ -1,9 +1,17 @@
 #!/bin/sh
-# The Linux runner (app/linux/runner/main.cc) selects the Mesa EGL vendor and
-# the zink/llvmpipe driver on NVIDIA before GTK starts, so this launcher only
-# forwards explicit user choices. Flutter 3.50.0 draws a half-window shift on
-# the NVIDIA proprietary EGL driver; the engine fix ships in Flutter 3.50.1.
+# The graphics card draws the window. FEDI3_SOFTWARE_RENDERING=1 leaves it to the
+# processor, for a machine whose driver does not work.
 export LD_LIBRARY_PATH="/app/lib:/app/fedi3/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 export GDK_BACKEND="${GDK_BACKEND:-x11}"
-export LP_NUM_THREADS="${LP_NUM_THREADS:-4}"
-exec /app/fedi3/fedi3 --enable-software-rendering "$@"
+if [ "${FEDI3_SOFTWARE_RENDERING:-0}" = "1" ]; then
+  export LIBGL_ALWAYS_SOFTWARE=1
+  # With the NVIDIA driver installed too, only Mesa listens to the line above.
+  for vendor in /usr/lib/*/GL/default/share/glvnd/egl_vendor.d/50_mesa.json \
+    /usr/lib/*/GL/glvnd/egl_vendor.d/50_mesa.json; do
+    if [ -f "$vendor" ]; then
+      export __EGL_VENDOR_LIBRARY_FILENAMES="${__EGL_VENDOR_LIBRARY_FILENAMES:-$vendor}"
+      break
+    fi
+  done
+fi
+exec /app/fedi3/fedi3 "$@"

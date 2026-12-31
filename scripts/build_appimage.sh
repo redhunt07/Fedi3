@@ -99,23 +99,32 @@ cat > "$appdir/AppRun" <<'EOF'
 #!/usr/bin/env bash
 HERE="$(dirname "$(readlink -f "$0")")"
 export LD_LIBRARY_PATH="$HERE/usr/lib:${LD_LIBRARY_PATH:-}"
-export GDK_BACKEND="${GDK_BACKEND:-x11}"
+# Follow the session of the desktop. Where Wayland does not answer, GTK goes on
+# with X11.
+if [[ -n "${WAYLAND_DISPLAY:-}" || "${XDG_SESSION_TYPE:-}" == "wayland" ]]; then
+  export GDK_BACKEND="${GDK_BACKEND:-wayland,x11}"
+else
+  export GDK_BACKEND="${GDK_BACKEND:-x11}"
+fi
 export WEBKIT_DISABLE_COMPOSITING_MODE="${WEBKIT_DISABLE_COMPOSITING_MODE:-1}"
-export LIBGL_DRI3_DISABLE="${LIBGL_DRI3_DISABLE:-1}"
-# Flutter 3.50.0 renders Linux content shifted by half a window on NVIDIA
-# proprietary EGL because glBlitFramebuffer is blocklisted there. The Linux
-# runner in app/linux/runner/main.cc selects the Mesa EGL vendor (zink when
-# Vulkan is available, llvmpipe otherwise) before GTK starts, so the launcher
-# only forwards explicit user choices; the engine fix ships in Flutter 3.50.1.
+# The graphics card draws the window, with the driver of the host. Do not set
+# LIBGL_DRI3_DISABLE here: Xwayland offers nothing else, so up to Mesa 25.1 the
+# whole interface would be drawn by the processor.
+if [[ "${FEDI3_SOFTWARE_RENDERING:-0}" == "1" ]]; then
+  export LIBGL_ALWAYS_SOFTWARE=1
+  # With the NVIDIA driver installed too, only Mesa listens to the line above.
+  for vendor in /usr/share/glvnd/egl_vendor.d/50_mesa.json; do
+    if [ -f "$vendor" ]; then
+      export __EGL_VENDOR_LIBRARY_FILENAMES="${__EGL_VENDOR_LIBRARY_FILENAMES:-$vendor}"
+      break
+    fi
+  done
+fi
 export GTK_MODULES="${GTK_MODULES:-}"
 export NO_AT_BRIDGE="${NO_AT_BRIDGE:-1}"
 export GTK_IM_MODULE="${GTK_IM_MODULE:-gtk-im-context-simple}"
 export GIO_USE_VFS="${GIO_USE_VFS:-local}"
-args=()
-if [[ "${FEDI3_SOFTWARE_RENDERING:-1}" == "1" ]]; then
-  args+=(--enable-software-rendering)
-fi
-exec "$HERE/usr/fedi3" "${args[@]}" "$@"
+exec "$HERE/usr/fedi3" "$@"
 EOF
 chmod +x "$appdir/AppRun"
 
