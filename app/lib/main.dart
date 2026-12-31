@@ -33,6 +33,7 @@ import 'services/notification_service.dart';
 import 'services/background_presence.dart';
 import 'services/background_wake.dart';
 import 'services/relay_spool_poller.dart';
+import 'services/screen_reader.dart';
 import 'state/peer_presence_store.dart';
 import 'services/mobile_push_service.dart';
 import 'services/telemetry_service.dart';
@@ -102,7 +103,8 @@ Future<void> main(List<String> args) async {
 
     AppLock.instance.load();
     RecentsPrivacy(AppLock.instance).start();
-    runApp(AppRoot(appState: appState));
+    unawaited(ScreenReader.watch());
+    runApp(ScreenReaderScope(child: AppRoot(appState: appState)));
     // Keep a release-visible, non-sensitive marker for Android cold-start checks.
     if (Platform.isAndroid) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
