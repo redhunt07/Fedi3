@@ -4,6 +4,10 @@ Official updates from the maintainers. This page is read directly from the Git
 repository and the client checks it periodically. The Italian counterpart is
 [ANNOUNCEMENTS.it.md](ANNOUNCEMENTS.it.md).
 
+## 2026-12-31 — Fedi3 1.0.3
+
+Fedi3 1.0.3 makes chats clearer and faster: you see who is typing and who has read a message, and what you send appears at once. Under your own stories you see who watched them, and reels show their number of views. On Linux the app is smoother, because the graphics card draws it again, and it no longer closes at the first video. The false notice of a relay down for hours is gone, activities from servers such as Loops arrive, and with an updated relay the public posts of someone offline can still be read. On Android, with the app closed, Fedi3 fetches only what has arrived. To see typing, readers and views, both sides need this version. Accounts, followers, posts and chat stay the same. [Release and downloads](https://github.com/redhunt07/Fedi3/releases/tag/v1.0.3) · [Notes and limitations](docs/releases/v1.0.3.md)
+
 ## 2026-12-30 — Fedi3 1.0.2
 
 With Fedi3 1.0.2, messages and calls wake the Android app when it is closed, with no setup. Google only wakes the phone and does not see who wrote or what. If you prefer, choose a UnifiedPush app under Security, which turns Google off, or the direct connection used so far. Phones without Google services and accounts without a relay go on as before. Four small fixes come with it, for News, reels, custom emoji and the status setting. Relay operators update to let their users' phones be woken: no account or key is needed. Accounts, followers, posts and chat stay the same. [Release and downloads](https://github.com/redhunt07/Fedi3/releases/tag/v1.0.2) · [Notes and limitations](docs/releases/v1.0.2.md)

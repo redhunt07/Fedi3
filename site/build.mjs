@@ -217,7 +217,7 @@ const sitemap = `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
 ${urls.map((u) => `  <url>
     <loc>${SITE}/${u}</loc>
-    <lastmod>2026-12-30</lastmod>
+    <lastmod>2026-12-31</lastmod>
     <changefreq>monthly</changefreq>
     <priority>${u === '' || u === 'it/' ? '1.0' : u.includes('vs/') || u === 'download/' || u === 'it/download/' ? '0.9' : '0.8'}</priority>
   </url>`).join('\n')}
@@ -228,6 +228,13 @@ write('sitemap.xml', sitemap);
 // ---------------------------------------------------------------- feed
 
 const feedEntries = [
+  {
+    title: 'Fedi3 1.0.3: chi scrive e chi ha letto, visualizzazioni, e un Linux più fluido',
+    link: `${REPO}/releases/tag/v1.0.3`,
+    date: '2026-12-31',
+    updated: '2026-12-31T20:15:00Z',
+    summary: 'Le chat mostrano chi sta scrivendo e chi ha letto, e i messaggi compaiono subito. Le storie dicono chi le ha guardate e i reel quante volte sono stati visti. Su Linux l\'app è più fluida e non si chiude più al primo video. Corretti il falso avviso di relay irraggiungibile e i post di chi è scollegato.',
+  },
   {
     title: 'Fedi3 1.0.2: messaggi e chiamate arrivano ad app chiusa, senza configurare nulla',
     link: `${REPO}/releases/tag/v1.0.2`,
