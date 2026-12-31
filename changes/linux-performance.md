@@ -8,3 +8,7 @@
   running, which makes every screen lighter.
 - Timeline: when the live connection fails, the app waits before trying again
   instead of reloading at every redraw.
+- Linux: the AppImage, deb and AUR packages follow the session of the desktop,
+  Wayland or X11, instead of always using X11.
+- Linux: with an NVIDIA driver that lacks what the new drawing engine needs, the
+  app uses the previous one instead of showing a black window.

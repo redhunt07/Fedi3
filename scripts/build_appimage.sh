@@ -99,7 +99,13 @@ cat > "$appdir/AppRun" <<'EOF'
 #!/usr/bin/env bash
 HERE="$(dirname "$(readlink -f "$0")")"
 export LD_LIBRARY_PATH="$HERE/usr/lib:${LD_LIBRARY_PATH:-}"
-export GDK_BACKEND="${GDK_BACKEND:-x11}"
+# Follow the session of the desktop. Where Wayland does not answer, GTK goes on
+# with X11.
+if [[ -n "${WAYLAND_DISPLAY:-}" || "${XDG_SESSION_TYPE:-}" == "wayland" ]]; then
+  export GDK_BACKEND="${GDK_BACKEND:-wayland,x11}"
+else
+  export GDK_BACKEND="${GDK_BACKEND:-x11}"
+fi
 export WEBKIT_DISABLE_COMPOSITING_MODE="${WEBKIT_DISABLE_COMPOSITING_MODE:-1}"
 # The graphics card draws the window, with the driver of the host. Do not set
 # LIBGL_DRI3_DISABLE here: Xwayland offers nothing else, so up to Mesa 25.1 the

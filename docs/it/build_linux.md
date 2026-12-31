@@ -97,6 +97,8 @@ Note:
 
 - `libmpv` deve essere presente sulla macchina di build: lo script lo include nell'AppImage. Senza di esso i video non partono.
 - L'app inizializza `media_kit` all'avvio, quindi il `libmpv` incluso viene usato automaticamente.
+- L'AppImage e il deb seguono la sessione: Wayland dove c'è, altrimenti X11, anche quando Wayland non risponde. `GDK_BACKEND=x11` tiene comunque X11.
+- Avviata da un terminale, l'app scrive una riga `[gl]` con la sessione e il driver che disegna la finestra.
 - La finestra è disegnata dalla scheda video, con il driver del sistema. Imposta `FEDI3_SOFTWARE_RENDERING=1` per farla disegnare al processore, solo su una macchina il cui driver non funziona: lo scorrimento diventa lento.
 
 ## Verifica del bundle

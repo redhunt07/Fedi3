@@ -96,6 +96,8 @@ Notes:
 
 - `libmpv` must be present on the build host: the script bundles it into the AppImage. Without it videos do not start.
 - The app initializes `media_kit` at startup, so the bundled `libmpv` is used automatically.
+- The AppImage and the deb follow the session: Wayland where there is one, X11 otherwise or when Wayland does not answer. `GDK_BACKEND=x11` keeps X11 anyway.
+- Started from a terminal, the app prints a `[gl]` line with the session and the driver that draws the window.
 - The graphics card draws the window by default, with the driver of the host. Set `FEDI3_SOFTWARE_RENDERING=1` to leave it to the processor, only on a machine whose driver does not work: scrolling becomes slow.
 
 ## Bundle verification
