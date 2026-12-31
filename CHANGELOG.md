@@ -5,6 +5,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+- Linux, AppImage and packages that carry their own libmpv: fix the app closing at the
+  first video or reel on computers where another version of libmpv is installed, such as
+  Ubuntu 24.04 and Zorin OS 18. Both were loaded, and one drew the videos of the other.
+- Reels on Linux: fix a crash while going through the videos, or leaving them, on
+  computers without a working sound system.
+- Linux with an NVIDIA card: videos are decoded by the processor, without the video
+  decoders of the driver.
+- Linux and Windows: closing a video while it is being drawn no longer uses memory
+  that was just freed.
+- Linux: videos are drawn by the graphics card instead of the processor, and those
+  taller than 1080 lines, such as most reels, fill their space again.
+
 ## [1.0.2] - 2026-12-30
 
 - News: a source added on another device shows its articles as soon as it

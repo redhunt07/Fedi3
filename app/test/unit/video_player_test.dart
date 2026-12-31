@@ -69,7 +69,7 @@ void main() {
     debugPrint('video_player_test: second video shown');
   }, timeout: const Timeout(Duration(minutes: 2)));
 
-  test('drawing a frame does not wait for its time', () async {
+  test('drawing does not wait, and sound never goes through SDL', () async {
     MediaKit.ensureInitialized();
     final player = createVideoPlayer();
     addTearDown(player.dispose);
@@ -81,6 +81,10 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 50));
     }
     expect(await offset(), 0);
+    // SDL is one for the whole process: several players in it crash the app.
+    final sound = await native.getProperty('ao');
+    expect(sound, contains('pulse'));
+    expect(sound, isNot(contains('sdl')));
     // The option is set before the file is read, so the test could end in the
     // middle of the opening.
     await atRest(player);
@@ -98,6 +102,14 @@ void main() {
     final failure = playbackFailures(player).first;
     await player.open(Media(file.path));
     await failure.timeout(const Duration(seconds: 10));
+  });
+
+  test('the NVIDIA driver is recognized', () {
+    final root = Directory.systemTemp.createTempSync();
+    addTearDown(() => root.deleteSync(recursive: true));
+    expect(hasNvidiaDriver(root: root.path), isFalse);
+    File('${root.path}/proc/driver/nvidia/version').createSync(recursive: true);
+    expect(hasNvidiaDriver(root: root.path), isTrue);
   });
 
   test('the filter follows the rotation of the file', () {
