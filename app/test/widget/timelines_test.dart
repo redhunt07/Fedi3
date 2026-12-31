@@ -265,4 +265,60 @@ void main() {
     expect(find.byType(NoteCard), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
+
+  testWidgets('a change elsewhere in the app does not rebuild the posts',
+      (tester) async {
+    await setUpPumpEnv(tester);
+    final client = FakeHttpClient();
+    _routeTimelines(client,
+        statusCode: 200,
+        body: jsonEncode({
+          'items': [
+            {
+              'id': 'https://remote.test/a/1',
+              'type': 'Create',
+              'actor': 'https://remote.test/u/carol',
+              'object': {
+                'id': 'https://remote.test/n/1',
+                'type': 'Note',
+                'attributedTo': 'https://remote.test/u/carol',
+                'content': '<p>The text</p>',
+                'published': '2026-01-01T00:00:00Z',
+              },
+            },
+          ]
+        }));
+    CoreHttp.useTestClient(client);
+    addTearDown(CoreHttp.reset);
+
+    final app = await _runningApp();
+    await pumpScreen(
+      tester,
+      ListenableBuilder(
+        listenable: app,
+        builder: (context, _) => TimelinesScreen(appState: app),
+      ),
+    );
+    await tester.pumpAndSettle();
+    Widget card() => tester.widget(find.byType(TimelineActivityCard));
+    // The cards are made again when the minute changes.
+    int minute() => DateTime.now().millisecondsSinceEpoch ~/ 60000;
+    var same = false;
+    for (var i = 0; i < 2 && !same; i++) {
+      final started = minute();
+      final before = card();
+      app.incrementUnreadChats();
+      await tester.pump();
+      same = identical(card(), before);
+      if (minute() == started) break;
+    }
+    expect(same, isTrue);
+
+    final before = card();
+    await tester.runAsync(() => app.savePrefs(
+        app.prefs.copyWith(mediaAutoplay: !app.prefs.mediaAutoplay)));
+    await tester.pump();
+    expect(identical(card(), before), isFalse);
+    await tester.pumpWidget(const SizedBox());
+  });
 }

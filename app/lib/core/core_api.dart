@@ -1420,6 +1420,8 @@ class CoreApi {
       if (attachments != null && attachments.isNotEmpty)
         'attachments': attachments,
       if (emojis != null && emojis.isNotEmpty) 'emojis': emojis,
+      // Stored is enough: the ticks follow the delivery.
+      'wait': false,
     });
     final resp = await _request(
       method: 'POST',

@@ -18,6 +18,7 @@ class ChatThreadItem {
     this.lastMessageAttachments = const [],
     this.lastMessageEmojis = const {},
     this.lastMessageDeleted = false,
+    this.lastMessageSender = '',
     this.peerUsernames = const [],
     this.peerActors = const [],
   });
@@ -39,6 +40,13 @@ class ChatThreadItem {
   /// Custom `:shortcode:` emoji named in the preview, as name to URL.
   final Map<String, String> lastMessageEmojis;
   final bool lastMessageDeleted;
+  final String lastMessageSender;
+
+  /// Something here was not read on this device, which read it until [seenMs].
+  /// A message of [selfActor], sent from any device, is an answer to the rest.
+  bool isUnread(int seenMs, String selfActor) =>
+      (lastMessageMs ?? 0) > seenMs &&
+      (lastMessageSender.isEmpty || lastMessageSender != selfActor);
   final List<String> peerUsernames;
   final List<String> peerActors;
 
@@ -59,6 +67,7 @@ class ChatThreadItem {
           const [],
       lastMessageEmojis: ChatPayload._parseEmojis(json['last_message_emojis']),
       lastMessageDeleted: json['last_message_deleted'] == true,
+      lastMessageSender: json['last_message_sender']?.toString() ?? '',
       peerUsernames: (json['peer_usernames'] as List?)
               ?.map((e) => e.toString())
               .where((e) => e.isNotEmpty)

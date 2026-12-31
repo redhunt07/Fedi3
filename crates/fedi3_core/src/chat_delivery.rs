@@ -6,6 +6,7 @@
 use crate::ap::{canonical_actor_url, local_actor, now_ms, ApState};
 use crate::chat::{self, ChatBundle, ChatEnvelope, ChatPayload, ChatSendOutcome};
 use crate::social_db::ChatPendingDelivery;
+use crate::ui_events::UiEvent;
 use anyhow::Result;
 use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
 use fedi3_protocol::RelayHttpRequest;
@@ -175,6 +176,54 @@ pub(crate) async fn dispatch_once(
         .await;
 }
 
+/// The next notice replaces one that takes longer than this.
+const TYPING_LIMIT: Duration = Duration::from_secs(5);
+
+/// Tells the other members of a chat that this account is writing. Whoever cannot be
+/// reached at once does not need to know later.
+pub(crate) async fn send_typing(state: &ApState, thread_id: &str) {
+    let members: Vec<String> = state
+        .social
+        .list_chat_members(thread_id)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(actor, _role)| actor)
+        .collect();
+    let id = chat::random_id();
+    let payload = ChatPayload {
+        op: "typing".to_string(),
+        text: None,
+        reply_to: None,
+        message_id: None,
+        status: None,
+        thread_id: Some(thread_id.to_string()),
+        attachments: None,
+        action: None,
+        targets: None,
+        members: None,
+        title: None,
+        reaction: None,
+        emojis: None,
+    };
+    let (id, payload) = (&id, &payload);
+    let sends = futures_util::stream::iter(recipients(state, &members, payload))
+        .for_each_concurrent(PARALLEL_MEMBERS, |actor| async move {
+            let sent = deliver(
+                state,
+                &actor,
+                chat::TYPING_THREAD,
+                payload,
+                id,
+                Reach::EveryDevice,
+            )
+            .await;
+            if let Err(error) = sent {
+                debug!(%actor, "typing notice not delivered: {error:#}");
+            }
+        });
+    let _ = tokio::time::timeout(TYPING_LIMIT, sends).await;
+}
+
 /// Tells the people this account chats with that it is online, away and so on.
 pub(crate) async fn broadcast_presence(
     state: &ApState,
@@ -289,6 +338,14 @@ async fn deliver(
         let _ = state
             .social
             .upsert_chat_message_status(envelope_id, actor, status);
+        if status == "sent" {
+            // The open chat turns the clock into a tick without waiting for its poll.
+            let _ = state.ui_events.send(UiEvent::new(
+                "chat",
+                Some("receipt".to_string()),
+                Some(thread_id.to_string()),
+            ));
+        }
     }
     Ok(outcome)
 }

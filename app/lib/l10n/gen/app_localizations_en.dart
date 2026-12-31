@@ -798,8 +798,36 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String chatTypingMany(String names) {
-    return '$names are typing…';
+  String get chatTypingDirect => 'typing…';
+
+  @override
+  String chatTypingTwo(String first, String second) {
+    return '$first and $second are typing…';
+  }
+
+  @override
+  String get chatTypingMany => 'Several people are typing…';
+
+  @override
+  String chatSeenBy(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Seen by $count people',
+      one: 'Seen by 1 person',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get chatSeenNotYet => 'Not seen yet';
+
+  @override
+  String get chatSeenByNobody => 'Nobody has seen it yet';
+
+  @override
+  String chatSeenAt(String when) {
+    return 'Seen: $when';
   }
 
   @override

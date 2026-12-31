@@ -299,10 +299,33 @@
       }
     }
   },
-  "chatTypingMany": "{names} stanno scrivendo…",
-  "@chatTypingMany": {
+  "chatTypingDirect": "sta scrivendo…",
+  "chatTypingTwo": "{first} e {second} scrivono…",
+  "@chatTypingTwo": {
     "placeholders": {
-      "names": {
+      "first": {
+        "type": "String"
+      },
+      "second": {
+        "type": "String"
+      }
+    }
+  },
+  "chatTypingMany": "Più persone scrivono…",
+  "chatSeenBy": "{count, plural, =1{Visto da 1 persona} other{Visto da {count} persone}}",
+  "@chatSeenBy": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chatSeenNotYet": "Non ancora visto",
+  "chatSeenByNobody": "Nessuno l'ha ancora visto",
+  "chatSeenAt": "Visto: {when}",
+  "@chatSeenAt": {
+    "placeholders": {
+      "when": {
         "type": "String"
       }
     }

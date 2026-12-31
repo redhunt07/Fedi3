@@ -507,6 +507,105 @@ async fn group_thread_is_announced_and_messages_reach_members() {
     .expect("group message missing on the member core");
 }
 
+/// The next event of the open chats of `core`, once `act` was done.
+async fn chat_event(core: &TestCore, wanted: &str, act: impl std::future::Future) -> Value {
+    let mut stream = TestCore::client()
+        .get(format!("{}/_fedi3/stream?kind=chat", core.base_url))
+        .header("X-Fedi3-Internal", INTERNAL_TOKEN)
+        .send()
+        .await
+        .unwrap();
+    act.await;
+    let mut text = String::new();
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let chunk = stream.chunk().await.unwrap().expect("stream closed");
+            text.push_str(&String::from_utf8_lossy(&chunk));
+            let found = text
+                .lines()
+                .filter_map(|line| line.strip_prefix("data:"))
+                .filter_map(|data| serde_json::from_str::<Value>(data).ok())
+                .find(|event| {
+                    event["activity_type"]
+                        .as_str()
+                        .is_some_and(|ty| ty.starts_with(wanted))
+                });
+            if let Some(event) = found {
+                return event;
+            }
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("no {wanted} event: {text}"))
+}
+
+#[tokio::test]
+async fn the_other_member_hears_who_is_writing_and_when_a_message_was_read() {
+    let a = core();
+    let b = core();
+    let sent = post(
+        &a,
+        "/_fedi3/chat/send",
+        json!({"recipients": [b.actor_url()], "text": "hello"}),
+    )
+    .await;
+    let thread = sent["thread_id"].as_str().unwrap();
+    let message = sent["message_id"].as_str().unwrap();
+    let typing = |core| async move {
+        let body = serde_json::to_vec(&json!({"thread_id": thread})).unwrap();
+        let answer = TestCore::post_internal(core, "/_fedi3/chat/typing", &body).await;
+        assert!(answer.status().is_success());
+    };
+
+    let event = chat_event(&b, "typing:", typing(&a)).await;
+    assert_eq!(event["activity_type"], format!("typing:{}", a.actor_url()));
+    assert_eq!(event["activity_id"], thread);
+    // It is no message.
+    let query = format!("/_fedi3/chat/threads/{}", urlencoding::encode(thread));
+    let received: Value = b.get(&query).await.json().await.unwrap();
+    assert_eq!(received["items"].as_array().unwrap().len(), 1);
+
+    let before = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as i64;
+    let seen = async {
+        let body = json!({"thread_id": thread, "message_id": message});
+        let body = serde_json::to_vec(&body).unwrap();
+        let answer = b.post_internal("/_fedi3/chat/seen", &body).await;
+        assert!(answer.status().is_success());
+    };
+    let db = fedi3_core::social_db::SocialDb::open(a.db_path()).unwrap();
+    let read_at = |ids: &[String]| {
+        db.list_chat_message_statuses(ids)
+            .unwrap()
+            .into_iter()
+            .find(|s| s.1 == b.actor_url() && s.2 == "seen")
+            .map(|s| s.3)
+    };
+    seen.await;
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while read_at(&[message.to_string()]).is_none() {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("read receipt missing");
+    assert!(read_at(&[message.to_string()]).unwrap() >= before);
+
+    // Somebody who is not in the chat cannot appear in it.
+    fedi3_core::social_db::SocialDb::open(b.db_path())
+        .unwrap()
+        .remove_chat_member(thread, &a.actor_url())
+        .unwrap();
+    let quiet = tokio::time::timeout(
+        Duration::from_secs(3),
+        chat_event(&b, "typing:", typing(&a)),
+    )
+    .await;
+    assert!(quiet.is_err(), "a stranger was shown: {quiet:?}");
+}
+
 /// Everything said while a member cannot be reached arrives when it is back, in order:
 /// also the notices of the group and the reactions, not only the messages.
 #[tokio::test]
@@ -580,12 +679,17 @@ async fn notices_and_reactions_reach_a_member_that_was_unreachable() {
         )
         .await;
     assert!(renamed.status().is_success());
+    let asked = std::time::Instant::now();
     let sent = post(
         &a,
         "/_fedi3/chat/send",
-        json!({ "thread_id": thread, "recipients": [], "text": "hello" }),
+        json!({ "thread_id": thread, "recipients": [], "text": "hello", "wait": false }),
     )
     .await;
+    assert!(
+        asked.elapsed() < Duration::from_secs(2),
+        "a member who is offline must not hold the answer"
+    );
     assert_eq!((&sent["sent"], &sent["queued"]), (&json!(0), &json!(1)));
     let message = sent["message_id"].as_str().unwrap();
     post(

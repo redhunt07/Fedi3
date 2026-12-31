@@ -125,4 +125,37 @@ void main() {
       findsOneWidget,
     );
   });
+
+  testWidgets('a message sent from another device is not unread',
+      (tester) async {
+    await setUpPumpEnv(tester);
+    final client =
+        FakeHttpClient(defaultResponse: FakeHttpResponse(body: '{}'));
+    client.json('GET', '/_fedi3/chat/threads', {
+      'items': [
+        _thread('mine', {
+          'last_message_preview': 'from my phone',
+          'last_message_sender': 'https://example.test/users/alice',
+        }),
+        _thread('theirs', {
+          'last_message_preview': 'from bob',
+          'last_message_sender': 'https://example.test/users/bob',
+        }),
+      ],
+      'next': null,
+    });
+    CoreHttp.useTestClient(client);
+    addTearDown(CoreHttp.reset);
+    final app =
+        buildTestAppState(config: buildTestConfig(), core: FakeCoreRuntime());
+    await app.startCore();
+    await pumpScreen(tester, ChatScreen(appState: app));
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(app.unreadChats, 1);
+    FontWeight? weight(String text) =>
+        tester.widget<Text>(find.text(text)).style?.fontWeight;
+    expect(weight('from my phone'), FontWeight.w400);
+    expect(weight('from bob'), FontWeight.w500);
+  });
 }

@@ -479,6 +479,8 @@ class _TimelinesScreenState extends State<TimelinesScreen> with ReselectAware {
       _streamSub = null;
     }
     if (_streamSub != null) return;
+    // Every build comes here: a connection that has just failed waits its turn.
+    if (!configChanged && (_streamRetry?.isActive ?? false)) return;
     _streamConfig = cfg;
     _streamRetry?.cancel();
     unawaited(_loadFeeds(cfg));
@@ -1139,7 +1141,13 @@ class _TimelineListState extends State<_TimelineList> with VisiblePolling {
     return '';
   }
 
-  int _activityTimestampMs(Map<String, dynamic> activity) {
+  /// Sorting asks for the time of each post many times.
+  static final Expando<int> _times = Expando();
+
+  int _activityTimestampMs(Map<String, dynamic> activity) =>
+      _times[activity] ??= _readTimestampMs(activity);
+
+  int _readTimestampMs(Map<String, dynamic> activity) {
     String readTime(Map<String, dynamic>? source) {
       if (source == null) return '';
       final published = (source['published'] as String?)?.trim() ?? '';
@@ -1352,11 +1360,30 @@ class _TimelineListState extends State<_TimelineList> with VisiblePolling {
     return Padding(
       key: ValueKey(_activityId(item).isNotEmpty ? _activityId(item) : index),
       padding: EdgeInsets.only(bottom: edge ? 0 : 12),
-      child: TimelineActivityCard(
-        appState: widget.appState,
-        activity: item,
-      ),
+      child: _card(item),
     );
+  }
+
+  /// The cards on screen. The list is rebuilt at every change of the app, such
+  /// as a new message in a chat: the same card again costs nothing.
+  Expando<Widget> _cards = Expando();
+  Object? _cardsFor;
+
+  Widget _card(Map<String, dynamic> activity) {
+    final app = widget.appState;
+    // What a card reads from outside, and the minute for "5 min ago".
+    final now = (
+      app.config,
+      app.isRunning,
+      app.prefs.mediaAutoplay,
+      DateTime.now().millisecondsSinceEpoch ~/ Duration.millisecondsPerMinute,
+    );
+    if (now != _cardsFor) {
+      _cardsFor = now;
+      _cards = Expando();
+    }
+    return _cards[activity] ??=
+        TimelineActivityCard(appState: app, activity: activity);
   }
 
   Set<String> get _selfActors {
