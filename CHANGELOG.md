@@ -5,6 +5,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.0.3] - 2026-12-31
+
 - Linux, AppImage and packages that carry their own libmpv: fix the app closing at the
   first video or reel on computers where another version of libmpv is installed, such as
   Ubuntu 24.04 and Zorin OS 18. Both were loaded, and one drew the videos of the other.
@@ -16,6 +18,54 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
   that was just freed.
 - Linux: videos are drawn by the graphics card instead of the processor, and those
   taller than 1080 lines, such as most reels, fill their space again.
+- Chat: a message leaves the text field and appears in the chat as soon as it is
+  sent, without waiting for the other person's device. Pressing Enter several
+  times no longer sends it twice, and text written meanwhile stays separate.
+- Chat: a message that could not be sent stays in the chat with buttons to try
+  again or discard it.
+- Chat: a message sent from one device no longer shows up as unread on the other
+  devices of the same account.
+- Chats: you now see when somebody is typing, in the chat and in the list of chats. A group says
+  who, or that several people are. Before, the notice never left the device.
+- Chats: hold one of your messages to see when it was read and, in a group, who has read it and
+  who has not yet. As on Telegram, in a group the ticks light up with the first reader.
+- Chats: a message no longer counts as read while the chat is hidden behind another section or
+  the window is not in use.
+- Linux: the graphics card draws the window again. The AppImage, deb, AUR and
+  Flatpak packages, and the app itself with an NVIDIA card, could leave the whole
+  interface to the processor, which made scrolling and clicks slow. If a driver
+  does not work, `FEDI3_SOFTWARE_RENDERING=1` brings the old behaviour back.
+- Desktop: a new chat message, a notification or a changed setting no longer
+  redraws every post of the timeline.
+- Linux: the app describes its interface to screen readers only when one is
+  running, which makes every screen lighter.
+- Timeline: when the live connection fails, the app waits before trying again
+  instead of reloading at every redraw.
+- Linux: the AppImage, deb and AUR packages follow the session of the desktop,
+  Wayland or X11, instead of always using X11.
+- Linux: with an NVIDIA driver that lacks what the new drawing engine needs, the
+  app uses the previous one instead of showing a black window.
+- Relays: the app no longer says that the relay has not answered for hours when it was the
+  device that was off, and the notice leaves as soon as the relay answers.
+- Conversations: the earlier posts are now read also from servers that answer only to signed
+  requests. When one is missing the page says whether it was deleted or is not public, or
+  whether its server is not answering, and then offers to try again.
+- Fediverse: activities signed only in the newer way (RFC 9421), as those of Loops, are now
+  accepted. Before, the relay queued them and the device refused them for ever.
+- Relay: the public posts of someone whose device is offline or does not answer are still
+  readable, from the copy that the device published. Before, other servers got an error.
+- P2P: devices that do not answer are tried at growing intervals, up to five minutes. Before,
+  one app could ask a relay for the same absent device every few seconds.
+- Relay behind a CDN: `FEDI3_TRUSTED_PROXIES` and `FEDI3_CLIENT_IP_HEADERS` give the relay the
+  real address of a visitor, so its limits no longer stop unrelated servers together.
+- Stories: under your own story you see how many people watched it, and a tap or a swipe up
+  lists who they are, with a heart for those who liked it. Only you see it.
+- Reels: the number of views is shown in the player and in the Media gallery of a profile.
+  Views are counted between people who have this version or a later one.
+- Android: when a wakeup starts Fedi3 from scratch, it only fetches what the wakeup
+  announced. It used to begin as if the app were open, reading every feed again.
+- Android: with the app closed, the posts of who is followed are no longer read at
+  all: the Home catches up when the app is opened.
 
 ## [1.0.2] - 2026-12-30
 
