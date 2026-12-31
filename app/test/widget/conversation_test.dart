@@ -306,10 +306,13 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    // Deleted or not public: asking again would not help.
-    await open();
-    expect(find.textContaining('deleted or is not public'), findsOneWidget);
-    expect(find.text('Retry'), findsNothing);
+    // Deleted, not public, or a story that expired: asking again would not help.
+    for (final gone in [404, 410]) {
+      status = gone;
+      await open();
+      expect(find.textContaining('deleted or is not public'), findsOneWidget);
+      expect(find.text('Retry'), findsNothing);
+    }
 
     status = 502;
     await open();

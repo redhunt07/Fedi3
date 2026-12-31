@@ -711,9 +711,10 @@ class CoreApi {
         method: 'GET',
         uri: uri,
         headers: _internalHeaders,
-        okStatus: const {200, 404},
+        // 410: a story that expired.
+        okStatus: const {200, 404, 410},
       );
-      if (resp.statusCode == 404) return const PostLookup.hidden();
+      if (resp.statusCode != 200) return const PostLookup.hidden();
       final json = jsonDecode(resp.body);
       return json is Map ? PostLookup(json.cast()) : const PostLookup.silent();
     } on CoreApiException {
