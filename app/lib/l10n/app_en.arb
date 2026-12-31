@@ -300,10 +300,33 @@
       }
     }
   },
-  "chatTypingMany": "{names} are typing…",
-  "@chatTypingMany": {
+  "chatTypingDirect": "typing…",
+  "chatTypingTwo": "{first} and {second} are typing…",
+  "@chatTypingTwo": {
     "placeholders": {
-      "names": {
+      "first": {
+        "type": "String"
+      },
+      "second": {
+        "type": "String"
+      }
+    }
+  },
+  "chatTypingMany": "Several people are typing…",
+  "chatSeenBy": "{count, plural, =1{Seen by 1 person} other{Seen by {count} people}}",
+  "@chatSeenBy": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chatSeenNotYet": "Not seen yet",
+  "chatSeenByNobody": "Nobody has seen it yet",
+  "chatSeenAt": "Seen: {when}",
+  "@chatSeenAt": {
+    "placeholders": {
+      "when": {
         "type": "String"
       }
     }
