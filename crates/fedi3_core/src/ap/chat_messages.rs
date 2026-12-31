@@ -44,7 +44,6 @@ pub(super) struct ChatStatusReq {
 }
 
 #[derive(Debug, serde::Deserialize)]
-#[allow(dead_code)]
 pub(super) struct ChatTypingReq {
     pub(super) thread_id: String,
 }
@@ -69,6 +68,23 @@ pub(super) struct ChatReactionsReq {
     pub(super) message_ids: Vec<String>,
 }
 
+/// Older than this, somebody has stopped writing. Clocks may differ a little.
+const TYPING_MAX_AGE_MS: i64 = 60_000;
+
+/// Whether the open chats hear that the sender of `env` is writing in `thread_id`: only
+/// about another member of that chat, and only while it is true.
+fn typing_is_shown(state: &ApState, env: &chat::ChatEnvelope, thread_id: &str) -> bool {
+    let sender = env.sender_actor.trim_end_matches('/');
+    now_ms().saturating_sub(env.created_at_ms) <= TYPING_MAX_AGE_MS
+        && sender != local_actor(state).trim_end_matches('/')
+        && state
+            .social
+            .list_chat_members(thread_id)
+            .unwrap_or_default()
+            .iter()
+            .any(|(actor, _role)| actor.trim_end_matches('/') == sender)
+}
+
 pub(super) async fn chat_inbox_post(state: &ApState, req: Request<Body>) -> Response<Body> {
     let (_parts, body) = req.into_parts();
     let bytes = match axum::body::to_bytes(body, 256 * 1024).await {
@@ -88,10 +104,14 @@ pub(super) async fn chat_inbox_post(state: &ApState, req: Request<Body>) -> Resp
         return simple(StatusCode::OK, "ok");
     }
     if payload.op == "typing" {
-        let ty = format!("typing:{}", env.sender_actor);
-        let _ = state
-            .ui_events
-            .send(UiEvent::new("chat", Some(ty), Some(env.thread_id.clone())));
+        let thread_id = payload.thread_id.as_deref().unwrap_or(&env.thread_id);
+        if typing_is_shown(state, &env, thread_id) {
+            let ty = format!("typing:{}", env.sender_actor);
+            let _ =
+                state
+                    .ui_events
+                    .send(UiEvent::new("chat", Some(ty), Some(thread_id.to_string())));
+        }
         return simple(StatusCode::OK, "ok");
     }
     if payload.op == "presence" {
@@ -683,9 +703,12 @@ pub(super) async fn chat_seen_post(state: &ApState, req: Request<Body>) -> Respo
     };
     // Remember locally that this account has read the thread up to here, so
     // the state survives a reopen without waiting for the network.
-    let _ = state
-        .social
-        .mark_chat_seen_through(&input.thread_id, &input.message_id, &self_actor);
+    let _ = state.social.mark_chat_seen_through(
+        &input.thread_id,
+        &input.message_id,
+        &self_actor,
+        now_ms(),
+    );
     // Delivery resolves peers and bundles for every member and can take
     // seconds: the open chat must not wait for it.
     let state = state.clone();
@@ -699,6 +722,30 @@ pub(super) async fn chat_seen_post(state: &ApState, req: Request<Body>) -> Respo
             &input.message_id,
         )
         .await;
+    });
+    simple(StatusCode::OK, "ok")
+}
+
+/// Tells the other members that this account is writing. The answer does not wait for them.
+pub(super) async fn chat_typing_post(state: &ApState, req: Request<Body>) -> Response<Body> {
+    let (parts, body) = req.into_parts();
+    if let Err(resp) = require_internal(state, &parts.headers) {
+        return resp;
+    }
+    let bytes = match axum::body::to_bytes(body, 16 * 1024).await {
+        Ok(b) => b.to_vec(),
+        Err(_) => return simple(StatusCode::BAD_REQUEST, "invalid body"),
+    };
+    let input: ChatTypingReq = match serde_json::from_slice(&bytes) {
+        Ok(v) => v,
+        Err(_) => return simple(StatusCode::BAD_REQUEST, "invalid json"),
+    };
+    if input.thread_id.trim().is_empty() {
+        return simple(StatusCode::BAD_REQUEST, "missing thread_id");
+    }
+    let state = state.clone();
+    tokio::spawn(async move {
+        chat_delivery::send_typing(&state, &input.thread_id).await;
     });
     simple(StatusCode::OK, "ok")
 }

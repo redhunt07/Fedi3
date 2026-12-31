@@ -290,7 +290,10 @@ class _MessageHoverState extends State<MessageHover> {
 
 /// Three dots that move while somebody writes.
 class TypingDots extends StatefulWidget {
-  const TypingDots({super.key});
+  const TypingDots({super.key, this.color, this.size = 7});
+
+  final Color? color;
+  final double size;
 
   @override
   State<TypingDots> createState() => _TypingDotsState();
@@ -321,7 +324,8 @@ class _TypingDotsState extends State<TypingDots>
 
   @override
   Widget build(BuildContext context) {
-    final color = Theme.of(context).colorScheme.onSurfaceVariant;
+    final color =
+        widget.color ?? Theme.of(context).colorScheme.onSurfaceVariant;
     return RepaintBoundary(
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -341,8 +345,8 @@ class _TypingDotsState extends State<TypingDots>
                       tween: ConstantTween(0.6), weight: 6 - i * 2),
                 ])),
                 child: Container(
-                  width: 7,
-                  height: 7,
+                  width: widget.size,
+                  height: widget.size,
                   decoration:
                       BoxDecoration(color: color, shape: BoxShape.circle),
                 ),

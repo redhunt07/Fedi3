@@ -20,9 +20,11 @@ import '../../model/core_config.dart';
 import '../../services/actor_repository.dart';
 import '../../services/core_event_stream.dart';
 import '../../state/app_state.dart';
+import '../../state/chat_typing.dart';
 import '../../state/emoji_store.dart';
 import '../widgets/chat/chat_avatar.dart';
 import '../widgets/chat/swipe_action.dart';
+import '../widgets/chat/typing_line.dart';
 import '../widgets/custom_emoji_text.dart';
 import '../widgets/fedi3_ui.dart';
 import '../widgets/skeleton.dart';
@@ -72,6 +74,7 @@ class _ChatScreenState extends State<ChatScreen>
   String? _next;
   List<ChatThreadItem> _threads = const [];
   final Map<String, ActorProfile> _peerProfiles = {};
+  final ChatTyping _typing = ChatTyping();
 
   /// Custom emoji seen across the app, for messages that carry none.
   Map<String, String> _customEmoji = const {};
@@ -120,6 +123,7 @@ class _ChatScreenState extends State<ChatScreen>
   @override
   void dispose() {
     _scroll.dispose();
+    _typing.dispose();
     _poll?.cancel();
     _activity?.cancel();
     _streamSub?.cancel();
@@ -154,7 +158,10 @@ class _ChatScreenState extends State<ChatScreen>
       if (!mounted) return;
       if (ev.kind != 'chat') return;
       final ty = ev.activityType ?? '';
-      if (ty.startsWith('typing:')) return;
+      if (_typing.handle(ev.activityId, ty)) {
+        unawaited(_nameWriters(ev.activityId!));
+        return;
+      }
       _streamDebounce?.cancel();
       _streamDebounce = Timer(const Duration(milliseconds: 400), () {
         if (!mounted) return;
@@ -252,6 +259,36 @@ class _ChatScreenState extends State<ChatScreen>
     } finally {
       _peerProfilesInFlight.removeAll(targets);
     }
+  }
+
+  /// Looks up the names of the people that write in a group. A direct chat is
+  /// already called like the other person.
+  Future<void> _nameWriters(String threadId) async {
+    final thread = _threads.where((t) => t.threadId == threadId).firstOrNull;
+    if (thread == null || thread.kind == 'dm') return;
+    for (final actor in _typing.of(threadId)) {
+      if (_peerProfiles.containsKey(actor)) continue;
+      if (!_peerProfilesInFlight.add(actor)) continue;
+      try {
+        final profile = await ActorRepository.instance.getActor(actor);
+        if (!mounted) return;
+        if (profile != null) setState(() => _peerProfiles[actor] = profile);
+      } catch (_) {
+        // The user name is shown instead.
+      } finally {
+        _peerProfilesInFlight.remove(actor);
+      }
+    }
+  }
+
+  String _writerName(String actor) {
+    final name = _peerProfiles[actor]?.displayName.trim() ?? '';
+    if (name.isNotEmpty) return name;
+    return Uri.tryParse(actor)
+            ?.pathSegments
+            .where((part) => part.isNotEmpty)
+            .lastOrNull ??
+        actor;
   }
 
   /// Best-effort actor URL for a direct thread. Older cores only return the
@@ -655,29 +692,28 @@ class _ChatScreenState extends State<ChatScreen>
                           const SizedBox(height: 3),
                           Row(
                             children: [
-                              if (previewIcon != null) ...[
-                                Icon(previewIcon,
-                                    size: 16, color: scheme.onSurfaceVariant),
-                                const SizedBox(width: 5),
-                              ],
                               Expanded(
-                                child: CustomEmojiText(
-                                  preview,
-                                  emojis: {
-                                    ..._customEmoji,
-                                    ...thread.lastMessageEmojis,
-                                  },
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 14,
-                                    height: 1.35,
-                                    color: isUnread
-                                        ? scheme.onSurface
-                                        : scheme.onSurfaceVariant,
-                                    fontWeight: isUnread
-                                        ? FontWeight.w500
-                                        : FontWeight.w400,
+                                child: _lastLine(
+                                  thread,
+                                  previewIcon,
+                                  CustomEmojiText(
+                                    preview,
+                                    emojis: {
+                                      ..._customEmoji,
+                                      ...thread.lastMessageEmojis,
+                                    },
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 14,
+                                      height: 1.35,
+                                      color: isUnread
+                                          ? scheme.onSurface
+                                          : scheme.onSurfaceVariant,
+                                      fontWeight: isUnread
+                                          ? FontWeight.w500
+                                          : FontWeight.w400,
+                                    ),
                                   ),
                                 ),
                               ),
@@ -715,6 +751,33 @@ class _ChatScreenState extends State<ChatScreen>
           ),
         );
       },
+    );
+  }
+
+  /// The last message of a chat, or who is writing the next one.
+  Widget _lastLine(ChatThreadItem thread, IconData? icon, Widget preview) {
+    return ListenableBuilder(
+      listenable: _typing,
+      builder: (context, line) {
+        final writing = _typing.of(thread.threadId);
+        if (writing.isEmpty) return line!;
+        return TypingLine(
+          names: writing.map(_writerName).toList(growable: false),
+          group: thread.kind != 'dm',
+          style: const TextStyle(fontSize: 14, height: 1.35),
+        );
+      },
+      child: Row(
+        children: [
+          if (icon != null) ...[
+            Icon(icon,
+                size: 16,
+                color: Theme.of(context).colorScheme.onSurfaceVariant),
+            const SizedBox(width: 5),
+          ],
+          Expanded(child: preview),
+        ],
+      ),
     );
   }
 

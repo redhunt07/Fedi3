@@ -987,9 +987,11 @@ pub fn store_incoming_payload_db(
             if !message_operation_allowed(social, message_id, thread_id, sender, false)? {
                 return Ok(());
             }
-            social.upsert_chat_message_status(message_id, &env.sender_actor, status)?;
+            // When it happened there, not when this device heard of it.
+            let at = env.created_at_ms.min(now_ms());
+            social.set_chat_message_status_at(message_id, &env.sender_actor, status, at)?;
             if matches!(status, "seen" | "read") {
-                social.mark_chat_seen_through(thread_id, message_id, &env.sender_actor)?;
+                social.mark_chat_seen_through(thread_id, message_id, &env.sender_actor, at)?;
             }
         }
     } else if payload.op == "react" {
@@ -1012,6 +1014,10 @@ pub fn store_incoming_payload_db(
     }
     Ok(())
 }
+
+/// Thread named on the outside of a typing notice; the real one is encrypted. A relay
+/// passes on what belongs to a `presence:` thread and neither keeps it nor wakes a phone.
+pub(crate) const TYPING_THREAD: &str = "presence:typing";
 
 pub async fn send_envelope_to_peer(
     state: &ApState,
@@ -1057,7 +1063,7 @@ pub async fn send_envelope_to_peer(
         return outcome;
     }
     // Mailboxes are a durability fallback, not a prerequisite for live delivery.
-    if !peer_id.is_empty() {
+    if !peer_id.is_empty() && env.thread_id != TYPING_THREAD {
         let req = RelayHttpRequest {
             id: format!("chat-{}", random_id()),
             method: "POST".to_string(),
