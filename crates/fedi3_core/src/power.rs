@@ -113,18 +113,17 @@ pub async fn sleep(foreground: u64, background: u64, doze: u64) {
     }
 }
 
+/// Whether the feeds may be read again. Always true with the UI in view, and on a
+/// computer.
+///
 /// On a phone with a relay, the core is started in the background only to deliver
-/// what the relay announced, many times a day and for a minute or two. Reading the
-/// feeds of everyone again each time cost far more traffic than the delivery.
-const MOBILE_CATCH_UP: Duration = Duration::from_secs(6 * 60 * 60);
-
-/// Whether the feeds may be read again, `last_ms` being the previous time.
-/// Always true with the UI in view, and on a computer.
-pub fn catch_up_due(last_ms: i64, now_ms: i64) -> bool {
+/// what the relay announced. Reading the feeds of everyone again cost several
+/// megabytes each time, far more than the delivery, and opening the app does it.
+pub fn catch_up_allowed() -> bool {
     let restrained = cfg!(any(target_os = "android", target_os = "ios"))
         && !is_foreground()
         && relay_available();
-    !restrained || elapsed(last_ms, now_ms, MOBILE_CATCH_UP)
+    !restrained
 }
 
 /// A mark in the future, left by a wrong clock, counts as elapsed.

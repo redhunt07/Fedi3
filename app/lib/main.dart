@@ -273,6 +273,8 @@ Future<void> backgroundMain() async {
     final wasUp = coreUp;
     starting = true;
     try {
+      // Before the start: its first round of work follows the profile.
+      appState.setPowerMode(CorePowerMode.background);
       if (!await appState.ensureCoreRunning()) {
         throw StateError(appState.lastError ?? "Background core did not start");
       }

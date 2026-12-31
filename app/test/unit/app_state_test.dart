@@ -28,7 +28,33 @@ class DelayedStopCore extends FakeCoreRuntime implements AsyncCoreStop {
   }
 }
 
+class PowerRecordingCore extends FakeCoreRuntime implements PowerAwareCore {
+  final calls = <String>[];
+  @override
+  int startJson(String configJson) {
+    calls.add('start');
+    return super.startJson(configJson);
+  }
+
+  @override
+  void setPowerMode(int handle, int mode) => calls.add('$handle:$mode');
+}
+
 void main() {
+  test('the profile chosen before the start reaches the core first', () async {
+    final core = PowerRecordingCore();
+    final app = buildTestAppState(config: buildTestConfig(), core: core);
+    app.setPowerMode(CorePowerMode.background);
+    await app.startCore();
+    app.setPowerMode(CorePowerMode.foreground);
+    expect(core.calls, [
+      '0:${CorePowerMode.background}',
+      'start',
+      '1:${CorePowerMode.foreground}',
+    ]);
+    app.dispose();
+  });
+
   test('background recovery replaces a stale handle even with unchanged config',
       () async {
     final core = FakeCoreRuntime(handle: 7);
