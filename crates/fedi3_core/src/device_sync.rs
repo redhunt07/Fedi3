@@ -133,6 +133,9 @@ fn full_account_pull_due(state: &ApState, peer_id: &str) -> bool {
         && state.cfg.relay_token.is_some()
         && meta("account_sync_last_ok").is_some()
         && meta("account_sync_error").is_none_or(|error| error.is_empty());
+    if relay_copies && !crate::power::catch_up_allowed() {
+        return false;
+    }
     let last = meta(&account_pull_key(peer_id))
         .and_then(|v| v.parse().ok())
         .unwrap_or(0);

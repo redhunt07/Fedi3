@@ -63,7 +63,7 @@ pub(crate) fn start_worker(
             }
         }
         while !*shutdown.borrow() {
-            if crate::power::catch_up_due(last_run(&state), now_ms()) {
+            if crate::power::catch_up_allowed() {
                 tokio::select! {
                     _ = sync_once(&state) => {}
                     _ = shutdown.changed() => break,

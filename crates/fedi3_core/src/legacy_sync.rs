@@ -60,8 +60,7 @@ pub fn start_legacy_sync_worker(
         while !*shutdown.borrow() {
             let last = last_run(&social);
             let now = crate::ap::now_ms();
-            if crate::power::elapsed(last, now, MIN_PAUSE) && crate::power::catch_up_due(last, now)
-            {
+            if crate::power::elapsed(last, now, MIN_PAUSE) && crate::power::catch_up_allowed() {
                 let in_view = crate::power::is_foreground();
                 let (pages, items) = if crate::power::elapsed(last, now, LONG_ABSENCE) {
                     (10, 400)

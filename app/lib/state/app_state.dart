@@ -125,11 +125,12 @@ class AppState extends ChangeNotifier {
 
   /// Tells the native core whether the client is visible. Background workers
   /// stretch their network cadence so a phone stops waking the radio for an
-  /// app nobody is looking at. No-op when no core is running or the injected
-  /// runtime does not support the profile switch.
+  /// app nobody is looking at. Without a core it is the profile of the next one:
+  /// Android starts a new process for a wakeup, and a core that begins as if the
+  /// app were open reads every feed again. No-op when the injected runtime does
+  /// not support the profile switch.
   void setPowerMode(int mode) {
-    final handle = _coreHandle;
-    if (handle == null) return;
+    final handle = _coreHandle ?? 0;
     final runtime = _runtime;
     if (runtime is PowerAwareCore) {
       try {
