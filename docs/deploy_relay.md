@@ -117,6 +117,18 @@ In production:
 - admin token stored in a vault, never in git
 - do not publish port 8787 on `0.0.0.0`: the compose exposes it only on `127.0.0.1` for local diagnostics
 - run the relay behind Caddy and leave `FEDI3_RELAY_TRUST_PROXY_HEADERS=true` only because the proxy overwrites `X-Forwarded-For`
+- behind Cloudflare or another CDN, tell Caddy whom to believe about the address of a
+  visitor. Otherwise the relay sees only the addresses of the CDN, and its limits per
+  address stop unrelated servers together. In `.env`, with the ranges published at
+  <https://www.cloudflare.com/ips/>:
+
+  ```text
+  FEDI3_TRUSTED_PROXIES=173.245.48.0/20 103.21.244.0/22 103.22.200.0/22 103.31.4.0/22 141.101.64.0/18 108.162.192.0/18 190.93.240.0/20 188.114.96.0/20 197.234.240.0/22 198.41.128.0/17 162.158.0.0/15 104.16.0.0/13 104.24.0.0/14 172.64.0.0/13 131.0.72.0/22 2400:cb00::/32 2606:4700::/32 2803:f800::/32 2405:b500::/32 2405:8100::/32 2a06:98c0::/29 2c0f:f248::/32
+  FEDI3_CLIENT_IP_HEADERS=CF-Connecting-IP
+  ```
+
+  Who reaches the server without the CDN cannot use the header: it counts only for
+  connections from those ranges
 - keep `.env` and `relay-secrets.txt` at mode 600 and outside git
 
 ### Public landing page and nodeinfo

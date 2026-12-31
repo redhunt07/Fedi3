@@ -169,6 +169,29 @@ pub(super) fn relay_hosts_note(relay_url: &str, note_id: &str) -> bool {
     }
 }
 
+/// The public post of a local user at `path`, as their device last published it.
+pub(super) async fn public_copy(state: &AppState, user: &str, path: &str) -> Option<String> {
+    if !path.starts_with(&format!("/users/{user}/objects/")) {
+        return None;
+    }
+    let id = format!("{}{path}", user_base_url(&state.cfg, user));
+    if !tombstoned(state, vec![id.clone()]).await.is_empty() {
+        return None;
+    }
+    let json = state
+        .db
+        .run(move |db| db.relay_note_json(&id))
+        .await
+        .ok()
+        .flatten()?;
+    let mut note: serde_json::Value = serde_json::from_str(&json).ok()?;
+    if !is_public(&note) || relay_story_expired(&note) {
+        return None;
+    }
+    fedi3_protocol::jsonld::add_context(&mut note);
+    Some(note.to_string())
+}
+
 fn is_note_of_local_user(user: &str, note_id: &str) -> bool {
     note_id.contains(&format!("/users/{user}/"))
 }
@@ -189,6 +212,10 @@ async fn index_note(state: &AppState, note: &serde_json::Value, from_author: boo
     let Some(indexed) = note_to_index(note) else {
         return true;
     };
+    // The relay answers for its own users with these copies: nobody else may write one.
+    if !from_author && relay_hosts_note(&relay_self_base(&state.cfg), &indexed.note_id) {
+        return true;
+    }
     match state.db.upsert_relay_note(&indexed, from_author).await {
         Ok(stored) => {
             if stored {
@@ -536,6 +563,14 @@ impl Db {
     fn relay_note_author(&self, id: &str) -> Result<Option<Option<String>>> {
         self.query_opt(
             "SELECT actor_id FROM relay_notes WHERE note_id=?1",
+            &[&id],
+            |r| r.get(0),
+        )
+    }
+
+    fn relay_note_json(&self, id: &str) -> Result<Option<String>> {
+        self.query_opt(
+            "SELECT note_json FROM relay_notes WHERE note_id=?1",
             &[&id],
             |r| r.get(0),
         )

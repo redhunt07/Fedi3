@@ -580,9 +580,25 @@ pub(super) async fn request_object(
     Ok(crate::net_policy::get_checked(object_url, headers).await)
 }
 
+/// Why a post cannot be shown.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum MissingPost {
+    /// Its server answers that there is no such post for this account: it was deleted, or
+    /// it is only for other people.
+    Hidden,
+    /// Its server did not answer, or not with a post.
+    Unanswered,
+}
+
 /// The post at an address somebody typed: its id, or its web page when the server answers
 /// there too. Nothing is tried again later, because most addresses are not posts.
 pub(super) async fn find_post(state: &ApState, url: &str) -> Option<Value> {
+    look_up_post(state, url).await.ok()
+}
+
+/// Like [`find_post`], and says why there is no post to show.
+pub(super) async fn look_up_post(state: &ApState, url: &str) -> Result<Value, MissingPost> {
+    use MissingPost::{Hidden, Unanswered};
     let stored = |id: &str| {
         let bytes = state.social.get_object_json(id).ok().flatten()?;
         serde_json::from_slice::<Value>(&bytes).ok()
@@ -592,19 +608,26 @@ pub(super) async fn find_post(state: &ApState, url: &str) -> Option<Value> {
         let mut address = url.to_string();
         // A server can show the post of another one, which alone can say what is in it.
         for _ in 0..2 {
-            let response = request_object(state, &address).await.ok()?.ok()?;
-            if !response.status().is_success() {
-                return None;
+            let response = match request_object(state, &address).await {
+                Ok(Ok(response)) => response,
+                _ => return Err(Unanswered),
+            };
+            match response.status().as_u16() {
+                200..=299 => {}
+                401 | 403 | 404 | 410 => return Err(Hidden),
+                _ => return Err(Unanswered),
             }
             let bytes =
                 crate::net_policy::read_capped(response, crate::net_policy::MAX_OBJECT_DOC_BYTES)
                     .await
-                    .ok()?;
-            let mut object: Value = serde_json::from_slice(&bytes).ok()?;
+                    .map_err(|_| Unanswered)?;
+            let mut object: Value = serde_json::from_slice(&bytes).map_err(|_| Unanswered)?;
             normalize_object(&mut object);
-            let id = object.get("id").and_then(Value::as_str)?.to_string();
-            if !is_post_type(object.get("type").and_then(Value::as_str)?) {
-                return None;
+            let id = object["id"].as_str().ok_or(Unanswered)?.to_string();
+            match object["type"].as_str() {
+                Some("Tombstone") => return Err(Hidden),
+                Some(ty) if is_post_type(ty) => {}
+                _ => return Err(Unanswered),
             }
             if same_origin(&address, &id) {
                 if stored(&id).is_none() {
@@ -620,15 +643,16 @@ pub(super) async fn find_post(state: &ApState, url: &str) -> Option<Value> {
             address = id;
         }
     }
-    post.filter(|post| {
-        post.get("type")
-            .and_then(Value::as_str)
-            .is_some_and(is_post_type)
-            && post
-                .get("id")
-                .and_then(Value::as_str)
-                .is_some_and(|id| !state.social.is_object_deleted(id).unwrap_or(false))
-    })
+    let post = post.ok_or(Unanswered)?;
+    let shown = post["type"].as_str().is_some_and(is_post_type)
+        && post["id"]
+            .as_str()
+            .is_some_and(|id| !state.social.is_object_deleted(id).unwrap_or(false));
+    if shown {
+        Ok(post)
+    } else {
+        Err(Hidden)
+    }
 }
 
 /// Like [`fetch_and_store_object`], also for the posts of the other accounts on our relay.

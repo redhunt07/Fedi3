@@ -354,3 +354,83 @@ async fn the_posts_of_who_is_offline_are_indexed_from_the_cached_outbox() {
     assert_eq!(read(None).await, ["kept", "peer"]);
     assert_eq!(read(Some(true)).await, ["kept"]);
 }
+
+#[tokio::test]
+async fn the_public_posts_of_who_is_offline_are_still_answered() {
+    let state = state_with_users(&["alice", "mallory"]).await;
+    let author = format!("{}/users/alice", user_base_url(&state.cfg, "alice"));
+    let create = |id: &str, to: &str, content: &str| {
+        serde_json::json!({"type": "Create", "actor": author, "object": {
+            "id": format!("{author}/objects/{id}"),
+            "type": "Note",
+            "attributedTo": author,
+            "to": [to],
+            "content": content,
+        }})
+    };
+    let public = "https://www.w3.org/ns/activitystreams#Public";
+    let followers = format!("{author}/followers");
+    // Somebody else writes a post under the address of alice: it must never be shown there.
+    let forged = serde_json::json!({"type": "OrderedCollectionPage", "orderedItems": [create("forged", public, "false")]});
+    note_visibility::OutboxScan::default()
+        .index_page(&state, "mallory", &forged)
+        .await;
+    let page = serde_json::json!({"type": "OrderedCollectionPage", "orderedItems": [
+        create("open", public, "hello"),
+        create("closed", &followers, "secret"),
+        create("deleted", public, "gone"),
+    ]});
+    note_visibility::OutboxScan::default()
+        .index_page(&state, "alice", &page)
+        .await;
+    let delete = serde_json::json!({
+        "type": "Delete", "object": format!("{author}/objects/deleted")
+    });
+    note_visibility::apply_signed_delete(&state, &author, &Bytes::from(delete.to_string()))
+        .await
+        .unwrap();
+
+    let get = |path: &str| {
+        let (state, path) = (state.clone(), format!("/users/alice/{path}"));
+        async move {
+            let answer = forward_to_user(
+                state,
+                "alice".into(),
+                Method::GET,
+                &path,
+                String::new(),
+                HeaderMap::new(),
+                Bytes::new(),
+            )
+            .await;
+            let status = answer.status().as_u16();
+            let body = axum::body::to_bytes(answer.into_body(), usize::MAX)
+                .await
+                .unwrap();
+            let body = serde_json::from_slice(&body).unwrap_or(serde_json::Value::Null);
+            (status, body)
+        }
+    };
+    let check = || async {
+        let (status, post) = get("objects/open").await;
+        assert_eq!((status, &post["content"]), (200, &"hello".into()));
+        assert!(post["@context"].is_array());
+        for hidden in ["closed", "deleted", "forged", "unknown"] {
+            let (status, _) = get(&format!("objects/{hidden}")).await;
+            assert!(status >= 500, "{hidden}: {status}");
+        }
+    };
+    check().await;
+    let (status, featured) = get("collections/featured").await;
+    assert_eq!((status, &featured["totalItems"]), (200, &0.into()));
+
+    // A suspended phone keeps its tunnel for a while, and does not answer.
+    let (tx, _rx) = mpsc::channel(8);
+    let tunnel = TunnelHandle {
+        tx,
+        conn_id: 1,
+        inflight: Default::default(),
+    };
+    install_tunnel(&state, "alice".into(), tunnel).await;
+    check().await;
+}

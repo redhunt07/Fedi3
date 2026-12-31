@@ -268,7 +268,10 @@ void main() {
     expect(_order(tester), ['root', 'early', 'deep', 'late']);
     expect(find.text('3 replies'), findsOneWidget);
     // The other replies of the conversation were asked to their servers once.
-    expect(client.requests.where((r) => r.url.queryParameters['net'] == '1'),
+    expect(
+        client.requests.where((r) =>
+            r.url.path == '/_fedi3/note/replies' &&
+            r.url.queryParameters['net'] == '1'),
         hasLength(1));
 
     await tester.tap(find.text('Oldest first'));
@@ -278,5 +281,45 @@ void main() {
     // Only the replies to the first post turn: a dialogue reads from its start.
     expect(_order(tester), ['root', 'late', 'early', 'deep']);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+      'a missing earlier post is explained, and asked again if it can be',
+      (tester) async {
+    await setUpPumpEnv(tester);
+    final client = _core();
+    final answer = client.handler!;
+    var status = 404;
+    client.handler = (request) => request.url.path == '/_fedi3/object'
+        ? FakeHttpResponse(
+            statusCode: status,
+            body: status == 200 ? jsonEncode(_post('root', 0)) : '')
+        : answer(request);
+    final app = await _runningApp();
+    Future<void> open() async {
+      await pumpScreen(
+          tester,
+          NoteDetailScreen(
+              key: UniqueKey(),
+              appState: app,
+              activity: _create(_post('early', 10, answers: 'root'))));
+      await tester.pumpAndSettle();
+    }
+
+    // Deleted or not public: asking again would not help.
+    await open();
+    expect(find.textContaining('deleted or is not public'), findsOneWidget);
+    expect(find.text('Retry'), findsNothing);
+
+    status = 502;
+    await open();
+    expect(find.textContaining('is not answering now'), findsOneWidget);
+    status = 200;
+    await tester.tap(find.text('Retry'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('is not answering now'), findsNothing);
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, 600));
+    await tester.pumpAndSettle();
+    expect(_order(tester).first, 'root');
   });
 }

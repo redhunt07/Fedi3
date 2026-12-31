@@ -1,4 +1,16 @@
 # Fedi3 relay + optional self-hosted push (Caddy site blocks).
+{
+  servers {
+    # Who may say the address of a visitor in place of the connection itself, and in
+    # which header. Behind a CDN list its ranges here: otherwise all its visitors share
+    # the few addresses of the CDN, and the limits of the relay stop them together.
+    # FEDI3_TRUSTED_PROXIES and FEDI3_CLIENT_IP_HEADERS in .env, docs/deploy_relay.md.
+    trusted_proxies static {$FEDI3_TRUSTED_PROXIES:private_ranges}
+    client_ip_headers {$FEDI3_CLIENT_IP_HEADERS:X-Forwarded-For}
+    trusted_proxies_strict
+  }
+}
+
 {$FEDI3_DOMAIN} {
   encode zstd gzip
   request_body {
@@ -10,12 +22,10 @@
     reverse_proxy p2p_infra:4002
   }
   reverse_proxy relay:8787 {
-    # Only trust forwarding headers coming from private ranges (the compose
-    # network). Caddy appends the real client IP to X-Forwarded-For; the relay
-    # reads the last element, so a spoofed prefix cannot change the rate-limit
-    # key (H-13 / C5).
-    trusted_proxies private_ranges
-    header_up X-Real-IP {remote_host}
+    # One address, the one worked out above: what a client writes in these headers
+    # never reaches the relay, so it cannot change the rate-limit key (H-13 / C5).
+    header_up X-Real-IP {client_ip}
+    header_up X-Forwarded-For {client_ip}
     header_up X-Forwarded-Proto {scheme}
   }
 }
@@ -27,8 +37,8 @@
 {$FEDI3_NTFY_DOMAIN:http://ntfy.invalid} {
   encode zstd gzip
   reverse_proxy ntfy:80 {
-    trusted_proxies private_ranges
-    header_up X-Real-IP {remote_host}
+    header_up X-Real-IP {client_ip}
+    header_up X-Forwarded-For {client_ip}
     header_up X-Forwarded-Proto {scheme}
   }
 }
@@ -36,8 +46,8 @@
 {$FEDI3_PUSH_DOMAIN:http://push.invalid} {
   encode zstd gzip
   reverse_proxy push_gateway:8090 {
-    trusted_proxies private_ranges
-    header_up X-Real-IP {remote_host}
+    header_up X-Real-IP {client_ip}
+    header_up X-Forwarded-For {client_ip}
     header_up X-Forwarded-Proto {scheme}
   }
 }

@@ -84,6 +84,23 @@ fn last_connected_key(base: &str) -> String {
     format!("relay_last_connected_ms:{}", base.trim_end_matches('/'))
 }
 
+fn down_since_key(base: &str) -> String {
+    format!("relay_down_since_ms:{}", base.trim_end_matches('/'))
+}
+
+fn stored_ms(state: &ApState, key: &str) -> Option<i64> {
+    state.social.get_local_meta(key).ok()??.parse().ok()
+}
+
+/// How long the relay has failed to answer this device while the core was running.
+/// The time since the last connection would also count the hours in which the device
+/// was off, and call a healthy relay dead every morning.
+fn down_for_secs(connected: bool, down_since_ms: Option<i64>, now: i64) -> Option<i64> {
+    down_since_ms
+        .filter(|_| !connected)
+        .map(|since| ((now - since) / 1000).max(0))
+}
+
 /// Reads the answer of `POST /register`.
 pub(crate) fn classify_register(status: u16, body: &str) -> &'static str {
     match status {
@@ -208,6 +225,8 @@ pub async fn run(state: ApState, mut shutdown: tokio::sync::watch::Receiver<bool
     let mut next_reserve = tokio::time::Instant::now() + Duration::from_secs(5);
     let mut next_anchor = tokio::time::Instant::now() + Duration::from_secs(30);
     let mut next_old_relay = tokio::time::Instant::now() + Duration::from_secs(45);
+    let down_key = down_since_key(&state.cfg.public_base_url);
+    let mut down_since = stored_ms(&state, &down_key);
     let mut last_saved_ms = 0i64;
     loop {
         tokio::select! {
@@ -222,9 +241,13 @@ pub async fn run(state: ApState, mut shutdown: tokio::sync::watch::Receiver<bool
             return;
         }
         let now = crate::ap::now_ms();
-        if state.net.relay_connected.load(Ordering::Relaxed)
-            && now - last_saved_ms >= TICK.as_millis() as i64
-        {
+        let connected = state.net.relay_connected.load(Ordering::Relaxed);
+        if connected == down_since.is_some() {
+            down_since = (!connected).then_some(now);
+            let value = down_since.map(|ms| ms.to_string()).unwrap_or_default();
+            let _ = state.social.set_local_meta(&down_key, &value);
+        }
+        if connected && now - last_saved_ms >= TICK.as_millis() as i64 {
             let _ = state.social.set_local_meta(&key, &now.to_string());
             last_saved_ms = now;
         }
@@ -262,8 +285,8 @@ async fn reachable(http: &reqwest::Client, base: &str) -> bool {
 
 /// `GET /_fedi3/resilience[?probe=1]` (internal): one answer for the screen
 /// that shows how exposed the account is to the loss of its relay. With
-/// `probe=1` and the current relay out of reach, both relays are contacted now,
-/// which tells a dead relay apart from a device without network.
+/// `probe=1` and the current relay not connected, the relays are contacted now, which
+/// tells a dead relay apart from a connection still being opened or a device offline.
 pub async fn status_get(state: &ApState, req: Request<Body>) -> Response<Body> {
     if !crate::ap::is_internal_request(state, req.headers()) {
         return (StatusCode::FORBIDDEN, "forbidden").into_response();
@@ -278,20 +301,36 @@ pub async fn status_get(state: &ApState, req: Request<Body>) -> Response<Body> {
     let last_connected_ms = if connected {
         Some(now)
     } else {
-        state
-            .social
-            .get_local_meta(&last_connected_key(&base))
-            .ok()
-            .flatten()
-            .and_then(|v| v.parse::<i64>().ok())
+        stored_ms(state, &last_connected_key(&base))
     };
+    let down_since_ms = stored_ms(state, &down_since_key(&base));
     let mut primary = serde_json::json!({
         "base": base,
         "connected": connected,
         "last_connected_ms": last_connected_ms,
-        "down_for_secs": last_connected_ms.filter(|_| !connected).map(|t| ((now - t) / 1000).max(0)),
+        "down_for_secs": down_for_secs(connected, down_since_ms, now),
     });
 
+    let backup_base = state
+        .cfg
+        .backup_relay
+        .as_ref()
+        .map(|b| b.public_base_url.as_str());
+    let (primary_up, backup_up) = if probe && !connected {
+        let backup_up = async {
+            match backup_base {
+                Some(base) => Some(reachable(&state.http, base).await),
+                None => None,
+            }
+        };
+        let (primary_up, backup_up) = tokio::join!(reachable(&state.http, &base), backup_up);
+        (Some(primary_up), backup_up)
+    } else {
+        (None, None)
+    };
+    if let Some(up) = primary_up {
+        primary["reachable_now"] = up.into();
+    }
     let backup = match state.cfg.backup_relay.as_ref() {
         Some(backup) => {
             let stored = stored_backup_status(state).filter(|s| s.base == backup.public_base_url);
@@ -301,13 +340,8 @@ pub async fn status_get(state: &ApState, req: Request<Body>) -> Response<Body> {
                 "checked_ms": stored.as_ref().map(|s| s.checked_ms),
                 "reserved_ms": stored.as_ref().and_then(|s| s.reserved_ms),
             });
-            if probe && !connected {
-                let (primary_up, backup_up) = tokio::join!(
-                    reachable(&state.http, &base),
-                    reachable(&state.http, &backup.public_base_url)
-                );
-                primary["reachable_now"] = primary_up.into();
-                v["reachable_now"] = backup_up.into();
+            if let Some(up) = backup_up {
+                v["reachable_now"] = up.into();
             }
             v
         }
@@ -401,6 +435,16 @@ mod tests {
             identity_to_move_from(Some(b), Some(b), Some(b), false, b),
             None
         );
+    }
+
+    #[test]
+    fn an_outage_counts_only_the_time_this_device_was_trying() {
+        // The device was off for nine hours: nothing was seen failing.
+        assert_eq!(down_for_secs(false, None, 32_400_000), None);
+        assert_eq!(down_for_secs(false, Some(1_000), 61_000), Some(60));
+        assert_eq!(down_for_secs(true, Some(1_000), 61_000), None);
+        // The clock was set back meanwhile.
+        assert_eq!(down_for_secs(false, Some(61_000), 1_000), Some(0));
     }
 
     #[test]
