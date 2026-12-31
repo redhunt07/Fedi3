@@ -4,6 +4,10 @@ Aggiornamenti ufficiali dai maintainer. Questa pagina è letta direttamente dal
 repository Git e il client la controlla periodicamente. La controparte inglese è
 [ANNOUNCEMENTS.md](ANNOUNCEMENTS.md).
 
+## 2026-12-31 — Fedi3 1.0.3
+
+Fedi3 1.0.3 rende le chat più chiare e veloci: vedi chi sta scrivendo e chi ha letto un messaggio, e quello che invii compare subito. Sotto le tue storie vedi chi le ha guardate, e i reel mostrano il numero di visualizzazioni. Su Linux l'app è più fluida, perché torna a disegnarla la scheda grafica, e non si chiude più al primo video. Sparisce il falso avviso di relay irraggiungibile da ore, arrivano le attività di server come Loops e, con un relay aggiornato, i post pubblici di chi è scollegato si leggono ancora. Su Android, ad app chiusa, Fedi3 scarica solo ciò che è arrivato. Per vedere chi scrive, chi ha letto e le visualizzazioni serve questa versione da entrambe le parti. Account, follower, post e chat restano gli stessi. [Release e download](https://github.com/redhunt07/Fedi3/releases/tag/v1.0.3) · [Note e limiti](docs/releases/v1.0.3.md)
+
 ## 2026-12-30 — Fedi3 1.0.2
 
 Con Fedi3 1.0.2 messaggi e chiamate svegliano l'app Android anche quando è chiusa, senza configurare nulla. Google sveglia soltanto il telefono e non vede chi ha scritto né cosa. Se preferisci, in Sicurezza puoi scegliere un'app UnifiedPush, che disattiva Google, o la connessione diretta usata finora. I telefoni senza servizi Google e gli account senza relay continuano come prima. Insieme arrivano quattro piccole correzioni per Notizie, reel, emoji personalizzate e impostazione dello stato. Chi gestisce un relay lo aggiorna perché possa svegliare i telefoni dei suoi utenti: non servono account né chiavi. Account, follower, post e chat restano gli stessi. [Release e download](https://github.com/redhunt07/Fedi3/releases/tag/v1.0.2) · [Note e limiti](docs/releases/v1.0.2.md)
