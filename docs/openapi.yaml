@@ -4130,6 +4130,19 @@ paths:
           description: OK
         '400':
           description: Troppi id o JSON non valido
+  /_fedi3/views:
+    get:
+      security: [{internalToken: []}]
+      tags: [core]
+      summary: Visualizzazioni di un reel o di una propria storia
+      description: count è il numero di persone. viewers (actor, viewed_at_ms, liked) c'è solo per le storie dell'account, prima chi ha messo like. L'evento UI post_views avvisa di una nuova visualizzazione.
+      parameters:
+        - {name: object, in: query, required: true, schema: {type: string}, description: Id della nota}
+      responses:
+        '200':
+          description: OK
+        '404':
+          description: Nota sconosciuta, storia di un altro account o post di altro tipo
   /_fedi3/polls/vote:
     post:
       security: [{internalToken: []}, {clientToken: []}]

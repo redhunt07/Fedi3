@@ -31,6 +31,7 @@ import '../widgets/double_tap_heart.dart';
 import '../widgets/feed_order.dart';
 import '../widgets/over_media.dart';
 import '../widgets/reel_progress.dart';
+import '../widgets/story_viewers.dart' show compactCount;
 import '../theme/ui_tokens.dart';
 import '../utils/media_url.dart';
 import '../utils/reselect.dart';
@@ -67,6 +68,8 @@ class _ReelsScreenState extends State<ReelsScreen>
   final List<Map<String, dynamic>> _items = [];
   final Map<String, String?> _myLike = {};
   final Map<String, int> _likeDelta = {};
+  final Map<String, int> _views = {};
+  final Set<String> _viewsAsked = {};
   final Set<String> _deleted = {};
   String? _cursor;
   String? _error;
@@ -209,6 +212,8 @@ class _ReelsScreenState extends State<ReelsScreen>
         if (reset) {
           _items.clear();
           _deleted.clear();
+          _views.clear();
+          _viewsAsked.clear();
           _index = _settled = 0;
           if (_pages.hasClients) _pages.jumpToPage(0);
         }
@@ -267,6 +272,20 @@ class _ReelsScreenState extends State<ReelsScreen>
       if (mounted && id.isNotEmpty) setState(() => _myLike[note.id] = id);
     } catch (_) {
       // Best effort: the heart simply starts empty.
+    }
+  }
+
+  /// The number that came with the feed can be old: asked once for each reel
+  /// that is watched.
+  Future<void> _loadViews(Note note) async {
+    if (!_viewsAsked.add(note.id)) return;
+    try {
+      final views = await _api?.fetchPostViews(note.id);
+      if (mounted && views != null) {
+        setState(() => _views[note.id] = views.count);
+      }
+    } catch (_) {
+      // The number of the feed stays.
     }
   }
 
@@ -684,7 +703,10 @@ class _ReelsScreenState extends State<ReelsScreen>
                             final note =
                                 TimelineItem.tryFromActivity(activity)!.note;
                             unawaited(_loadMyLike(note));
-                            if (playing && index == _index) _markSeen(note);
+                            if (playing && index == _index) {
+                              _markSeen(note);
+                              unawaited(_loadViews(note));
+                            }
                             return _ReelPage(
                               key: ValueKey(note.id),
                               appState: widget.appState,
@@ -702,6 +724,7 @@ class _ReelsScreenState extends State<ReelsScreen>
                                   0,
                                   _likeCountOf(activity) +
                                       (_likeDelta[note.id] ?? 0)),
+                              views: _views[note.id] ?? note.viewCount,
                               self: _owns(note),
                               onToggleMute: () =>
                                   setState(() => _muted = !_muted),
@@ -906,6 +929,7 @@ class _ReelPage extends StatefulWidget {
     required this.muted,
     required this.liked,
     required this.likeCount,
+    required this.views,
     required this.self,
     required this.onToggleMute,
     required this.onLike,
@@ -932,6 +956,9 @@ class _ReelPage extends StatefulWidget {
   final bool muted;
   final bool liked;
   final int likeCount;
+
+  /// People who watched it, null while unknown.
+  final int? views;
   final bool self;
   final VoidCallback onToggleMute;
   final VoidCallback onLike;
@@ -1172,6 +1199,7 @@ class _ReelPageState extends State<_ReelPage>
                     child: _ReelInfo(
                       actor: note.attributedTo,
                       caption: caption,
+                      views: widget.views,
                       self: widget.self,
                       appState: widget.appState,
                       expanded: _captionOpen,
@@ -1255,6 +1283,7 @@ class _ReelInfo extends StatefulWidget {
   const _ReelInfo({
     required this.actor,
     required this.caption,
+    required this.views,
     required this.self,
     required this.appState,
     required this.expanded,
@@ -1264,6 +1293,7 @@ class _ReelInfo extends StatefulWidget {
 
   final String actor;
   final String caption;
+  final int? views;
   final bool self;
   final AppState appState;
   final bool expanded;
@@ -1414,6 +1444,30 @@ class _ReelInfoState extends State<_ReelInfo> {
                 ),
               ),
             ),
+          ),
+        ],
+        // Nobody yet: only the author is told.
+        if (widget.views case final views? when views > 0 || widget.self) ...[
+          const SizedBox(height: 10),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.play_arrow_outlined,
+                  color: Colors.white, size: 19),
+              const SizedBox(width: 4),
+              Flexible(
+                child: Text(
+                  context.l10n.reelsViews(views, compactCount(context, views)),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
           ),
         ],
       ],

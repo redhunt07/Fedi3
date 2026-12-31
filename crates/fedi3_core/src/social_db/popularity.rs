@@ -16,6 +16,8 @@ pub struct ReactionTotals {
     pub likes: u64,
     pub shares: u64,
     pub replies: u64,
+    /// People who watched it, when it is a reel. They give it no points.
+    pub views: u64,
 }
 
 impl ReactionTotals {
@@ -90,6 +92,7 @@ impl SocialDb {
             likes: likes as u64,
             shares: shares as u64,
             replies: replies as u64,
+            views: self.view_count(object_id)?,
         })
     }
 
@@ -101,7 +104,7 @@ impl SocialDb {
         let ids = serde_json::to_string(object_ids)?;
         let conn = self.connect()?;
         let mut stmt = conn.prepare_cached(
-            "SELECT object_id, likes, shares, replies, checked_at_ms FROM object_counts
+            "SELECT object_id, likes, shares, replies, checked_at_ms, views FROM object_counts
              WHERE object_id IN (SELECT value FROM json_each(?1))",
         )?;
         let rows = stmt.query_map([ids], |r| {
@@ -112,6 +115,7 @@ impl SocialDb {
                         likes: r.get::<_, i64>(1)? as u64,
                         shares: r.get::<_, i64>(2)? as u64,
                         replies: r.get::<_, i64>(3)? as u64,
+                        views: r.get::<_, i64>(5)? as u64,
                     },
                     r.get(4)?,
                 ),
@@ -132,19 +136,21 @@ impl SocialDb {
         let number = |n: u64| i64::try_from(n).unwrap_or(i64::MAX);
         let known = totals.unwrap_or_default();
         conn.execute(
-            "INSERT INTO object_counts(object_id,likes,shares,replies,checked_at_ms)
-             VALUES(?1,?2,?3,?4,?5)
+            "INSERT INTO object_counts(object_id,likes,shares,replies,checked_at_ms,views)
+             VALUES(?1,?2,?3,?4,?5,?7)
              ON CONFLICT(object_id) DO UPDATE SET checked_at_ms=excluded.checked_at_ms,
                likes=CASE WHEN ?6 THEN excluded.likes ELSE likes END,
                shares=CASE WHEN ?6 THEN excluded.shares ELSE shares END,
-               replies=CASE WHEN ?6 THEN excluded.replies ELSE replies END",
+               replies=CASE WHEN ?6 THEN excluded.replies ELSE replies END,
+               views=CASE WHEN ?6 THEN excluded.views ELSE views END",
             params![
                 object_id,
                 number(known.likes),
                 number(known.shares),
                 number(known.replies),
                 now,
-                totals.is_some()
+                totals.is_some(),
+                number(known.views)
             ],
         )?;
         conn.execute(
@@ -235,6 +241,7 @@ mod tests {
         let points = db.verified_points(&ids, |_, actor| actor != "me").unwrap();
         assert_eq!(points, HashMap::from([("post".to_string(), 2 + 1 + 3)]));
         let totals = ReactionTotals {
+            views: 0,
             likes: 3,
             shares: 1,
             replies: 1,
@@ -248,6 +255,7 @@ mod tests {
         let db = SocialDb::open(dir.path().join("social.db")).unwrap();
         let ids = ["post".to_string()];
         let totals = ReactionTotals {
+            views: 0,
             likes: u64::MAX,
             shares: 2,
             replies: 0,

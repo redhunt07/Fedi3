@@ -397,7 +397,7 @@ fn refresh_totals(state: &ApState, ids: Vec<String>) {
     });
 }
 
-async fn fetch_totals(state: &ApState, id: &str) -> Option<ReactionTotals> {
+pub(super) async fn fetch_totals(state: &ApState, id: &str) -> Option<ReactionTotals> {
     let response = request_object(state, id).await.ok()?.ok()?;
     if !response.status().is_success() {
         return None;
@@ -414,6 +414,7 @@ fn totals_of(object: &Value) -> ReactionTotals {
         likes: total("likes"),
         shares: total("shares"),
         replies: total("replies"),
+        views: object["views"].as_u64().unwrap_or(0),
     }
 }
 
@@ -438,6 +439,10 @@ pub(super) fn add_totals(state: &ApState, object: &mut Value) -> bool {
         ("replies", totals.replies),
     ] {
         object[key] = serde_json::json!({"type": "Collection", "totalItems": total});
+    }
+    // The field that PeerTube uses. The views of a story are only for its author.
+    if let Some(views) = reel_views(state, object) {
+        object["views"] = views.into();
     }
     true
 }

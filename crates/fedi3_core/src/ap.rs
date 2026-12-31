@@ -80,6 +80,7 @@ mod status;
 mod thread_replies;
 mod timelines;
 mod video_notes;
+pub(crate) mod views;
 mod visual;
 
 use actor::*;
@@ -119,6 +120,7 @@ use spool::*;
 use status::*;
 use timelines::*;
 use video_notes::*;
+use views::*;
 pub(crate) use visual::*;
 
 #[derive(Clone)]
@@ -498,6 +500,7 @@ async fn route_request(state: &ApState, req: Request<Body>) -> Response<Body> {
         ("POST", "/_fedi3/conference/leave") => conference_leave_post(state, req).await,
         ("GET", "/_fedi3/devices/activity") => device_activity_get(state, req).await,
         ("POST", "/_fedi3/devices/activity") => device_activity_post(state, req).await,
+        ("GET", "/_fedi3/views") => views_get(state, req).await,
         ("GET", "/_fedi3/stories/seen") => stories_seen_get(state, req).await,
         ("POST", "/_fedi3/stories/seen") => stories_seen_post(state, req).await,
         ("POST", "/_fedi3/live/start") => live_start_post(state, req).await,

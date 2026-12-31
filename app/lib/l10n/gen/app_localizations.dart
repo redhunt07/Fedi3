@@ -7022,6 +7022,36 @@ abstract class AppLocalizations {
   /// **'Like'**
   String get storyLike;
 
+  /// No description provided for @storySeenBy.
+  ///
+  /// In en, this message translates to:
+  /// **'{count,plural,=0{No views yet}other{Seen by {views}}}'**
+  String storySeenBy(int count, String views);
+
+  /// No description provided for @storyViewers.
+  ///
+  /// In en, this message translates to:
+  /// **'Viewers'**
+  String get storyViewers;
+
+  /// No description provided for @storyViewersHint.
+  ///
+  /// In en, this message translates to:
+  /// **'The people who watch your story appear here. Only you can see them.'**
+  String get storyViewersHint;
+
+  /// No description provided for @storyMessageViewer.
+  ///
+  /// In en, this message translates to:
+  /// **'Send a message'**
+  String get storyMessageViewer;
+
+  /// No description provided for @reelsViews.
+  ///
+  /// In en, this message translates to:
+  /// **'{count,plural,=1{1 view}other{{views} views}}'**
+  String reelsViews(int count, String views);
+
   /// No description provided for @liveReplayBadge.
   ///
   /// In en, this message translates to:

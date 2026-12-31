@@ -303,6 +303,14 @@ ne ha aggiunte. Un nuovo dispositivo riceve l'elenco completo con lo snapshot de
 del QR, e di nuovo con la prima pagina della cronologia che legge da un altro
 dispositivo.
 
+Il dispositivo che li ha guardati lo dice anche agli autori, con una `View` ActivityPub
+firmata e indirizzata al solo autore, il cui `object` è l'elenco delle note. I dispositivi
+dell'autore contano ogni persona una volta e si scambiano le visualizzazioni
+(`object_views`, una famiglia estesa dello stato dell'account). Di un reel si conserva solo
+un'impronta di chi guarda, e il numero è pubblicato come `views` nella sua Note.
+`GET /_fedi3/views?object=` dà il numero e, per le storie dell'account, chi le ha viste;
+l'evento UI `post_views` avvisa che un post ne ha una nuova.
+
 ## Media degli altri client
 
 L'app chiede i media dell'account al core locale. Se il file o la sua anteprima

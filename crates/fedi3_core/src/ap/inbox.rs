@@ -1188,6 +1188,7 @@ pub(super) async fn process_inbox_activity_inner(
                 _ => Ok(()),
             }
         }
+        "View" => receive_views(state, activity),
         "Move" => follow_moved_account(state, activity).await,
         "Block" => {
             // Mastodon, Misskey and Pleroma tell who is blocked, to stop the follows.

@@ -133,6 +133,14 @@ pub(super) fn hydrate_activity(
     if let Some(limits) = limits {
         obj_map.insert("fedi3Interaction".to_string(), limits);
     }
+    // How many people watched it, when it is a reel.
+    if obj_map.get("fedi3MediaKind").is_some() {
+        let mut post = Value::Object(std::mem::take(obj_map));
+        show_views(state, &mut post);
+        if let Value::Object(post) = post {
+            *obj_map = post;
+        }
+    }
     // How many replies are listed here, so that the app offers them only when there are.
     let replies = obj_map
         .get("id")

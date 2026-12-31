@@ -49,6 +49,7 @@ pub(crate) const EXTENDED_TABLES: &[&str] = &[
     "actor_list_members",
     "news_feeds",
     "news_marks",
+    "object_views",
 ];
 
 /// Every table whose rows are replicated, in capture order.

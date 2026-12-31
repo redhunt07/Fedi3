@@ -3912,6 +3912,38 @@ class AppLocalizationsIt extends AppLocalizations {
   String get storyLike => 'Mi piace';
 
   @override
+  String storySeenBy(int count, String views) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Visualizzata da $views',
+      zero: 'Ancora nessuna visualizzazione',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get storyViewers => 'Visualizzatori';
+
+  @override
+  String get storyViewersHint =>
+      'Qui compaiono le persone che guardano la tua storia. Le vedi solo tu.';
+
+  @override
+  String get storyMessageViewer => 'Invia un messaggio';
+
+  @override
+  String reelsViews(int count, String views) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$views visualizzazioni',
+      one: '1 visualizzazione',
+    );
+    return '$_temp0';
+  }
+
+  @override
   String get liveReplayBadge => 'REPLICA';
 
   @override

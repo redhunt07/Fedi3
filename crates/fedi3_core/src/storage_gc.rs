@@ -163,6 +163,8 @@ async fn run_once(
         s.prune_audit_events_before(cutoff)
     })
     .await?;
+    let cutoff = now_ms().saturating_sub(crate::ap::views::AFTER_EXPIRY_MS);
+    prune(social, "object_views", move |s| s.prune_views(cutoff)).await?;
     let cutoff = days_ago(1);
     prune(social, "chat_call_signals", move |s| {
         s.prune_chat_call_signals_before(cutoff)

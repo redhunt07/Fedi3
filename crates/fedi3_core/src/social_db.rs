@@ -31,6 +31,7 @@ mod prune;
 mod reactions;
 mod relays;
 mod search;
+mod views;
 
 pub use actors::*;
 pub use chat_delivery::*;
@@ -50,6 +51,7 @@ pub use private_posts::*;
 pub use prune::*;
 pub use relays::*;
 pub(crate) use search::*;
+pub use views::*;
 
 #[derive(Clone)]
 pub struct SocialDb {
@@ -389,6 +391,20 @@ impl SocialDb {
               announced INTEGER NOT NULL DEFAULT 0
             );
 
+            -- Who watched the stories and reels of this account. Of a reel only a digest
+            -- of the viewer is kept, to count each person once.
+            CREATE TABLE IF NOT EXISTS object_views (
+              object_id TEXT NOT NULL,
+              actor_id TEXT NOT NULL,
+              viewed_at_ms INTEGER NOT NULL,
+              PRIMARY KEY(object_id, actor_id)
+            );
+
+            -- Watched on this device, not yet told to the author.
+            CREATE TABLE IF NOT EXISTS views_due (
+              note_id TEXT PRIMARY KEY
+            );
+
             -- Own polls whose totals the followers have not received yet.
             CREATE TABLE IF NOT EXISTS poll_updates (
               poll_id TEXT PRIMARY KEY,
@@ -493,6 +509,11 @@ impl SocialDb {
                 ("size_bytes", "INTEGER NOT NULL DEFAULT 0"),
                 ("last_access_ms", "INTEGER NOT NULL DEFAULT 0"),
             ],
+        )?;
+        ensure_columns(
+            &conn,
+            "object_counts",
+            &[("views", "INTEGER NOT NULL DEFAULT 0")],
         )?;
         ensure_columns(&conn, "reactions", &[("content", "TEXT NULL")])?;
         crate::feeds::create_indexes(&conn)?;
