@@ -5,6 +5,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+- Reels on Linux: fix a crash while going through the videos, or leaving them, on
+  computers without a working sound system.
+- Linux and Windows: closing a video while it is being drawn no longer uses memory
+  that was just freed.
+- Linux: videos are drawn by the graphics card instead of the processor, and those
+  taller than 1080 lines, such as most reels, fill their space again.
+
 ## [1.0.2] - 2026-12-30
 
 - News: a source added on another device shows its articles as soon as it
