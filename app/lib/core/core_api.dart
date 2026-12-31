@@ -38,6 +38,24 @@ enum CoreApiErrorKind {
   invalidConfig,
 }
 
+/// A post asked to its server, or why there is none to show.
+class PostLookup {
+  const PostLookup(Map<String, dynamic> this.object) : hidden = false;
+
+  /// Deleted, or not for this account: asking again does not help.
+  const PostLookup.hidden()
+      : object = null,
+        hidden = true;
+
+  /// The server does not answer now.
+  const PostLookup.silent()
+      : object = null,
+        hidden = false;
+
+  final Map<String, dynamic>? object;
+  final bool hidden;
+}
+
 class CoreApiException implements Exception {
   CoreApiException(
     this.kind,
@@ -680,6 +698,27 @@ class CoreApi {
       throw CoreApiException(
           CoreApiErrorKind.decode, 'object fetch returned invalid JSON',
           cause: e);
+    }
+  }
+
+  /// A post this device may not hold: the core then reads it from its server, with
+  /// a signed request.
+  Future<PostLookup> lookUpPost(String url) async {
+    final uri = _internal('/_fedi3/object', {'url': url.trim(), 'net': '1'});
+    try {
+      final resp = await _request(
+        method: 'GET',
+        uri: uri,
+        headers: _internalHeaders,
+        okStatus: const {200, 404},
+      );
+      if (resp.statusCode == 404) return const PostLookup.hidden();
+      final json = jsonDecode(resp.body);
+      return json is Map ? PostLookup(json.cast()) : const PostLookup.silent();
+    } on CoreApiException {
+      return const PostLookup.silent();
+    } on FormatException {
+      return const PostLookup.silent();
     }
   }
 
@@ -1380,6 +1419,8 @@ class CoreApi {
       if (attachments != null && attachments.isNotEmpty)
         'attachments': attachments,
       if (emojis != null && emojis.isNotEmpty) 'emojis': emojis,
+      // Stored is enough: the ticks follow the delivery.
+      'wait': false,
     });
     final resp = await _request(
       method: 'POST',

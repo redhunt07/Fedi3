@@ -35,6 +35,7 @@ use tracing::{error, info};
 use crate::net_metrics::NetMetrics;
 use crate::social_db::SocialDb;
 
+mod dial_backoff;
 mod discovery;
 mod lookups;
 mod mailbox;
@@ -652,7 +653,7 @@ impl From<gossipsub::Event> for BehaviourEvent {
         Self::Gossip(v)
     }
 }
-// Connection limits never emit events; the derive still requires the conversion.
+// Connection limits and dial pauses never emit events; the derive still requires the conversion.
 impl From<std::convert::Infallible> for BehaviourEvent {
     fn from(v: std::convert::Infallible) -> Self {
         match v {}
@@ -673,6 +674,7 @@ mod behaviour {
         /// every peer it learns about and the swarm grows without bound (observed
         /// >130 established connections on a phone), which burns CPU and battery.
         pub(super) connection_limits: connection_limits::Behaviour,
+        pub(super) dial_backoff: dial_backoff::Behaviour,
         pub(super) mdns: libp2p::swarm::behaviour::toggle::Toggle<mdns::tokio::Behaviour>,
         pub(super) identify: identify::Behaviour,
         pub(super) ping: ping::Behaviour,
@@ -885,6 +887,7 @@ where
 
     let behaviour = Behaviour {
         connection_limits,
+        dial_backoff: dial_backoff::Behaviour::new(relay_peers.clone()),
         mdns,
         identify,
         ping,

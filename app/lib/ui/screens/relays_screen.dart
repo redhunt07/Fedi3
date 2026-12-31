@@ -59,8 +59,11 @@ class _RelaysScreenState extends State<RelaysScreen> with VisiblePolling {
   void initState() {
     super.initState();
     _refresh();
-    _peerRefresh =
-        visiblePeriodic(const Duration(seconds: 10), () => _refreshPeers());
+    _peerRefresh = visiblePeriodic(const Duration(seconds: 10), () async {
+      // The card about a silent relay must leave as soon as the relay is back.
+      unawaited(_refreshResilience());
+      await _refreshPeers();
+    });
   }
 
   @override

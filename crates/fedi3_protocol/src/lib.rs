@@ -34,6 +34,8 @@ pub struct RelayHttpResponse {
     pub body_b64: String,
 }
 
+pub mod jsonld;
+
 #[cfg(feature = "net")]
 pub mod net;
 
@@ -48,6 +50,9 @@ pub mod crypto;
 
 #[cfg(feature = "crypto")]
 pub mod hybrid;
+
+#[cfg(feature = "crypto")]
+pub mod message_signature;
 
 #[cfg(feature = "crypto")]
 pub mod pqsig;

@@ -5,6 +5,7 @@
 
 //! HTTP signatures of ActivityPub and of the relays.
 use super::*;
+use fedi3_protocol::message_signature::{self, MessageSignature, SignedRequest};
 
 #[derive(Debug)]
 pub(super) struct SignatureParams {
@@ -334,6 +335,9 @@ pub(super) async fn verify_actor_signature_for_request(
     if sig.trim().is_empty() {
         anyhow::bail!("missing Signature");
     }
+    if let Some(read) = read_message_signature(state, method, uri, headers, body)? {
+        return check_signer(state, &read.key_id, &read.base, &read.signature, None).await;
+    }
     let params = parse_signature_header(sig)?;
     require_signed_headers(&params, body.is_some())?;
 
@@ -362,16 +366,65 @@ pub(super) async fn verify_actor_signature_for_request(
 
     let signing_string = build_signing_string(method, uri, headers, &params.headers)?;
 
-    let actor = actor_from_key_id(&params.key_id)
-        .ok_or_else(|| anyhow::anyhow!("invalid keyId {:?}", params.key_id))?;
+    check_signer(
+        state,
+        &params.key_id,
+        &signing_string,
+        &params.signature,
+        params.algorithm.as_deref(),
+    )
+    .await
+}
+
+/// The signature of a request signed as RFC 9421 says, checked in all but its key.
+fn read_message_signature(
+    state: &AppState,
+    method: &Method,
+    uri: &http::Uri,
+    headers: &HeaderMap,
+    body: Option<&[u8]>,
+) -> Result<Option<MessageSignature>> {
+    let header = |name: &str| {
+        let values = headers.get_all(name).iter().map(|v| v.to_str());
+        let values = values.collect::<Result<Vec<_>, _>>().ok()?;
+        (!values.is_empty()).then(|| values.join(", "))
+    };
+    if !message_signature::is_present(&header) {
+        return Ok(None);
+    }
+    if let Some(body) = body {
+        message_signature::check_content_digest(header("content-digest").as_deref(), body)?;
+    }
+    let base = relay_self_base(&state.cfg);
+    let request = SignedRequest {
+        method: method.as_str(),
+        scheme: base.split_once("://").map_or("https", |(scheme, _)| scheme),
+        target: uri.path_and_query().map_or("/", |target| target.as_str()),
+        header: &header,
+    };
+    let read = MessageSignature::read(&request, body.is_some())?;
+    read.check_age(Duration::from_secs(300))?;
+    Ok(Some(read))
+}
+
+/// Verifies `signature` with the key of the actor that `key_id` names.
+async fn check_signer(
+    state: &AppState,
+    key_id: &str,
+    signing_string: &str,
+    signature: &[u8],
+    algorithm: Option<&str>,
+) -> Result<(String, Arc<str>)> {
+    let actor =
+        actor_from_key_id(key_id).ok_or_else(|| anyhow::anyhow!("invalid keyId {:?}", key_id))?;
     let actor_json = signer_document(state, &actor, |doc| {
         let pem = extract_public_key_pem_from_actor_json(doc)
             .ok_or_else(|| anyhow::anyhow!("actor missing publicKeyPem"))?;
         Ok(verify_signature_with_algorithm(
             &pem,
-            &signing_string,
-            &params.signature,
-            params.algorithm.as_deref(),
+            signing_string,
+            signature,
+            algorithm,
         ))
     })
     .await?

@@ -1595,11 +1595,47 @@ abstract class AppLocalizations {
   /// **'{name} is typing…'**
   String chatTyping(String name);
 
+  /// No description provided for @chatTypingDirect.
+  ///
+  /// In en, this message translates to:
+  /// **'typing…'**
+  String get chatTypingDirect;
+
+  /// No description provided for @chatTypingTwo.
+  ///
+  /// In en, this message translates to:
+  /// **'{first} and {second} are typing…'**
+  String chatTypingTwo(String first, String second);
+
   /// No description provided for @chatTypingMany.
   ///
   /// In en, this message translates to:
-  /// **'{names} are typing…'**
-  String chatTypingMany(String names);
+  /// **'Several people are typing…'**
+  String get chatTypingMany;
+
+  /// No description provided for @chatSeenBy.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{Seen by 1 person} other{Seen by {count} people}}'**
+  String chatSeenBy(int count);
+
+  /// No description provided for @chatSeenNotYet.
+  ///
+  /// In en, this message translates to:
+  /// **'Not seen yet'**
+  String get chatSeenNotYet;
+
+  /// No description provided for @chatSeenByNobody.
+  ///
+  /// In en, this message translates to:
+  /// **'Nobody has seen it yet'**
+  String get chatSeenByNobody;
+
+  /// No description provided for @chatSeenAt.
+  ///
+  /// In en, this message translates to:
+  /// **'Seen: {when}'**
+  String chatSeenAt(String when);
 
   /// No description provided for @coreStart.
   ///
@@ -1868,8 +1904,14 @@ abstract class AppLocalizations {
   /// No description provided for @threadEarlierMissing.
   ///
   /// In en, this message translates to:
-  /// **'The earlier posts of this conversation cannot be reached.'**
+  /// **'The server of the earlier posts of this conversation is not answering now.'**
   String get threadEarlierMissing;
+
+  /// No description provided for @threadEarlierHidden.
+  ///
+  /// In en, this message translates to:
+  /// **'This answers a post that was deleted or is not public, so you cannot see it.'**
+  String get threadEarlierHidden;
 
   /// No description provided for @noteReactionLoading.
   ///

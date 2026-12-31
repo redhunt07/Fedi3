@@ -178,6 +178,18 @@ impl SocialDb {
         actor_id: &str,
         status: &str,
     ) -> Result<()> {
+        self.set_chat_message_status_at(message_id, actor_id, status, now_ms())
+    }
+
+    /// Raises the status of a message for one member. The first time counts: a chat
+    /// opened again repeats its receipt.
+    pub fn set_chat_message_status_at(
+        &self,
+        message_id: &str,
+        actor_id: &str,
+        status: &str,
+        at_ms: i64,
+    ) -> Result<()> {
         let conn = self.connect()?;
         conn.execute(
             r#"
@@ -187,10 +199,10 @@ impl SocialDb {
             DO UPDATE SET status=excluded.status, updated_at_ms=excluded.updated_at_ms
             WHERE (CASE excluded.status
                 WHEN 'queued' THEN 0 WHEN 'sent' THEN 1 WHEN 'delivered' THEN 2 WHEN 'read' THEN 3 WHEN 'seen' THEN 3 ELSE -1 END)
-                >= (CASE chat_message_status.status
+                > (CASE chat_message_status.status
                 WHEN 'queued' THEN 0 WHEN 'sent' THEN 1 WHEN 'delivered' THEN 2 WHEN 'read' THEN 3 WHEN 'seen' THEN 3 ELSE -1 END)
             "#,
-            params![message_id, actor_id, status, now_ms()],
+            params![message_id, actor_id, status, at_ms],
         )?;
         Ok(())
     }
@@ -204,6 +216,7 @@ impl SocialDb {
         thread_id: &str,
         message_id: &str,
         actor_id: &str,
+        at_ms: i64,
     ) -> Result<usize> {
         let conn = self.connect()?;
         let changed = conn.execute(
@@ -221,7 +234,7 @@ impl SocialDb {
             DO UPDATE SET status='seen', updated_at_ms=excluded.updated_at_ms
             WHERE chat_message_status.status NOT IN ('seen', 'read')
             "#,
-            params![thread_id, message_id, actor_id, now_ms()],
+            params![thread_id, message_id, actor_id, at_ms],
         )?;
         Ok(changed)
     }
@@ -499,7 +512,11 @@ mod chat_seen_tests {
             db.upsert_chat_message_status(id, BOB, "delivered").unwrap();
         }
 
-        db.mark_chat_seen_through("t1", "m3", BOB).unwrap();
+        db.mark_chat_seen_through("t1", "m3", BOB, 100).unwrap();
+        // Opening the chat again sends the receipt again: the time stays.
+        db.set_chat_message_status_at("m3", BOB, "seen", 200)
+            .unwrap();
+        db.mark_chat_seen_through("t1", "m3", BOB, 200).unwrap();
 
         let ids: Vec<String> = ["m1", "m2", "b1", "m3", "m4"]
             .iter()
@@ -515,6 +532,12 @@ mod chat_seen_tests {
         assert_eq!(status("m1").as_deref(), Some("seen"));
         assert_eq!(status("m2").as_deref(), Some("seen"));
         assert_eq!(status("m3").as_deref(), Some("seen"));
+        assert!(db
+            .list_chat_message_statuses(&ids)
+            .unwrap()
+            .iter()
+            .filter(|(_, _, s, _)| s == "seen")
+            .all(|(_, _, _, at)| *at == 100));
         // Later messages and Bob's own are untouched.
         assert_eq!(status("m4").as_deref(), Some("delivered"));
         assert_eq!(status("b1"), None);

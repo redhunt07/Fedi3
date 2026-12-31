@@ -388,78 +388,13 @@ pub(super) async fn forward_to_user_inner(
         return (StatusCode::PAYLOAD_TOO_LARGE, "body too large").into_response();
     }
 
-    // If the user is offline, still serve cached profile/collections to improve
+    // If the user is offline, still serve cached profile/collections/posts to improve
     // legacy compatibility (profile/key discovery + collection fetches).
-    if method == Method::GET
-        && (path == format!("/users/{user}") || is_cached_collection_path(&user, path))
-    {
-        let is_online = { state.tunnels.read().await.contains_key(&user) };
-        if !is_online {
-            let db = state.db.clone();
-            if let Ok(Some((moved_to, _moved_at_ms))) = db.get_user_move(&user).await {
-                if path == format!("/users/{user}") {
-                    if wants_activity_json(&headers) {
-                        // Prefer serving a movedTo stub actor so legacy servers can pick up the migration.
-                        if let Ok(Some(actor_json)) = db.get_actor_cache(&user).await {
-                            if let Some(patched) = patch_actor_with_moved_to(&actor_json, &moved_to)
-                            {
-                                return (
-                                    StatusCode::OK,
-                                    [("Content-Type", "application/activity+json; charset=utf-8")],
-                                    patched,
-                                )
-                                    .into_response();
-                            }
-                        }
-                        let stub = moved_actor_stub_json(&state.cfg, &headers, &user, &moved_to);
-                        return (
-                            StatusCode::OK,
-                            [("Content-Type", "application/activity+json; charset=utf-8")],
-                            stub,
-                        )
-                            .into_response();
-                    }
-                    return (StatusCode::PERMANENT_REDIRECT, [("Location", moved_to)], "")
-                        .into_response();
-                }
-
-                // For collections, redirect to the new actor URL + same suffix.
-                let suffix = path.strip_prefix(&format!("/users/{user}")).unwrap_or("");
-                let location = format!("{}{}", moved_to.trim_end_matches('/'), suffix);
-                return (StatusCode::PERMANENT_REDIRECT, [("Location", location)], "")
-                    .into_response();
-            }
-            if path == format!("/users/{user}") {
-                if let Ok(Some(actor_json)) = db.get_actor_cache(&user).await {
-                    return (
-                        StatusCode::OK,
-                        [("Content-Type", "application/activity+json; charset=utf-8")],
-                        actor_json,
-                    )
-                        .into_response();
-                }
-            } else if let Some(kind) = collection_kind_from_path(&user, path) {
-                if let Ok(Some(json)) = db.get_collection_cache(&user, kind).await {
-                    let body = if kind == "outbox" {
-                        visible_cached_outbox(&state, &user, json).await
-                    } else {
-                        json
-                    };
-                    return (
-                        StatusCode::OK,
-                        [("Content-Type", "application/activity+json; charset=utf-8")],
-                        body,
-                    )
-                        .into_response();
-                }
-                let stub = collection_stub_json(&user, kind, &headers);
-                return (
-                    StatusCode::OK,
-                    [("Content-Type", "application/activity+json; charset=utf-8")],
-                    stub,
-                )
-                    .into_response();
-            }
+    if method == Method::GET && !state.tunnels.read().await.contains_key(&user) {
+        if let Some(answer) = offline_answer(&state, &user, path, &query, &headers).await {
+            return answer;
+        }
+        if path == format!("/users/{user}") {
             return (StatusCode::SERVICE_UNAVAILABLE, "user offline").into_response();
         }
     }
@@ -880,6 +815,97 @@ pub(super) async fn spool_request(
     queued
 }
 
+fn activity_answer(body: String) -> Response {
+    (
+        StatusCode::OK,
+        [("Content-Type", "application/activity+json; charset=utf-8")],
+        body,
+    )
+        .into_response()
+}
+
+/// What the relay can say in the place of a user whose device is not connected. `None`
+/// when it has no copy.
+async fn offline_answer(
+    state: &AppState,
+    user: &str,
+    path: &str,
+    query: &str,
+    headers: &HeaderMap,
+) -> Option<Response> {
+    let is_actor = path == format!("/users/{user}");
+    let kind = collection_kind_from_path(user, path);
+    if is_actor || kind.is_some() {
+        if let Ok(Some((moved_to, _moved_at_ms))) = state.db.get_user_move(user).await {
+            if !is_actor {
+                // For collections, redirect to the new actor URL + same suffix.
+                let suffix = path.strip_prefix(&format!("/users/{user}")).unwrap_or("");
+                let location = format!("{}{}", moved_to.trim_end_matches('/'), suffix);
+                return Some(
+                    (StatusCode::PERMANENT_REDIRECT, [("Location", location)], "").into_response(),
+                );
+            }
+            if !wants_activity_json(headers) {
+                return Some(
+                    (StatusCode::PERMANENT_REDIRECT, [("Location", moved_to)], "").into_response(),
+                );
+            }
+            // Prefer serving a movedTo stub actor so legacy servers can pick up the migration.
+            let patched = match state.db.get_actor_cache(user).await {
+                Ok(Some(actor_json)) => patch_actor_with_moved_to(&actor_json, &moved_to),
+                _ => None,
+            };
+            return Some(activity_answer(patched.unwrap_or_else(|| {
+                moved_actor_stub_json(&state.cfg, headers, user, &moved_to)
+            })));
+        }
+    }
+    if let Some(kind) = kind {
+        return Some(activity_answer(
+            match state.db.get_collection_cache(user, kind).await {
+                Ok(Some(json)) if kind == "outbox" => {
+                    visible_cached_outbox(state, user, json).await
+                }
+                Ok(Some(json)) => json,
+                _ => collection_stub_json(user, kind, headers),
+            },
+        ));
+    }
+    // Every core publishes these two empty. Servers read them with the profile.
+    if let Some(kind) = ["collections/featured", "collections/featuredTags"]
+        .into_iter()
+        .find(|kind| path == format!("/users/{user}/{kind}"))
+    {
+        let id = format!("{}/users/{user}/{kind}", user_base_url(&state.cfg, user));
+        let mut answer = serde_json::json!({
+            "@context": "https://www.w3.org/ns/activitystreams",
+            "id": id,
+            "type": "OrderedCollection",
+            "totalItems": 0,
+            "orderedItems": [],
+        });
+        if query.contains("page=") {
+            answer["id"] = format!("{id}?page=true").into();
+            answer["type"] = "OrderedCollectionPage".into();
+            answer["partOf"] = id.into();
+        }
+        return Some(activity_answer(answer.to_string()));
+    }
+    copy_of_single_document(state, user, path).await
+}
+
+/// The copy of a profile or of a public post, which stands on its own. Unlike a page of a
+/// collection, nobody can take it for the whole of something.
+async fn copy_of_single_document(state: &AppState, user: &str, path: &str) -> Option<Response> {
+    if path == format!("/users/{user}") {
+        let actor_json = state.db.get_actor_cache(user).await.ok()??;
+        return Some(activity_answer(actor_json));
+    }
+    note_visibility::public_copy(state, user, path)
+        .await
+        .map(activity_answer)
+}
+
 /// Failure path for a forward: spool the request so it is retried after the
 /// user reconnects (H-11 / C4). The sender of a queued activity gets 202; every other
 /// caller gets the failure, because it waits for an answer the relay does not have.
@@ -903,11 +929,13 @@ pub(super) async fn forward_failure(
     {
         return queued_for_delivery();
     }
+    // A device that is suspended or busy still looks connected: its public posts are here.
+    if *method == Method::GET {
+        if let Some(copy) = copy_of_single_document(state, user, path).await {
+            return copy;
+        }
+    }
     (status, reason).into_response()
-}
-
-pub(super) fn is_cached_collection_path(user: &str, path: &str) -> bool {
-    collection_kind_from_path(user, path).is_some()
 }
 
 pub(super) fn collection_kind_from_path<'a>(user: &str, path: &'a str) -> Option<&'a str> {

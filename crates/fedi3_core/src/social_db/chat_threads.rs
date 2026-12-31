@@ -26,6 +26,8 @@ pub struct ChatThread {
     pub last_message_emojis: Vec<serde_json::Value>,
     /// The last message was deleted: nothing of what it said is in the preview.
     pub last_message_deleted: bool,
+    /// Who wrote it: one's own message, sent from another device, is not unread.
+    pub last_message_sender: Option<String>,
 }
 
 /// What a preview needs to know of an attachment.
@@ -278,7 +280,7 @@ impl SocialDb {
               SELECT t.thread_id, t.kind, t.title, t.created_at_ms, t.updated_at_ms,
                      m.created_at_ms, m.body_json,
                      MIN(COALESCE(m.created_at_ms, t.created_at_ms), ?1) AS position,
-                     COALESCE(m.deleted, 0)
+                     COALESCE(m.deleted, 0), m.sender_actor
               FROM chat_threads t
               LEFT JOIN chat_messages m ON m.message_id = (
                   SELECT message_id FROM chat_messages WHERE thread_id=t.thread_id ORDER BY created_at_ms DESC LIMIT 1
@@ -330,6 +332,7 @@ impl SocialDb {
                     .collect(),
                 last_message_emojis: list("emojis"),
                 last_message_deleted,
+                last_message_sender: row.get(9)?,
             });
         }
         Ok(CollectionPage {

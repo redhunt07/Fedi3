@@ -33,54 +33,16 @@ pub(super) async fn inbox(state: &ApState, req: Request<Body>) -> Response<Body>
     let receipt_activity_id =
         crate::delivery_queue::activity_id_from_bytes(&body_bytes).unwrap_or_default();
 
-    // POSTs must carry a valid Digest and sign it: otherwise a MITM can rewrite the body/path.
-    if let Err(e) = verify_digest(&parts.headers, &body_bytes, true) {
-        let _ = state.social.insert_audit_event(
-            "inbox",
-            None,
-            None,
-            None,
-            false,
-            Some("401"),
-            Some("digest invalid"),
-        );
-        return simple(StatusCode::UNAUTHORIZED, &format!("digest invalid: {e}"));
-    }
-    if let Err(e) = verify_date(&parts.headers, effective_max_date_skew(state, &parts)) {
-        let _ = state.social.insert_audit_event(
-            "inbox",
-            None,
-            None,
-            None,
-            false,
-            Some("401"),
-            Some("date invalid"),
-        );
-        return simple(StatusCode::UNAUTHORIZED, &format!("date invalid: {e}"));
-    }
-
-    let sig_header = parts
-        .headers
-        .get("Signature")
-        .or_else(|| parts.headers.get("signature"))
-        .and_then(|v| v.to_str().ok());
-
-    let Some(sig_header) = sig_header else {
-        let _ = state.social.insert_audit_event(
-            "inbox",
-            None,
-            None,
-            None,
-            false,
-            Some("401"),
-            Some("missing Signature"),
-        );
-        return simple(StatusCode::UNAUTHORIZED, "missing Signature header");
-    };
-
-    let sig = match parse_signature_header(sig_header) {
-        Ok(v) => v,
-        Err(e) => {
+    let sig = match read_request_signature(
+        &parts.method,
+        &parts.uri,
+        &parts.headers,
+        public_scheme(state),
+        Some(&body_bytes),
+        effective_max_date_skew(state, &parts),
+    ) {
+        Ok(sig) => sig,
+        Err((problem, answer)) => {
             let _ = state.social.insert_audit_event(
                 "inbox",
                 None,
@@ -88,26 +50,11 @@ pub(super) async fn inbox(state: &ApState, req: Request<Body>) -> Response<Body>
                 None,
                 false,
                 Some("401"),
-                Some("bad Signature"),
+                Some(problem),
             );
-            return simple(StatusCode::UNAUTHORIZED, &format!("bad Signature: {e}"));
+            return simple(StatusCode::UNAUTHORIZED, &answer);
         }
     };
-    if let Err(e) = require_min_signed_headers(&sig.headers) {
-        let _ = state.social.insert_audit_event(
-            "inbox",
-            None,
-            None,
-            None,
-            false,
-            Some("401"),
-            Some("signed headers incomplete"),
-        );
-        return simple(
-            StatusCode::UNAUTHORIZED,
-            &format!("bad signed headers: {e}"),
-        );
-    }
 
     // Temp blocks (best-effort anti-abuse) on keyId, before expensive key resolution.
     if let Ok(Some(_until)) = state
@@ -130,17 +77,6 @@ pub(super) async fn inbox(state: &ApState, req: Request<Body>) -> Response<Body>
     if let Err(resp) = inbox_rate_limit(state, &sig.key_id, body_bytes.len() as u64).await {
         return resp;
     }
-
-    let signing_string =
-        match build_signing_string(&parts.method, &parts.uri, &parts.headers, &sig.headers) {
-            Ok(s) => s,
-            Err(e) => {
-                return simple(
-                    StatusCode::UNAUTHORIZED,
-                    &format!("bad signed headers: {e}"),
-                )
-            }
-        };
 
     let mut summary = match state
         .key_resolver
@@ -178,15 +114,18 @@ pub(super) async fn inbox(state: &ApState, req: Request<Body>) -> Response<Body>
         }
     };
     let mut verified =
-        verify_signature_rsa_sha256(&summary.public_key_pem, &signing_string, &sig.signature);
+        verify_signature_rsa_sha256(&summary.public_key_pem, &sig.signing_string, &sig.signature);
     if verified.is_err() && state.key_resolver.forget_stale(&sig.key_id).await {
         if let Ok(fresh) = state
             .key_resolver
             .resolve_actor_summary_for_key_id(&sig.key_id)
             .await
         {
-            verified =
-                verify_signature_rsa_sha256(&fresh.public_key_pem, &signing_string, &sig.signature);
+            verified = verify_signature_rsa_sha256(
+                &fresh.public_key_pem,
+                &sig.signing_string,
+                &sig.signature,
+            );
             summary = fresh;
         }
     }

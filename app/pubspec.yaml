@@ -14,6 +14,7 @@ dependencies:
     sdk: flutter
   flutter_localizations:
     sdk: flutter
+  dbus: ^0.7.15
   desktop_drop: ^0.8.4
   ffi: ^2.1.2
   file_selector: ^1.1.0
