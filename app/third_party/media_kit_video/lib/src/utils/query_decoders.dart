@@ -22,7 +22,7 @@ Future<HashSet<String>> queryDecoders(int handle) {
       return _decoders;
     }
 
-    NativeLibrary.ensureInitialized();
+    // Fedi3 change: see FEDI3_CHANGES.md. The library that made [handle].
     final mpv = MPV(DynamicLibrary.open(NativeLibrary.path));
 
     if (_decoders.isEmpty) {

@@ -11,6 +11,8 @@ import 'dart:math';
 import 'package:ffi/ffi.dart';
 import 'package:media_kit/generated/libmpv/bindings.dart';
 
+import 'libmpv.dart';
+
 /// Converts videos on Linux with libmpv, the library that already plays them in the
 /// app: its encoding mode writes a file with the FFmpeg encoders of the system.
 ///
@@ -121,8 +123,9 @@ class MpvVideoConverter {
   }
 
   static MPV? _open() {
-    // The names that media_kit tries.
+    // The names that media_kit tries, after the one the app plays with.
     for (final name in [
+      if (loadedLibmpv() case final path?) path,
       if (Platform.environment['LIBMPV_LIBRARY_PATH'] case final path?) path,
       'libmpv.so',
       'libmpv.so.2',

@@ -5,6 +5,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+- Linux, AppImage and packages that carry their own libmpv: fix the app closing at the
+  first video or reel on computers where another version of libmpv is installed, such as
+  Ubuntu 24.04 and Zorin OS 18. Both were loaded, and one drew the videos of the other.
 - Reels on Linux: fix a crash while going through the videos, or leaving them, on
   computers without a working sound system.
 - Linux with an NVIDIA card: videos are decoded by the processor, without the video
