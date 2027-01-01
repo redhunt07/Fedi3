@@ -1601,6 +1601,11 @@ fn run_core(
             shutdown_rx.clone(),
         )));
 
+        shutdown_handles.push(tokio::spawn(crate::people::run(
+            state.clone(),
+            shutdown_rx.clone(),
+        )));
+
         shutdown_handles.push(state.object_fetch.start_with_signing(
             shutdown_rx.clone(),
             state.social.clone(),

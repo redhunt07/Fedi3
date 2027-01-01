@@ -70,6 +70,7 @@ mod notifications;
 pub mod object_fetch;
 pub mod p2p;
 pub mod p2p_sync;
+mod people;
 pub mod polls;
 pub mod post_proof;
 pub mod power;

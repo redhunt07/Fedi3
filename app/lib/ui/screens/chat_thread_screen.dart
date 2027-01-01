@@ -68,6 +68,7 @@ import '../widgets/voice/video_recorder.dart';
 import '../widgets/voice/voice_recorder.dart';
 import '../widgets/voice/voice_tile.dart';
 import '../widgets/fedi3_ui.dart';
+import '../widgets/mention_suggestions.dart';
 
 class ChatThreadScreen extends StatefulWidget {
   const ChatThreadScreen({
@@ -2810,25 +2811,32 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
                 ),
                 const SizedBox(width: 4),
                 Expanded(
-                  child: _BarLine(
-                      child: TextField(
-                    controller: _composerCtrl,
-                    focusNode: _composerFocus,
-                    minLines: 1,
-                    maxLines: 5,
-                    textCapitalization: TextCapitalization.sentences,
-                    textInputAction: TextInputAction.send,
-                    decoration: InputDecoration(
-                      hintText: context.l10n.chatMessageHint,
-                      filled: false,
-                      isDense: true,
-                      border: InputBorder.none,
-                      enabledBorder: InputBorder.none,
-                      focusedBorder: InputBorder.none,
-                      contentPadding: const EdgeInsets.symmetric(vertical: 10),
-                    ),
-                    onSubmitted: (_) => _sendMessage(),
-                  )),
+                  child: MentionSuggestions(
+                    controller: _composerCtrl, focusNode: _composerFocus,
+                    first: _profiles.values,
+                    // What is written in a chat is private: the relay is not asked.
+                    network: false,
+                    child: _BarLine(
+                        child: TextField(
+                      controller: _composerCtrl,
+                      focusNode: _composerFocus,
+                      minLines: 1,
+                      maxLines: 5,
+                      textCapitalization: TextCapitalization.sentences,
+                      textInputAction: TextInputAction.send,
+                      decoration: InputDecoration(
+                        hintText: context.l10n.chatMessageHint,
+                        filled: false,
+                        isDense: true,
+                        border: InputBorder.none,
+                        enabledBorder: InputBorder.none,
+                        focusedBorder: InputBorder.none,
+                        contentPadding:
+                            const EdgeInsets.symmetric(vertical: 10),
+                      ),
+                      onSubmitted: (_) => _sendMessage(),
+                    )),
+                  ),
                 ),
                 _BarButton(
                   tooltip: context.l10n.composeEmojiButton,

@@ -11,6 +11,7 @@ import '../../core/core_api.dart';
 import '../../l10n/l10n_ext.dart';
 import '../../model/private_post.dart';
 import '../../services/actor_repository.dart';
+import '../../services/people_search.dart';
 import '../../state/app_state.dart';
 import '../theme/ui_tokens.dart';
 import '../widgets/fedi3_ui.dart';
@@ -139,29 +140,15 @@ class _PeoplePickerScreenState extends State<PeoplePickerScreen> {
   Future<void> _find(String query) async {
     final cfg = widget.appState.config;
     if (cfg == null) return;
-    final api = CoreApi(config: cfg);
-    final found = <ActorProfile>[];
     try {
-      final resp = await api.searchUsers(
-          query: query, source: 'all', consistency: 'best', limit: 20);
-      for (final item
-          in (resp['items'] as List? ?? const []).whereType<Map>()) {
-        final profile = ActorProfile.tryParse(item.cast<String, dynamic>());
-        if (profile != null && profile.isFedi3) found.add(profile);
+      await for (final found
+          in PeopleSearch(cfg).find(query, limit: 20, resolve: true)) {
+        if (!mounted || query != _query.trim()) return;
+        setState(() => _found = found.people.where((p) => p.isFedi3).toList());
       }
     } catch (_) {
-      // A full address is still looked up.
+      // Who is already in the list can still be chosen.
     }
-    if (found.isEmpty &&
-        RegExp(r'^(https?://|@?[^@\s]+@\S+\.)').hasMatch(query)) {
-      try {
-        final profile = await _profile(await api.resolveActorInput(query));
-        if (profile != null && profile.isFedi3) found.add(profile);
-      } catch (_) {
-        // Nobody has that address.
-      }
-    }
-    if (mounted && query == _query.trim()) setState(() => _found = found);
   }
 
   /// Somebody found by searching stays in the list once chosen.
@@ -179,15 +166,11 @@ class _PeoplePickerScreenState extends State<PeoplePickerScreen> {
   @override
   Widget build(BuildContext context) {
     final l = context.l10n;
-    final query = _query.trim().toLowerCase();
     final known = {for (final p in _people) p.id, ...widget.exclude};
     final shown = [
       for (final p in _people)
-        if (query.isEmpty ||
-            p.displayName.toLowerCase().contains(query) ||
-            p.preferredUsername.toLowerCase().contains(query))
-          p,
-      if (query.isNotEmpty)
+        if (p.matches(_query)) p,
+      if (_query.trim().isNotEmpty)
         for (final p in _found)
           if (!known.contains(p.id)) p,
     ];
@@ -235,7 +218,8 @@ class _PeoplePickerScreenState extends State<PeoplePickerScreen> {
             ),
           Expanded(
             child: shown.isEmpty
-                ? Center(child: Text(query.isEmpty ? '' : l.groupAddNobody))
+                ? Center(
+                    child: Text(_query.trim().isEmpty ? '' : l.groupAddNobody))
                 : ListView.builder(
                     padding: const EdgeInsets.fromLTRB(8, 0, 8, 16),
                     itemCount: shown.length,

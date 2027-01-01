@@ -14,6 +14,7 @@ import '../../l10n/l10n_ext.dart';
 import '../../utils/mfm_codec.dart';
 import 'media_caption_field.dart';
 import 'video_progress.dart';
+import 'mention_suggestions.dart';
 
 /// Shared by timeline replies and the activity reply dialog. Upload IDs stay
 /// with the draft so a failed post can be retried without uploading twice.
@@ -39,6 +40,7 @@ class ReplyComposer extends StatefulWidget {
 
 class _ReplyComposerState extends State<ReplyComposer> {
   final _text = TextEditingController();
+  final _focus = FocusNode();
   final _media = <_ReplyMedia>[];
   bool _sending = false;
   bool _picking = false;
@@ -47,6 +49,7 @@ class _ReplyComposerState extends State<ReplyComposer> {
   @override
   void dispose() {
     _text.dispose();
+    _focus.dispose();
     super.dispose();
   }
 
@@ -123,12 +126,18 @@ class _ReplyComposerState extends State<ReplyComposer> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        TextField(
+        MentionSuggestions(
           controller: _text,
-          enabled: !busy,
-          minLines: 1,
-          maxLines: 5,
-          decoration: InputDecoration(hintText: context.l10n.activityReplyHint),
+          focusNode: _focus,
+          child: TextField(
+            controller: _text,
+            focusNode: _focus,
+            enabled: !busy,
+            minLines: 1,
+            maxLines: 5,
+            decoration:
+                InputDecoration(hintText: context.l10n.activityReplyHint),
+          ),
         ),
         for (final media in _media) ...[
           ListTile(

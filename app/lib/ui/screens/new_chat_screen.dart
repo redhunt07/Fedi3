@@ -138,12 +138,7 @@ class _NewChatScreenState extends State<NewChatScreen>
   }
 
   List<ActorProfile> get _visibleContacts {
-    final q = _query.trim().toLowerCase();
-    final list = _contacts.where((p) {
-      if (q.isEmpty) return true;
-      return p.displayName.toLowerCase().contains(q) ||
-          p.preferredUsername.toLowerCase().contains(q);
-    }).toList();
+    final list = _contacts.where((p) => p.matches(_query)).toList();
     if (_sort == 'alpha') {
       list.sort((a, b) {
         final an =

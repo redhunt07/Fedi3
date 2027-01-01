@@ -25,6 +25,7 @@ mod moderation;
 mod news;
 mod objects;
 mod outbox;
+mod people;
 mod pool;
 mod popularity;
 mod private_posts;
@@ -562,6 +563,7 @@ impl SocialDb {
         ensure_columns(&conn, "outbox_items", &[("visibility", "TEXT NULL")])?;
         migrate(&mut conn)?;
         conn.execute_batch(SEARCH_SCHEMA)?;
+        conn.execute_batch(people::PEOPLE_SCHEMA)?;
         start_search_backfill(&path, &mut conn)?;
         backfill_chat_message_log(&mut conn)?;
         forget_boosts_of_activities(&mut conn)?;
