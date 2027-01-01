@@ -18,7 +18,8 @@ import '../../../state/news_store.dart';
 import '../../screens/compose_screen.dart';
 import '../../utils/open_url.dart';
 
-const int _maxFeeds = 200;
+/// The core follows no more feeds than this.
+const int maxNewsFeeds = 200;
 
 void sayNews(BuildContext context, String text) {
   ScaffoldMessenger.of(context)
@@ -33,8 +34,9 @@ String newsErrorText(BuildContext context, Object error) {
   if (text.contains('invalid_url')) return l.newsAddInvalid;
   if (text.contains('no_feed')) return l.newsAddNoFeed;
   if (text.contains('unreachable')) return l.newsAddUnreachable;
-  if (text.contains('too_many_feeds')) return l.newsAddTooMany(_maxFeeds);
+  if (text.contains('too_many_feeds')) return l.newsAddTooMany(maxNewsFeeds);
   if (text.contains('invalid_opml')) return l.newsImportInvalid;
+  if (text.contains('core_stopped')) return l.newsCoreStopped;
   if (text.contains('invalid_folder') || text.contains('invalid_title')) {
     return l.newsNameInvalid;
   }
@@ -61,6 +63,16 @@ Future<bool> runNewsChange(
     if (context.mounted) sayNews(context, newsErrorText(context, e));
     return false;
   }
+}
+
+/// Marks as read everything that the reader is showing.
+Future<void> markNewsViewRead(BuildContext context, AppState appState) async {
+  final store = NewsStore.instance;
+  final view = store.view.value;
+  await runNewsChange(
+      context,
+      () => store.markAllRead(CoreApi(config: appState.config!),
+          feed: view.feed, folder: view.folder));
 }
 
 /// The title of an article and its address, as a post or a message starts.

@@ -17,9 +17,12 @@ use crate::{
 use anyhow::{anyhow, bail, Result};
 use futures_util::StreamExt;
 use reqwest::{header, Url};
-use std::sync::{
-    atomic::{AtomicBool, Ordering},
-    Arc,
+use std::{
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
+    time::{Duration, Instant},
 };
 
 pub mod parse;
@@ -31,7 +34,12 @@ const MAX_FEED_BYTES: usize = 4 * 1024 * 1024;
 const MAX_PAGE_BYTES: usize = 2 * 1024 * 1024;
 /// A feed is not asked again sooner than this, unless the user asks.
 pub const MIN_CHECK_INTERVAL_MS: i64 = 15 * 60_000;
-const PARALLEL_DOWNLOADS: usize = 4;
+const PARALLEL_DOWNLOADS: usize = 8;
+/// What one feed can take, redirects included: a site that does not answer must not
+/// hold back the others.
+const FEED_TIMEOUT: Duration = Duration::from_secs(30);
+/// While feeds are read for the first time the app is told this often.
+const PROGRESS_EVERY: Duration = Duration::from_secs(1);
 /// Where sites keep their feed when the page does not say.
 const USUAL_PATHS: &[&str] = &[
     "/feed",
@@ -255,7 +263,8 @@ fn store(db: &SocialDb, feed_url: &str, feed: ParsedFeed, found: &Download) -> R
 
 async fn refresh_feed(db: Arc<SocialDb>, feed_url: String, known: NewsFeedState) -> usize {
     let outcome: Result<usize> = async {
-        let found = download(&feed_url, &known, MAX_FEED_BYTES).await?;
+        let found = tokio::time::timeout(FEED_TIMEOUT, download(&feed_url, &known, MAX_FEED_BYTES))
+            .await??;
         let db = db.clone();
         let url = feed_url.clone();
         tokio::task::spawn_blocking(move || match &found {
@@ -313,6 +322,20 @@ pub fn start_refresh(state: &ApState, force: bool) -> bool {
     true
 }
 
+/// Downloads the feeds that are due now, or as soon as the running download ends: it
+/// chose its feeds before the ones just added.
+pub fn refresh_next(state: &ApState) {
+    if start_refresh(state, false) {
+        return;
+    }
+    let state = state.clone();
+    tokio::spawn(async move {
+        while !start_refresh(&state, false) {
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        }
+    });
+}
+
 async fn refresh(state: &ApState, force: bool) -> Result<usize> {
     let db = state.social.clone();
     let due = tokio::task::spawn_blocking(move || {
@@ -322,12 +345,23 @@ async fn refresh(state: &ApState, force: bool) -> Result<usize> {
     })
     .await
     .map_err(|e| anyhow!("{e}"))??;
-    let added = futures_util::stream::iter(due)
-        .map(|(url, known)| refresh_feed(state.social.clone(), url, known))
-        .buffer_unordered(PARALLEL_DOWNLOADS)
-        .fold(0usize, |total, added| async move { total + added })
-        .await;
-    Ok(added)
+    let mut downloads = futures_util::stream::iter(due)
+        .map(|(url, known)| async move {
+            let first = known.checked_at_ms == 0;
+            (first, refresh_feed(state.social.clone(), url, known).await)
+        })
+        .buffer_unordered(PARALLEL_DOWNLOADS);
+    let mut total = 0;
+    let mut told: Option<Instant> = None;
+    while let Some((first, added)) = downloads.next().await {
+        total += added;
+        // A list just imported fills as it arrives, not when its slowest site gives up.
+        if first && added > 0 && told.is_none_or(|at| at.elapsed() >= PROGRESS_EVERY) {
+            told = Some(Instant::now());
+            let _ = state.ui_events.send(UiEvent::new("news", None, None));
+        }
+    }
+    Ok(total)
 }
 
 #[cfg(test)]

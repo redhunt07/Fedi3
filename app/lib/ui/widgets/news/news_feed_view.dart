@@ -4,6 +4,7 @@
  */
 
 import 'dart:async';
+import 'dart:ui' show PointerDeviceKind;
 
 import 'package:material_ui/material_ui.dart';
 
@@ -34,6 +35,7 @@ class NewsFeedView extends StatefulWidget {
     this.appBar,
     this.barHeight = 0,
     this.selectedId,
+    this.showBars = true,
   });
 
   final AppState appState;
@@ -50,6 +52,10 @@ class NewsFeedView extends StatefulWidget {
 
   /// The article that is open beside the list.
   final String? selectedId;
+
+  /// Whether the feeds and the filters are above the list: not when
+  /// [NewsSidebar] has them beside it.
+  final bool showBars;
 
   @override
   State<NewsFeedView> createState() => NewsFeedViewState();
@@ -68,6 +74,7 @@ class NewsFeedViewState extends State<NewsFeedView> {
 
   bool _running = false;
   CoreConfig? _config;
+  bool _showScrollTop = false;
 
   /// Answers of a view the user has already left are dropped.
   int _generation = 0;
@@ -135,6 +142,9 @@ class NewsFeedViewState extends State<NewsFeedView> {
   }
 
   void _onScroll() {
+    if (!_scroll.hasClients) return;
+    final show = _scroll.offset > 420;
+    if (show != _showScrollTop) setState(() => _showScrollTop = show);
     if (_next == null || _loadingMore || !_scroll.hasClients) return;
     if (_scroll.position.extentAfter < 600) _loadMore();
   }
@@ -234,11 +244,6 @@ class NewsFeedViewState extends State<NewsFeedView> {
     widget.onOpen(article.copyWith(read: true));
   }
 
-  Future<void> _markAllRead() async {
-    await runNewsChange(context,
-        () => _store.markAllRead(_api, feed: _view.feed, folder: _view.folder));
-  }
-
   Widget _empty(BuildContext context) {
     final l = context.l10n;
     if (_store.isEmpty && _view.filter != NewsFilter.saved) {
@@ -281,7 +286,7 @@ class NewsFeedViewState extends State<NewsFeedView> {
           ),
         );
     final showEmpty = !_loading && _items.isEmpty && _error == null;
-    return RefreshIndicator(
+    final list = RefreshIndicator(
       edgeOffset: top + widget.barHeight,
       onRefresh: _refresh,
       child: CustomScrollView(
@@ -293,11 +298,12 @@ class NewsFeedViewState extends State<NewsFeedView> {
             child: column(Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                if (!_store.isEmpty) ...[
+                if (widget.showBars && !_store.isEmpty) ...[
                   NewsSourcesBar(store: _store),
                   NewsFilterBar(
                     store: _store,
-                    onMarkAllRead: _markAllRead,
+                    onMarkAllRead: () =>
+                        markNewsViewRead(context, widget.appState),
                     onManage: widget.onManage,
                   ),
                 ],
@@ -318,7 +324,9 @@ class NewsFeedViewState extends State<NewsFeedView> {
             SliverFillRemaining(hasScrollBody: false, child: _empty(context))
           else
             SliverPadding(
-              padding: EdgeInsets.fromLTRB(edge ? 0 : 10, 0, edge ? 0 : 10, 24),
+              // Room for the last article to scroll clear of the button.
+              padding: EdgeInsets.fromLTRB(
+                  edge ? 0 : 10, 0, edge ? 0 : 10, edge ? 24 : 76),
               sliver: SliverList.builder(
                 itemCount: _items.length + (_next == null ? 0 : 1),
                 itemBuilder: (context, index) {
@@ -351,7 +359,52 @@ class NewsFeedViewState extends State<NewsFeedView> {
         ],
       ),
     );
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        list,
+        // At the edge of the column of the articles, as in the Home.
+        Align(
+          alignment: Alignment.bottomCenter,
+          child: ConstrainedBox(
+            constraints:
+                const BoxConstraints(maxWidth: UiTokens.contentMaxWidth),
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Align(
+                alignment: Alignment.bottomRight,
+                heightFactor: 1,
+                child: AnimatedScale(
+                  scale: _showScrollTop && !edge ? 1 : 0,
+                  duration: UiTokens.motionFast,
+                  child: FloatingActionButton.small(
+                    heroTag: 'toTop-news',
+                    tooltip: context.l10n.feedBackToTop,
+                    onPressed: _showScrollTop ? scrollToTop : null,
+                    child: const Icon(Icons.keyboard_arrow_up),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
   }
+}
+
+/// A row that moves sideways also by dragging it with the mouse.
+class _SidewaysScroll extends StatelessWidget {
+  const _SidewaysScroll({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => ScrollConfiguration(
+        behavior: ScrollConfiguration.of(context)
+            .copyWith(dragDevices: PointerDeviceKind.values.toSet()),
+        child: child,
+      );
 }
 
 /// The followed feeds as a row of circles, like the stories of the Home: a
@@ -369,7 +422,8 @@ class NewsSourcesBar extends StatelessWidget {
         store.view.value = NewsView(filter: view.filter, feed: feed);
     return SizedBox(
       height: 104,
-      child: ListView(
+      child: _SidewaysScroll(
+          child: ListView(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.fromLTRB(10, 6, 10, 4),
         children: [
@@ -404,7 +458,7 @@ class NewsSourcesBar extends StatelessWidget {
               ),
             ),
         ],
-      ),
+      )),
     );
   }
 }
@@ -547,7 +601,8 @@ class NewsFilterBar extends StatelessWidget {
       child: Row(
         children: [
           Expanded(
-            child: SingleChildScrollView(
+            child: _SidewaysScroll(
+                child: SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.fromLTRB(12, 5, 4, 7),
               child: Row(
@@ -587,7 +642,7 @@ class NewsFilterBar extends StatelessWidget {
                   ],
                 ],
               ),
-            ),
+            )),
           ),
           IconButton(
             tooltip: l.newsMarkAllRead,
