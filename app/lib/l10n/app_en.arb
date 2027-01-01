@@ -2616,5 +2616,11 @@
   "groupRemoveHint": "{name} no longer gets the messages of the group.",
   "@groupRemoveHint": {"placeholders": {"name": {"type": "String"}}},
   "groupLeaveOwnerHint": "You are the owner. The group goes to the first administrator, or to the first member.",
-  "groupOwnerUnknown": "The owner of this group is not known yet. It appears once a member who knows it is online with the latest version."
+  "groupOwnerUnknown": "The owner of this group is not known yet. It appears once a member who knows it is online with the latest version.",
+  "chatCamera": "Camera",
+  "chatGallery": "Photos and videos",
+  "chatFile": "File",
+  "chatCameraPhoto": "Photo",
+  "chatCameraVideo": "Video",
+  "chatCameraSend": "Send"
 }

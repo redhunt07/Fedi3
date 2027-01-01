@@ -4,6 +4,7 @@
  */
 
 import 'package:fedi3/ui/screens/visual_feed_screen.dart';
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -15,6 +16,7 @@ void main() {
   testWidgets('composer opens on the camera with a story/reel switch',
       (tester) async {
     await setUpPumpEnv(tester);
+    debugDefaultTargetPlatformOverride = TargetPlatform.linux;
     final app =
         buildTestAppState(config: buildTestConfig(), core: FakeCoreRuntime());
 
@@ -25,6 +27,9 @@ void main() {
     expect(find.text('Tap for a photo, hold for a video'), findsOneWidget);
     expect(find.bySemanticsLabel('Take photo'), findsOneWidget);
 
+    // The buttons of the top bar are at the top.
+    expect(tester.getCenter(find.byIcon(Icons.close_rounded)).dy, lessThan(60));
+
     await tester.tap(find.text('REEL'));
     await tester.pumpAndSettle();
     expect(find.text('Tap or hold to record'), findsOneWidget);
@@ -32,5 +37,6 @@ void main() {
 
     await tester.pumpWidget(const SizedBox());
     app.dispose();
+    debugDefaultTargetPlatformOverride = null;
   });
 }

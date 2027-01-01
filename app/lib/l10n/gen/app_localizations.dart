@@ -10438,6 +10438,42 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The owner of this group is not known yet. It appears once a member who knows it is online with the latest version.'**
   String get groupOwnerUnknown;
+
+  /// No description provided for @chatCamera.
+  ///
+  /// In en, this message translates to:
+  /// **'Camera'**
+  String get chatCamera;
+
+  /// No description provided for @chatGallery.
+  ///
+  /// In en, this message translates to:
+  /// **'Photos and videos'**
+  String get chatGallery;
+
+  /// No description provided for @chatFile.
+  ///
+  /// In en, this message translates to:
+  /// **'File'**
+  String get chatFile;
+
+  /// No description provided for @chatCameraPhoto.
+  ///
+  /// In en, this message translates to:
+  /// **'Photo'**
+  String get chatCameraPhoto;
+
+  /// No description provided for @chatCameraVideo.
+  ///
+  /// In en, this message translates to:
+  /// **'Video'**
+  String get chatCameraVideo;
+
+  /// No description provided for @chatCameraSend.
+  ///
+  /// In en, this message translates to:
+  /// **'Send'**
+  String get chatCameraSend;
 }
 
 class _AppLocalizationsDelegate

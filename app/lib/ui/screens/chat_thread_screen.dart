@@ -48,6 +48,7 @@ import '../widgets/inline_media_tile.dart';
 import '../screens/media_viewer_screen.dart';
 import 'call_screen.dart';
 import 'group_info_screen.dart';
+import 'visual_feed_screen.dart';
 import 'profile_screen.dart';
 import 'verify_contact_screen.dart';
 import '../widgets/account_moderation.dart';
@@ -1194,23 +1195,26 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
     if (cfg == null) return;
     final text = _composerCtrl.text.trim();
     if (text.isEmpty && _media.isEmpty) return;
+    final media = List.of(_media);
+    _composerCtrl.clear();
+    _media.clear();
+    _send(cfg, text, media);
+    _focusComposer();
+  }
+
+  void _send(CoreConfig cfg, String text, List<PickedMedia> media) {
     final message = OutgoingMessage(
       clientId: _newClientId(),
       account: _selfActor(),
       threadId: widget.threadId,
       text: text,
-      media: List.of(_media),
+      media: media,
       replyTo: _replyTo?.messageId,
       emojis: _emojiFor(text),
     );
     _sentAt = DateTime.now();
-    _composerCtrl.clear();
     _arrived.add(message.item.messageId);
-    setState(() {
-      _media.clear();
-      _replyTo = null;
-    });
-    _focusComposer();
+    setState(() => _replyTo = null);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _scrollToLatest();
     });
@@ -1364,9 +1368,26 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
           List<int>.generate(18, (_) => Random.secure().nextInt(256)))
       .replaceAll('=', '');
 
-  Future<void> _pickFiles() async {
+  /// A photo or a video taken now goes out at once, with its caption. A text
+  /// that is being written stays where it is.
+  Future<void> _openCamera() async {
+    _composerFocus.unfocus();
+    final shot = await VisualComposer.forChat(context, widget.appState);
+    final cfg = widget.appState.config;
+    if (shot == null || cfg == null || !mounted) return;
+    _send(cfg, shot.caption, [shot.media]);
+  }
+
+  Future<void> _pickFiles({bool gallery = false}) async {
     try {
-      final files = await openFiles();
+      final files = await openFiles(acceptedTypeGroups: [
+        if (gallery)
+          const XTypeGroup(
+            label: 'media',
+            mimeTypes: ['image/*', 'video/*'],
+            uniformTypeIdentifiers: ['public.image', 'public.movie'],
+          ),
+      ]);
       for (final f in files) {
         final bytes = await f.readAsBytes();
         final name = f.name.isNotEmpty ? f.name : 'file';
@@ -2788,14 +2809,15 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
-                IconButton(
+                _BarButton(
                   tooltip: context.l10n.composeAttachments,
-                  visualDensity: VisualDensity.compact,
                   onPressed: _openAttachMenu,
-                  icon: const Icon(Icons.add_circle_outline_rounded, size: 22),
+                  icon: Icons.add_circle_outline_rounded,
                 ),
+                const SizedBox(width: 4),
                 Expanded(
-                  child: TextField(
+                  child: _BarLine(
+                      child: TextField(
                     controller: _composerCtrl,
                     focusNode: _composerFocus,
                     minLines: 1,
@@ -2812,14 +2834,27 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
                       contentPadding: const EdgeInsets.symmetric(vertical: 10),
                     ),
                     onSubmitted: (_) => _sendMessage(),
-                  ),
+                  )),
                 ),
-                IconButton(
+                _BarButton(
                   tooltip: context.l10n.composeEmojiButton,
-                  visualDensity: VisualDensity.compact,
                   onPressed: _insertEmoji,
-                  icon: const Icon(Icons.emoji_emotions_outlined, size: 20),
+                  icon: Icons.emoji_emotions_outlined,
                 ),
+                if (canCapture)
+                  ValueListenableBuilder(
+                    valueListenable: _composerCtrl,
+                    // A longer text needs the room.
+                    builder: (context, draft, button) =>
+                        draft.text.isEmpty && _media.isEmpty
+                            ? button!
+                            : const SizedBox.shrink(),
+                    child: _BarButton(
+                      tooltip: context.l10n.chatCamera,
+                      onPressed: _openCamera,
+                      icon: Icons.photo_camera_outlined,
+                    ),
+                  ),
                 const SizedBox(width: 4),
                 ValueListenableBuilder(
                   valueListenable: _composerCtrl,
@@ -2848,9 +2883,23 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            if (canCapture) ...[
+              _AttachOption(
+                icon: Icons.photo_camera_outlined,
+                label: context.l10n.chatCamera,
+                value: 'camera',
+              ),
+              _AttachOption(
+                icon: Icons.photo_library_outlined,
+                label: context.l10n.chatGallery,
+                value: 'gallery',
+              ),
+            ],
             _AttachOption(
               icon: Icons.attach_file_rounded,
-              label: context.l10n.composeAttachments,
+              label: canCapture
+                  ? context.l10n.chatFile
+                  : context.l10n.composeAttachments,
               value: 'file',
             ),
             _AttachOption(
@@ -2874,6 +2923,10 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
     );
     if (!mounted || action == null) return;
     switch (action) {
+      case 'camera':
+        await _openCamera();
+      case 'gallery':
+        await _pickFiles(gallery: true);
       case 'audio':
         await _recordNote(video: false);
       case 'video':
@@ -3244,6 +3297,48 @@ class _LatestButton extends StatelessWidget {
       );
 }
 
+/// One line of the message bar. Everything in the bar is as high as a line of
+/// text, so that it stays on the same axis: with more lines the buttons keep
+/// to the last one.
+class _BarLine extends StatelessWidget {
+  const _BarLine({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => ConstrainedBox(
+        constraints: BoxConstraints(
+            minHeight:
+                max(44, MediaQuery.textScalerOf(context).scale(24) + 20)),
+        child: Center(heightFactor: 1, widthFactor: 1, child: child),
+      );
+}
+
+class _BarButton extends StatelessWidget {
+  const _BarButton({
+    required this.icon,
+    required this.tooltip,
+    required this.onPressed,
+  });
+
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => _BarLine(
+        child: SizedBox.square(
+          dimension: 40,
+          child: IconButton(
+            tooltip: tooltip,
+            padding: EdgeInsets.zero,
+            onPressed: onPressed,
+            icon: Icon(icon, size: 22),
+          ),
+        ),
+      );
+}
+
 class _ChatSendButton extends StatelessWidget {
   const _ChatSendButton({
     required this.sending,
@@ -3260,8 +3355,7 @@ class _ChatSendButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final enabled = onPressed != null;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 2),
+    return _BarLine(
       child: Opacity(
         opacity: enabled ? 1 : 0.5,
         child: Material(

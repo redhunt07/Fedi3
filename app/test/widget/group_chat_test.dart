@@ -5,15 +5,18 @@
 
 import 'dart:convert';
 
+import 'package:camera/camera.dart';
 import 'package:fedi3/core/core_http.dart';
 import 'package:fedi3/model/ui_prefs.dart';
 import 'package:fedi3/state/app_state.dart';
 import 'package:fedi3/ui/screens/chat_screen.dart';
 import 'package:fedi3/ui/screens/chat_thread_screen.dart';
 import 'package:fedi3/ui/screens/group_info_screen.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../support/fake_camera.dart';
 import '../support/fake_core.dart';
 import '../support/fake_http.dart';
 import '../support/pump_app.dart';
@@ -85,8 +88,9 @@ Future<AppState> _app([UiPrefs? prefs]) async {
 }
 
 /// Preferences are written to a real file: wait for it between the frames.
-Future<void> _until(WidgetTester tester, bool Function() done) async {
-  for (var i = 0; i < 300 && !done(); i++) {
+Future<void> _until(WidgetTester tester, bool Function() done,
+    {int rounds = 300}) async {
+  for (var i = 0; i < rounds && !done(); i++) {
     await tester
         .runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
     await tester.pump(const Duration(milliseconds: 20));
@@ -250,5 +254,70 @@ void main() {
     expect(app.prefs.mutedChats, ['t1']);
     expect(find.byIcon(Icons.notifications_off_rounded), findsWidgets);
     await tester.pumpWidget(const SizedBox());
+  });
+
+  for (final platform in [TargetPlatform.android, TargetPlatform.windows]) {
+    for (final scale in [0.85, 1.0, 1.5]) {
+      testWidgets('the message bar is on one line, ${platform.name} $scale',
+          (tester) async {
+        debugDefaultTargetPlatformOverride = platform;
+        await setUpPumpEnv(tester);
+        _client(_group('member'));
+        final app = await _app();
+        await pumpScreen(tester, _chat(app), textScale: scale);
+        await tester.pumpAndSettle();
+        final bar = [
+          find.byIcon(Icons.add_circle_outline_rounded),
+          find.byType(EditableText),
+          find.byIcon(Icons.emoji_emotions_outlined),
+          if (platform == TargetPlatform.android)
+            find.byIcon(Icons.photo_camera_outlined),
+          find.byIcon(Icons.mic_rounded),
+        ].map((part) => tester.getCenter(part).dy);
+        for (final y in bar) {
+          expect(y, closeTo(bar.first, 1));
+        }
+        expect(find.byTooltip('Camera'),
+            platform == TargetPlatform.android ? findsOneWidget : findsNothing);
+        await tester.pumpWidget(const SizedBox());
+        debugDefaultTargetPlatformOverride = null;
+      });
+    }
+  }
+
+  testWidgets('a photo taken in the chat is sent with its caption',
+      (tester) async {
+    await setUpPumpEnv(tester);
+    final client = _client(_group('member'));
+    client.json('POST', '/_fedi3/chat/media', {
+      'id': 'p1',
+      'url': 'https://fedi3.test/media/p1',
+      'mediaType': 'image/jpeg',
+    });
+    client.json('POST', '/_fedi3/chat/send', {'message_id': 'sent'});
+    useFakeCamera();
+    final app = await _app();
+    await pumpScreen(tester, _chat(app));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'later');
+    await tester.enterText(find.byType(TextField), '');
+    await tester.pump();
+    await tester.tap(find.byTooltip('Camera'));
+    await _until(
+        tester, () => find.byType(CameraPreview).evaluate().isNotEmpty);
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('PHOTO'), findsOneWidget);
+    expect(find.text('VIDEO'), findsOneWidget);
+    await tester.tap(find.bySemanticsLabel('Take photo'));
+    await _until(tester, () => find.text('Send').evaluate().isNotEmpty);
+    await tester.enterText(find.byType(TextField).last, 'the hut');
+    await tester.tap(find.text('Send'));
+    await _until(tester,
+        () => client.requestsFor('POST', '/_fedi3/chat/send').isNotEmpty);
+    final sent =
+        client.requestBodies.lastWhere((body) => body.contains('the hut'));
+    expect(sent, contains('https://fedi3.test/media/p1'));
+    await tester.pumpWidget(const SizedBox());
+    await _until(tester, () => false, rounds: 10);
   });
 }

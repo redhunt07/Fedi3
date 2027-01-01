@@ -2446,5 +2446,11 @@
   "groupRemoveHint": "{name} non riceverà più i messaggi del gruppo.",
   "@groupRemoveHint": {"placeholders": {"name": {"type": "String"}}},
   "groupLeaveOwnerHint": "Sei il proprietario. Il gruppo passa al primo amministratore o al primo membro.",
-  "groupOwnerUnknown": "Non si sa ancora chi è il proprietario di questo gruppo. Apparirà quando sarà online, con l'ultima versione, un membro che lo conosce."
+  "groupOwnerUnknown": "Non si sa ancora chi è il proprietario di questo gruppo. Apparirà quando sarà online, con l'ultima versione, un membro che lo conosce.",
+  "chatCamera": "Fotocamera",
+  "chatGallery": "Foto e video",
+  "chatFile": "File",
+  "chatCameraPhoto": "Foto",
+  "chatCameraVideo": "Video",
+  "chatCameraSend": "Invia"
 }

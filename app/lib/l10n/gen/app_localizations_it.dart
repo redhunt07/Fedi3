@@ -6181,4 +6181,22 @@ class AppLocalizationsIt extends AppLocalizations {
   @override
   String get groupOwnerUnknown =>
       'Non si sa ancora chi è il proprietario di questo gruppo. Apparirà quando sarà online, con l\'ultima versione, un membro che lo conosce.';
+
+  @override
+  String get chatCamera => 'Fotocamera';
+
+  @override
+  String get chatGallery => 'Foto e video';
+
+  @override
+  String get chatFile => 'File';
+
+  @override
+  String get chatCameraPhoto => 'Foto';
+
+  @override
+  String get chatCameraVideo => 'Video';
+
+  @override
+  String get chatCameraSend => 'Invia';
 }
