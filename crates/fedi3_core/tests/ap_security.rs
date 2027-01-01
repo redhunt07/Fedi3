@@ -102,6 +102,63 @@ async fn a06_followers_collection() {
     assert!(v["totalItems"].is_number());
 }
 
+/// The app follows the `next` links of its own lists. A cursor holds an actor
+/// address and used to go into the link as it was: the app sent `|` back as
+/// `%7C`, the core did not read it and answered the first page again, so a list
+/// stopped at 20 people.
+#[tokio::test]
+async fn a06b_followers_and_following_pages_reach_everyone() {
+    let core = TestCore::new().unwrap();
+    let conn = rusqlite::Connection::open(core.db_path()).unwrap();
+    for table in ["followers", "following"] {
+        let mut expected = Vec::new();
+        for i in 0..97 {
+            // Addresses with characters that break an unescaped link.
+            let actor = format!("https://remote.test/users/u{i}?a=1&b=x+y#main");
+            let sql = if table == "following" {
+                "INSERT INTO following(actor_id,status,created_at_ms) VALUES (?1,1,?2)"
+            } else {
+                "INSERT INTO followers(actor_id,created_at_ms) VALUES (?1,?2)"
+            };
+            // Several share a time, as after an import.
+            conn.execute(sql, rusqlite::params![actor, 1000 + (i / 7)])
+                .unwrap();
+            expected.push(actor);
+        }
+        let top: serde_json::Value = core
+            .get(&format!("/users/{}/{table}", core.username))
+            .await
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(top["totalItems"], 97);
+        let mut link = top["first"].as_str().unwrap().to_string();
+        let mut seen = Vec::new();
+        for _ in 0..10 {
+            let query = link.split_once('?').unwrap().1;
+            assert!(!query.contains('|'), "cursor not escaped: {link}");
+            assert!(!query.contains('#'), "cursor not escaped: {link}");
+            let page: serde_json::Value = core
+                .get(&format!("/users/{}/{table}?{query}", core.username))
+                .await
+                .json()
+                .await
+                .unwrap();
+            assert_eq!(page["id"], link);
+            for item in page["orderedItems"].as_array().unwrap() {
+                seen.push(item.as_str().unwrap().to_string());
+            }
+            match page["next"].as_str() {
+                Some(next) => link = next.to_string(),
+                None => break,
+            }
+        }
+        seen.sort();
+        expected.sort();
+        assert_eq!(seen, expected, "{table}");
+    }
+}
+
 #[tokio::test]
 async fn a07_health_endpoints() {
     let core = TestCore::new().unwrap();
