@@ -258,7 +258,7 @@ Exec=${INSTALL_DIR}/fedi3
 Icon=${ICON_PATH}
 Terminal=false
 Categories=Network;Internet;
-StartupWMClass=Fedi3
+StartupWMClass=org.fedi3.client
 EOF
   sudo_cmd chmod 644 "$DESKTOP_FILE"
 }

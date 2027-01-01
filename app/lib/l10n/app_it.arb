@@ -1253,6 +1253,7 @@
   "trayShow": "Apri Fedi3",
   "trayQuit": "Chiudi Fedi3",
   "trayTooltip": "Fedi3 resta in esecuzione in background",
+  "trayUnread": "{count, plural, =1{Fedi3: 1 notifica da leggere} other{Fedi3: {count} notifiche da leggere}}",
   "composeVisibilityTitle": "Visibilità",
   "composeVisibilityHint": "Chi può vedere questo post",
   "composeVisibilityPublic": "Pubblico",

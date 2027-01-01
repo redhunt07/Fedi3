@@ -5,3 +5,4 @@ Exec=fedi3
 Icon=fedi3
 Categories=Network;Chat;InstantMessaging;
 Terminal=false
+StartupWMClass=org.fedi3.client

@@ -1262,6 +1262,14 @@
   "trayShow": "Open Fedi3",
   "trayQuit": "Quit Fedi3",
   "trayTooltip": "Fedi3 keeps running in the background",
+  "trayUnread": "{count, plural, =1{Fedi3: 1 unread notification} other{Fedi3: {count} unread notifications}}",
+  "@trayUnread": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "composeVisibilityTitle": "Visibility",
   "composeVisibilityHint": "Who can see this post",
   "composeVisibilityPublic": "Public",

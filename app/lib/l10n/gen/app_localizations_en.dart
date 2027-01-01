@@ -2738,6 +2738,17 @@ class AppLocalizationsEn extends AppLocalizations {
   String get trayTooltip => 'Fedi3 keeps running in the background';
 
   @override
+  String trayUnread(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Fedi3: $count unread notifications',
+      one: 'Fedi3: 1 unread notification',
+    );
+    return '$_temp0';
+  }
+
+  @override
   String get composeVisibilityTitle => 'Visibility';
 
   @override
