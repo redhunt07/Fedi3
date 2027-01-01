@@ -322,6 +322,10 @@ fn exercise(db: &Db) -> Vec<String> {
         upsert_relay_user_directory("alan", "https://z.example/users/alan", "https://z.example");
         list_relay_user_directory("al", 10);
     }
+    let _ = db.upsert_actor_cache(
+        "mrossi",
+        "{\"id\":\"https://relay.example/users/mrossi\",\"name\":\"Mario Rossi\",\"summary\":\"climber\"}",
+    );
     let _ = db.upsert_actor_cache("noid", "{\"name\":\"al without id\"}");
     for (q, limit, cursor) in [
         ("al", 10, None),
@@ -329,6 +333,8 @@ fn exercise(db: &Db) -> Vec<String> {
         ("ALI", 10, None),
         ("al", 10, Some(5)),
         ("noid", 10, None),
+        ("mario ros", 10, None),
+        ("climber", 10, None),
         ("t%", 10, None),
         ("bob", 10, None),
         ("", 50, None),
@@ -415,6 +421,9 @@ fn shared_statements_answer_as_expected_on_sqlite() {
         "{last}"
     );
     assert!(answer("search_relay_users \"ALI\" 10 None Exact").contains("alina"));
+    // The name a person shows is searched, the rest of the profile is not.
+    assert!(answer("search_relay_users \"mario ros\" 10 None Exact").contains("mrossi"));
+    assert!(!answer("search_relay_users \"climber\" 10 None Exact").contains("mrossi"));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

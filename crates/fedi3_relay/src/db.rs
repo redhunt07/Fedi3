@@ -2317,6 +2317,27 @@ CREATE INDEX IF NOT EXISTS forward_receipts_created ON forward_receipts(created_
             }
         }
 
+        // The name a person shows is only inside the profile: whoever holds the text
+        // anywhere is read, and kept when it is in the name.
+        let wanted = q.trim().to_lowercase();
+        if cursor.is_none() && !wanted.is_empty() {
+            let named: Vec<String> = self.query(
+                "SELECT actor_json FROM user_cache WHERE lower(actor_json) LIKE ?1 ESCAPE '\\' ORDER BY updated_at_ms DESC LIMIT 500",
+                &[&q_like],
+                |r| r.get(0),
+            )?;
+            let named = named.into_iter().filter(|json| {
+                serde_json::from_str::<serde_json::Value>(json).is_ok_and(|actor| {
+                    actor["name"]
+                        .as_str()
+                        .is_some_and(|name| name.to_lowercase().contains(&wanted))
+                })
+            });
+            for actor_json in named.take(limit as usize) {
+                let _ = found.add(actor_json);
+            }
+        }
+
         // Accounts known only by name or address: the cached profile, or a stub.
         let users = self.query(
             &format!(

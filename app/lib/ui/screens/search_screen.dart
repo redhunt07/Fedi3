@@ -9,9 +9,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/core_api.dart';
 import '../../l10n/l10n_ext.dart';
-import '../../model/core_config.dart';
 import '../../model/note_models.dart';
 import '../../services/actor_repository.dart';
+import '../../services/people_search.dart';
 import '../../state/app_state.dart';
 import '../../state/followed_feeds.dart';
 import '../../state/search_history_store.dart';
@@ -62,7 +62,7 @@ class _SearchScreenState extends State<SearchScreen>
   bool _loading = false;
   String? _error;
   List<_SearchNoteItem> _noteItems = const [];
-  List<_SearchUserItem> _userItems = const [];
+  List<ActorProfile> _userItems = const [];
   List<_HashtagItem> _tagItems = const [];
   String? _notesNext;
   String? _usersNext;
@@ -230,7 +230,10 @@ class _SearchScreenState extends State<SearchScreen>
       }
     } catch (e) {
       if (mounted && gen == _searchGen) {
-        setState(() => _error = e.toString());
+        setState(() {
+          _error = e.toString();
+          _networkLoading = false;
+        });
       }
     } finally {
       if (mounted && gen == _searchGen) {
@@ -315,47 +318,35 @@ class _SearchScreenState extends State<SearchScreen>
     }
     final cfg = widget.appState.config;
     if (cfg == null) return;
-    final api = CoreApi(config: cfg);
-    final resp = await api.searchUsers(
+    final source = _filters.value.scope.source;
+    if (reset) {
+      // Who is already known shows at once, the rest of the network follows.
+      await for (final found
+          in PeopleSearch(cfg).find(_query, source: source, resolve: true)) {
+        if (!mounted || searchGen != _searchGen) return;
+        setState(() {
+          _userItems = found.people;
+          _usersNext = found.next;
+          _loading = false;
+          _networkLoading = !found.complete;
+        });
+      }
+      return;
+    }
+    final resp = await CoreApi(config: cfg).searchUsers(
       query: _query,
-      cursor: reset ? null : _usersNext,
-      source: _filters.value.scope.source,
-      // Interactive search must also show available local/relay results while
-      // the relay is still indexing. Strict full coverage is an API opt-in.
+      cursor: _usersNext,
+      source: source,
       consistency: 'best',
     );
-    final list = reset ? <_SearchUserItem>[] : List.of(_userItems);
+    final list = List.of(_userItems);
     final raw = resp['items'];
     if (raw is List) {
-      for (final it in raw) {
-        if (it is! Map) continue;
-        final map = it.cast<String, dynamic>();
-        final profile = ActorProfile.tryParse(map);
-        if (profile != null) {
-          list.add(_SearchUserItem(profile, map));
+      for (final it in raw.whereType<Map>()) {
+        final profile = ActorProfile.tryParse(it.cast<String, dynamic>());
+        if (profile != null && list.every((p) => p.id != profile.id)) {
+          list.add(profile);
         }
-      }
-    }
-    if (_looksLikeHandleOrUrl(_query)) {
-      try {
-        final url = await api.resolveActorInput(_query);
-        final actor = await ActorRepository.instance.getActor(url);
-        if (actor != null && list.every((p) => p.profile.id != actor.id)) {
-          list.insert(0, _SearchUserItem(actor, const {}));
-        }
-      } catch (_) {}
-    } else {
-      // The core user index only knows activity objects, so merge actors already
-      // seen by the client and fall back to the local follow graph.
-      for (final actor in ActorRepository.instance.searchCached(_query)) {
-        if (list.every((p) => p.profile.id != actor.id)) {
-          list.add(_SearchUserItem(actor, const {}));
-        }
-      }
-      if (list.isEmpty) {
-        try {
-          await _searchRelations(cfg, list);
-        } catch (_) {}
       }
     }
     final next = resp['next'];
@@ -364,30 +355,6 @@ class _SearchScreenState extends State<SearchScreen>
         _userItems = list;
         _usersNext = next is String && next.trim().isNotEmpty ? next : null;
       });
-    }
-  }
-
-  /// Looks for matching actors in the local followers/following collections when
-  /// the core index has no user documents.
-  Future<void> _searchRelations(
-      CoreConfig cfg, List<_SearchUserItem> list) async {
-    final base =
-        '${cfg.publicBaseUrl.trim().replaceAll(RegExp(r'/+$'), '')}/users/${cfg.username.trim()}';
-    final needle = _query.toLowerCase();
-    for (final kind in const ['followers', 'following']) {
-      final ids =
-          await ActorRepository.instance.fetchCollectionItems('$base/$kind');
-      for (final id in ids) {
-        final profile = await ActorRepository.instance.getActor(id);
-        if (profile == null) continue;
-        final hay =
-            '${profile.preferredUsername} ${profile.displayName} ${profile.id} ${profile.url}'
-                .toLowerCase();
-        if (!hay.contains(needle)) continue;
-        if (list.every((p) => p.profile.id != profile.id)) {
-          list.add(_SearchUserItem(profile, const {}));
-        }
-      }
     }
   }
 
@@ -405,13 +372,6 @@ class _SearchScreenState extends State<SearchScreen>
     if (mounted && searchGen == _searchGen) {
       setState(() => _tagItems = list);
     }
-  }
-
-  bool _looksLikeHandleOrUrl(String input) {
-    final v = input.trim();
-    return v.contains('@') ||
-        v.startsWith('http://') ||
-        v.startsWith('https://');
   }
 
   void _openProfile(ActorProfile profile) {
@@ -785,6 +745,7 @@ class _SearchScreenState extends State<SearchScreen>
 
   Widget _buildUsers(BuildContext context) {
     if (_userItems.isEmpty) {
+      if (_networkLoading) return const SizedBox.shrink();
       return EmptyState(
         icon: Icons.search_off_rounded,
         title: context.l10n.searchNoResults,
@@ -815,25 +776,22 @@ class _SearchScreenState extends State<SearchScreen>
         }
         final user = _userItems[adjusted];
         return ListTile(
-          onTap: () => _openProfile(user.profile),
+          onTap: () => _openProfile(user),
           leading: StatusAvatar(
-            imageUrl: user.profile.iconUrl,
+            imageUrl: user.iconUrl,
             size: 40,
             showStatus: true,
-            statusKey: user.profile.statusKey,
+            statusKey: user.statusKey,
           ),
           title: RichText(
-            text: _highlightQuery(context, user.profile.displayName,
+            text: _highlightQuery(context, user.displayName,
                 base: Theme.of(context).textTheme.titleMedium),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),
           subtitle: RichText(
-            text: _highlightQuery(
-                context,
-                user.profile.preferredUsername.isNotEmpty
-                    ? user.profile.preferredUsername
-                    : user.profile.id,
+            text: _highlightQuery(context,
+                user.preferredUsername.isNotEmpty ? '@${user.handle}' : user.id,
                 base: Theme.of(context).textTheme.bodySmall),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
@@ -882,13 +840,6 @@ class _SearchNoteItem {
   _SearchNoteItem(this.item, this.raw);
 
   final TimelineItem item;
-  final Map<String, dynamic> raw;
-}
-
-class _SearchUserItem {
-  _SearchUserItem(this.profile, this.raw);
-
-  final ActorProfile profile;
   final Map<String, dynamic> raw;
 }
 

@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../l10n/l10n_ext.dart';
 import '../theme/ui_tokens.dart';
 import 'fedi3_ui.dart';
+import 'mention_suggestions.dart';
 
 /// Markdown/MFM-oriented editor with a WordPress-style toolbar, live preview
 /// and document statistics. The toolbar inserts plain Markdown/MFM markers so
@@ -413,21 +414,25 @@ class _RichComposerState extends State<RichComposer> {
             height: widget.minHeight,
             child: _preview
                 ? _PreviewPane(text: widget.controller.text)
-                : TextField(
+                : MentionSuggestions(
                     controller: widget.controller,
                     focusNode: _focus,
-                    enabled: widget.enabled,
-                    minLines: null,
-                    maxLines: null,
-                    expands: true,
-                    textAlignVertical: TextAlignVertical.top,
-                    style: Theme.of(context).textTheme.bodyLarge,
-                    decoration: InputDecoration(
-                      hintText: widget.hintText,
-                      border: InputBorder.none,
-                      contentPadding: const EdgeInsets.all(16),
+                    child: TextField(
+                      controller: widget.controller,
+                      focusNode: _focus,
+                      enabled: widget.enabled,
+                      minLines: null,
+                      maxLines: null,
+                      expands: true,
+                      textAlignVertical: TextAlignVertical.top,
+                      style: Theme.of(context).textTheme.bodyLarge,
+                      decoration: InputDecoration(
+                        hintText: widget.hintText,
+                        border: InputBorder.none,
+                        contentPadding: const EdgeInsets.all(16),
+                      ),
+                      inputFormatters: const [],
                     ),
-                    inputFormatters: const [],
                   ),
           ),
           Container(

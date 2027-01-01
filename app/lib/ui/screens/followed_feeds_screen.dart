@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/core_api.dart';
 import '../../l10n/l10n_ext.dart';
 import '../../services/actor_repository.dart';
+import '../../services/people_search.dart';
 import '../../state/app_state.dart';
 import '../../state/followed_feeds.dart';
 import '../widgets/fedi3_ui.dart';
@@ -309,36 +310,23 @@ class _ActorListScreenState extends State<ActorListScreen> {
       return;
     }
     setState(() => _searching = true);
-    final found = <String, ActorProfile>{};
-    void add(ActorProfile? profile) {
-      if (profile != null) found.putIfAbsent(profile.id, () => profile);
-    }
-
-    try {
-      // An address names one account: ask for it before the index.
-      if (query.contains('@') || query.startsWith('http')) {
-        try {
-          add(await ActorRepository.instance
-              .getActor(await _api.resolveActorInput(query)));
-        } catch (_) {}
-      }
-      final resp = await _api.searchUsers(query: query, consistency: 'best');
-      final items = resp['items'];
-      if (items is List) {
-        for (final item in items.whereType<Map>()) {
-          add(ActorProfile.tryParse(item.cast<String, dynamic>()));
-        }
-      }
-      ActorRepository.instance.searchCached(query).forEach(add);
-    } catch (_) {
-      // What was found before the failure is still worth showing.
-    }
-    if (!mounted || generation != _searchGeneration) return;
     final self = _selfActor;
-    setState(() {
-      _found = found.values.where((p) => p.id != self).toList();
-      _searching = false;
-    });
+    try {
+      await for (final found
+          in PeopleSearch(widget.appState.config!).find(query, resolve: true)) {
+        if (!mounted || generation != _searchGeneration) return;
+        setState(() {
+          _found = found.people.where((p) => p.id != self).toList();
+          _searching = !found.complete;
+        });
+      }
+    } catch (_) {
+      if (!mounted || generation != _searchGeneration) return;
+      setState(() {
+        _found = const [];
+        _searching = false;
+      });
+    }
   }
 
   String get _selfActor {

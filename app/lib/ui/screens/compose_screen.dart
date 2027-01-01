@@ -14,7 +14,9 @@ import 'package:desktop_drop/desktop_drop.dart';
 import 'package:file_selector/file_selector.dart';
 
 import '../../core/core_api.dart';
+import '../../services/actor_repository.dart';
 import '../../services/media_upload_service.dart';
+import '../../services/people_search.dart';
 import '../../l10n/l10n_ext.dart';
 import '../../model/interaction.dart';
 import '../../model/note_models.dart';
@@ -1364,10 +1366,24 @@ class _DirectRecipientField extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Autocomplete<String>(
-      optionsBuilder: (value) {
-        final q = value.text.trim().toLowerCase();
-        if (q.isEmpty) return recent;
-        return recent.where((r) => r.toLowerCase().contains(q));
+      optionsBuilder: (value) async {
+        final typed = value.text.trim();
+        if (typed.isEmpty) return recent;
+        final lower = typed.toLowerCase();
+        final found = {
+          ...recent.where((r) => r.toLowerCase().contains(lower)),
+        };
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+        final config = ActorRepository.instance.core?.call();
+        // A newer search has already taken the place of this one.
+        if (config == null || controller.text.trim() != typed) return found;
+        try {
+          final people = await PeopleSearch(config).find(typed, limit: 8).last;
+          found.addAll([for (final p in people.people.take(8)) '@${p.handle}']);
+        } catch (_) {
+          // The address can still be written by hand.
+        }
+        return found;
       },
       onSelected: (v) {
         controller.text = v;

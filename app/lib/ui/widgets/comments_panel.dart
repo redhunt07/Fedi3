@@ -19,6 +19,7 @@ import '../theme/ui_tokens.dart';
 import '../utils/note_text.dart';
 import '../utils/time_ago.dart';
 import 'fedi3_ui.dart';
+import 'mention_suggestions.dart';
 import 'network_error_card.dart';
 import 'skeleton.dart';
 import 'status_avatar.dart';
@@ -274,20 +275,24 @@ class _CommentsPanelState extends State<CommentsPanel> {
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
                 Expanded(
-                  child: TextField(
+                  child: MentionSuggestions(
                     controller: _text,
                     focusNode: _focus,
-                    enabled: !_sending,
-                    minLines: 1,
-                    maxLines: 4,
-                    textCapitalization: TextCapitalization.sentences,
-                    decoration: InputDecoration(
-                      hintText: l.commentsHint,
-                      isDense: true,
-                      filled: true,
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(22),
-                        borderSide: BorderSide.none,
+                    child: TextField(
+                      controller: _text,
+                      focusNode: _focus,
+                      enabled: !_sending,
+                      minLines: 1,
+                      maxLines: 4,
+                      textCapitalization: TextCapitalization.sentences,
+                      decoration: InputDecoration(
+                        hintText: l.commentsHint,
+                        isDense: true,
+                        filled: true,
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(22),
+                          borderSide: BorderSide.none,
+                        ),
                       ),
                     ),
                   ),

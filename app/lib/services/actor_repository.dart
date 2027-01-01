@@ -52,6 +52,33 @@ class ActorProfile {
 
   String get statusKey => id;
 
+  /// `name@server`, as it is written in a post after the `@`.
+  String get handle {
+    final host = Uri.tryParse(id)?.host ?? '';
+    return host.isEmpty ? preferredUsername : '$preferredUsername@$host';
+  }
+
+  String get _searchText => '$preferredUsername\n$name\n$handle'.toLowerCase();
+
+  static List<String> _words(String typed) => [
+        for (final word in typed.toLowerCase().split(RegExp(r'\s+')))
+          if (word.replaceFirst(RegExp(r'^@+'), '') case final w
+              when w.isNotEmpty)
+            w,
+      ];
+
+  /// Whether the name or the address holds every word of [typed]: a name, or a
+  /// piece of `@name@server`.
+  bool matches(String typed) => _words(typed).every(_searchText.contains);
+
+  /// As [matches], at the beginning of a word.
+  bool beginsWith(String typed) {
+    final text = _searchText;
+    return _words(typed).every((word) =>
+        RegExp('(^|[^\\p{L}\\p{N}])${RegExp.escape(word)}', unicode: true)
+            .hasMatch(text));
+  }
+
   static ActorProfile? tryParse(Map<String, dynamic> json) {
     if ((json['type'] as String?) == null) return null;
     final id = _text(json['id']);
@@ -282,13 +309,11 @@ class ActorRepository {
   /// search index only contains activity objects, so actors seen by the client
   /// (profiles, follow lists, threads) are matched here instead.
   List<ActorProfile> searchCached(String query, {int limit = 20}) {
-    final needle = query.trim().toLowerCase();
-    if (needle.isEmpty) return const [];
+    if (query.replaceAll('@', '').trim().isEmpty) return const [];
     final out = <ActorProfile>[];
-    for (final p in _cache.values) {
-      final hay = '${p.preferredUsername} ${p.displayName} ${p.id} ${p.url}'
-          .toLowerCase();
-      if (!hay.contains(needle)) continue;
+    // The last ones seen are at the end.
+    for (final p in _cache.values.toList().reversed) {
+      if (!p.matches(query)) continue;
       out.add(p);
       if (out.length >= limit) break;
     }
