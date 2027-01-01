@@ -101,6 +101,31 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('what arrives in a window behind others stays unread until used',
+      (tester) async {
+    await setUpPumpEnv(tester);
+    final client = FakeHttpClient();
+    client.handler = (request) => FakeHttpResponse(
+        body: request.url.path == '/_fedi3/notifications'
+            ? jsonEncode({
+                'items': [_follow('https://behind.test/users/a')],
+              })
+            : (request.url.path == '/_fedi3/stream' ? '' : '{}'));
+    CoreHttp.useTestClient(client);
+    addTearDown(CoreHttp.reset);
+    addTearDown(() => tester.binding
+        .handleAppLifecycleStateChanged(AppLifecycleState.resumed));
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    final app = await _runningApp();
+    await pumpScreen(tester, NotificationsScreen(appState: app));
+    await tester.pumpAndSettle();
+    expect(app.unreadNotifications, 1);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(app.unreadNotifications, 0);
+    await tester.pumpWidget(const SizedBox());
+  }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+
   testWidgets('generic inbox activity does not refresh personal notifications',
       (tester) async {
     await setUpPumpEnv(tester);

@@ -205,8 +205,5 @@ async fn refresh_views(state: &ApState, id: &str) {
     {
         return;
     }
-    let totals = fetch_totals(state, id).await;
-    if let Err(e) = state.social.store_declared_totals(id, totals) {
-        warn!("views of a reel not stored: {e:#}");
-    }
+    server_view::refresh_counts(state, id).await;
 }

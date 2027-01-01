@@ -336,8 +336,7 @@ pub(super) async fn collection_get_string(
     // Some client/server implementations send Mastodon-like paging params.
     let cursor = ["cursor", "max_id", "since_id", "min_id"]
         .iter()
-        .find_map(|name| query_param(query, name))
-        .map(str::to_string);
+        .find_map(|name| query_text(query, name));
 
     if !is_page {
         // Top-level OrderedCollection
@@ -372,12 +371,9 @@ pub(super) async fn collection_get_string(
         Err(e) => return simple(StatusCode::BAD_GATEWAY, &format!("db error: {e}")),
     };
 
-    let next = page
-        .next
-        .as_ref()
-        .map(|c| format!("{col}?page=true&cursor={c}"));
+    let next = page.next.as_ref().map(|c| page_link(&col, c));
     let id = if let Some(c) = cursor.as_deref() {
-        format!("{col}?page=true&cursor={c}")
+        page_link(&col, c)
     } else {
         format!("{col}?page=true")
     };

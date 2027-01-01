@@ -793,7 +793,7 @@ pub fn parse_feed(bytes: &[u8], base: Option<&Url>) -> Result<ParsedFeed> {
     let mut feed = if bytes.get(start) == Some(&b'{') {
         parse_json(&bytes[start..], base)?
     } else {
-        parse_xml(bytes, base)?
+        parse_xml(from_first_tag(bytes), base)?
     };
     feed.site_url = web_url(&feed.site_url, base).unwrap_or_default();
     let site = Url::parse(&feed.site_url).ok();
@@ -801,19 +801,77 @@ pub fn parse_feed(bytes: &[u8], base: Option<&Url>) -> Result<ParsedFeed> {
     Ok(feed)
 }
 
-/// Feeds of an OPML list, each with the folder it is in.
-pub fn parse_opml(bytes: &[u8]) -> Result<Vec<OpmlFeed>> {
+/// Without what some sites leave before the XML declaration: a byte order mark or
+/// blank lines, which XML forbids there.
+fn from_first_tag(bytes: &[u8]) -> &[u8] {
+    let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
+    bytes.trim_ascii_start()
+}
+
+/// The `&` that lists written by hand leave bare in their addresses, as XML wants it.
+fn escape_bare_ampersands(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() + 64);
+    let mut rest = text;
+    while let Some(at) = rest.find('&') {
+        out.push_str(&rest[..at]);
+        rest = &rest[at + 1..];
+        let name = rest.split_once(';').map_or("", |(name, _)| name);
+        let reference = match name.strip_prefix('#') {
+            Some(number) => match number.strip_prefix('x') {
+                Some(hex) => !hex.is_empty() && hex.bytes().all(|b| b.is_ascii_hexdigit()),
+                None => !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()),
+            },
+            None => entity(name).is_some(),
+        };
+        out.push_str(if reference { "&" } else { "&amp;" });
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The address of a feed in a list. Some readers write `feed://` or `feed:https://`.
+fn opml_url(raw: &str) -> Option<String> {
+    let raw = raw.trim();
+    match raw.strip_prefix("feed:") {
+        Some(rest) if rest.starts_with("//") => web_url(&format!("https:{rest}"), None),
+        Some(rest) => web_url(rest, None),
+        None => web_url(raw, None),
+    }
+}
+
+/// Feeds of an OPML list, each with the folder it is in. The text is already decoded:
+/// the encoding that its declaration names does not count any more.
+pub fn parse_opml(text: &str) -> Result<Vec<OpmlFeed>> {
+    let text = text.trim_start_matches(|c: char| c == '\u{feff}' || c.is_whitespace());
+    let text = match text.strip_prefix("<?xml") {
+        Some(rest) => rest.split_once("?>").map_or("", |(_, body)| body),
+        None => text,
+    };
+    let text = escape_bare_ampersands(text);
+    // The names of attributes are not written the same way by every reader.
+    let attribute = |attributes: &[OwnedAttribute], name: &str| {
+        attributes
+            .iter()
+            .find(|a| a.name.local_name.eq_ignore_ascii_case(name))
+            .map(|a| a.value.clone())
+    };
     let mut feeds: Vec<OpmlFeed> = Vec::new();
     // The name of each open `outline`, `None` for the other elements.
     let mut open: Vec<Option<String>> = Vec::new();
     let mut is_opml = false;
-    for event in parser(bytes) {
-        match event.context("not well formed")? {
+    for event in parser(text.as_bytes()) {
+        let event = match event {
+            Ok(event) => event,
+            // What was read before a broken tag is still worth following.
+            Err(_) if !feeds.is_empty() => break,
+            Err(e) => bail!("not well formed: {e}"),
+        };
+        match event {
             XmlEvent::StartElement {
                 name, attributes, ..
             } => {
                 if open.is_empty() {
-                    is_opml = name.local_name == "opml";
+                    is_opml = name.local_name.eq_ignore_ascii_case("opml");
                     if !is_opml {
                         bail!("not an OPML list");
                     }
@@ -822,21 +880,21 @@ pub fn parse_opml(bytes: &[u8]) -> Result<Vec<OpmlFeed>> {
                     open.push(None);
                     continue;
                 }
-                let label = xml_attribute(&attributes, "title")
-                    .or(xml_attribute(&attributes, "text"))
-                    .unwrap_or("")
+                let label = attribute(&attributes, "title")
+                    .filter(|title| !title.trim().is_empty())
+                    .or_else(|| attribute(&attributes, "text"))
+                    .unwrap_or_default()
                     .trim()
                     .to_string();
-                if let Some(feed_url) =
-                    xml_attribute(&attributes, "xmlUrl").and_then(|u| web_url(u, None))
+                if let Some(feed_url) = attribute(&attributes, "xmlUrl").and_then(|u| opml_url(&u))
                 {
                     let folder = open.iter().flatten().next().cloned().unwrap_or_default();
                     if !feeds.iter().any(|f| f.feed_url == feed_url) {
                         feeds.push(OpmlFeed {
                             feed_url,
                             title: clip(&label, MAX_TITLE_CHARS),
-                            site_url: xml_attribute(&attributes, "htmlUrl")
-                                .and_then(|u| web_url(u, None))
+                            site_url: attribute(&attributes, "htmlUrl")
+                                .and_then(|u| web_url(&u, None))
                                 .unwrap_or_default(),
                             folder,
                         });
@@ -1152,18 +1210,58 @@ mod tests {
           <outline text="Twice" xmlUrl="https://l.example/feed"/>
           <outline text="Bad" xmlUrl="ftp://x.example/feed"/>
         </body></opml>"#;
-        let feeds = parse_opml(opml.as_bytes()).unwrap();
+        let feeds = parse_opml(opml).unwrap();
         let seen: Vec<_> = feeds
             .iter()
             .map(|f| (f.title.as_str(), f.folder.as_str()))
             .collect();
         assert_eq!(seen, [("A & B", "Tech"), ("C", "Tech"), ("Loose", "")]);
         assert_eq!(feeds[0].site_url, "https://a.example/");
-        let mut again = parse_opml(write_opml(&feeds).as_bytes()).unwrap();
+        let mut again = parse_opml(&write_opml(&feeds)).unwrap();
         again.sort_by(|a, b| a.feed_url.cmp(&b.feed_url));
         let mut sorted = feeds.clone();
         sorted.sort_by(|a, b| a.feed_url.cmp(&b.feed_url));
         assert_eq!(again, sorted);
-        assert!(parse_opml(b"<rss/>").is_err());
+        assert!(parse_opml("<rss/>").is_err());
+        assert!(parse_opml("").is_err());
+    }
+
+    /// Lists as other readers, and people, really write them.
+    #[test]
+    fn opml_lists_that_are_not_quite_right_are_read_too() {
+        let opml = "\u{feff}\n<?xml version=\"1.0\" encoding=\"windows-1252\"?>
+          <OPML version=\"1.1\"><body>
+          <outline text=\"Novità\">
+            <outline title=\"\" text=\"Search\" xmlurl=\"https://a.example/rss?q=x&hl=it&copy=1&amp;n=2\"/>
+            <outline text=\"R&D &#233; &egrave;\" xmlUrl=\"feed://b.example/rss\"/>
+            <outline text=\"C\" xmlUrl=\"feed:https://c.example/rss\"/>
+          </outline>
+          <outline text=\"Cut";
+        let feeds = parse_opml(opml).unwrap();
+        let seen: Vec<_> = feeds
+            .iter()
+            .map(|f| (f.title.as_str(), f.feed_url.as_str(), f.folder.as_str()))
+            .collect();
+        assert_eq!(
+            seen,
+            [
+                (
+                    "Search",
+                    "https://a.example/rss?q=x&hl=it&copy=1&n=2",
+                    "Novità"
+                ),
+                ("R&D é è", "https://b.example/rss", "Novità"),
+                ("C", "https://c.example/rss", "Novità"),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_feed_with_blank_lines_before_its_declaration_is_read() {
+        let feed = b"\xEF\xBB\xBF\n\n<?xml version=\"1.0\" encoding=\"UTF-8\"?>\
+            <rss version=\"2.0\"><channel><title>Late</title>\
+            <item><title>One</title><link>https://blog.example/1</link></item></channel></rss>";
+        let feed = parse_feed(feed, Some(&base())).unwrap();
+        assert_eq!((feed.title.as_str(), feed.items.len()), ("Late", 1));
     }
 }

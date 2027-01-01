@@ -974,10 +974,12 @@ paths:
       tags: [core]
       summary: Risposte a una nota
       description: >-
-        Le risposte che il dispositivo conosce, dalla piu' recente. Con `net=1` il core legge
-        prima, dai server della conversazione, le risposte mai arrivate al dispositivo (collezione
-        `replies` del post e delle sue risposte, con limiti di numero e di tempo); `fetched` dice
-        quante ne ha aggiunte. Ogni post della risposta porta `fedi3ReplyCount` quando ha risposte.
+        Le risposte che il dispositivo conosce, dalla piu' recente. Con `net=1` il core ricostruisce
+        prima la conversazione dai server che la ospitano: l'albero che il server del post mostra a
+        tutti (Mastodon, Misskey, Lemmy, PieFed) e le collezioni `replies` o `comments`, con limiti
+        di numero e di tempo. `fetched` dice quante risposte ha aggiunto; `missing` nomina quelle che
+        esistono ma il cui server non le consegna (`id`, `parent`, `page`, `author`). Ogni post porta
+        `fedi3ReplyCount` quando ha risposte e `fedi3ReactionCounts` quando ha reazioni.
       parameters:
         - name: note
           in: query
@@ -4191,6 +4193,32 @@ paths:
           description: Sondaggio non presente o non più tale
         '502':
           description: Server del sondaggio non raggiungibile
+  /_fedi3/posts/refresh:
+    post:
+      security: [{internalToken: []}, {clientToken: []}]
+      x-fedi3-client-scope: write
+      tags: [core]
+      summary: Rilegge i numeri dei post di una pagina dai loro server
+      description: >-
+        Da chiamare con tutti i post caricati, non solo con quelli sullo schermo: cosi' le richieste
+        non dicono che cosa si legge. `items` da' per ogni post conosciuto `reactions` (come
+        `fedi3ReactionCounts`), `replies`, e i post a cui risponde e che cita, `answered` e
+        `quoted`, oppure null.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ids]
+              properties:
+                ids:
+                  type: array
+                  maxItems: 100
+                  items: {type: string, format: uri}
+      responses:
+        '200':
+          description: I numeri, per id del post
   /_fedi3/scheduled:
     get:
       security: [{internalToken: []}, {clientToken: []}]

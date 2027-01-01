@@ -512,7 +512,7 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
     try {
       final count = await CoreApi(config: cfg).claimNotificationAlerts();
       if (!mounted || count == 0) return;
-      if (_index == 3 && AppActivity.foreground) {
+      if (_index == 3 && AppActivity.inUse) {
         widget.appState.clearUnreadNotifications();
       } else if (AppActivity.foreground) {
         await SoundService.playActivity();

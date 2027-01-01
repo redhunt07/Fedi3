@@ -17,6 +17,8 @@ finish-args:
   - --device=all
   - --talk-name=org.freedesktop.secrets
   - --talk-name=org.kde.StatusNotifierWatcher
+  # The number of unread notifications on the icon of the dock.
+  - --talk-name=com.canonical.Unity.LauncherEntry
   # The exec launcher runs as sandbox PID 2; Fedi3 creates a single tray item.
   - --own-name=org.kde.StatusNotifierItem-2-1
   - --env=LD_LIBRARY_PATH=/app/lib

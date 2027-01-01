@@ -11,6 +11,7 @@ import '../../services/actor_repository.dart';
 import '../theme/ui_tokens.dart';
 import '../utils/note_text.dart';
 import 'status_avatar.dart';
+import 'thread_tree.dart';
 
 /// A post inside another: who wrote it and the start of its text. Shown under
 /// a post that quotes it, in the editor while quoting, and above a reply as the
@@ -22,7 +23,19 @@ class QuotedPostCard extends StatefulWidget {
     this.label,
     this.onTap,
     this.onRemove,
-  });
+  }) : above = false;
+
+  /// The post that a reply answers, over the reply: without a card, and with a
+  /// line from its author down to the one of the reply.
+  const QuotedPostCard.above({
+    super.key,
+    required this.note,
+    required this.label,
+    required this.onTap,
+  })  : above = true,
+        onRemove = null;
+
+  final bool above;
 
   final Note note;
 
@@ -91,6 +104,85 @@ class _QuotedPostCardState extends State<QuotedPostCard> {
         : noteHtmlToPlainText(note.contentHtml).trim();
     final media = note.attachments.length;
     final name = _author?.displayName ?? '';
+    final words = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text.rich(
+          TextSpan(children: [
+            if (widget.label case final label?)
+              TextSpan(
+                  text: '$label ',
+                  style: TextStyle(color: scheme.onSurfaceVariant)),
+            if (name.isNotEmpty)
+              TextSpan(
+                  text: '$name ',
+                  style: const TextStyle(fontWeight: FontWeight.w700)),
+            TextSpan(
+                text: _handle,
+                style: TextStyle(color: scheme.onSurfaceVariant)),
+          ]),
+          style: const TextStyle(fontSize: UiTokens.textMeta),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+        if (text.isNotEmpty) ...[
+          const SizedBox(height: 3),
+          Text(
+            text,
+            style: TextStyle(
+              fontSize: 14,
+              height: 1.35,
+              fontStyle: hidden ? FontStyle.italic : null,
+              color: hidden ? scheme.onSurfaceVariant : null,
+            ),
+            maxLines: widget.above ? 3 : 4,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ],
+        if (media > 0 && !hidden) ...[
+          const SizedBox(height: 4),
+          Row(
+            children: [
+              Icon(Icons.perm_media_outlined,
+                  size: 14, color: scheme.onSurfaceVariant),
+              const SizedBox(width: 4),
+              Text(
+                context.l10n.quoteMediaCount(media),
+                style: TextStyle(
+                    fontSize: UiTokens.textCaption,
+                    color: scheme.onSurfaceVariant),
+              ),
+            ],
+          ),
+        ],
+      ],
+    );
+    if (widget.above) {
+      return InkWell(
+        borderRadius: BorderRadius.circular(UiTokens.radiusInput),
+        onTap: widget.onTap,
+        child: CustomPaint(
+          painter: ThreadLinePainter(
+            color: threadLineColor(context),
+            x: 20,
+            avatarTop: 0,
+            avatarSize: 28,
+            below: true,
+          ),
+          child: Padding(
+            padding: const EdgeInsets.only(left: 6, bottom: 12),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                StatusAvatar(imageUrl: _author?.iconUrl ?? '', size: 28),
+                const SizedBox(width: 18),
+                Expanded(child: words),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
     final radius = BorderRadius.circular(UiTokens.radiusCardSm);
     return Material(
       color: scheme.surfaceContainerHighest.withAlpha(90),
@@ -112,60 +204,7 @@ class _QuotedPostCardState extends State<QuotedPostCard> {
               ),
               const SizedBox(width: 8),
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text.rich(
-                      TextSpan(children: [
-                        if (widget.label case final label?)
-                          TextSpan(
-                              text: '$label ',
-                              style: TextStyle(color: scheme.onSurfaceVariant)),
-                        if (name.isNotEmpty)
-                          TextSpan(
-                              text: '$name ',
-                              style:
-                                  const TextStyle(fontWeight: FontWeight.w700)),
-                        TextSpan(
-                            text: _handle,
-                            style: TextStyle(color: scheme.onSurfaceVariant)),
-                      ]),
-                      style: const TextStyle(fontSize: UiTokens.textMeta),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    if (text.isNotEmpty) ...[
-                      const SizedBox(height: 3),
-                      Text(
-                        text,
-                        style: TextStyle(
-                          fontSize: 14,
-                          height: 1.35,
-                          fontStyle: hidden ? FontStyle.italic : null,
-                          color: hidden ? scheme.onSurfaceVariant : null,
-                        ),
-                        maxLines: 4,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ],
-                    if (media > 0 && !hidden) ...[
-                      const SizedBox(height: 4),
-                      Row(
-                        children: [
-                          Icon(Icons.perm_media_outlined,
-                              size: 14, color: scheme.onSurfaceVariant),
-                          const SizedBox(width: 4),
-                          Text(
-                            context.l10n.quoteMediaCount(media),
-                            style: TextStyle(
-                                fontSize: UiTokens.textCaption,
-                                color: scheme.onSurfaceVariant),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ],
-                ),
+                child: words,
               ),
               if (widget.onRemove != null)
                 IconButton(

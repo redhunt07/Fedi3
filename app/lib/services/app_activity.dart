@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
 /// Shared foreground gate; active calls keep their dedicated signaling timers.
@@ -15,6 +16,16 @@ class AppActivity {
     if (next == foreground) return;
     foreground = next;
     _changes.add(next);
+  }
+
+  /// Whether somebody can be looking at the app: on a computer the window also
+  /// stays open behind others, where it is in the foreground but not in use.
+  static bool get inUse {
+    if (!foreground) return false;
+    final phone = defaultTargetPlatform == TargetPlatform.android ||
+        defaultTargetPlatform == TargetPlatform.iOS;
+    return phone ||
+        WidgetsBinding.instance.lifecycleState != AppLifecycleState.inactive;
   }
 
   static bool shouldStopCore(

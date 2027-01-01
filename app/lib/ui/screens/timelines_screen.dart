@@ -18,6 +18,7 @@ import '../../model/ui_prefs.dart';
 import '../../services/actor_repository.dart';
 import '../../services/core_event_stream.dart';
 import '../../state/app_state.dart';
+import '../../state/post_updates.dart';
 import '../../state/followed_feeds.dart';
 import '../../state/news_store.dart';
 import '../widgets/news/news_feed_view.dart';
@@ -1046,6 +1047,7 @@ class _TimelineListState extends State<_TimelineList> with VisiblePolling {
         _cursor = (resp['next'] as String?)?.trim();
         if (!_ranked) _sortActivities(_items);
       });
+      unawaited(PostUpdates.refresh(widget.api, items));
     } catch (e) {
       final msg = e.toString();
       if (!mounted || generation != _generation) return;
@@ -1101,6 +1103,7 @@ class _TimelineListState extends State<_TimelineList> with VisiblePolling {
           _sortActivities(_pending);
         }
       });
+      unawaited(PostUpdates.refresh(widget.api, fresh));
     } catch (_) {
       // best-effort auto refresh: ignore transient failures
     } finally {

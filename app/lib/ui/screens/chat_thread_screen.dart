@@ -255,14 +255,8 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
   }
 
   /// Whether somebody can be looking at the chat. It stays open below another
-  /// section or page, and a window on a computer stays open behind others.
-  bool get _inView {
-    if (!mounted || !_onScreen || !AppActivity.foreground) return false;
-    final phone = defaultTargetPlatform == TargetPlatform.android ||
-        defaultTargetPlatform == TargetPlatform.iOS;
-    return phone ||
-        WidgetsBinding.instance.lifecycleState != AppLifecycleState.inactive;
-  }
+  /// section or page.
+  bool get _inView => mounted && _onScreen && AppActivity.inUse;
 
   @override
   void didUpdateWidget(covariant ChatThreadScreen oldWidget) {

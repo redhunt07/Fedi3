@@ -1721,24 +1721,6 @@ abstract class AppLocalizations {
   /// **'Conversation'**
   String get noteThreadTitle;
 
-  /// No description provided for @noteThreadUp.
-  ///
-  /// In en, this message translates to:
-  /// **'In reply to'**
-  String get noteThreadUp;
-
-  /// No description provided for @noteShowThread.
-  ///
-  /// In en, this message translates to:
-  /// **'Show thread'**
-  String get noteShowThread;
-
-  /// No description provided for @noteHideThread.
-  ///
-  /// In en, this message translates to:
-  /// **'Hide thread'**
-  String get noteHideThread;
-
   /// No description provided for @noteLoadingThread.
   ///
   /// In en, this message translates to:
@@ -1841,6 +1823,12 @@ abstract class AppLocalizations {
   /// **'Looking for other replies…'**
   String get threadLookingForReplies;
 
+  /// No description provided for @threadLookingForEarlier.
+  ///
+  /// In en, this message translates to:
+  /// **'Looking for the earlier posts…'**
+  String get threadLookingForEarlier;
+
   /// No description provided for @threadEarlierMissing.
   ///
   /// In en, this message translates to:
@@ -1853,11 +1841,47 @@ abstract class AppLocalizations {
   /// **'This answers a post that was deleted or is not public, so you cannot see it.'**
   String get threadEarlierHidden;
 
-  /// No description provided for @noteReactionLoading.
+  /// No description provided for @noteInteractionsMore.
   ///
   /// In en, this message translates to:
-  /// **'Loading reactions…'**
-  String get noteReactionLoading;
+  /// **'{count, plural, =1{and 1 other person, whom the server of the post does not name} other{and {count} other people, whom the server of the post does not name}}'**
+  String noteInteractionsMore(int count);
+
+  /// No description provided for @noteMoreReactions.
+  ///
+  /// In en, this message translates to:
+  /// **'Show all the reactions'**
+  String get noteMoreReactions;
+
+  /// No description provided for @noteAuthorTag.
+  ///
+  /// In en, this message translates to:
+  /// **'Author'**
+  String get noteAuthorTag;
+
+  /// No description provided for @threadReplyMissing.
+  ///
+  /// In en, this message translates to:
+  /// **'This reply cannot be shown here'**
+  String get threadReplyMissing;
+
+  /// No description provided for @threadReplyMissingFrom.
+  ///
+  /// In en, this message translates to:
+  /// **'The reply of {author} cannot be shown here'**
+  String threadReplyMissingFrom(String author);
+
+  /// No description provided for @threadOpenInBrowser.
+  ///
+  /// In en, this message translates to:
+  /// **'Open in the browser'**
+  String get threadOpenInBrowser;
+
+  /// No description provided for @threadShowAll.
+  ///
+  /// In en, this message translates to:
+  /// **'Show the whole conversation ({count})'**
+  String threadShowAll(int count);
 
   /// No description provided for @noteReactionAdd.
   ///
@@ -4913,6 +4937,12 @@ abstract class AppLocalizations {
   /// **'Fedi3 keeps running in the background'**
   String get trayTooltip;
 
+  /// No description provided for @trayUnread.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{Fedi3: 1 unread notification} other{Fedi3: {count} unread notifications}}'**
+  String trayUnread(int count);
+
   /// No description provided for @composeVisibilityTitle.
   ///
   /// In en, this message translates to:
@@ -5872,18 +5902,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Link copied'**
   String get noteLinkCopied;
-
-  /// No description provided for @noteUsers.
-  ///
-  /// In en, this message translates to:
-  /// **'Users'**
-  String get noteUsers;
-
-  /// No description provided for @noteReactionsTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Reactions {label}'**
-  String noteReactionsTitle(String label);
 
   /// No description provided for @semanticsAvatar.
   ///
@@ -9820,6 +9838,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{count,plural,=0{No new source: you already follow them all}=1{1 source added}other{{count} sources added}}'**
   String newsImportDone(int count);
+
+  /// No description provided for @newsImportSkipped.
+  ///
+  /// In en, this message translates to:
+  /// **'{count,plural,=1{1 source was left out}other{{count} sources were left out}}: you can follow up to {max}.'**
+  String newsImportSkipped(int count, int max);
 
   /// No description provided for @newsExport.
   ///

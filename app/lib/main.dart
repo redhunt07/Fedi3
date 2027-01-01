@@ -28,6 +28,7 @@ import 'services/app_lock.dart';
 import 'services/recents_privacy.dart';
 import 'services/core_event_stream.dart';
 import 'services/call_activity_marker.dart';
+import 'services/desktop_badge.dart';
 import 'services/desktop_tray.dart';
 import 'services/incoming_call_notifications.dart';
 import 'services/libmpv.dart';
@@ -118,6 +119,8 @@ Future<void> main(List<String> args) async {
     // The native tray is created only after the first frame: initializing it
     // before runApp leaves the GTK window without a painted surface here.
     // FEDI3_NO_TRAY=1 keeps the plain window for debugging the desktop shell.
+    WidgetsBinding.instance
+        .addPostFrameCallback((_) => DesktopBadge.follow(appState));
     if (Platform.environment['FEDI3_NO_TRAY'] != '1') {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         unawaited(DesktopTray.initialize(

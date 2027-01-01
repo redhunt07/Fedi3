@@ -10,7 +10,7 @@
 //! its usual order.
 use super::*;
 use crate::ranking::{self, Candidate, Reasons, Tuning};
-use crate::social_db::{CollectionPage, GlobalFeedItem, ReactionTotals};
+use crate::social_db::{CollectionPage, GlobalFeedItem};
 use anyhow::Result;
 use std::collections::{HashSet, VecDeque};
 
@@ -386,10 +386,7 @@ fn refresh_totals(state: &ApState, ids: Vec<String>) {
             .for_each_concurrent(TOTALS_AT_ONCE, |id| {
                 let state = &state;
                 async move {
-                    let totals = fetch_totals(state, &id).await;
-                    if let Err(e) = state.social.store_declared_totals(&id, totals) {
-                        warn!("reaction totals not stored: {e:#}");
-                    }
+                    server_view::refresh_counts(state, &id).await;
                 }
             })
             .await;
@@ -397,25 +394,24 @@ fn refresh_totals(state: &ApState, ids: Vec<String>) {
     });
 }
 
-pub(super) async fn fetch_totals(state: &ApState, id: &str) -> Option<ReactionTotals> {
-    let response = request_object(state, id).await.ok()?.ok()?;
-    if !response.status().is_success() {
-        return None;
-    }
-    let limit = crate::net_policy::MAX_OBJECT_DOC_BYTES;
-    let bytes = crate::net_policy::read_capped(response, limit).await.ok()?;
-    let object: Value = serde_json::from_slice(&bytes).ok()?;
-    (object["id"].as_str() == Some(id)).then(|| totals_of(&object))
-}
-
-fn totals_of(object: &Value) -> ReactionTotals {
-    let total = |key: &str| object[key]["totalItems"].as_u64().unwrap_or(0);
-    ReactionTotals {
-        likes: total("likes"),
-        shares: total("shares"),
-        replies: total("replies"),
-        views: object["views"].as_u64().unwrap_or(0),
-    }
+/// Addresses of the public replies to a post of this account, oldest first, without those of
+/// people who are blocked or muted.
+fn public_replies(state: &ApState, id: &str) -> Vec<String> {
+    let hidden = crate::moderation::Hidden::load(state);
+    let Ok(page) = state.social.list_note_replies(id, 100, None) else {
+        return vec![];
+    };
+    let mut replies: Vec<String> = page
+        .items
+        .iter()
+        .filter_map(|item| serde_json::from_slice::<Value>(&item.activity_json).ok())
+        .filter(|reply| is_public_activity(&reply["object"]) && !hidden.activity(reply))
+        .filter_map(|reply| activity_object_ref_id(&reply))
+        .filter(|id| !state.social.is_object_deleted(id).unwrap_or(false))
+        .collect();
+    replies.reverse();
+    replies.dedup();
+    replies
 }
 
 /// Adds to a public post of this account how many people reacted, in the fields that
@@ -439,6 +435,13 @@ pub(super) fn add_totals(state: &ApState, object: &mut Value) -> bool {
         ("replies", totals.replies),
     ] {
         object[key] = serde_json::json!({"type": "Collection", "totalItems": total});
+    }
+    // Which ones they are, so that who opens the post elsewhere can follow the conversation.
+    let id = object["id"].as_str().unwrap_or_default().to_string();
+    let replies = public_replies(state, &id);
+    if !replies.is_empty() {
+        object["replies"]["first"] =
+            serde_json::json!({"type": "CollectionPage", "items": replies});
     }
     // The field that PeerTube uses. The views of a story are only for its author.
     if let Some(views) = reel_views(state, object) {

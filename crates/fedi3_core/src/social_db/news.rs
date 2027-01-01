@@ -12,6 +12,7 @@
 //! Nothing here is written from what the user reads, except the marks the user asks
 //! for; articles are always in order of time.
 use super::*;
+use crate::news::parse::OpmlFeed;
 
 pub const MAX_NEWS_FEEDS: usize = 200;
 pub const MAX_NEWS_FOLDER_CHARS: usize = 40;
@@ -236,6 +237,48 @@ impl SocialDb {
             ],
         )?;
         Ok(added > 0 || self.has_news_feed(feed_url)?)
+    }
+
+    /// Follows the feeds of a list in one go. Returns how many are new and how many
+    /// found no room; those already followed stay as they are and count as neither.
+    pub fn add_news_feeds(&self, feeds: &[OpmlFeed]) -> Result<(usize, usize)> {
+        let now = now_ms();
+        let mut conn = self.connect()?;
+        let tx = conn.transaction()?;
+        let mut room = MAX_NEWS_FEEDS.saturating_sub(tx.query_row(
+            "SELECT COUNT(*) FROM news_feeds",
+            [],
+            |r| r.get::<_, i64>(0),
+        )? as usize);
+        let (mut added, mut skipped) = (0, 0);
+        {
+            let mut known = tx.prepare_cached("SELECT 1 FROM news_feeds WHERE feed_url=?1")?;
+            let mut insert = tx.prepare_cached(
+                "INSERT INTO news_feeds(feed_url, title, site_url, folder, read_before_ms, created_at_ms)
+                 VALUES(?1,?2,?3,?4,?5,?6)",
+            )?;
+            for feed in feeds {
+                if known.exists([&feed.feed_url])? {
+                    continue;
+                }
+                if room == 0 {
+                    skipped += 1;
+                    continue;
+                }
+                insert.execute(params![
+                    feed.feed_url,
+                    feed.title,
+                    feed.site_url,
+                    feed.folder,
+                    now - NEWS_BACKLOG_DAYS * DAY_MS,
+                    now
+                ])?;
+                room -= 1;
+                added += 1;
+            }
+        }
+        tx.commit()?;
+        Ok((added, skipped))
     }
 
     /// Changes the name or the folder of a feed. Returns whether it is followed.
@@ -740,6 +783,18 @@ mod tests {
         assert!(db
             .add_news_feed("https://f0.example/", "f", "", "")
             .unwrap());
+
+        // A list takes the room there is and says what was left out.
+        db.remove_news_feed("https://f1.example/").unwrap();
+        let listed = |url: &str| OpmlFeed {
+            feed_url: url.into(),
+            title: "listed".into(),
+            site_url: String::new(),
+            folder: "Tech".into(),
+        };
+        let list = [listed("https://f0.example/"), listed(BLOG), listed(SKY)];
+        assert_eq!(db.add_news_feeds(&list).unwrap(), (1, 1));
+        assert!(db.has_news_feed(BLOG).unwrap() && !db.has_news_feed(SKY).unwrap());
     }
 
     #[test]

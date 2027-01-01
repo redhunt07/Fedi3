@@ -24,7 +24,7 @@ class _ReplyContext extends StatelessWidget {
   Widget build(BuildContext context) {
     final l = context.l10n;
     if (parent case final parent?) {
-      return QuotedPostCard(
+      return QuotedPostCard.above(
           note: parent, label: l.noteInReplyTo, onTap: onOpen);
     }
     final color = Theme.of(context).colorScheme.onSurfaceVariant;
@@ -32,11 +32,13 @@ class _ReplyContext extends StatelessWidget {
       borderRadius: BorderRadius.circular(UiTokens.radiusInput),
       onTap: onOpen,
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 6),
+        padding: const EdgeInsets.only(bottom: 10),
         child: Row(
           children: [
-            Icon(Icons.reply_rounded, size: 16, color: color),
-            const SizedBox(width: 6),
+            SizedBox(
+                width: 40,
+                child: Icon(Icons.reply_rounded, size: 18, color: color)),
+            const SizedBox(width: 12),
             Flexible(
               child: Text(
                 '${l.noteInReplyTo} ${replyTargetLabel(inReplyTo)}',
@@ -60,27 +62,34 @@ class _ReplyContext extends StatelessWidget {
 class _InlineReplies extends StatelessWidget {
   const _InlineReplies({
     required this.appState,
+    required this.post,
     required this.count,
     required this.show,
     required this.loading,
-    required this.error,
-    required this.replies,
+    required this.looking,
+    required this.thread,
     required this.onToggle,
+    required this.onFold,
     required this.onOpen,
   });
 
   /// Replies shown under the post: the others are in the conversation.
   static const shown = 10;
 
+  /// How far down the conversation is read for them.
+  static const levels = 4;
+
   final AppState appState;
+  final Note post;
   final int count;
   final bool show;
   final bool loading;
-  final String? error;
 
-  /// Oldest first.
-  final List<TimelineItem> replies;
+  /// Asking the servers of the conversation for more.
+  final bool looking;
+  final Conversation thread;
   final VoidCallback onToggle;
+  final void Function(String id) onFold;
 
   /// Opens the whole conversation.
   final VoidCallback onOpen;
@@ -89,7 +98,6 @@ class _InlineReplies extends StatelessWidget {
   Widget build(BuildContext context) {
     final l = context.l10n;
     final scheme = Theme.of(context).colorScheme;
-    final line = Theme.of(context).dividerColor.withAlpha(120);
     final quiet = TextButton.styleFrom(
       padding: EdgeInsets.zero,
       minimumSize: const Size(0, 32),
@@ -100,8 +108,11 @@ class _InlineReplies extends StatelessWidget {
           .labelMedium
           ?.copyWith(fontWeight: FontWeight.w600),
     );
-    final caption =
-        TextStyle(color: scheme.onSurfaceVariant, fontSize: UiTokens.textMeta);
+    final entries = show
+        ? thread.entriesUnder(post.id,
+            // One step less than the page: here the post has a margin already.
+            maxLevel: ThreadRow.maxLevel(context) - 1)
+        : const <ThreadEntry>[];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -114,37 +125,30 @@ class _InlineReplies extends StatelessWidget {
           label: Text(show ? l.noteHideReplies : l.noteRepliesShow(count)),
         ),
         if (show) ...[
-          if (error case final error?)
+          for (final entry in entries.take(shown))
+            ThreadRow(
+              key: ValueKey(entry.id),
+              appState: appState,
+              entry: entry,
+              side: 0,
+              author: post.attributedTo,
+              answered: thread.authorAnswered(entry.id),
+              onFold: () => onFold(entry.id),
+            ),
+          if (entries.isEmpty || looking)
             Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: Text(error,
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Text(
+                  loading
+                      ? l.noteLoadingReplies
+                      : looking
+                          ? l.threadLookingForReplies
+                          : l.noteRepliesNone,
                   style: TextStyle(
-                      color: scheme.error, fontSize: UiTokens.textCaption)),
-            )
-          else if (loading && replies.isEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: Text(l.noteLoadingReplies, style: caption),
-            )
-          else if (replies.isEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: Text(l.noteRepliesNone, style: caption),
+                      color: scheme.onSurfaceVariant,
+                      fontSize: UiTokens.textMeta)),
             ),
-          for (final reply in replies.take(shown))
-            _Nest(
-              lineColor: line,
-              child: Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: NoteCard(
-                  key: ValueKey(reply.note.id),
-                  appState: appState,
-                  item: reply,
-                  inThread: true,
-                ),
-              ),
-            ),
-          if (replies.isNotEmpty)
+          if (entries.isNotEmpty)
             TextButton.icon(
               onPressed: onOpen,
               style: quiet.copyWith(
@@ -154,28 +158,6 @@ class _InlineReplies extends StatelessWidget {
             ),
         ],
       ],
-    );
-  }
-}
-
-/// A post under the post it answers, with the line that ties the two.
-class _Nest extends StatelessWidget {
-  const _Nest({required this.child, required this.lineColor});
-
-  final Widget child;
-  final Color lineColor;
-
-  @override
-  Widget build(BuildContext context) {
-    // A border, not a divider between two columns: a post lays itself out on
-    // the width it gets and cannot say its height before.
-    return Container(
-      margin: const EdgeInsets.only(left: 10),
-      padding: const EdgeInsets.only(left: 10),
-      decoration: BoxDecoration(
-        border: Border(left: BorderSide(color: lineColor, width: 2)),
-      ),
-      child: child,
     );
   }
 }
@@ -199,12 +181,13 @@ String replyTargetLabel(String url) {
 }
 
 /// Who is behind a number of the post, shown under it: the people who liked or
-/// boosted it, or the posts that quote it. Only what reached this device.
+/// boosted it or gave it an emoji, or the posts that quote it.
 class _InteractionList extends StatelessWidget {
   const _InteractionList({
     super.key,
     required this.appState,
     required this.title,
+    required this.count,
     required this.onClose,
     required this.onOpenProfile,
     this.people,
@@ -212,7 +195,10 @@ class _InteractionList extends StatelessWidget {
   });
 
   final AppState appState;
-  final String title;
+  final Widget title;
+
+  /// People that the server of the post counts: it does not always say who.
+  final int count;
   final VoidCallback onClose;
   final void Function(String actorUrl) onOpenProfile;
 
@@ -226,7 +212,6 @@ class _InteractionList extends StatelessWidget {
   Widget build(BuildContext context) {
     final l = context.l10n;
     final scheme = Theme.of(context).colorScheme;
-    final line = Theme.of(context).dividerColor.withAlpha(120);
     final caption =
         TextStyle(color: scheme.onSurfaceVariant, fontSize: UiTokens.textMeta);
     Widget waiting(AsyncSnapshot<Object?> snap, bool empty) {
@@ -254,11 +239,15 @@ class _InteractionList extends StatelessWidget {
         Row(
           children: [
             Expanded(
-              child: Text(title,
-                  style: Theme.of(context)
-                      .textTheme
-                      .labelLarge
-                      ?.copyWith(fontWeight: FontWeight.w700)),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: DefaultTextStyle.merge(
+                    style: Theme.of(context)
+                        .textTheme
+                        .labelLarge
+                        ?.copyWith(fontWeight: FontWeight.w700),
+                    child: title),
+              ),
             ),
             IconButton(
               tooltip: l.activityCancel,
@@ -268,7 +257,7 @@ class _InteractionList extends StatelessWidget {
             ),
           ],
         ),
-        Text(l.noteInteractionsLocal, style: caption),
+        if (posts != null) Text(l.noteInteractionsLocal, style: caption),
         if (people != null)
           FutureBuilder<List<String>>(
             future: people,
@@ -277,7 +266,7 @@ class _InteractionList extends StatelessWidget {
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  waiting(snap, urls.isEmpty),
+                  waiting(snap, urls.isEmpty && count == 0),
                   for (final url in urls)
                     FutureBuilder<ActorProfile?>(
                       future: ActorRepository.instance.getActor(url),
@@ -303,6 +292,12 @@ class _InteractionList extends StatelessWidget {
                         );
                       },
                     ),
+                  if (snap.hasData && count > urls.length)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      child: Text(l.noteInteractionsMore(count - urls.length),
+                          style: caption),
+                    ),
                 ],
               );
             },
@@ -317,17 +312,12 @@ class _InteractionList extends StatelessWidget {
                 children: [
                   waiting(snap, quotes.isEmpty),
                   for (final quote in quotes)
-                    _Nest(
-                      lineColor: line,
-                      child: Padding(
-                        padding: const EdgeInsets.only(top: 8),
-                        child: NoteCard(
-                          key: ValueKey(quote.note.id),
-                          appState: appState,
-                          item: quote,
-                          inThread: true,
-                        ),
-                      ),
+                    NoteCard(
+                      key: ValueKey(quote.note.id),
+                      appState: appState,
+                      item: quote,
+                      style: PostStyle.reply,
+                      leading: 0,
                     ),
                 ],
               );

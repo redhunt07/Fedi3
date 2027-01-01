@@ -41,11 +41,12 @@ class _AttachmentsGrid extends StatelessWidget {
     final display = items.take(count).toList();
     final radius = edge ? 0.0 : 12.0;
     final cacheWidth = previewWidth(context, items.length);
+    final maxHeight = postMediaMaxHeight(context);
 
     if (count == 1) {
       final a = display.first;
       final caption = a.caption;
-      final tile = InlineMediaTile(
+      Widget tile = InlineMediaTile(
         url: resolveUrl(a.url),
         mediaType: a.mediaType,
         aspectRatio: a.aspectRatio,
@@ -61,6 +62,15 @@ class _AttachmentsGrid extends StatelessWidget {
         muted: muted,
         poster: true,
       );
+      // A tall one gets narrower, and stays whole.
+      if (maxHeight.isFinite) {
+        tile = Align(
+          alignment: Alignment.centerLeft,
+          heightFactor: 1,
+          child: ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: maxHeight), child: tile),
+        );
+      }
       if (caption == null) return tile;
       final theme = Theme.of(context);
       return Column(
@@ -135,25 +145,27 @@ class _AttachmentsGrid extends StatelessWidget {
           ),
         );
     // Two side by side, three with a tall one first, four in a square.
-    return AspectRatio(
-      aspectRatio: count == 4 ? 1 : 4 / 3,
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: gap,
-        children: switch (count) {
-          2 => [
-              column([0]),
-              column([1])
-            ],
-          3 => [
-              column([0]),
-              column([1, 2])
-            ],
-          _ => [
-              column([0, 2]),
-              column([1, 3])
-            ],
-        },
+    return LayoutBuilder(
+      builder: (context, box) => SizedBox(
+        height: math.min(maxHeight, box.maxWidth / (count == 4 ? 1 : 4 / 3)),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: gap,
+          children: switch (count) {
+            2 => [
+                column([0]),
+                column([1])
+              ],
+            3 => [
+                column([0]),
+                column([1, 2])
+              ],
+            _ => [
+                column([0, 2]),
+                column([1, 3])
+              ],
+          },
+        ),
       ),
     );
   }
@@ -161,16 +173,21 @@ class _AttachmentsGrid extends StatelessWidget {
 
 class _NoteContent extends StatelessWidget {
   const _NoteContent(
-      {required this.appState, required this.html, required this.onTapUrl});
+      {required this.appState,
+      required this.html,
+      required this.size,
+      required this.onTapUrl});
 
   final AppState appState;
   final String html;
+  final double size;
   final FutureOr<bool> Function(String url) onTapUrl;
 
   @override
   Widget build(BuildContext context) {
     return HtmlWidget(
       html,
+      textStyle: TextStyle(fontSize: size),
       // Only very long posts are laid out later: a short one must not show a
       // spinner first and then push the page down.
       enableCaching: true,

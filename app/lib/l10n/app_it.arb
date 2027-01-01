@@ -358,9 +358,6 @@
     }
   },
   "noteThreadTitle": "Conversazione",
-  "noteThreadUp": "In risposta a",
-  "noteShowThread": "Mostra thread",
-  "noteHideThread": "Nascondi thread",
   "noteLoadingThread": "Caricamento…",
   "noteShowReplies": "Mostra risposte",
   "noteHideReplies": "Nascondi risposte",
@@ -380,9 +377,19 @@
   "threadOrderOldest": "Dalla più vecchia",
   "threadOrderNewest": "Dalla più recente",
   "threadLookingForReplies": "Cerco altre risposte…",
+  "threadLookingForEarlier": "Cerco i post precedenti…",
   "threadEarlierMissing": "Il server dei post precedenti di questa conversazione ora non risponde.",
   "threadEarlierHidden": "Questa è una risposta a un post cancellato o non pubblico, che non puoi vedere.",
-  "noteReactionLoading": "Caricamento reazioni…",
+  "noteInteractionsMore": "{count, plural, =1{e un'altra persona, che il server del post non nomina} other{e altre {count} persone, che il server del post non nomina}}",
+  "@noteInteractionsMore": {"placeholders": {"count": {"type": "int"}}},
+  "noteMoreReactions": "Mostra tutte le reazioni",
+  "noteAuthorTag": "Autore",
+  "threadReplyMissing": "Questa risposta non si può mostrare qui",
+  "threadReplyMissingFrom": "La risposta di {author} non si può mostrare qui",
+  "@threadReplyMissingFrom": {"placeholders": {"author": {"type": "String"}}},
+  "threadOpenInBrowser": "Apri nel browser",
+  "threadShowAll": "Mostra tutta la conversazione ({count})",
+  "@threadShowAll": {"placeholders": {"count": {"type": "int"}}},
   "noteReactionAdd": "Aggiungi reazione",
   "noteContentWarning": "Contenuto sensibile",
   "noteShowContent": "Mostra",
@@ -1243,6 +1250,7 @@
   "trayShow": "Apri Fedi3",
   "trayQuit": "Chiudi Fedi3",
   "trayTooltip": "Fedi3 resta in esecuzione in background",
+  "trayUnread": "{count, plural, =1{Fedi3: 1 notifica da leggere} other{Fedi3: {count} notifiche da leggere}}",
   "composeVisibilityTitle": "Visibilità",
   "composeVisibilityHint": "Chi può vedere questo post",
   "composeVisibilityPublic": "Pubblico",
@@ -1417,15 +1425,6 @@
   "noteMute": "Silenzia thread",
   "noteCopyLink": "Copia link",
   "noteLinkCopied": "Link copiato",
-  "noteUsers": "Utenti",
-  "noteReactionsTitle": "Reazioni {label}",
-  "@noteReactionsTitle": {
-    "placeholders": {
-      "label": {
-        "type": "String"
-      }
-    }
-  },
   "semanticsAvatar": "Avatar",
   "semanticsMedia": "Allegato media",
   "onboardingErrUsername": "Lo username deve avere 1-64 caratteri: lettere, cifre o underscore.",
@@ -2328,6 +2327,7 @@
   "newsImportFileType": "File OPML",
   "newsImportInvalid": "Quel file non è un elenco di fonti (OPML).",
   "newsImportDone": "{count,plural,=0{Nessuna fonte nuova: le segui già tutte}=1{1 fonte aggiunta}other{{count} fonti aggiunte}}",
+  "newsImportSkipped": "{count,plural,=1{1 fonte è rimasta fuori}other{{count} fonti sono rimaste fuori}}: se ne possono seguire al massimo {max}.",
   "newsExport": "Esporta le tue fonti",
   "newsExportDone": "Elenco delle fonti salvato.",
   "newsEmptyTitle": "Le tue notizie, in un posto solo",

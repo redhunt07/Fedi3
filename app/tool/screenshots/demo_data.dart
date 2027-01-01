@@ -204,6 +204,23 @@ Map<String, dynamic> _post(
   };
 }
 
+/// [post] with the numbers that its server gives.
+Map<String, dynamic> _counted(Map<String, dynamic> post,
+    {int likes = 0,
+    int boosts = 0,
+    int replies = 0,
+    Map<String, int> emoji = const {}}) {
+  final object = post['object'] as Map<String, dynamic>;
+  if (replies > 0) object['fedi3ReplyCount'] = replies;
+  object['fedi3ReactionCounts'] = [
+    if (likes > 0) {'type': 'Like', 'count': likes},
+    if (boosts > 0) {'type': 'Announce', 'count': boosts},
+    for (final MapEntry(:key, :value) in emoji.entries)
+      {'type': 'EmojiReact', 'content': key, 'count': value},
+  ];
+  return post;
+}
+
 /// [reply] as an answer to [parent], the way the core hands it to the app:
 /// with the post it answers and with how many replies it has itself.
 Map<String, dynamic> _answer(
@@ -217,34 +234,45 @@ Map<String, dynamic> _answer(
   return reply;
 }
 
-Map<String, dynamic> _relayPost() => _post(
-    'theo',
-    'relay',
-    const Duration(hours: 5),
-    '<p>Our little relay has been up for 90 days. Say hi if you use it!</p>')
-  ..['object']['fedi3ReplyCount'] = 3;
+Map<String, dynamic> _relayPost() => _counted(
+    _post('theo', 'relay', const Duration(hours: 5),
+        '<p>Our little relay has been up for 90 days. Say hi if you use it!</p>'),
+    likes: 41,
+    boosts: 12,
+    replies: 7,
+    emoji: const {'🎉': 9, '❤️': 6, '🚀': 2});
 
 Map<String, dynamic> _relayFirstReply() => _answer(
-    _post('marco', 'hi', const Duration(hours: 4),
-        '<p>Hi from the hills! Moved here last month and never looked back.</p>'),
+    _counted(
+        _post('marco', 'hi', const Duration(hours: 4),
+            '<p>Hi from the hills! Moved here last month and never looked back.</p>'),
+        likes: 8,
+        emoji: const {'👋': 4}),
     _relayPost(),
     replies: 2);
+
+Map<String, dynamic> _relayWelcome() => _answer(
+    _counted(
+        _post('theo', 'welcome', const Duration(hours: 3, minutes: 40),
+            '<p>Welcome! How was the move, anything we should make easier?</p>'),
+        likes: 2),
+    _relayFirstReply(),
+    replies: 1);
 
 /// The replies that the device holds, by the post they answer.
 List<Map<String, dynamic>> _repliesTo(String note) {
   final relay = _relayPost();
   final first = _relayFirstReply();
-  final second = _answer(
-      _post('theo', 'welcome', const Duration(hours: 3, minutes: 40),
-          '<p>Welcome! How was the move, anything we should make easier?</p>'),
-      first,
-      replies: 1);
+  final second = _relayWelcome();
   if (note == relay['object']['id']) {
     return [
       first,
       _answer(
-          _post('sam', 'radio-hi', const Duration(hours: 2),
-              '<p>We talked about your relay on the radio last night. People loved it.</p>'),
+          _counted(
+              _post('sam', 'radio-hi', const Duration(hours: 2),
+                  '<p>We talked about your relay on the radio last night. People loved it.</p>'),
+              likes: 5,
+              boosts: 1),
           relay),
       _answer(
           _post('yuki', 'thanks', const Duration(minutes: 50),
@@ -264,8 +292,11 @@ List<Map<String, dynamic>> _repliesTo(String note) {
   if (note == second['object']['id']) {
     return [
       _answer(
-          _post('marco', 'easy', const Duration(hours: 3, minutes: 20),
-              '<p>Honestly nothing. Ten minutes, coffee included.</p>'),
+          _counted(
+              _post('marco', 'easy', const Duration(hours: 3, minutes: 20),
+                  '<p>Honestly nothing. Ten minutes, coffee included.</p>'),
+              likes: 3,
+              emoji: const {'☕': 2}),
           second),
     ];
   }
@@ -307,6 +338,20 @@ Map<String, dynamic> _quotePost() {
   return post;
 }
 
+/// Two photos in one post.
+Map<String, dynamic> _photosPost() {
+  final post = _post('yuki', 'photos', const Duration(hours: 4),
+      '<p>Two of my favourite places: the city at night and the forest.</p>',
+      image: 'city');
+  final object = post['object'] as Map<String, dynamic>;
+  final city = (object['attachment'] as List).first as Map<String, Object>;
+  object['attachment'] = [
+    city,
+    {...city, 'url': 'https://misskey.example/media/forest.jpg'},
+  ];
+  return post;
+}
+
 List<Map<String, dynamic>> _feed() => [
       _post('yuki', 'lake', const Duration(minutes: 6),
           '<p>Moonrise over the lake tonight. No wind, no phone signal, perfect.</p>',
@@ -321,6 +366,7 @@ List<Map<String, dynamic>> _feed() => [
       _post('elif', 'forest', const Duration(hours: 3),
           '<p>Third year of the regrowth survey. The young pines are winning.</p>',
           image: 'forest', width: 800, height: 1200),
+      _photosPost(),
       _relayFirstReply(),
       _relayPost(),
     ];
@@ -703,10 +749,19 @@ Object? demoResponse(Uri url) {
             _repliesTo(url.queryParameters['note'] ?? '').reversed.toList(),
         'next': null,
         'fetched': 0,
+        // A server that shows its posts only to those it knows.
+        'missing': [
+          {
+            'id': 'https://quiet.example/notes/1',
+            'page': 'https://quiet.example/@iris/1',
+            'parent': _relayPost()['object']['id'],
+            'author': '@iris@quiet.example',
+          },
+        ],
       };
     case '/_fedi3/object':
       final wanted = url.queryParameters['url'];
-      return [_relayPost(), _relayFirstReply()]
+      return [_relayPost(), _relayFirstReply(), _relayWelcome()]
           .map((activity) => activity['object'] as Map<String, dynamic>)
           .firstWhere((object) => object['id'] == wanted,
               orElse: () => const {});

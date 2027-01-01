@@ -359,9 +359,6 @@
     }
   },
   "noteThreadTitle": "Conversation",
-  "noteThreadUp": "In reply to",
-  "noteShowThread": "Show thread",
-  "noteHideThread": "Hide thread",
   "noteLoadingThread": "Loading…",
   "noteShowReplies": "Show replies",
   "noteHideReplies": "Hide replies",
@@ -381,9 +378,19 @@
   "threadOrderOldest": "Oldest first",
   "threadOrderNewest": "Newest first",
   "threadLookingForReplies": "Looking for other replies…",
+  "threadLookingForEarlier": "Looking for the earlier posts…",
   "threadEarlierMissing": "The server of the earlier posts of this conversation is not answering now.",
   "threadEarlierHidden": "This answers a post that was deleted or is not public, so you cannot see it.",
-  "noteReactionLoading": "Loading reactions…",
+  "noteInteractionsMore": "{count, plural, =1{and 1 other person, whom the server of the post does not name} other{and {count} other people, whom the server of the post does not name}}",
+  "@noteInteractionsMore": {"placeholders": {"count": {"type": "int"}}},
+  "noteMoreReactions": "Show all the reactions",
+  "noteAuthorTag": "Author",
+  "threadReplyMissing": "This reply cannot be shown here",
+  "threadReplyMissingFrom": "The reply of {author} cannot be shown here",
+  "@threadReplyMissingFrom": {"placeholders": {"author": {"type": "String"}}},
+  "threadOpenInBrowser": "Open in the browser",
+  "threadShowAll": "Show the whole conversation ({count})",
+  "@threadShowAll": {"placeholders": {"count": {"type": "int"}}},
   "noteReactionAdd": "Add reaction",
   "noteContentWarning": "Content warning",
   "noteShowContent": "Show",
@@ -1252,6 +1259,14 @@
   "trayShow": "Open Fedi3",
   "trayQuit": "Quit Fedi3",
   "trayTooltip": "Fedi3 keeps running in the background",
+  "trayUnread": "{count, plural, =1{Fedi3: 1 unread notification} other{Fedi3: {count} unread notifications}}",
+  "@trayUnread": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "composeVisibilityTitle": "Visibility",
   "composeVisibilityHint": "Who can see this post",
   "composeVisibilityPublic": "Public",
@@ -1430,15 +1445,6 @@
   "noteMute": "Mute thread",
   "noteCopyLink": "Copy link",
   "noteLinkCopied": "Link copied",
-  "noteUsers": "Users",
-  "noteReactionsTitle": "Reactions {label}",
-  "@noteReactionsTitle": {
-    "placeholders": {
-      "label": {
-        "type": "String"
-      }
-    }
-  },
   "semanticsAvatar": "Avatar",
   "semanticsMedia": "Media attachment",
   "onboardingErrUsername": "Username must be 1-64 characters: letters, digits or underscore.",
@@ -2494,6 +2500,8 @@
   "newsImportInvalid": "That file is not a list of sources (OPML).",
   "newsImportDone": "{count,plural,=0{No new source: you already follow them all}=1{1 source added}other{{count} sources added}}",
   "@newsImportDone": {"placeholders": {"count": {"type": "int"}}},
+  "newsImportSkipped": "{count,plural,=1{1 source was left out}other{{count} sources were left out}}: you can follow up to {max}.",
+  "@newsImportSkipped": {"placeholders": {"count": {"type": "int"}, "max": {"type": "int"}}},
   "newsExport": "Export your sources",
   "newsExportDone": "List of sources saved.",
   "newsEmptyTitle": "Your news, in one place",
