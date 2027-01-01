@@ -13,10 +13,12 @@ import 'dart:io';
 import 'dart:ui' show Locale, PlatformDispatcher;
 
 import 'package:flutter/foundation.dart';
+import 'package:nativeapi/nativeapi.dart' as native;
 import 'package:tray_manager/legacy.dart';
 import 'package:window_manager/legacy.dart';
 
 import '../l10n/gen/app_localizations.dart';
+import 'desktop_badge.dart';
 
 /// Desktop-only window lifecycle: closing the window moves Fedi3 into the
 /// system tray instead of quitting, so the core, the relay tunnel and an
@@ -31,6 +33,10 @@ class DesktopTray {
   static const String _iconAsset = 'assets/branding/tray_icon.png';
 
   static bool _initialized = false;
+
+  /// Set once there is a tray icon to draw on.
+  static AppLocalizations? _l10n;
+  static int _unread = 0;
 
   static bool get supported =>
       !kIsWeb && (Platform.isLinux || Platform.isWindows || Platform.isMacOS);
@@ -48,6 +54,7 @@ class DesktopTray {
     _initialized = true;
     try {
       await windowManager.ensureInitialized();
+      designateWindow();
       if (!trayManager.isSupported) {
         debugPrint('[tray] no status notifier area, keeping normal close');
         return;
@@ -55,8 +62,8 @@ class DesktopTray {
       final l10n = lookupAppLocalizations(
         locale ?? PlatformDispatcher.instance.locale,
       );
-      await trayManager.setIcon(_iconAsset);
-      await trayManager.setToolTip(l10n.trayTooltip);
+      _l10n = l10n;
+      await setUnread(_unread);
       await trayManager.setContextMenu(Menu(items: <MenuItem>[
         MenuItem(key: 'show', label: l10n.trayShow),
         MenuItem.separator(),
@@ -72,6 +79,29 @@ class DesktopTray {
     }
   }
 
+  /// Shows [count] on the tray icon, or the plain icon when it is zero.
+  static Future<void> setUnread(int count) async {
+    _unread = count;
+    final l10n = _l10n;
+    if (l10n == null) return;
+    await trayManager.setIcon(count > 0
+        ? await drawBadgedIcon(_iconAsset, DesktopBadge.labelOf(count))
+        : _iconAsset);
+    await trayManager
+        .setToolTip(count > 0 ? l10n.trayUnread(count) : l10n.trayTooltip);
+  }
+
+  /// Tells which window has the icon on the taskbar. Windows finds it by itself
+  /// only while it is in view, and it must get its number in the tray too.
+  static void designateWindow() {
+    if (!Platform.isWindows) return;
+    final app = native.Application.instance;
+    if (app.getPrimaryWindow() != null) return;
+    final windows = native.WindowManager.instance;
+    final window = windows.getCurrent() ?? windows.getAll().firstOrNull;
+    if (window != null) app.setPrimaryWindow(window);
+  }
+
   /// Moves the window out of the way without losing the render surface.
   ///
   /// On Linux/Wayland hiding a GTK window unmaps it, the engine drops its
@@ -84,6 +114,7 @@ class DesktopTray {
       await windowManager.minimize();
       return;
     }
+    designateWindow();
     await windowManager.hide();
   }
 

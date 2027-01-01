@@ -4997,6 +4997,12 @@ abstract class AppLocalizations {
   /// **'Fedi3 keeps running in the background'**
   String get trayTooltip;
 
+  /// No description provided for @trayUnread.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{Fedi3: 1 unread notification} other{Fedi3: {count} unread notifications}}'**
+  String trayUnread(int count);
+
   /// No description provided for @composeVisibilityTitle.
   ///
   /// In en, this message translates to:

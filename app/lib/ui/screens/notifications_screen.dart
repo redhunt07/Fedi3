@@ -63,6 +63,7 @@ class _NotificationsScreenState extends State<NotificationsScreen>
   String _filter = 'all';
   late bool _lastRunning;
   late final VoidCallback _appStateListener;
+  late final AppLifecycleListener _lifecycle;
   StreamSubscription<CoreEvent>? _streamSub;
   Timer? _streamDebounce;
   Timer? _streamRetry;
@@ -102,6 +103,12 @@ class _NotificationsScreenState extends State<NotificationsScreen>
     _activity = AppActivity.changes.listen((active) {
       if (active && mounted) _refreshIncremental();
     });
+    // What arrived while the window was behind others is in front of the user.
+    _lifecycle = AppLifecycleListener(onResume: () {
+      if (!widget.active || widget.appState.unreadNotifications == 0) return;
+      widget.appState.clearUnreadNotifications();
+      unawaited(_markSeenNow());
+    });
 
     if (widget.appState.isRunning) {
       _refresh();
@@ -124,6 +131,7 @@ class _NotificationsScreenState extends State<NotificationsScreen>
   void dispose() {
     _poll?.cancel();
     _activity?.cancel();
+    _lifecycle.dispose();
     _streamDebounce?.cancel();
     _streamRetry?.cancel();
     _loadRetry?.cancel();
@@ -202,7 +210,7 @@ class _NotificationsScreenState extends State<NotificationsScreen>
       _coreUnreachable = false;
     });
     await _loadMore();
-    if (mounted && widget.active && AppActivity.foreground) {
+    if (mounted && widget.active && AppActivity.inUse) {
       await _markSeenNow();
       widget.appState.clearUnreadNotifications();
     }
@@ -252,7 +260,7 @@ class _NotificationsScreenState extends State<NotificationsScreen>
           _cursor = next;
         }
       });
-      if (widget.active && AppActivity.foreground) {
+      if (widget.active && AppActivity.inUse) {
         widget.appState.clearUnreadNotifications();
         if (freshCount > 0) await _markSeenNow();
       } else if (freshCount > 0) {
@@ -316,7 +324,7 @@ class _NotificationsScreenState extends State<NotificationsScreen>
         _cursor = (next != null && next.isNotEmpty) ? next : null;
         _reachedEnd = _cursor == null;
       });
-      if (firstPage && (!widget.active || !AppActivity.foreground)) {
+      if (firstPage && (!widget.active || !AppActivity.inUse)) {
         final seen = widget.appState.prefs.lastNotificationsSeenMs;
         final unread = items.where((item) {
           final ts = item['ts'];
