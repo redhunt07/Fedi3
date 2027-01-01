@@ -67,13 +67,23 @@ pub fn start_legacy_sync_worker(
                 } else {
                     (2, 200)
                 };
+                let last_deep = mark(&social, LAST_DEEP_KEY);
+                let depth = if crate::power::elapsed(last_deep, now, DEEP_PAUSE) {
+                    Depth::AllPages
+                } else {
+                    Depth::UntilKnown
+                };
                 set_last_run(&social, now);
                 // A round asks many servers and can last minutes: a stop must not wait for
                 // it, or closing the app and switching account hang until the deadline.
                 tokio::select! {
-                    done = run_once_with_limits(&state, &delivery, &social, pages, items) => {
-                        if let Err(e) = done {
-                            warn!("legacy sync error: {e:#}");
+                    done = run_once_with_limits(&state, &delivery, &social, pages, items, depth) => {
+                        match done {
+                            Ok(()) if depth == Depth::AllPages && pages > 2 => {
+                                set_mark(&social, LAST_DEEP_KEY, now);
+                            }
+                            Ok(()) => {}
+                            Err(e) => warn!("legacy sync error: {e:#}"),
                         }
                     }
                     _ = shutdown.changed() => {
@@ -98,10 +108,27 @@ const MIN_PAUSE: Duration = Duration::from_secs(4 * 60);
 /// After this long without a round, more pages are read.
 const LONG_ABSENCE: Duration = Duration::from_secs(30 * 60);
 const LAST_RUN_KEY: &str = "legacy_sync_last_run_ms";
+/// Known posts are no proof that the older ones are here too, so every page is read
+/// again at this pace. Doing it each time the app is opened costs a phone tens of
+/// megabytes and the work of parsing them.
+const DEEP_PAUSE: Duration = Duration::from_secs(6 * 60 * 60);
+const LAST_DEEP_KEY: &str = "legacy_sync_last_deep_ms";
+
+#[derive(Clone, Copy, PartialEq)]
+enum Depth {
+    /// Up to the limit of pages.
+    AllPages,
+    /// Up to the first page that brings nothing new.
+    UntilKnown,
+}
 
 fn last_run(social: &SocialDb) -> i64 {
+    mark(social, LAST_RUN_KEY)
+}
+
+fn mark(social: &SocialDb, key: &str) -> i64 {
     social
-        .get_local_meta(LAST_RUN_KEY)
+        .get_local_meta(key)
         .ok()
         .flatten()
         .and_then(|v| v.parse().ok())
@@ -109,7 +136,11 @@ fn last_run(social: &SocialDb) -> i64 {
 }
 
 fn set_last_run(social: &SocialDb, at_ms: i64) {
-    let _ = social.set_local_meta(LAST_RUN_KEY, &at_ms.to_string());
+    set_mark(social, LAST_RUN_KEY, at_ms);
+}
+
+fn set_mark(social: &SocialDb, key: &str, at_ms: i64) {
+    let _ = social.set_local_meta(key, &at_ms.to_string());
 }
 
 pub async fn run_legacy_sync_now(
@@ -119,12 +150,29 @@ pub async fn run_legacy_sync_now(
 ) -> Result<()> {
     let delivery = state.delivery.clone();
     let social = state.social.clone();
-    run_once_with_limits(state, &delivery, &social, max_pages, max_items_per_actor).await
+    run_once_with_limits(
+        state,
+        &delivery,
+        &social,
+        max_pages,
+        max_items_per_actor,
+        Depth::AllPages,
+    )
+    .await
 }
 
 /// Reads the latest public posts of one account from its server.
 pub(crate) async fn pull_actor(state: &ap::ApState, actor_url: &str) -> Result<()> {
-    poll_actor_outbox(state, &state.delivery, &state.social, actor_url, 2, 60).await
+    poll_actor_outbox(
+        state,
+        &state.delivery,
+        &state.social,
+        actor_url,
+        2,
+        60,
+        Depth::AllPages,
+    )
+    .await
 }
 
 async fn run_once_with_limits(
@@ -133,6 +181,7 @@ async fn run_once_with_limits(
     social: &SocialDb,
     max_pages: usize,
     max_items_per_actor: usize,
+    depth: Depth,
 ) -> Result<()> {
     // Pending follows are polled too: their public posts belong in the
     // federated timeline even before the follow request is accepted.
@@ -156,6 +205,7 @@ async fn run_once_with_limits(
             &actor_url,
             max_pages,
             max_items_per_actor,
+            depth,
         )
         .await
         {
@@ -172,6 +222,7 @@ async fn poll_actor_outbox(
     actor_url: &str,
     max_pages: usize,
     max_items_per_actor: usize,
+    depth: Depth,
 ) -> Result<()> {
     let actor_url = actor_url.trim();
     if actor_url.is_empty() {
@@ -250,6 +301,8 @@ async fn poll_actor_outbox(
             continue;
         }
 
+        let mut known = false;
+        let mut news = false;
         for mut activity in items.into_iter() {
             if ingested >= max_items_per_actor {
                 break;
@@ -271,10 +324,14 @@ async fn poll_actor_outbox(
             match social.mark_inbox_seen(&dedup_id) {
                 Ok(true) => {}
                 // A run of known posts is not proof that older pages are cached.
-                Ok(false) => continue,
+                Ok(false) => {
+                    known = true;
+                    continue;
+                }
                 Err(_) => continue,
             }
 
+            news = true;
             // Best-effort: store and process as if it arrived via inbox.
             if let Err(e) = ap::process_inbox_activity(state, &activity).await {
                 debug!("process pulled activity failed ({dedup_id}): {e:#}");
@@ -297,6 +354,9 @@ async fn poll_actor_outbox(
         }
 
         pages += 1;
+        if depth == Depth::UntilKnown && known && !news {
+            break;
+        }
     }
 
     debug!("legacy poll ingested {ingested} items from {actor_url}");

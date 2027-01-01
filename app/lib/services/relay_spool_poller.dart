@@ -6,6 +6,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' show min;
 
 import 'package:flutter/foundation.dart';
 import 'package:crypto/crypto.dart';
@@ -33,7 +34,7 @@ class RelaySpoolPoller {
     this.onNewNotifications,
     this.presence,
     this.interval = const Duration(seconds: 15),
-    this.hold = const Duration(seconds: 50),
+    this.hold = const Duration(seconds: 90),
     http.Client? client,
   })  : _client = client ?? http.Client(),
         _ownsClient = client == null;
@@ -47,11 +48,22 @@ class RelaySpoolPoller {
   final Future<String?> Function()? presence;
 
   /// Time between two requests that were not held: after a failure, or with a
-  /// relay that answers at once.
+  /// relay that answers at once. It doubles at each failure in a row, up to
+  /// [_longestPause] times as much.
   final Duration interval;
 
-  /// How long the relay may keep a request open.
+  /// How long the relay may keep a request open. Each answer turns the radio of
+  /// the phone on, so the longer the better; proxies with a limit of 60 seconds
+  /// get [_shortHold] instead.
   final Duration hold;
+
+  static const _shortHold = Duration(seconds: 50);
+  static const _longestPause = 20;
+
+  /// After this many failures the notifications count as announced: one that the
+  /// core cannot read would start it again and again, all day long. They stay on
+  /// the relay and come with the next start of the core.
+  static const _notificationAttempts = 3;
   http.Client _client;
   final bool _ownsClient;
 
@@ -60,6 +72,11 @@ class RelaySpoolPoller {
 
   /// The open request was given up for one on another network.
   bool _replaced = false;
+
+  /// A long request did not survive on this network.
+  bool _holdShort = false;
+  int _failures = 0;
+  int _failedNotifications = 0;
   int _lastId = 0;
   int _notificationsCursor = 0;
 
@@ -79,21 +96,33 @@ class RelaySpoolPoller {
   }
 
   Future<void> _run(_Outcome last) async {
-    var pause = last == _Outcome.failed ? interval : Duration.zero;
+    var pause = last == _Outcome.failed ? _afterFailure() : Duration.zero;
     while (_started) {
       if (pause > Duration.zero) await _sleep(pause);
       if (!_started) return;
       _replaced = false;
       final asked = Stopwatch()..start();
-      final outcome = await _poll(hold);
+      final wait = _holdShort && hold > _shortHold ? _shortHold : hold;
+      final outcome = await _poll(wait);
+      if (outcome != _Outcome.failed) _failures = 0;
+      if (outcome == _Outcome.failed &&
+          !_replaced &&
+          asked.elapsed >= _shortHold) {
+        _holdShort = true;
+      }
       pause = switch (outcome) {
         _Outcome.news => Duration.zero,
         // A request dropped for a new network is not worth a pause.
-        _Outcome.failed => _replaced ? Duration.zero : interval,
+        _Outcome.failed => _replaced ? Duration.zero : _afterFailure(),
         // A relay without held requests answers at once.
         _Outcome.quiet => interval - asked.elapsed,
       };
     }
+  }
+
+  Duration _afterFailure() {
+    final times = 1 << min(_failures++, 10);
+    return interval * min(times, _longestPause);
   }
 
   Future<void> _sleep(Duration time) async {
@@ -109,6 +138,8 @@ class RelaySpoolPoller {
   /// it is replaced by a new one.
   void askAgain() {
     if (!_started) return;
+    _holdShort = false;
+    _failures = 0;
     if (_ownsClient) {
       final old = _client;
       _replaced = true;
@@ -173,14 +204,22 @@ class RelaySpoolPoller {
       final latest = decoded['latest_id'];
       final latestId = latest is num ? latest.toInt() : _lastId;
       final items = decoded['items'];
-      final hasItems = items is List && items.isNotEmpty;
+      final hasItems = items is List && items.any(_fromOthers);
       // The callback must confirm that a core is running before committing the
       // wake cursor. A failed start must be retried on the next poll.
       final notificationCursor =
           (decoded['notifications_cursor'] as num?)?.toInt() ?? 0;
       final hasNotifications = notificationCursor > _notificationsCursor;
       if (hasItems || hasNotifications) await onNewItems();
-      if (hasNotifications) await onNewNotifications?.call(notificationCursor);
+      if (hasNotifications) {
+        try {
+          await onNewNotifications?.call(notificationCursor);
+        } catch (_) {
+          if (++_failedNotifications < _notificationAttempts) rethrow;
+          debugPrint('[spool] notifications left for the next start');
+        }
+        _failedNotifications = 0;
+      }
       if (!_started) return _Outcome.quiet;
       if (latestId > _lastId || hasNotifications) {
         _lastId = latestId;
@@ -194,6 +233,17 @@ class RelaySpoolPoller {
       return _Outcome.failed;
     }
   }
+
+  /// What the user wrote on another device is read when the app opens, as with
+  /// push: it is no reason to start the core.
+  bool _fromOthers(Object? item) {
+    final envelope = item is Map ? item['envelope'] : null;
+    return envelope is! Map || envelope['sender_actor'] != _self;
+  }
+
+  String get _self =>
+      '${config.publicBaseUrl.trim().replaceFirst(RegExp(r'/+$'), '')}'
+      '/users/${config.username}';
 
   Future<int> _readCursor() async {
     try {
