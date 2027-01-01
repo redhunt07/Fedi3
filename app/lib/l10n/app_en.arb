@@ -2504,6 +2504,8 @@
   "newsImportInvalid": "That file is not a list of sources (OPML).",
   "newsImportDone": "{count,plural,=0{No new source: you already follow them all}=1{1 source added}other{{count} sources added}}",
   "@newsImportDone": {"placeholders": {"count": {"type": "int"}}},
+  "newsImportSkipped": "{count,plural,=1{1 source was left out}other{{count} sources were left out}}: you can follow up to {max}.",
+  "@newsImportSkipped": {"placeholders": {"count": {"type": "int"}, "max": {"type": "int"}}},
   "newsExport": "Export your sources",
   "newsExportDone": "List of sources saved.",
   "newsEmptyTitle": "Your news, in one place",

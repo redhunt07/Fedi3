@@ -304,53 +304,40 @@ struct ImportRequest {
     opml: String,
 }
 
+/// A feed of a list with names that fit: without one, it is called as its site.
+fn listed_feed(feed: parse::OpmlFeed) -> Option<parse::OpmlFeed> {
+    let name = |text: &str, max: usize| news_label(&parse::clip(text, max - 1), max);
+    let title = name(&feed.title, MAX_NEWS_TITLE_CHARS)
+        .filter(|title| !title.is_empty())
+        .or_else(|| {
+            let url = reqwest::Url::parse(&feed.feed_url).ok()?;
+            url.host_str().map(str::to_string)
+        })?;
+    Some(parse::OpmlFeed {
+        title,
+        folder: name(&feed.folder, MAX_NEWS_FOLDER_CHARS)?,
+        ..feed
+    })
+}
+
 /// `POST /_fedi3/news/import`: follows the feeds of an OPML list, in its folders,
-/// then downloads them.
+/// then downloads them. Answers as soon as they are followed; `skipped` counts those
+/// that found no room.
 pub(super) async fn news_import_post(state: &ApState, req: Request<Body>) -> Response<Body> {
     let request: ImportRequest = match internal_json_within(state, req, MAX_IMPORT_BYTES).await {
         Ok(request) => request,
         Err(resp) => return resp,
     };
-    let Ok(feeds) = parse::parse_opml(request.opml.as_bytes()) else {
+    let Ok(feeds) = parse::parse_opml(&request.opml) else {
         return news_error(StatusCode::BAD_REQUEST, "invalid_opml");
     };
-    let import = || -> anyhow::Result<(usize, usize)> {
-        let (mut added, mut skipped) = (0, 0);
-        for feed in &feeds {
-            let title = news_label(&feed.title, MAX_NEWS_TITLE_CHARS)
-                .filter(|t| !t.is_empty())
-                .or_else(|| {
-                    reqwest::Url::parse(&feed.feed_url)
-                        .ok()?
-                        .host_str()
-                        .map(str::to_string)
-                });
-            let folder = news_label(
-                &parse::clip(&feed.folder, MAX_NEWS_FOLDER_CHARS - 1),
-                MAX_NEWS_FOLDER_CHARS,
-            );
-            let (Some(title), Some(folder)) = (title, folder) else {
-                skipped += 1;
-                continue;
-            };
-            if state.social.has_news_feed(&feed.feed_url)? {
-                continue;
-            }
-            if state
-                .social
-                .add_news_feed(&feed.feed_url, &title, &feed.site_url, &folder)?
-            {
-                added += 1;
-            } else {
-                skipped += 1;
-            }
-        }
-        Ok((added, skipped))
-    };
-    match import() {
+    let feeds: Vec<_> = feeds.into_iter().filter_map(listed_feed).collect();
+    let db = state.social.clone();
+    let added = tokio::task::spawn_blocking(move || db.add_news_feeds(&feeds)).await;
+    match added.map_err(anyhow::Error::from).and_then(|added| added) {
         Ok((added, skipped)) => {
             if added > 0 {
-                news::start_refresh(state, false);
+                news::refresh_next(state);
             }
             let _ = state.ui_events.send(UiEvent::new("news", None, None));
             axum::Json(serde_json::json!({ "ok": true, "added": added, "skipped": skipped }))

@@ -169,11 +169,14 @@ class NewsStore extends ChangeNotifier {
     await changed(api);
   }
 
-  Future<int> importOpml(CoreApi api, String opml) async {
-    final added = await api.importNewsOpml(opml);
+  /// Follows the feeds of a list; the core then downloads them by itself.
+  Future<({int added, int skipped})> importOpml(
+      CoreApi api, String opml) async {
+    final result = await api.importNewsOpml(opml);
     _askedAt = DateTime.now();
     await changed(api);
-    return added;
+    _askedNew.addAll(_newFeeds.toList());
+    return result;
   }
 
   /// Another account signs in on this device.

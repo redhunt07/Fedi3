@@ -5767,6 +5767,17 @@ class AppLocalizationsIt extends AppLocalizations {
   }
 
   @override
+  String newsImportSkipped(int count, int max) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count fonti sono rimaste fuori',
+      one: '1 fonte è rimasta fuori',
+    );
+    return '$_temp0: se ne possono seguire al massimo $max.';
+  }
+
+  @override
   String get newsExport => 'Esporta le tue fonti';
 
   @override

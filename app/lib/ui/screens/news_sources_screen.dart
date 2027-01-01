@@ -3,7 +3,6 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:file_selector/file_selector.dart';
@@ -17,6 +16,7 @@ import '../../model/news_models.dart';
 import '../../services/document_saver.dart';
 import '../../state/app_state.dart';
 import '../../state/news_store.dart';
+import '../../utils/xml_text.dart';
 import '../widgets/fedi3_ui.dart';
 import '../widgets/network_error_card.dart';
 import '../widgets/news/news_actions.dart';
@@ -154,15 +154,36 @@ class _NewsSourcesScreenState extends State<NewsSourcesScreen> {
     ]);
     if (file == null || !mounted) return;
     setState(() => _busy = true);
-    int? added;
+    ({int added, int skipped})? result;
     await runNewsChange(context, () async {
-      final bytes = await file.readAsBytes();
-      added = await _store.importOpml(
-          _api, utf8.decode(bytes, allowMalformed: true));
+      final list = decodeXmlText(await file.readAsBytes());
+      result = await _sendList(list);
     });
     if (!mounted) return;
     setState(() => _busy = false);
-    if (added != null) sayNews(context, l.newsImportDone(added!));
+    final done = result;
+    if (done == null) return;
+    sayNews(
+        context,
+        done.skipped == 0
+            ? l.newsImportDone(done.added)
+            : '${l.newsImportDone(done.added)}. '
+                '${l.newsImportSkipped(done.skipped, maxNewsFeeds)}');
+  }
+
+  /// Importing twice adds nothing twice, so a core that was still stopping
+  /// behind the file picker is simply asked again.
+  Future<({int added, int skipped})> _sendList(String list) async {
+    for (var attempt = 0;; attempt++) {
+      if (!await widget.appState.waitForCore()) {
+        throw CoreApiException(CoreApiErrorKind.network, 'core_stopped');
+      }
+      try {
+        return await _store.importOpml(_api, list);
+      } on CoreApiException catch (e) {
+        if (attempt > 0 || e.kind != CoreApiErrorKind.network) rethrow;
+      }
+    }
   }
 
   Future<void> _export() async {

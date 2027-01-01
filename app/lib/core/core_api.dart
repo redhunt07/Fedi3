@@ -595,10 +595,14 @@ class CoreApi {
     return _decodeMap(resp, 'refresh feeds')['started'] != false;
   }
 
-  /// Follows the feeds of an OPML list. Returns how many were added.
-  Future<int> importNewsOpml(String opml) async {
-    final resp = await _postNews('import', {'opml': opml});
-    return (_decodeMap(resp, 'import feeds')['added'] as num?)?.toInt() ?? 0;
+  /// Follows the feeds of an OPML list. Returns how many were added and how
+  /// many found no room.
+  Future<({int added, int skipped})> importNewsOpml(String opml) async {
+    final resp = await _postNews('import', {'opml': opml},
+        timeout: const Duration(seconds: 60));
+    final body = _decodeMap(resp, 'import feeds');
+    int count(String key) => (body[key] as num?)?.toInt() ?? 0;
+    return (added: count('added'), skipped: count('skipped'));
   }
 
   /// The followed feeds as an OPML list, for another reader.
