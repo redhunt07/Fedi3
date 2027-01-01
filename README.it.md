@@ -47,7 +47,7 @@ custodisce l'identità, firma i post e cifra i messaggi.
 | | |
 | :--- | :--- |
 | **Un solo feed** | Post, storie e reel in un unico posto. Filtri per fonte (seguiti, Scopri, rete Fedi3, federata) e per media, risposte, boost e menzioni. |
-| **Chat cifrata** | Chat 1:1 e di gruppo con cifratura ibrida post-quantum (X25519 + ML-KEM-768), reazioni, sticker, note vocali e video. Anche foto, video e file sono cifrati. |
+| **Chat cifrata** | Chat 1:1 e di gruppo con cifratura ibrida post-quantum (X25519 + ML-KEM-768), gruppi con amministratori, permessi e link di invito, reazioni, sticker, note vocali e video. Anche foto, video e file sono cifrati. |
 | **Chiamate e dirette** | Chiamate audio e video, condivisione dello schermo e dirette fino a 20 spettatori. |
 | **Più dispositivi** | Colleghi telefono e computer con un codice QR; post, chat e impostazioni restano sincronizzati. |
 | **Post espressivi** | Formattazione MFM, avvisi sul contenuto, più allegati e quattro livelli di visibilità. Citi un post, aggiungi un sondaggio, programmi un post per dopo e scegli chi può rispondere o citarlo. |
@@ -55,7 +55,7 @@ custodisce l'identità, firma i post e cifra i messaggi.
 | **Una Home su misura** | Segui hashtag e crei liste di persone, ognuna nella sua scheda. Silenzi parole e hashtag. Dopo alcune ore di assenza, «Cosa mi sono perso» riporta ciò che non vorresti perdere, senza tracciare quello che leggi. |
 | **Ricerca nella rete** | Cerchi in tutta la rete Fedi3, con filtri per account, media, link, sondaggi e periodo. Si trovano solo i post pubblici e il dispositivo controlla ogni risultato. |
 | **Notizie** | Leggi nell'app i feed RSS, Atom e JSON di siti, blog e giornali. Fonti e articoli letti sono gli stessi su tutti i dispositivi e il relay non sa cosa leggi. |
-| **Conversazioni leggibili** | Una risposta mostra il post a cui risponde, e una conversazione si apre con i post precedenti sopra e le risposte sotto. |
+| **Conversazioni leggibili** | Una risposta mostra il post a cui risponde, e una conversazione si apre intera, con i post precedenti sopra e le risposte sotto, anche quelle degli altri server. |
 | **Più account** | Tieni più account nella stessa app, ognuno con chiave e dati propri, e porti da Mastodon le persone che segui con un file CSV. |
 | **Strumenti di tutela** | Blocca, silenzia e segnala da ogni post, profilo, reel o chat. Verifica un contatto con un numero o un codice QR e blocca l'app con PIN o impronta. |
 | **Inizio semplice** | Scegli un nome utente e segui persone e argomenti suggeriti, con una sola chiave di recupero da conservare. Inviti gli amici con un link o un codice QR. |

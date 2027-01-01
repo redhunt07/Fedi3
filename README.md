@@ -46,7 +46,7 @@ your identity, signs your posts and encrypts your messages.
 | | |
 | :--- | :--- |
 | **One home feed** | Posts, stories and reels in one place. Filter by source (following, Discover, Fedi3 network, federated) or by media, replies, boosts and mentions. |
-| **Encrypted chat** | 1:1 and group chat with hybrid post-quantum encryption (X25519 + ML-KEM-768), reactions, stickers, voice and video notes. Photos, videos and files are encrypted too. |
+| **Encrypted chat** | 1:1 and group chat with hybrid post-quantum encryption (X25519 + ML-KEM-768), groups with administrators, permissions and an invitation link, reactions, stickers, voice and video notes. Photos, videos and files are encrypted too. |
 | **Calls and lives** | Audio and video calls, screen sharing and live broadcasts for up to 20 viewers. |
 | **Several devices** | Link a phone and a computer with a QR code; posts, chats and settings stay in sync. |
 | **Expressive posts** | MFM formatting, content warnings, multiple attachments and four visibility levels. Quote a post, add a poll, schedule a post for later, and choose who can reply to or quote it. |
@@ -54,7 +54,7 @@ your identity, signs your posts and encrypts your messages.
 | **A Home you shape** | Follow hashtags and make lists of people, each in its own tab. Mute words and hashtags. After some hours away, "What I missed" brings back what you would not want to lose, without tracking what you read. |
 | **Network search** | Search the whole Fedi3 network, with filters for account, media, links, polls and period. Only public posts are found, and the device checks every result. |
 | **News** | Read the RSS, Atom and JSON feeds of sites, blogs and newspapers inside the app. Sources and read articles are the same on all your devices, and the relay does not know what you read. |
-| **Readable conversations** | A reply shows the post it answers, and a conversation opens with the earlier posts above and the replies below. |
+| **Readable conversations** | A reply shows the post it answers, and a conversation opens whole, with the earlier posts above and the replies below, also those of other servers. |
 | **Several accounts** | Keep more than one account in the same app, each with its own key and data, and bring the people you follow from Mastodon with a CSV file. |
 | **Safety tools** | Block, mute and report from any post, profile, reel or chat. Verify a contact with a number or a QR code, and lock the app with a PIN or fingerprint. |
 | **Easy start** | Choose a username and follow suggested people and topics, with one recovery key to keep. Invite friends with a link or a QR code. |
