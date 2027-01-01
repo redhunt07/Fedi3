@@ -3,6 +3,8 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/core_api.dart';
@@ -52,6 +54,7 @@ class PeoplePickerScreen extends StatefulWidget {
     required this.title,
     required this.confirm,
     this.exclude = const {},
+    this.anyone = false,
   });
 
   final AppState appState;
@@ -63,6 +66,9 @@ class PeoplePickerScreen extends StatefulWidget {
   /// Accounts already in the list.
   final Set<String> exclude;
 
+  /// The field also finds people who do not follow this account.
+  final bool anyone;
+
   @override
   State<PeoplePickerScreen> createState() => _PeoplePickerScreenState();
 }
@@ -70,6 +76,8 @@ class PeoplePickerScreen extends StatefulWidget {
 class _PeoplePickerScreenState extends State<PeoplePickerScreen> {
   final _selected = <String>{};
   List<ActorProfile> _people = const [];
+  List<ActorProfile> _found = const [];
+  Timer? _searchDelay;
   bool _loading = true;
   String? _error;
   String _query = '';
@@ -115,25 +123,83 @@ class _PeoplePickerScreenState extends State<PeoplePickerScreen> {
   }
 
   @override
+  void dispose() {
+    _searchDelay?.cancel();
+    super.dispose();
+  }
+
+  void _onQuery(String value) {
+    setState(() => _query = value);
+    _searchDelay?.cancel();
+    final query = value.trim();
+    if (!widget.anyone || query.length < 2) return;
+    _searchDelay = Timer(const Duration(milliseconds: 300), () => _find(query));
+  }
+
+  Future<void> _find(String query) async {
+    final cfg = widget.appState.config;
+    if (cfg == null) return;
+    final api = CoreApi(config: cfg);
+    final found = <ActorProfile>[];
+    try {
+      final resp = await api.searchUsers(
+          query: query, source: 'all', consistency: 'best', limit: 20);
+      for (final item
+          in (resp['items'] as List? ?? const []).whereType<Map>()) {
+        final profile = ActorProfile.tryParse(item.cast<String, dynamic>());
+        if (profile != null && profile.isFedi3) found.add(profile);
+      }
+    } catch (_) {
+      // A full address is still looked up.
+    }
+    if (found.isEmpty &&
+        RegExp(r'^(https?://|@?[^@\s]+@\S+\.)').hasMatch(query)) {
+      try {
+        final profile = await _profile(await api.resolveActorInput(query));
+        if (profile != null && profile.isFedi3) found.add(profile);
+      } catch (_) {
+        // Nobody has that address.
+      }
+    }
+    if (mounted && query == _query.trim()) setState(() => _found = found);
+  }
+
+  /// Somebody found by searching stays in the list once chosen.
+  void _pick(ActorProfile person, bool on) => setState(() {
+        if (!on) {
+          _selected.remove(person.id);
+          return;
+        }
+        _selected.add(person.id);
+        if (!_people.any((p) => p.id == person.id)) {
+          _people = [person, ..._people];
+        }
+      });
+
+  @override
   Widget build(BuildContext context) {
     final l = context.l10n;
     final query = _query.trim().toLowerCase();
+    final known = {for (final p in _people) p.id, ...widget.exclude};
     final shown = [
       for (final p in _people)
         if (query.isEmpty ||
             p.displayName.toLowerCase().contains(query) ||
             p.preferredUsername.toLowerCase().contains(query))
           p,
+      if (query.isNotEmpty)
+        for (final p in _found)
+          if (!known.contains(p.id)) p,
     ];
     Widget body;
     if (_loading) {
       body = const Center(child: CircularProgressIndicator());
-    } else if (_error != null && _people.isEmpty) {
+    } else if (_error != null && _people.isEmpty && !widget.anyone) {
       body = Padding(
         padding: const EdgeInsets.all(16),
         child: NetworkErrorCard(message: _error!, onRetry: _load),
       );
-    } else if (_people.isEmpty) {
+    } else if (_people.isEmpty && !widget.anyone) {
       body = EmptyState(
         icon: Icons.people_outline_rounded,
         title: l.privatePickEmpty,
@@ -146,48 +212,50 @@ class _PeoplePickerScreenState extends State<PeoplePickerScreen> {
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
             child: TextField(
               decoration: InputDecoration(
-                hintText: l.privatePickSearch,
+                hintText:
+                    widget.anyone ? l.groupAddSearch : l.privatePickSearch,
                 prefixIcon: const Icon(Icons.search_rounded),
                 isDense: true,
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(UiTokens.radiusInput),
                 ),
               ),
-              onChanged: (value) => setState(() => _query = value),
+              onChanged: _onQuery,
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 4, 20, 4),
-            child: Text(
-              l.privatePickHint,
-              style: TextStyle(
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  fontSize: UiTokens.textMeta),
+          if (!widget.anyone)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 4),
+              child: Text(
+                l.privatePickHint,
+                style: TextStyle(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    fontSize: UiTokens.textMeta),
+              ),
             ),
-          ),
           Expanded(
-            child: ListView.builder(
-              padding: const EdgeInsets.fromLTRB(8, 0, 8, 16),
-              itemCount: shown.length,
-              itemBuilder: (context, index) {
-                final p = shown[index];
-                return CheckboxListTile(
-                  value: _selected.contains(p.id),
-                  onChanged: (on) => setState(() => on == true
-                      ? _selected.add(p.id)
-                      : _selected.remove(p.id)),
-                  secondary: StatusAvatar(
-                      imageUrl: p.iconUrl,
-                      size: 38,
-                      showStatus: true,
-                      statusKey: p.statusKey),
-                  title: Text(p.displayName,
-                      maxLines: 1, overflow: TextOverflow.ellipsis),
-                  subtitle: Text(_handle(p.id, p),
-                      maxLines: 1, overflow: TextOverflow.ellipsis),
-                );
-              },
-            ),
+            child: shown.isEmpty
+                ? Center(child: Text(query.isEmpty ? '' : l.groupAddNobody))
+                : ListView.builder(
+                    padding: const EdgeInsets.fromLTRB(8, 0, 8, 16),
+                    itemCount: shown.length,
+                    itemBuilder: (context, index) {
+                      final p = shown[index];
+                      return CheckboxListTile(
+                        value: _selected.contains(p.id),
+                        onChanged: (on) => _pick(p, on == true),
+                        secondary: StatusAvatar(
+                            imageUrl: p.iconUrl,
+                            size: 38,
+                            showStatus: true,
+                            statusKey: p.statusKey),
+                        title: Text(p.displayName,
+                            maxLines: 1, overflow: TextOverflow.ellipsis),
+                        subtitle: Text(_handle(p.id, p),
+                            maxLines: 1, overflow: TextOverflow.ellipsis),
+                      );
+                    },
+                  ),
           ),
           SafeArea(
             top: false,

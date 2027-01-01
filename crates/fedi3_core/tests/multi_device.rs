@@ -514,8 +514,8 @@ async fn accept_call_signal_is_self_synced() {
         "group",
         &[&account_actor(&relay), &bob.actor_url],
     );
-    // The group announcement is self-synced as well.
-    wait_envelope_count(&relay, 1).await;
+    // The group announcement and the state of the group are self-synced as well.
+    wait_envelope_count(&relay, 2).await;
 
     // An accept signal is broadcast to the thread members (no single `to` target), so
     // every linked client of the answering account can see it.
@@ -537,8 +537,8 @@ async fn accept_call_signal_is_self_synced() {
         "unexpected call signal status: {status}: {signal}"
     );
 
-    let envelopes = wait_envelope_count(&relay, 2).await;
-    let accept = envelopes[1].clone();
+    let envelopes = wait_envelope_count(&relay, 3).await;
+    let accept = envelopes[2].clone();
     assert_eq!(accept["thread_id"], thread_id.as_str());
     assert_eq!(accept["sender_actor"], account_actor(&relay).as_str());
 

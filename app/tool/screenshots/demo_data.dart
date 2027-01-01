@@ -3,6 +3,8 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import 'dart:convert';
+
 import 'package:fedi3/model/core_config.dart';
 
 const _home = 'https://relay.fedi3.example';
@@ -395,6 +397,8 @@ Map<String, dynamic> _thread(
   String preview, {
   String? user,
   String? title,
+  String? sender,
+  int unread = 0,
 }) =>
     {
       'thread_id': id,
@@ -404,9 +408,45 @@ Map<String, dynamic> _thread(
       'updated_at_ms': _ago(age).millisecondsSinceEpoch,
       'last_message_ms': _ago(age).millisecondsSinceEpoch,
       'last_message_preview': preview,
+      'last_message_sender': _person(sender ?? user!).url,
+      'unread': unread,
       if (user != null) 'peer_usernames': [user],
       if (user != null) 'peer_actors': [_person(user).url],
     };
+
+List<Map<String, dynamic>> _crewMessages() {
+  Map<String, dynamic> message(
+          String id, String user, int minutes, Map<String, dynamic> body) =>
+      {
+        'message_id': id,
+        'thread_id': 't-crew',
+        'sender_actor': _person(user).url,
+        'sender_device': 'demo',
+        'created_at_ms':
+            _ago(Duration(minutes: minutes)).millisecondsSinceEpoch,
+        'deleted': false,
+        'body_json': jsonEncode(body),
+      };
+  Map<String, dynamic> say(String text, {String? replyTo}) =>
+      {'op': 'message', 'text': text, if (replyTo != null) 'reply_to': replyTo};
+  return [
+    message('c1', 'nina', 58, {'op': 'system', 'action': 'create_group'}),
+    message('c2', 'nina', 57, {
+      'op': 'system',
+      'action': 'promote',
+      'targets': [_person('marco').url],
+    }),
+    message('c3', 'marco', 52, say('Who comes up to the hut on Saturday?')),
+    message('c4', 'theo', 49, say('Me! I have room for two in the car.')),
+    message('c5', 'nina', 44, {
+      'op': 'system',
+      'action': 'add_member',
+      'targets': [_person('elif').url],
+    }),
+    message('c6', 'nina', 40, say('Great, we only miss a tent.')),
+    message('c7', 'elif', 35, say('I can bring the tent', replyTo: 'c6')),
+  ];
+}
 
 List<Map<String, dynamic>> _messages() {
   Map<String, dynamic> message(
@@ -697,9 +737,8 @@ Object? demoResponse(Uri url) {
           _thread('t-marco', const Duration(minutes: 2),
               'Perfect. Meet at 7 by the station?',
               user: 'marco'),
-          _thread('t-crew', const Duration(minutes: 35),
-              'Elif: I can bring the tent',
-              title: 'Weekend crew'),
+          _thread('t-crew', const Duration(minutes: 35), 'I can bring the tent',
+              title: 'Weekend crew', sender: 'elif', unread: 3),
           _thread('t-yuki', const Duration(hours: 3), 'Sent a photo',
               user: 'yuki'),
           _thread('t-theo', const Duration(hours: 8),
@@ -713,12 +752,36 @@ Object? demoResponse(Uri url) {
       };
     case '/_fedi3/chat/threads/t-marco':
       return {'items': _messages().reversed.toList(), 'next': null};
+    case '/_fedi3/chat/threads/t-crew':
+      return {'items': _crewMessages().reversed.toList(), 'next': null};
     case '/_fedi3/chat/status':
       return {
         'items': [
           for (final id in ['m2', 'm3', 'm5'])
             {'message_id': id, 'status': 'seen'},
         ],
+      };
+    case '/_fedi3/chat/thread/members'
+        when url.queryParameters['thread_id'] == 't-crew':
+      return {
+        'items': [
+          for (final (user, role) in const [
+            ('nina', 'owner'),
+            ('marco', 'admin'),
+            ('theo', 'member'),
+            ('elif', 'member'),
+          ])
+            {'actor_id': _person(user).url, 'role': role},
+        ],
+        'group': {
+          'title': 'Weekend crew',
+          'about': 'Huts, trails and who brings the coffee.',
+          'role': 'owner',
+          'owner': _self,
+          'rules': {'send': true, 'add': true, 'info': false, 'pin': false},
+          for (final what in const ['send', 'add', 'edit', 'pin', 'manage'])
+            'can_$what': true,
+        },
       };
     case '/_fedi3/chat/thread/members':
       return {

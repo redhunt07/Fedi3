@@ -401,13 +401,18 @@ void main() {
       expect(client.requests[index].url.queryParameters['q'], 'ciao');
     });
 
-    test('CT-06 joinChatThread posts the thread id', () async {
+    test('CT-06 joinChatThread posts the link', () async {
       client.json(
           'POST', '/_fedi3/chat/thread/join', {'ok': true, 'thread_id': 't1'});
-      final resp = await api().joinChatThread(threadId: 't1');
+      final resp = await api().joinChatThread(
+          threadId: 't1', key: 'k', by: ['https://a.test/users/anna']);
       expect(resp['thread_id'], 't1');
       final body = jsonDecode(client.lastBody) as Map<String, dynamic>;
-      expect(body['thread_id'], 't1');
+      expect(body, {
+        'thread_id': 't1',
+        'key': 'k',
+        'by': ['https://a.test/users/anna'],
+      });
     });
   });
 

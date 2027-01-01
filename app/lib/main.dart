@@ -15,6 +15,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:media_kit/media_kit.dart';
 
 import 'state/app_state.dart';
+import 'state/prefs_store.dart';
 import 'state/config_store.dart';
 import 'ui/app_root.dart';
 import 'ui/utils/chat_preview.dart';
@@ -307,6 +308,9 @@ Future<void> backgroundMain() async {
         } else if (ev.kind == 'chat' &&
             (ev.activityType == 'message' || ev.activityType == 'system') &&
             ev.tsMs > lastChatSeen) {
+          // The app changes them while this service runs.
+          final muted = (await PrefsStore.load()).prefs.mutedChats;
+          if (muted.contains(ev.activityId)) return;
           var body = l10n.chatNewMessageBody;
           try {
             final threads =

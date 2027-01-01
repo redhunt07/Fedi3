@@ -219,48 +219,6 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  for (final (role, group) in [
-    ('member', true),
-    ('admin', true),
-    ('owner', false),
-  ]) {
-    testWidgets(
-        'members of a ${group ? 'group' : 'direct chat'} seen by the $role',
-        (tester) async {
-      await setUpPumpEnv(tester);
-      final client = _attachmentClient(_textMessage('m1', 1000, 'hello'));
-      final self = buildTestConfig();
-      client.json('GET', '/_fedi3/chat/thread/members', {
-        'items': [
-          {
-            'actor_id': '${self.publicBaseUrl}/users/${self.username}',
-            'role': role
-          },
-          {'actor_id': 'https://fedi3.test/users/bob', 'role': 'member'},
-        ],
-      });
-      CoreHttp.useTestClient(client);
-      addTearDown(CoreHttp.reset);
-      final app = await _runningApp();
-      await pumpScreen(
-          tester,
-          ChatThreadScreen(
-              appState: app, threadId: 't1', title: 'Chat', isGroup: group));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Actions'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Members'));
-      await tester.pumpAndSettle();
-      final dialog = find.byType(AlertDialog);
-      // Everybody can add people to a group, only who runs it removes them.
-      expect(find.descendant(of: dialog, matching: find.byType(TextField)),
-          group ? findsOneWidget : findsNothing);
-      expect(find.byTooltip('Remove member'),
-          role == 'admin' ? findsOneWidget : findsNothing);
-      await tester.pumpWidget(const SizedBox());
-    });
-  }
-
   testWidgets(
       'composer stays above Android navigation and recovers missed messages',
       (tester) async {

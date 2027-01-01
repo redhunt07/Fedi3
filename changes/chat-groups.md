@@ -1,0 +1,6 @@
+- Groups: every member now sees the same people, roles and name. A device that missed a change asks for it, so nobody stays with an incomplete list or misses the messages of people it did not know.
+- Groups: whoever created a group is its owner again, also in the groups made before this version. The owner names administrators, can hand over the group, and the roles reach all the members. All of them need this version.
+- Groups: new info page with photo, description, members, invitation link and what the members can do. People can be searched and added several at a time.
+- Groups: the invitation link now really lets people in, and can be replaced. Links made by earlier versions no longer work.
+- Groups: owner and administrators can delete the messages of anybody, and notices say who did what.
+- Chat: mute, mark as read or unread and clear a chat; delete a message only for yourself; drafts; number of unread messages; who wrote last in a group; a tap on a quote or on the pinned message goes to it.

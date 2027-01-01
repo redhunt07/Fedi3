@@ -1330,7 +1330,8 @@ class CoreApi {
 
   Future<Map<String, dynamic>> joinChatThread({
     required String threadId,
-    String? title,
+    required String key,
+    required List<String> by,
   }) async {
     final uri = _internal('/_fedi3/chat/thread/join');
     final resp = await _request(
@@ -1339,7 +1340,8 @@ class CoreApi {
       headers: _jsonHeaders,
       body: jsonEncode({
         'thread_id': threadId,
-        if (title != null && title.trim().isNotEmpty) 'title': title.trim(),
+        'key': key,
+        'by': by,
       }),
       anySuccess: true,
     );
@@ -1446,6 +1448,52 @@ class CoreApi {
     );
   }
 
+  /// Changes what is given. A [photo] that is empty goes away.
+  Future<void> updateChatGroup({
+    required String threadId,
+    String? title,
+    String? about,
+    Map<String, dynamic>? photo,
+    ChatGroupRules? rules,
+  }) =>
+      _request(
+        method: 'POST',
+        uri: _internal('/_fedi3/chat/thread/update'),
+        headers: _jsonHeaders,
+        body: jsonEncode({
+          'thread_id': threadId,
+          if (title != null) 'title': title,
+          if (about != null) 'about': about,
+          if (photo != null) 'photo': photo,
+          if (rules != null) 'rules': rules.toJson(),
+        }),
+        anySuccess: true,
+      );
+
+  /// The invitation link of a group. With [reset] the one before stops working.
+  Future<String> fetchChatInviteLink({
+    required String threadId,
+    bool reset = false,
+  }) async {
+    final resp = await _request(
+      method: 'POST',
+      uri: _internal('/_fedi3/chat/thread/invite'),
+      headers: _jsonHeaders,
+      body: jsonEncode({'thread_id': threadId, 'reset': reset}),
+      anySuccess: true,
+    );
+    return _decodeMap(resp, 'chat invite')['link']?.toString() ?? '';
+  }
+
+  /// Deletes the messages of a chat for this account alone.
+  Future<void> clearChatThread({required String threadId}) => _request(
+        method: 'POST',
+        uri: _internal('/_fedi3/chat/thread/clear'),
+        headers: _jsonHeaders,
+        body: jsonEncode({'thread_id': threadId}),
+        anySuccess: true,
+      );
+
   Future<void> deleteChatThread({required String threadId}) async {
     final uri = _internal('/_fedi3/chat/thread/delete');
     await _request(
@@ -1547,13 +1595,18 @@ class CoreApi {
     return _decodeMap(resp, 'chat reactions');
   }
 
-  Future<void> deleteChatMessage({required String messageId}) async {
+  /// For everybody, or with [forMe] only on the devices of this account.
+  Future<void> deleteChatMessage(
+      {required String messageId, bool forMe = false}) async {
     final uri = _internal('/_fedi3/chat/delete');
     await _request(
       method: 'POST',
       uri: uri,
       headers: _jsonHeaders,
-      body: jsonEncode({'message_id': messageId}),
+      body: jsonEncode({
+        'message_id': messageId,
+        if (forMe) 'for_me': true,
+      }),
       anySuccess: true,
     );
   }

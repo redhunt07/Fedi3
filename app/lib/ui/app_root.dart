@@ -25,11 +25,14 @@ import '../services/user_activity.dart';
 import '../state/app_state.dart';
 import '../state/peer_presence_store.dart';
 import '../l10n/gen/app_localizations.dart';
+import '../l10n/l10n_ext.dart';
+import 'screens/chat_thread_screen.dart';
 import 'screens/first_run_screen.dart';
 import 'screens/initial_sync_screen.dart';
 import 'screens/profile_screen.dart';
 import 'shell.dart';
 import 'theme/misskey_theme.dart';
+import 'utils/chat_actions.dart';
 import 'widgets/app_lock_gate.dart';
 import 'widgets/auto_start_core.dart';
 import 'widgets/call/call_bar.dart';
@@ -105,6 +108,32 @@ class _AppRootState extends State<AppRoot> with WidgetsBindingObserver {
     ));
   }
 
+  /// Entering a group is asked first: any page can open such a link.
+  Future<void> _onGroupInvite() async {
+    final link = InviteInbox.instance.group.value;
+    if (link == null || appState.config == null) return;
+    final context = _navigator.currentContext;
+    if (context == null) return;
+    InviteInbox.instance.group.value = null;
+    final l = context.l10n;
+    if (!await confirmChatAction(context,
+        title: l.chatJoinTitle,
+        hint: l.chatJoinConfirm,
+        action: l.chatJoinAction)) {
+      return;
+    }
+    if (!context.mounted || !await joinGroup(context, appState, link)) return;
+    if (!context.mounted) return;
+    await Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => ChatThreadScreen(
+        appState: appState,
+        threadId: link.threadId,
+        title: l.chatGroup,
+        isGroup: true,
+      ),
+    ));
+  }
+
   @override
   void initState() {
     super.initState();
@@ -125,9 +154,13 @@ class _AppRootState extends State<AppRoot> with WidgetsBindingObserver {
           status: PeerPresenceStore.instance.backgroundStatus(),
         ));
     InviteInbox.instance.addListener(_onInvite);
+    InviteInbox.instance.group.addListener(_onGroupInvite);
     InviteInbox.instance
         .offer(WidgetsBinding.instance.platformDispatcher.defaultRouteName);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _onInvite());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _onInvite();
+      unawaited(_onGroupInvite());
+    });
     _lifecycle = AppLifecycleListener(onStateChange: (state) {
       AppActivity.update(state);
       debugPrint('[app] $state');
@@ -188,6 +221,7 @@ class _AppRootState extends State<AppRoot> with WidgetsBindingObserver {
     UserActivity.unwatch();
     BackgroundPresence.close();
     InviteInbox.instance.removeListener(_onInvite);
+    InviteInbox.instance.group.removeListener(_onGroupInvite);
     _lifecycle.dispose();
     AppActivity.update(AppLifecycleState.resumed);
     unawaited(appState.stopCore());

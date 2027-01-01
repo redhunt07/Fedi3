@@ -138,6 +138,10 @@ pub(super) async fn announce_new_group(
         g.set_owner(&me, true, now);
         g.info_at = now;
     })?;
+    if members.iter().all(|actor| *actor == me) {
+        // Notes of the user to themselves.
+        return Ok(());
+    }
     send_chat_notice(
         state,
         thread_id,
@@ -830,7 +834,7 @@ pub(super) async fn chat_thread_members_post(
     {
         return simple(StatusCode::FORBIDDEN, "owner or admin required");
     }
-    if remove.iter().any(|actor| *actor == me) {
+    if remove.contains(&me) {
         return simple(StatusCode::BAD_REQUEST, "leave the group instead");
     }
     if !roles.is_empty() && group.owner() != Some(&me) {

@@ -33,6 +33,7 @@ import '../../services/gif_service.dart';
 import '../../state/app_state.dart';
 import '../theme/ui_tokens.dart';
 import '../utils/open_url.dart';
+import '../utils/chat_actions.dart';
 import '../utils/chat_media_url.dart';
 import '../utils/media_url.dart';
 import '../utils/save_media.dart';
@@ -46,11 +47,11 @@ import '../widgets/network_error_card.dart';
 import '../widgets/inline_media_tile.dart';
 import '../screens/media_viewer_screen.dart';
 import 'call_screen.dart';
+import 'group_info_screen.dart';
 import 'profile_screen.dart';
 import 'verify_contact_screen.dart';
 import '../widgets/account_moderation.dart';
 import '../widgets/emoji_picker.dart';
-import '../widgets/status_avatar.dart';
 import '../../state/peer_presence_store.dart';
 import '../../state/chat_status_store.dart';
 import '../../state/chat_typing.dart';
@@ -112,7 +113,16 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
   bool _searching = false;
   Timer? _searchDebounce;
   Map<String, dynamic>? _pin;
-  String _myRole = 'member';
+
+  /// What the group is and what this account may do there.
+  ChatGroup? _group;
+  Timer? _metaDebounce;
+  final Set<String> _askedProfiles = {};
+
+  /// The message a quote leads to, until it was seen.
+  String? _jumpTarget;
+  final GlobalKey _jumpKey = GlobalKey();
+  bool _jumping = false;
 
   /// Custom `:shortcode:` emoji seen across the app, drawn inline in messages.
   Map<String, String> _customEmoji = const {};
@@ -167,6 +177,12 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
       debugLabel: 'chat-composer',
       onKeyEvent: _handleComposerKey,
     );
+    final draft = widget.appState.prefs.chatDrafts[widget.threadId] ?? '';
+    if (draft.isNotEmpty) {
+      _composerCtrl.text = draft;
+      // Opening the chat is not writing.
+      _lastTyped = draft.trim();
+    }
     final initialSearch = widget.initialSearch?.trim() ?? '';
     if (initialSearch.isNotEmpty) {
       _searchOpen = true;
@@ -257,6 +273,8 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
 
   @override
   void dispose() {
+    _saveDraft();
+    _metaDebounce?.cancel();
     _scroll.dispose();
     _latest.dispose();
     _streamSub?.cancel();
@@ -300,11 +318,18 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
     final now = DateTime.now().millisecondsSinceEpoch;
     final target = latestMs != null && latestMs >= now ? latestMs + 1 : now;
     final current = prefs.chatThreadSeenMs[widget.threadId] ?? 0;
-    if (target <= current && now - current < 60000) return;
+    if (!prefs.unreadChatMarks.contains(widget.threadId) &&
+        target <= current &&
+        now - current < 60000) {
+      return;
+    }
     final next = Map<String, int>.from(prefs.chatThreadSeenMs);
     next[widget.threadId] = target;
-    await widget.appState
-        .updatePrefs((current) => current.copyWith(chatThreadSeenMs: next));
+    await widget.appState.updatePrefs((current) => current.copyWith(
+          chatThreadSeenMs: next,
+          unreadChatMarks: List.of(current.unreadChatMarks)
+            ..remove(widget.threadId),
+        ));
   }
 
   void _startStream() {
@@ -326,6 +351,16 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
       if (_typing.handle(ev.activityId, ty)) return;
       // Calls ring for every chat in the shell.
       if (ty == 'call') return;
+      if (ty == 'pin') {
+        unawaited(_loadPin());
+        return;
+      }
+      if (const {'group', 'system', 'thread', 'sync'}.contains(ty)) {
+        _metaDebounce?.cancel();
+        _metaDebounce =
+            Timer(const Duration(milliseconds: 300), _loadThreadMeta);
+        if (ty == 'group') return;
+      }
       if (ty == 'react') {
         final ids = _messages
             .map((m) => m.messageId)
@@ -487,51 +522,60 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
     try {
       final api = CoreApi(config: cfg);
       final resp = await api.fetchChatMembers(threadId: widget.threadId);
-      final raw = resp['items'];
-      final members = <String>[];
-      var myRole = 'member';
-      if (raw is List) {
-        for (final it in raw) {
-          if (it is! Map) continue;
-          final id = it['actor_id']?.toString().trim() ?? '';
-          if (id == _selfActor()) {
-            final role = it['role']?.toString().trim() ?? '';
-            if (role.isNotEmpty) myRole = role;
-          } else if (id.isNotEmpty) {
-            members.add(id);
-          }
-        }
-      }
+      final self = _selfActor();
+      final members = [
+        for (final it in (resp['items'] as List? ?? const []).whereType<Map>())
+          if (it['actor_id']?.toString().trim() case final String id
+              when id.isNotEmpty && id != self)
+            id,
+      ];
+      final group = ChatGroup.maybe(resp['group']);
       if (!mounted) return;
       setState(() {
         _recipients = members;
-        _myRole = myRole;
+        _group = group;
+        if (group != null && group.title.isNotEmpty) _title = group.title;
       });
       await _loadPin();
-      final profiles = <String, ActorProfile>{};
-      for (final actor in members.take(12)) {
-        try {
-          final profile = await ActorRepository.instance.getActor(actor);
-          if (profile != null) profiles[actor] = profile;
-        } catch (_) {
-          // Keep the actor id: the header and bubbles fall back to initials.
-        }
-      }
-      if (!mounted) return;
-      setState(() {
-        _profiles = profiles;
-        if (!widget.isGroup && members.isNotEmpty) {
-          final peerProfile = profiles[members.first];
-          final nickname = peerProfile?.displayName.trim() ?? '';
-          final fallback = _usernameFromActor(members.first)
-              .replaceFirst(RegExp(r'^@+'), '');
-          final label = nickname.isNotEmpty ? nickname : fallback;
-          if (label.isNotEmpty) _title = label;
-        }
-      });
+      await _loadProfiles(members.take(100));
+      if (!mounted || widget.isGroup || members.isEmpty) return;
+      final nickname = _profiles[members.first]?.displayName.trim() ?? '';
+      final fallback =
+          _usernameFromActor(members.first).replaceFirst(RegExp(r'^@+'), '');
+      final label = nickname.isNotEmpty ? nickname : fallback;
+      if (label.isNotEmpty) setState(() => _title = label);
     } catch (_) {
       // Best-effort: bubbles fall back to username initials.
     }
+  }
+
+  /// Names and pictures of [actors] that are not known yet.
+  Future<void> _loadProfiles(Iterable<String> actors) async {
+    final missing = actors
+        .where((actor) => actor.isNotEmpty && _askedProfiles.add(actor))
+        .toList(growable: false);
+    await Future.wait(missing.map((actor) async {
+      try {
+        final profile = await ActorRepository.instance.getActor(actor);
+        if (profile == null || !mounted) return;
+        setState(() => _profiles = {..._profiles, actor: profile});
+      } catch (_) {
+        // Keep the actor id: the header and bubbles fall back to initials.
+        _askedProfiles.remove(actor);
+      }
+    }));
+  }
+
+  /// People who left still wrote some of the messages.
+  void _loadNamesIn(List<ChatMessageItem> items) {
+    if (!widget.isGroup) return;
+    final self = _selfActor();
+    unawaited(_loadProfiles({
+      for (final m in items) ...[
+        m.senderActor,
+        if (m.payload?.op == 'system') ...?m.payload?.targets,
+      ],
+    }.where((actor) => actor != self)));
   }
 
   void _onSearchChanged(String value) {
@@ -579,51 +623,54 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
     final pin = _pin;
     if (pin == null) return const SizedBox.shrink();
     final preview = pin['preview']?.toString().trim() ?? '';
-    return Container(
-      margin: const EdgeInsets.fromLTRB(12, 2, 12, 6),
-      padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surfaceContainerHigh,
-        borderRadius: BorderRadius.circular(UiTokens.radiusInput),
-        border: Border.all(
-          color: Theme.of(context).colorScheme.primary.withAlpha(60),
-        ),
-      ),
-      child: Row(
-        children: [
-          Icon(Icons.push_pin_rounded,
-              size: 18, color: Theme.of(context).colorScheme.primary),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  context.l10n.chatPinnedMessage,
-                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                        color: Theme.of(context).colorScheme.primary,
-                        fontWeight: FontWeight.w700,
-                      ),
-                ),
-                Text(
-                  preview.isEmpty ? context.l10n.chatPinned : preview,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-              ],
+    return GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => _jumpTo(pin['message_id']?.toString() ?? ''),
+        child: Container(
+          margin: const EdgeInsets.fromLTRB(12, 2, 12, 6),
+          padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
+          decoration: BoxDecoration(
+            color: Theme.of(context).colorScheme.surfaceContainerHigh,
+            borderRadius: BorderRadius.circular(UiTokens.radiusInput),
+            border: Border.all(
+              color: Theme.of(context).colorScheme.primary.withAlpha(60),
             ),
           ),
-          if (_canPin)
-            IconButton(
-              visualDensity: VisualDensity.compact,
-              tooltip: context.l10n.chatUnpinMessage,
-              onPressed: _unpinCurrent,
-              icon: const Icon(Icons.close_rounded, size: 18),
-            ),
-        ],
-      ),
-    );
+          child: Row(
+            children: [
+              Icon(Icons.push_pin_rounded,
+                  size: 18, color: Theme.of(context).colorScheme.primary),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      context.l10n.chatPinnedMessage,
+                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                            color: Theme.of(context).colorScheme.primary,
+                            fontWeight: FontWeight.w700,
+                          ),
+                    ),
+                    Text(
+                      preview.isEmpty ? context.l10n.chatPinned : preview,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ],
+                ),
+              ),
+              if (_canPin)
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  tooltip: context.l10n.chatUnpinMessage,
+                  onPressed: _unpinCurrent,
+                  icon: const Icon(Icons.close_rounded, size: 18),
+                ),
+            ],
+          ),
+        ));
   }
 
   Future<void> _startCall(String mediaType) => CallScreen.open(
@@ -653,8 +700,9 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
     }
   }
 
-  bool get _canPin =>
-      !widget.isGroup || _myRole == 'owner' || _myRole == 'admin';
+  bool get _canPin => !widget.isGroup || (_group?.canPin ?? false);
+
+  bool get _canWrite => !widget.isGroup || _group == null || _group!.canSend;
 
   Future<void> _togglePin(ChatMessageItem message) async {
     final cfg = widget.appState.config;
@@ -720,13 +768,6 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
     }
   }
 
-  void _copyInviteLink() {
-    Clipboard.setData(ClipboardData(text: 'fedi3://chat/${widget.threadId}'));
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(context.l10n.chatInviteCopied)),
-    );
-  }
-
   String _selfActor() {
     final cfg = widget.appState.config;
     if (cfg == null) return '';
@@ -787,7 +828,8 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
         }
       }
       String? titleFromSystem;
-      for (final msg in items) {
+      // The group itself says its name, unless the core is an older one.
+      for (final msg in _group == null ? items : const <ChatMessageItem>[]) {
         final payload = msg.payload;
         if (payload == null) continue;
         if (payload.op == 'system' && payload.action == 'rename') {
@@ -827,6 +869,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
           unawaited(_loadThreadMeta());
         }
         _absorbEmoji(items);
+        _loadNamesIn(items);
       }
       ChatOutbox.instance.remove(accepted);
       _markRead(items);
@@ -1348,373 +1391,25 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
         TextSelection.collapsed(offset: insertAt + emoji.length);
   }
 
-  Future<void> _openRenameDialog() async {
-    if (!widget.isGroup) return;
-    final cfg = widget.appState.config;
-    if (cfg == null) return;
-    final ctrl = TextEditingController(text: _title);
-    final result = await showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(context.l10n.chatRename),
-        content: TextField(
-          controller: ctrl,
-          decoration: InputDecoration(hintText: context.l10n.chatRenameHint),
+  Future<void> _openGroupInfo() async {
+    final result = await Navigator.of(context).push(
+      MaterialPageRoute<GroupInfoResult>(
+        builder: (_) => GroupInfoScreen(
+          appState: widget.appState,
+          threadId: widget.threadId,
+          title: _title,
         ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: Text(context.l10n.cancel)),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(ctrl.text.trim()),
-            child: Text(context.l10n.chatSave),
-          ),
-        ],
       ),
     );
-    ctrl.dispose();
-    if (result == null || result.isEmpty) return;
-    try {
-      await CoreApi(config: cfg)
-          .updateChatThreadTitle(threadId: widget.threadId, title: result);
-      if (mounted) {
-        setState(() => _title = result);
-      }
-    } catch (e) {
-      if (mounted) setState(() => _error = e.toString());
-    }
-  }
-
-  Future<void> _openMembersDialog() async {
-    final cfg = widget.appState.config;
-    if (cfg == null) return;
-    final api = CoreApi(config: cfg);
-    final searchCtrl = TextEditingController();
-    List<String> members = const [];
-    final Map<String, ActorProfile> memberProfiles = {};
-    final Map<String, String> roles = {};
-    List<ActorProfile> suggestions = const [];
-    bool loading = true;
-    bool working = false;
-    String? error;
-    Timer? debounce;
-    final selfActor =
-        '${cfg.publicBaseUrl.trim().replaceAll(RegExp(r'/+$'), '')}/users/${cfg.username}';
-
-    Future<void> loadMembers() async {
-      try {
-        final resp = await api.fetchChatMembers(threadId: widget.threadId);
-        final raw = resp['items'];
-        final list = <String>[];
-        if (raw is List) {
-          for (final it in raw) {
-            if (it is! Map) continue;
-            final id = it['actor_id']?.toString() ?? '';
-            final role = it['role']?.toString() ?? 'member';
-            if (id.isNotEmpty) {
-              list.add(id);
-              roles[id] = role;
-            }
-          }
-        }
-        members = list;
-        for (final id in list) {
-          try {
-            final profile = await ActorRepository.instance.getActor(id);
-            if (profile != null) memberProfiles[id] = profile;
-          } catch (_) {
-            // Keep the actor id if its profile cannot be fetched.
-          }
-        }
-      } catch (e) {
-        final msg = e.toString();
-        if (!msg.contains('404')) {
-          error = msg;
-        }
-      } finally {
-        loading = false;
-      }
-    }
-
-    await loadMembers();
     if (!mounted) return;
-
-    await showDialog<void>(
-      context: context,
-      builder: (context) {
-        return StatefulBuilder(
-          builder: (context, setState) {
-            void runSearch(String raw) {
-              debounce?.cancel();
-              debounce = Timer(const Duration(milliseconds: 250), () async {
-                if (!context.mounted) return;
-                final query = raw.trim();
-                if (query.length < 2) {
-                  setState(() => suggestions = const []);
-                  return;
-                }
-                try {
-                  final resp = await api.searchUsers(
-                    query: query,
-                    source: 'all',
-                    consistency: 'best',
-                    limit: 6,
-                  );
-                  final rawItems = resp['items'];
-                  final list = <ActorProfile>[];
-                  if (rawItems is List) {
-                    for (final it in rawItems) {
-                      if (it is! Map) continue;
-                      final profile =
-                          ActorProfile.tryParse(it.cast<String, dynamic>());
-                      if (profile != null) list.add(profile);
-                    }
-                  }
-                  if (context.mounted) setState(() => suggestions = list);
-                } catch (_) {
-                  if (context.mounted) setState(() => suggestions = const []);
-                }
-              });
-            }
-
-            Future<void> addMember(String actorInput) async {
-              final value = actorInput.trim();
-              if (value.isEmpty) return;
-              if (!context.mounted) return;
-              setState(() => working = true);
-              try {
-                final actor = await api.resolveActorInput(value);
-                await api.updateChatThreadMembers(
-                    threadId: widget.threadId, add: [actor]);
-                if (!members.contains(actor)) {
-                  members = [...members, actor];
-                }
-                roles[actor] = 'member';
-                final profile = await ActorRepository.instance.getActor(actor);
-                if (profile != null) memberProfiles[actor] = profile;
-                searchCtrl.clear();
-                suggestions = const [];
-                if (context.mounted) setState(() {});
-              } catch (e) {
-                if (context.mounted) setState(() => error = e.toString());
-              } finally {
-                if (context.mounted) setState(() => working = false);
-              }
-            }
-
-            Future<void> removeMember(String actor) async {
-              if (!context.mounted) return;
-              setState(() => working = true);
-              try {
-                await api.updateChatThreadMembers(
-                    threadId: widget.threadId, remove: [actor]);
-                members = members.where((m) => m != actor).toList();
-                roles.remove(actor);
-                memberProfiles.remove(actor);
-                if (context.mounted) setState(() {});
-              } catch (e) {
-                if (context.mounted) setState(() => error = e.toString());
-              } finally {
-                if (context.mounted) setState(() => working = false);
-              }
-            }
-
-            Future<void> setRole(String actor, String role) async {
-              if (!context.mounted) return;
-              setState(() => working = true);
-              try {
-                await api.setChatMemberRole(
-                  threadId: widget.threadId,
-                  actor: actor,
-                  role: role,
-                );
-                roles[actor] = role;
-                if (context.mounted) setState(() {});
-              } catch (e) {
-                if (context.mounted) setState(() => error = e.toString());
-              } finally {
-                if (context.mounted) setState(() => working = false);
-              }
-            }
-
-            return AlertDialog(
-              title: Text(context.l10n.chatMembers),
-              content: SizedBox(
-                width: 460,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (loading) const LinearProgressIndicator(minHeight: 2),
-                    // The core refuses to change who is in a direct chat.
-                    if (widget.isGroup)
-                      TextField(
-                        controller: searchCtrl,
-                        decoration: InputDecoration(
-                          labelText: context.l10n.chatAddMember,
-                          hintText: context.l10n.chatAddMemberHint,
-                        ),
-                        onChanged: runSearch,
-                        onSubmitted: (v) => addMember(v),
-                      ),
-                    if (suggestions.isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 8),
-                        child: Container(
-                          constraints: const BoxConstraints(maxHeight: 160),
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(12),
-                            color: Theme.of(context)
-                                .colorScheme
-                                .surfaceContainerHighest,
-                          ),
-                          child: ListView.separated(
-                            shrinkWrap: true,
-                            itemCount: suggestions.length,
-                            separatorBuilder: (_, __) =>
-                                const Divider(height: 1),
-                            itemBuilder: (context, index) {
-                              final profile = suggestions[index];
-                              return ListTile(
-                                dense: true,
-                                title: Text(profile.displayName,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis),
-                                subtitle: Text(profile.id,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis),
-                                onTap: () => addMember(profile.id),
-                              );
-                            },
-                          ),
-                        ),
-                      ),
-                    const SizedBox(height: 12),
-                    if (error != null)
-                      Text(error!,
-                          style: TextStyle(
-                              color: Theme.of(context).colorScheme.error)),
-                    const SizedBox(height: 8),
-                    SizedBox(
-                      height: 260,
-                      child: ListView.builder(
-                        itemCount: members.length,
-                        itemBuilder: (context, index) {
-                          final actor = members[index];
-                          final profile = memberProfiles[actor];
-                          final role = roles[actor] ?? 'member';
-                          final isOwner = role == 'owner';
-                          final canManage =
-                              roles[selfActor] == 'owner' && actor != selfActor;
-                          final canRemove = widget.isGroup &&
-                              actor != selfActor &&
-                              const {'owner', 'admin'}
-                                  .contains(roles[selfActor]);
-                          return ListTile(
-                            dense: true,
-                            leading: StatusAvatar(
-                              imageUrl: profile?.iconUrl ?? '',
-                              size: 34,
-                              showStatus: true,
-                              statusKey: profile?.statusKey ?? actor,
-                            ),
-                            title: Text(
-                              profile == null
-                                  ? _usernameFromActor(actor)
-                                  : (profile.displayName.trim().isEmpty
-                                      ? profile.preferredUsername
-                                      : profile.displayName),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            subtitle: Text(
-                              () {
-                                final host = Uri.tryParse(actor)?.host ?? '';
-                                final user = profile?.preferredUsername ??
-                                    _usernameFromActor(actor);
-                                final handle =
-                                    host.isEmpty ? '@$user' : '@$user@$host';
-                                return handle;
-                              }(),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            trailing: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                // Show the role chip only for privileged members so
-                                // plain member rows keep enough room for the name.
-                                if (role != 'member')
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 6, vertical: 2),
-                                    decoration: BoxDecoration(
-                                      color: Theme.of(context)
-                                          .colorScheme
-                                          .surfaceContainerHighest,
-                                      borderRadius: BorderRadius.circular(6),
-                                    ),
-                                    child: Text(
-                                      role == 'owner'
-                                          ? context.l10n.chatRoleOwner
-                                          : context.l10n.chatRoleAdmin,
-                                      style: const TextStyle(fontSize: 10),
-                                    ),
-                                  ),
-                                if (canManage)
-                                  PopupMenuButton<String>(
-                                    enabled: !working,
-                                    tooltip: context.l10n.chatRoleChange,
-                                    onSelected: (r) => setRole(actor, r),
-                                    itemBuilder: (context) => [
-                                      PopupMenuItem(
-                                        value: 'admin',
-                                        child: MenuRow(
-                                            icon: Icons.shield_outlined,
-                                            label: context.l10n.chatRoleAdmin),
-                                      ),
-                                      PopupMenuItem(
-                                        value: 'member',
-                                        child: MenuRow(
-                                            icon: Icons.person_outline_rounded,
-                                            label: context.l10n.chatRoleMember),
-                                      ),
-                                    ],
-                                    child: const Padding(
-                                      padding:
-                                          EdgeInsets.symmetric(horizontal: 4),
-                                      child: Icon(Icons.more_vert, size: 18),
-                                    ),
-                                  ),
-                                if (canRemove && !isOwner)
-                                  IconButton(
-                                    tooltip: context.l10n.chatRemoveMember,
-                                    onPressed: working
-                                        ? null
-                                        : () => removeMember(actor),
-                                    icon: const Icon(Icons.person_remove,
-                                        size: 18),
-                                  ),
-                              ],
-                            ),
-                          );
-                        },
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              actions: [
-                TextButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                    child: Text(context.l10n.cancel)),
-              ],
-            );
-          },
-        );
-      },
-    );
-    searchCtrl.dispose();
-    debounce?.cancel();
+    switch (result) {
+      case GroupInfoResult.removed:
+        _close();
+      case GroupInfoResult.search:
+        setState(() => _searchOpen = true);
+      case null:
+        await _loadThreadMeta();
+    }
   }
 
   Future<void> _openGifPicker() async {
@@ -1875,26 +1570,34 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
   Future<void> _deleteMessage(ChatMessageItem message) async {
     final cfg = widget.appState.config;
     if (cfg == null) return;
-    final ok = await showDialog<bool>(
+    final l = context.l10n;
+    // Who administers a group also deletes what the others wrote.
+    final everybody =
+        message.senderActor == _selfActor() || (_group?.canManage ?? false);
+    final forMe = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text(context.l10n.chatDeleteTitle),
-        content: Text(context.l10n.chatDeleteHint),
+        title: Text(l.chatDeleteTitle),
+        content: Text(everybody ? l.chatDeleteChoice : l.chatDeleteForMeHint),
         actions: [
           TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: Text(l.cancel)),
+          TextButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              child: Text(l.chatDeleteForMe)),
+          if (everybody)
+            FilledButton(
               onPressed: () => Navigator.of(context).pop(false),
-              child: Text(context.l10n.cancel)),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: Text(context.l10n.chatDelete),
-          ),
+              child: Text(l.chatDeleteForAll),
+            ),
         ],
       ),
     );
-    if (ok != true) return;
+    if (forMe == null) return;
     try {
       await CoreApi(config: cfg)
-          .deleteChatMessage(messageId: message.messageId);
+          .deleteChatMessage(messageId: message.messageId, forMe: forMe);
     } on CoreApiException catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -1904,66 +1607,25 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
     await _loadMessages(reset: true);
   }
 
-  Future<void> _deleteChat() => _removeChat(
-        title: context.l10n.chatDeleteThread,
-        hint: context.l10n.chatDeleteThreadHint,
-        actionLabel: context.l10n.chatDeleteThread,
-        leave: false,
-      );
+  Future<void> _clearHistory() async {
+    if (!await clearChat(context, widget.appState, widget.threadId)) return;
+    await _loadMessages(reset: true);
+  }
 
-  Future<void> _deleteGroup() => _removeChat(
-        title: context.l10n.chatDeleteGroup,
-        hint: context.l10n.chatDeleteGroupHint,
-        actionLabel: context.l10n.chatDeleteGroup,
-        leave: false,
-      );
-
-  Future<void> _leaveChat() => _removeChat(
-        title: context.l10n.chatLeaveGroup,
-        hint: context.l10n.chatLeaveGroupHint,
-        actionLabel: context.l10n.chatLeaveGroup,
-        leave: true,
-      );
-
-  Future<void> _removeChat({
-    required String title,
-    required String hint,
-    required String actionLabel,
-    required bool leave,
-  }) async {
-    final cfg = widget.appState.config;
-    if (cfg == null) return;
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(title),
-        content: Text(hint),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.of(context).pop(false),
-              child: Text(context.l10n.cancel)),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: Text(actionLabel),
-          ),
-        ],
-      ),
+  Future<void> _removeChat({bool everybody = false}) async {
+    final gone = await removeChat(
+      context,
+      widget.appState,
+      threadId: widget.threadId,
+      group: widget.isGroup,
+      everybody: everybody,
+      owner: _group?.isOwner ?? false,
+      member: _group?.member ?? true,
     );
-    if (ok != true) return;
-    final api = CoreApi(config: cfg);
-    try {
-      if (leave) {
-        await api.leaveChatThread(threadId: widget.threadId);
-      } else {
-        await api.deleteChatThread(threadId: widget.threadId);
-      }
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(context.l10n.err('$e'))));
-      return;
-    }
-    if (!mounted) return;
+    if (gone && mounted) _close();
+  }
+
+  void _close() {
     final onClosed = widget.onClosed;
     if (onClosed != null) {
       // Embedded in a pane: let the parent clear its selection. Popping here
@@ -1971,6 +1633,86 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
       onClosed();
     } else if (Navigator.of(context).canPop()) {
       Navigator.of(context).pop();
+    }
+  }
+
+  Future<void> _toggleMute() async {
+    await toggleChatMuted(widget.appState, widget.threadId);
+    if (mounted) setState(() {});
+  }
+
+  /// Keeps what was being written for the next time the chat is opened.
+  void _saveDraft() {
+    final text = _composerCtrl.text;
+    final app = widget.appState;
+    final thread = widget.threadId;
+    if ((app.prefs.chatDrafts[thread] ?? '') == text) return;
+    unawaited(app.updatePrefs((current) {
+      final drafts = Map.of(current.chatDrafts);
+      if (text.trim().isEmpty) {
+        drafts.remove(thread);
+      } else {
+        drafts[thread] = text;
+      }
+      return current.copyWith(chatDrafts: drafts);
+    }));
+  }
+
+  /// Shows a message in its place in the chat, also an old one.
+  Future<void> _jumpTo(String messageId) async {
+    if (_jumping || messageId.isEmpty) return;
+    _jumping = true;
+    try {
+      if (_searchQuery.isNotEmpty) {
+        _searchCtrl.clear();
+        setState(() {
+          _searchOpen = false;
+          _searchQuery = '';
+          _searchResults = const [];
+        });
+      }
+      // The next pages, as when scrolling up.
+      for (var page = 0;
+          page < 20 && _findMessageById(messageId) == null && _next != null;
+          page++) {
+        while (_loading) {
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+          if (!mounted) return;
+        }
+        await _loadMessages(reset: false);
+        if (!mounted) return;
+      }
+      final message = _findMessageById(messageId);
+      if (message == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(context.l10n.chatMessageNotFound)));
+        return;
+      }
+      setState(() => _jumpTarget = messageId);
+      await WidgetsBinding.instance.endOfFrame;
+      if (_jumpKey.currentContext == null && _scroll.hasClients) {
+        // Rows have different heights: look for it from the newest one up.
+        _scroll.jumpTo(0);
+        await WidgetsBinding.instance.endOfFrame;
+      }
+      for (var step = 0;
+          step < 400 && mounted && _jumpKey.currentContext == null;
+          step++) {
+        final at = _scroll.position;
+        if (at.pixels >= at.maxScrollExtent) break;
+        _scroll.jumpTo(
+            min(at.pixels + at.viewportDimension * 0.9, at.maxScrollExtent));
+        await WidgetsBinding.instance.endOfFrame;
+      }
+      final row = _jumpKey.currentContext;
+      if (row != null && row.mounted) {
+        await Scrollable.ensureVisible(row,
+            alignment: 0.5, duration: const Duration(milliseconds: 220));
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 1400));
+    } finally {
+      _jumping = false;
+      if (mounted) setState(() => _jumpTarget = null);
     }
   }
 
@@ -2019,7 +1761,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
           onTap: (!widget.isGroup && _recipients.isNotEmpty)
               ? () => _openProfile(_recipients.first)
               : widget.isGroup
-                  ? _openMembersDialog
+                  ? _openGroupInfo
                   : null,
           child: Row(
             children: [
@@ -2029,7 +1771,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
                   group: widget.isGroup,
                   size: 36,
                   imageUrl: widget.isGroup
-                      ? ''
+                      ? groupPhotoUrl(widget.appState.config, _group?.photo)
                       : _profiles[_recipients.first]?.iconUrl ?? '',
                   statusKey: widget.isGroup
                       ? null
@@ -2117,7 +1859,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
                             )
                           else if (widget.isGroup || _recipients.isNotEmpty)
                             Text(
-                              '${context.l10n.chatMembers} ${_recipients.length + 1} · ',
+                              '${context.l10n.groupMembersCount(_recipients.length + (_group?.member ?? true ? 1 : 0))} · ',
                               style: Theme.of(context)
                                   .textTheme
                                   .labelSmall
@@ -2193,26 +1935,18 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
                     _searchQuery = '';
                   }
                 });
-              } else if (value == 'refresh') {
-                _loadMessages(reset: true);
-                _loadThreadMeta();
-              }
-              if (value == 'rename') {
-                _openRenameDialog();
               } else if (value == 'verify') {
                 unawaited(_verifyContact(_recipients.first));
-              } else if (value == 'members') {
-                _openMembersDialog();
-              } else if (value == 'invite') {
-                _copyInviteLink();
-              } else if (value == 'unpin') {
-                _unpinCurrent();
-              } else if (value == 'leave') {
-                _leaveChat();
+              } else if (value == 'info') {
+                _openGroupInfo();
+              } else if (value == 'mute') {
+                _toggleMute();
+              } else if (value == 'clear') {
+                _clearHistory();
               } else if (value == 'delete_group') {
-                _deleteGroup();
-              } else if (value == 'delete') {
-                _deleteChat();
+                _removeChat(everybody: true);
+              } else if (value == 'remove') {
+                _removeChat();
               }
             },
             itemBuilder: (context) => [
@@ -2221,60 +1955,52 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
                   child: MenuRow(
                       icon: Icons.search_rounded,
                       label: context.l10n.chatSearchTooltip)),
-              PopupMenuItem(
-                  value: 'refresh',
-                  child: MenuRow(
-                      icon: Icons.refresh_rounded,
-                      label: context.l10n.chatRefresh)),
-              PopupMenuItem(
-                  value: 'members',
-                  child: MenuRow(
-                      icon: Icons.group_outlined,
-                      label: context.l10n.chatMembers)),
+              if (widget.isGroup)
+                PopupMenuItem(
+                    value: 'info',
+                    child: MenuRow(
+                        icon: Icons.info_outline_rounded,
+                        label: context.l10n.groupInfo)),
               if (!widget.isGroup && _recipients.length == 1)
                 PopupMenuItem(
                     value: 'verify',
                     child: MenuRow(
                         icon: Icons.verified_user_outlined,
                         label: context.l10n.verifyTitle)),
-              if (widget.isGroup)
+              if (widget.appState.prefs.mutedChats.contains(widget.threadId))
                 PopupMenuItem(
-                    value: 'rename',
+                    value: 'mute',
                     child: MenuRow(
-                        icon: Icons.edit_outlined,
-                        label: context.l10n.chatRename)),
-              if (widget.isGroup)
+                        icon: Icons.notifications_outlined,
+                        label: context.l10n.chatUnmute))
+              else
                 PopupMenuItem(
-                    value: 'invite',
+                    value: 'mute',
                     child: MenuRow(
-                        icon: Icons.link_rounded,
-                        label: context.l10n.chatInviteLink)),
-              if (_canPin && _pin != null)
-                PopupMenuItem(
-                    value: 'unpin',
-                    child: MenuRow(
-                        icon: Icons.push_pin_outlined,
-                        label: context.l10n.chatUnpinMessage)),
-              if (widget.isGroup)
-                PopupMenuItem(
-                    value: 'leave',
-                    child: MenuRow(
-                        icon: Icons.logout_rounded,
-                        label: context.l10n.chatLeaveGroup,
-                        danger: true)),
-              if (widget.isGroup && _myRole == 'owner')
+                        icon: Icons.notifications_off_outlined,
+                        label: context.l10n.chatMute)),
+              PopupMenuItem(
+                  value: 'clear',
+                  child: MenuRow(
+                      icon: Icons.cleaning_services_outlined,
+                      label: context.l10n.chatClear)),
+              PopupMenuItem(
+                  value: 'remove',
+                  child: widget.isGroup && (_group?.member ?? true)
+                      ? MenuRow(
+                          icon: Icons.logout_rounded,
+                          label: context.l10n.chatLeaveGroup,
+                          danger: true)
+                      : MenuRow(
+                          icon: Icons.delete_outline_rounded,
+                          label: context.l10n.chatDeleteThread,
+                          danger: true)),
+              if (_group?.isOwner ?? false)
                 PopupMenuItem(
                     value: 'delete_group',
                     child: MenuRow(
                         icon: Icons.delete_outline_rounded,
                         label: context.l10n.chatDeleteGroup,
-                        danger: true)),
-              if (!widget.isGroup)
-                PopupMenuItem(
-                    value: 'delete',
-                    child: MenuRow(
-                        icon: Icons.delete_outline_rounded,
-                        label: context.l10n.chatDeleteThread,
                         danger: true)),
               if (_peerTarget != null) ...[
                 const PopupMenuDivider(),
@@ -2407,10 +2133,18 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
               if (payload?.op == 'system')
                 _systemNotice(context, payload!, message, isSelf)
               else
-                _buildMessage(message, place,
-                    isSelf: isSelf,
-                    allSeen: isSelf && message.createdAtMs <= seenCutoffMs,
-                    outgoing: outgoing[message]),
+                AnimatedContainer(
+                  key: _jumpTarget == message.messageId ? _jumpKey : null,
+                  duration: const Duration(milliseconds: 300),
+                  color: Theme.of(context)
+                      .colorScheme
+                      .primary
+                      .withAlpha(_jumpTarget == message.messageId ? 46 : 0),
+                  child: _buildMessage(message, place,
+                      isSelf: isSelf,
+                      allSeen: isSelf && message.createdAtMs <= seenCutoffMs,
+                      outgoing: outgoing[message]),
+                ),
               if (outgoing[message] case final waiting? when waiting.failed)
                 _buildNotSent(waiting),
             ],
@@ -2506,12 +2240,20 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
       if (replyId.isNotEmpty)
         Padding(
           padding: const EdgeInsets.only(bottom: 6),
-          child: QuotedMessage(
-            author: replyMsg == null ? '' : _nameOf(replyMsg.senderActor),
-            preview: replyMsg == null
-                ? context.l10n.chatReplyUnknown
-                : _replyPreview(replyMsg),
-            onDark: isSelf,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => _jumpTo(replyId),
+            child: QuotedMessage(
+              author: replyMsg == null
+                  ? ''
+                  : replyMsg.senderActor == _selfActor()
+                      ? context.l10n.chatPreviewYou
+                      : _nameOf(replyMsg.senderActor),
+              preview: replyMsg == null
+                  ? context.l10n.chatReplyUnknown
+                  : _replyPreview(replyMsg),
+              onDark: isSelf,
+            ),
           ),
         ),
       if (attachments.isNotEmpty)
@@ -2579,12 +2321,13 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
       bubble = MessageHover(
         actionsFirst: isSelf,
         actions: [
-          IconButton(
-            visualDensity: VisualDensity.compact,
-            tooltip: context.l10n.chatReply,
-            onPressed: () => _reply(message),
-            icon: const Icon(Icons.reply_rounded, size: 18),
-          ),
+          if (_canWrite)
+            IconButton(
+              visualDensity: VisualDensity.compact,
+              tooltip: context.l10n.chatReply,
+              onPressed: () => _reply(message),
+              icon: const Icon(Icons.reply_rounded, size: 18),
+            ),
           IconButton(
             visualDensity: VisualDensity.compact,
             tooltip: context.l10n.chatReact,
@@ -2598,7 +2341,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
 
     return SwipeAction(
       icon: Icons.reply_rounded,
-      onTriggered: canAct ? () => _reply(message) : null,
+      onTriggered: canAct && _canWrite ? () => _reply(message) : null,
       child: Padding(
         padding: EdgeInsets.fromLTRB(
             isSelf ? 48 : 10, place.first ? 8 : 2, isSelf ? 10 : 48, 0),
@@ -2847,8 +2590,9 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
                     title: Text(l10n.chatSeenAt(
                         readTime(context, readers.first.readAtMs!))),
                   ),
-                tile(
-                    Icons.reply_rounded, l10n.chatReply, () => _reply(message)),
+                if (_canWrite)
+                  tile(Icons.reply_rounded, l10n.chatReply,
+                      () => _reply(message)),
                 tile(Icons.forward_rounded, l10n.chatForward,
                     () => _forwardMessage(message)),
                 if (text.isNotEmpty)
@@ -2862,13 +2606,12 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
                       pinned ? Icons.push_pin_rounded : Icons.push_pin_outlined,
                       pinned ? l10n.chatUnpinMessage : l10n.chatPinMessage,
                       () => _togglePin(message)),
-                if (isSelf) ...[
+                if (isSelf && _canWrite)
                   tile(Icons.edit_outlined, l10n.chatEdit,
                       () => _editMessage(message)),
-                  tile(Icons.delete_outline_rounded, l10n.chatDelete,
-                      () => _deleteMessage(message),
-                      color: scheme.error),
-                ],
+                tile(Icons.delete_outline_rounded, l10n.chatDelete,
+                    () => _deleteMessage(message),
+                    color: scheme.error),
               ],
             ),
           ),
@@ -2971,6 +2714,19 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
     final peer = _peerTarget;
     if (peer != null && ModerationStore.instance.isBlocked(peer.actor)) {
       return _buildBlockedBar(peer);
+    }
+    if (!_canWrite) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+        child: Text(
+          _group!.member
+              ? context.l10n.chatOnlyAdmins
+              : context.l10n.chatNotMember,
+          textAlign: TextAlign.center,
+          style:
+              TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
+        ),
+      );
     }
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
@@ -3131,7 +2887,8 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
 
   Widget _systemNotice(BuildContext context, ChatPayload payload,
       ChatMessageItem message, bool isSelf) {
-    final label = chatSystemNotice(context.l10n, payload.action) ??
+    final label = chatNotice(context.l10n, payload,
+            sender: message.senderActor, self: _selfActor(), nameOf: _nameOf) ??
         payload.text?.trim() ??
         '';
     if (label.isEmpty) return const SizedBox.shrink();

@@ -9,6 +9,7 @@ import 'package:crypto/crypto.dart';
 
 import '../../model/chat_models.dart';
 import '../../model/core_config.dart';
+import 'media_url.dart';
 
 /// Files sent in chat are encrypted end to end: the address in the message
 /// carries their key, and only the local core turns them back into a file.
@@ -21,6 +22,14 @@ bool isEncryptedMediaReference(String url) => url.contains('#fedi3-e2e=');
 /// shared or opened in a browser: it contains the key of the file.
 bool isPrivateMediaUrl(String url) =>
     Uri.tryParse(url.trim())?.path.startsWith(_localPath) ?? false;
+
+/// Address of the picture of a group, empty without one.
+String groupPhotoUrl(CoreConfig? cfg, ChatAttachment? photo) {
+  if (cfg == null || photo == null) return '';
+  return isEncryptedMediaReference(photo.url)
+      ? encryptedMediaUrl(cfg, photo, mediaType: photo.mediaType)
+      : resolveLocalMediaUrl(cfg, photo.url);
+}
 
 /// Local address of an encrypted [attachment].
 ///

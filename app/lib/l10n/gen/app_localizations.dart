@@ -863,12 +863,6 @@ abstract class AppLocalizations {
   /// **'Delete message'**
   String get chatDeleteTitle;
 
-  /// No description provided for @chatDeleteHint.
-  ///
-  /// In en, this message translates to:
-  /// **'This will remove the message for everyone.'**
-  String get chatDeleteHint;
-
   /// No description provided for @chatSave.
   ///
   /// In en, this message translates to:
@@ -970,18 +964,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Admin'**
   String get chatRoleAdmin;
-
-  /// No description provided for @chatRoleMember.
-  ///
-  /// In en, this message translates to:
-  /// **'Member'**
-  String get chatRoleMember;
-
-  /// No description provided for @chatRoleChange.
-  ///
-  /// In en, this message translates to:
-  /// **'Change role'**
-  String get chatRoleChange;
 
   /// No description provided for @callAudio.
   ///
@@ -1421,36 +1403,6 @@ abstract class AppLocalizations {
   /// **'Members'**
   String get chatMembers;
 
-  /// No description provided for @chatRename.
-  ///
-  /// In en, this message translates to:
-  /// **'Rename chat'**
-  String get chatRename;
-
-  /// No description provided for @chatRenameHint.
-  ///
-  /// In en, this message translates to:
-  /// **'New chat title'**
-  String get chatRenameHint;
-
-  /// No description provided for @chatAddMember.
-  ///
-  /// In en, this message translates to:
-  /// **'Add member'**
-  String get chatAddMember;
-
-  /// No description provided for @chatAddMemberHint.
-  ///
-  /// In en, this message translates to:
-  /// **'Search or paste an actor'**
-  String get chatAddMemberHint;
-
-  /// No description provided for @chatRemoveMember.
-  ///
-  /// In en, this message translates to:
-  /// **'Remove member'**
-  String get chatRemoveMember;
-
   /// No description provided for @chatReact.
   ///
   /// In en, this message translates to:
@@ -1547,12 +1499,6 @@ abstract class AppLocalizations {
   /// **'Message unpinned'**
   String get chatUnpinned;
 
-  /// No description provided for @chatInviteLink.
-  ///
-  /// In en, this message translates to:
-  /// **'Copy invite link'**
-  String get chatInviteLink;
-
   /// No description provided for @chatInviteCopied.
   ///
   /// In en, this message translates to:
@@ -1582,12 +1528,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Invalid invite link'**
   String get chatJoinInvalid;
-
-  /// No description provided for @chatJoinSuccess.
-  ///
-  /// In en, this message translates to:
-  /// **'You joined the group'**
-  String get chatJoinSuccess;
 
   /// No description provided for @chatTyping.
   ///
@@ -10090,6 +10030,414 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Show pictures'**
   String get newsLoadImages;
+
+  /// No description provided for @chatNoticeCreated.
+  ///
+  /// In en, this message translates to:
+  /// **'{self, select, true{You created the group} other{{who} created the group}}'**
+  String chatNoticeCreated(String self, String who);
+
+  /// No description provided for @chatNoticeRenamed.
+  ///
+  /// In en, this message translates to:
+  /// **'{self, select, true{You renamed the group to “{title}”} other{{who} renamed the group to “{title}”}}'**
+  String chatNoticeRenamed(String self, String who, String title);
+
+  /// No description provided for @chatNoticeAdded.
+  ///
+  /// In en, this message translates to:
+  /// **'{self, select, true{You added {names}} other{{who} added {names}}}'**
+  String chatNoticeAdded(String self, String who, String names);
+
+  /// No description provided for @chatNoticeRemoved.
+  ///
+  /// In en, this message translates to:
+  /// **'{self, select, true{You removed {names}} other{{who} removed {names}}}'**
+  String chatNoticeRemoved(String self, String who, String names);
+
+  /// No description provided for @chatNoticeLeft.
+  ///
+  /// In en, this message translates to:
+  /// **'{self, select, true{You left the group} other{{who} left the group}}'**
+  String chatNoticeLeft(String self, String who);
+
+  /// No description provided for @chatNoticeAbout.
+  ///
+  /// In en, this message translates to:
+  /// **'{self, select, true{You changed the group description} other{{who} changed the group description}}'**
+  String chatNoticeAbout(String self, String who);
+
+  /// No description provided for @chatNoticePhoto.
+  ///
+  /// In en, this message translates to:
+  /// **'{self, select, true{You changed the group photo} other{{who} changed the group photo}}'**
+  String chatNoticePhoto(String self, String who);
+
+  /// No description provided for @chatNoticeRules.
+  ///
+  /// In en, this message translates to:
+  /// **'{self, select, true{You changed the group permissions} other{{who} changed the group permissions}}'**
+  String chatNoticeRules(String self, String who);
+
+  /// No description provided for @chatNoticePromoted.
+  ///
+  /// In en, this message translates to:
+  /// **'{self, select, true{You made {names} an administrator} other{{who} made {names} an administrator}}'**
+  String chatNoticePromoted(String self, String who, String names);
+
+  /// No description provided for @chatNoticeDemoted.
+  ///
+  /// In en, this message translates to:
+  /// **'{self, select, true{You took the administrator role from {names}} other{{who} took the administrator role from {names}}}'**
+  String chatNoticeDemoted(String self, String who, String names);
+
+  /// No description provided for @chatNoticeTransferred.
+  ///
+  /// In en, this message translates to:
+  /// **'{self, select, true{You handed the group over to {names}} other{{who} handed the group over to {names}}}'**
+  String chatNoticeTransferred(String self, String who, String names);
+
+  /// No description provided for @chatGroupAboutChanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Group description changed'**
+  String get chatGroupAboutChanged;
+
+  /// No description provided for @chatGroupPhotoChanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Group photo changed'**
+  String get chatGroupPhotoChanged;
+
+  /// No description provided for @chatGroupRulesChanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Group permissions changed'**
+  String get chatGroupRulesChanged;
+
+  /// No description provided for @chatGroupPromoted.
+  ///
+  /// In en, this message translates to:
+  /// **'New administrator'**
+  String get chatGroupPromoted;
+
+  /// No description provided for @chatGroupDemoted.
+  ///
+  /// In en, this message translates to:
+  /// **'Administrator removed'**
+  String get chatGroupDemoted;
+
+  /// No description provided for @chatGroupTransferred.
+  ///
+  /// In en, this message translates to:
+  /// **'The group has a new owner'**
+  String get chatGroupTransferred;
+
+  /// No description provided for @chatYou.
+  ///
+  /// In en, this message translates to:
+  /// **'you'**
+  String get chatYou;
+
+  /// No description provided for @chatPreviewBy.
+  ///
+  /// In en, this message translates to:
+  /// **'{name}: {text}'**
+  String chatPreviewBy(String name, String text);
+
+  /// No description provided for @chatPreviewYou.
+  ///
+  /// In en, this message translates to:
+  /// **'You'**
+  String get chatPreviewYou;
+
+  /// No description provided for @chatDraft.
+  ///
+  /// In en, this message translates to:
+  /// **'Draft: {text}'**
+  String chatDraft(String text);
+
+  /// No description provided for @chatMute.
+  ///
+  /// In en, this message translates to:
+  /// **'Mute'**
+  String get chatMute;
+
+  /// No description provided for @chatUnmute.
+  ///
+  /// In en, this message translates to:
+  /// **'Unmute'**
+  String get chatUnmute;
+
+  /// No description provided for @chatMuted.
+  ///
+  /// In en, this message translates to:
+  /// **'Muted'**
+  String get chatMuted;
+
+  /// No description provided for @chatMarkRead.
+  ///
+  /// In en, this message translates to:
+  /// **'Mark as read'**
+  String get chatMarkRead;
+
+  /// No description provided for @chatMarkUnread.
+  ///
+  /// In en, this message translates to:
+  /// **'Mark as unread'**
+  String get chatMarkUnread;
+
+  /// No description provided for @chatClear.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear history'**
+  String get chatClear;
+
+  /// No description provided for @chatClearHint.
+  ///
+  /// In en, this message translates to:
+  /// **'The messages disappear from your devices. The others keep them.'**
+  String get chatClearHint;
+
+  /// No description provided for @chatDeleteForMe.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete for me'**
+  String get chatDeleteForMe;
+
+  /// No description provided for @chatDeleteForAll.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete for everyone'**
+  String get chatDeleteForAll;
+
+  /// No description provided for @chatDeleteChoice.
+  ///
+  /// In en, this message translates to:
+  /// **'Deleted for everyone, the message disappears from the chat of all the members. Deleted for you, the others keep it.'**
+  String get chatDeleteChoice;
+
+  /// No description provided for @chatDeleteForMeHint.
+  ///
+  /// In en, this message translates to:
+  /// **'The message disappears from your devices. The others keep it.'**
+  String get chatDeleteForMeHint;
+
+  /// No description provided for @chatNotMember.
+  ///
+  /// In en, this message translates to:
+  /// **'You are no longer in this group.'**
+  String get chatNotMember;
+
+  /// No description provided for @chatOnlyAdmins.
+  ///
+  /// In en, this message translates to:
+  /// **'Only administrators can write here.'**
+  String get chatOnlyAdmins;
+
+  /// No description provided for @chatMessageNotFound.
+  ///
+  /// In en, this message translates to:
+  /// **'The message is no longer in this chat.'**
+  String get chatMessageNotFound;
+
+  /// No description provided for @chatJoinConfirm.
+  ///
+  /// In en, this message translates to:
+  /// **'Do you want to ask to join this group?'**
+  String get chatJoinConfirm;
+
+  /// No description provided for @chatJoinSent.
+  ///
+  /// In en, this message translates to:
+  /// **'Request sent. The group appears here as soon as a device of who invited you is online.'**
+  String get chatJoinSent;
+
+  /// No description provided for @chatJoinOldLink.
+  ///
+  /// In en, this message translates to:
+  /// **'This link was made by an older version and no longer works. Ask for a new one.'**
+  String get chatJoinOldLink;
+
+  /// No description provided for @groupInfo.
+  ///
+  /// In en, this message translates to:
+  /// **'Group info'**
+  String get groupInfo;
+
+  /// No description provided for @groupMembersCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 member} other{{count} members}}'**
+  String groupMembersCount(int count);
+
+  /// No description provided for @groupEdit.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit group'**
+  String get groupEdit;
+
+  /// No description provided for @groupAbout.
+  ///
+  /// In en, this message translates to:
+  /// **'Description'**
+  String get groupAbout;
+
+  /// No description provided for @groupAboutHint.
+  ///
+  /// In en, this message translates to:
+  /// **'What the group is about'**
+  String get groupAboutHint;
+
+  /// No description provided for @groupPhotoChange.
+  ///
+  /// In en, this message translates to:
+  /// **'Change photo'**
+  String get groupPhotoChange;
+
+  /// No description provided for @groupPhotoRemove.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove photo'**
+  String get groupPhotoRemove;
+
+  /// No description provided for @groupPhotoNotImage.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose an image.'**
+  String get groupPhotoNotImage;
+
+  /// No description provided for @groupAddPeople.
+  ///
+  /// In en, this message translates to:
+  /// **'Add people'**
+  String get groupAddPeople;
+
+  /// No description provided for @groupAddSearch.
+  ///
+  /// In en, this message translates to:
+  /// **'Search by name or @user@server'**
+  String get groupAddSearch;
+
+  /// No description provided for @groupAddNobody.
+  ///
+  /// In en, this message translates to:
+  /// **'Nobody found.'**
+  String get groupAddNobody;
+
+  /// No description provided for @groupPermissions.
+  ///
+  /// In en, this message translates to:
+  /// **'What members can do'**
+  String get groupPermissions;
+
+  /// No description provided for @groupPermissionsHint.
+  ///
+  /// In en, this message translates to:
+  /// **'The owner and the administrators can always do everything.'**
+  String get groupPermissionsHint;
+
+  /// No description provided for @groupCanSend.
+  ///
+  /// In en, this message translates to:
+  /// **'Write messages'**
+  String get groupCanSend;
+
+  /// No description provided for @groupCanAdd.
+  ///
+  /// In en, this message translates to:
+  /// **'Add people'**
+  String get groupCanAdd;
+
+  /// No description provided for @groupCanEdit.
+  ///
+  /// In en, this message translates to:
+  /// **'Change name, photo and description'**
+  String get groupCanEdit;
+
+  /// No description provided for @groupCanPin.
+  ///
+  /// In en, this message translates to:
+  /// **'Pin messages'**
+  String get groupCanPin;
+
+  /// No description provided for @groupInvite.
+  ///
+  /// In en, this message translates to:
+  /// **'Invite link'**
+  String get groupInvite;
+
+  /// No description provided for @groupInviteHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Whoever has the link can join the group. They enter when your device or the owner\'s is online.'**
+  String get groupInviteHint;
+
+  /// No description provided for @groupInviteCopy.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy invite link'**
+  String get groupInviteCopy;
+
+  /// No description provided for @groupInviteReset.
+  ///
+  /// In en, this message translates to:
+  /// **'Create a new link'**
+  String get groupInviteReset;
+
+  /// No description provided for @groupInviteResetHint.
+  ///
+  /// In en, this message translates to:
+  /// **'The current link stops working.'**
+  String get groupInviteResetHint;
+
+  /// No description provided for @groupPromote.
+  ///
+  /// In en, this message translates to:
+  /// **'Make administrator'**
+  String get groupPromote;
+
+  /// No description provided for @groupDemote.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove as administrator'**
+  String get groupDemote;
+
+  /// No description provided for @groupTransfer.
+  ///
+  /// In en, this message translates to:
+  /// **'Hand the group over'**
+  String get groupTransfer;
+
+  /// No description provided for @groupTransferHint.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} becomes the owner and you stay as an administrator. Only {name} can give the group back.'**
+  String groupTransferHint(String name);
+
+  /// No description provided for @groupRemove.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove from group'**
+  String get groupRemove;
+
+  /// No description provided for @groupRemoveHint.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} no longer gets the messages of the group.'**
+  String groupRemoveHint(String name);
+
+  /// No description provided for @groupLeaveOwnerHint.
+  ///
+  /// In en, this message translates to:
+  /// **'You are the owner. The group goes to the first administrator, or to the first member.'**
+  String get groupLeaveOwnerHint;
+
+  /// No description provided for @groupOwnerUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'The owner of this group is not known yet. It appears once a member who knows it is online with the latest version.'**
+  String get groupOwnerUnknown;
 }
 
 class _AppLocalizationsDelegate
