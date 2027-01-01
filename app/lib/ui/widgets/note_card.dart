@@ -5,9 +5,11 @@
 
 import 'dart:convert';
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:intl/intl.dart' show DateFormat;
 import 'package:flutter_widget_from_html_core/flutter_widget_from_html_core.dart';
 
 import '../theme/ui_tokens.dart';
@@ -15,7 +17,9 @@ import '../../core/core_api.dart';
 import '../../l10n/l10n_ext.dart';
 import '../../model/interaction.dart';
 import '../../model/note_models.dart';
+import '../../model/conversation.dart';
 import '../../state/note_edits.dart';
+import '../../state/post_updates.dart';
 import '../../services/actor_repository.dart';
 import '../../services/translation_service.dart';
 import '../../state/app_state.dart';
@@ -46,6 +50,7 @@ import 'reaction_picker.dart';
 import 'quoted_post_card.dart';
 import 'reply_composer.dart';
 import 'status_avatar.dart';
+import 'thread_tree.dart';
 import '../../state/reaction_store.dart';
 import '../../state/emoji_store.dart';
 import '../../state/note_flags_store.dart';
@@ -57,27 +62,54 @@ part 'note_card/frame.dart';
 part 'note_card/reactions.dart';
 part 'note_card/thread.dart';
 
-/// A post of a timeline.
+/// How a post is shown.
+enum PostStyle {
+  /// In a list of posts, with the post it answers and the way to its replies.
+  feed,
+
+  /// The post a conversation was opened on.
+  focused,
+
+  /// Before the focused post, on the way to it.
+  above,
+
+  /// One of the replies.
+  reply,
+}
+
+/// A post of a timeline or of a conversation.
 class NoteCard extends StatelessWidget {
   const NoteCard({
     super.key,
     required this.appState,
     required this.item,
-    this.elevated = false,
+    this.style = PostStyle.feed,
     this.showRawFallback = false,
     this.rawActivity,
-    this.inThread = false,
+    this.leading,
+    this.answered,
+    this.isAuthor = false,
   });
+
+  /// Measures of a [PostStyle.reply], for who draws the lines around it.
+  static const replyAvatar = 32.0;
+  static const replyTop = 10.0;
+  static const replyGap = 10.0;
 
   final AppState appState;
   final TimelineItem item;
-  final bool elevated;
+  final PostStyle style;
   final bool showRawFallback;
   final Map<String, dynamic>? rawActivity;
 
-  /// In a conversation, where the posts around this one are already on
-  /// screen: the post it answers and its replies are not repeated on it.
-  final bool inThread;
+  /// Space on the left of a reply, which grows with its level.
+  final double? leading;
+
+  /// `@user@host` of whom a reply answers, where the lines do not say it.
+  final String? answered;
+
+  /// A reply of who started the conversation.
+  final bool isAuthor;
 
   /// What the card loads and what the user opens belong to one post: a list that
   /// puts another post in the same place gets a new card.
@@ -86,10 +118,12 @@ class NoteCard extends StatelessWidget {
         key: ValueKey((item.note.id, item.boostedBy)),
         appState: appState,
         item: item,
-        elevated: elevated,
+        style: style,
         showRawFallback: showRawFallback,
         rawActivity: rawActivity,
-        inThread: inThread,
+        leading: leading,
+        answered: answered,
+        isAuthor: isAuthor,
       );
 }
 
@@ -98,18 +132,22 @@ class _NoteCardBody extends StatefulWidget {
     required super.key,
     required this.appState,
     required this.item,
-    required this.elevated,
+    required this.style,
     required this.showRawFallback,
     required this.rawActivity,
-    required this.inThread,
+    required this.leading,
+    required this.answered,
+    required this.isAuthor,
   });
 
   final AppState appState;
   final TimelineItem item;
-  final bool elevated;
+  final PostStyle style;
   final bool showRawFallback;
   final Map<String, dynamic>? rawActivity;
-  final bool inThread;
+  final double? leading;
+  final String? answered;
+  final bool isAuthor;
 
   @override
   State<_NoteCardBody> createState() => _NoteCardState();
@@ -121,19 +159,23 @@ class _NoteCardState extends State<_NoteCardBody> {
 
   /// Names the photos of this card, so that each opens from its own place.
   final Object _heroScope = Object();
+  late final List<StreamSubscription<String>> _here;
+  PostUpdate? _shownUpdate;
   bool _showRaw = false;
   bool _replying = false;
   bool _showReplies = false;
   bool _repliesLoading = false;
 
-  /// The list open under the post: 'Like', 'Announce' or 'quotes'.
+  /// The servers of the conversation are being asked.
+  bool _repliesLooking = false;
+  final _thread = Conversation();
+
+  /// The list open under the post: 'Like', 'Announce', 'EmojiReact' (then of
+  /// one emoji) or 'quotes'.
   String? _listOpen;
+  String? _listContent;
   Future<List<String>>? _listPeople;
   Future<List<TimelineItem>>? _listPosts;
-  String? _repliesError;
-
-  /// The first replies, oldest first.
-  List<TimelineItem> _replies = const [];
 
   bool _cwOpen = false;
 
@@ -165,11 +207,6 @@ class _NoteCardState extends State<_NoteCardBody> {
     return parts.join(' • ');
   }
 
-  bool _reactionsOpen = false;
-  bool _reactionsLoading = false;
-  String? _reactionsError;
-  final List<Map<String, dynamic>> _reactionCounts = [];
-  _ReactionStats? _liveStats;
   bool _myReactionsLoading = false;
   String? _myLikeId;
   String? _myAnnounceId;
@@ -190,8 +227,13 @@ class _NoteCardState extends State<_NoteCardBody> {
   void initState() {
     super.initState();
     NoteEdits.changes.addListener(_onEdit);
+    PostUpdates.changes.addListener(_onUpdate);
+    _shownUpdate = _update;
+    _here = [
+      PostUpdates.answeredHere.listen(_onAnswered),
+      PostUpdates.reactedHere.listen(_onReacted),
+    ];
     _loadActors();
-    _liveStats = _statsFromRaw(widget.rawActivity);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final cfg = widget.appState.config;
@@ -208,18 +250,38 @@ class _NoteCardState extends State<_NoteCardBody> {
 
   void _onEdit() => setState(() {});
 
-  @override
-  void dispose() {
-    NoteEdits.changes.removeListener(_onEdit);
-    super.dispose();
+  void _onUpdate() {
+    // Most of the news are about other posts.
+    final update = _update;
+    if (!identical(update, _shownUpdate)) setState(() => _shownUpdate = update);
+  }
+
+  /// A reply sent from here shows under the post at once.
+  void _onAnswered(String id) {
+    final config = widget.appState.config;
+    if (id != widget.item.note.id ||
+        config == null ||
+        widget.style != PostStyle.feed) {
+      return;
+    }
+    setState(() => _showReplies = true);
+    _loadReplies(CoreApi(config: config), network: false);
+  }
+
+  void _onReacted(String id) {
+    final config = widget.appState.config;
+    if (id != widget.item.note.id || config == null || _reacting) return;
+    _loadMyReactions(CoreApi(config: config), id);
   }
 
   @override
-  void didUpdateWidget(covariant _NoteCardBody oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.rawActivity != widget.rawActivity) {
-      _liveStats = _statsFromRaw(widget.rawActivity);
+  void dispose() {
+    NoteEdits.changes.removeListener(_onEdit);
+    PostUpdates.changes.removeListener(_onUpdate);
+    for (final listener in _here) {
+      listener.cancel();
     }
+    super.dispose();
   }
 
   Future<void> _loadActors() async {
@@ -270,10 +332,12 @@ class _NoteCardState extends State<_NoteCardBody> {
 
     final note = NoteEdits.latest(widget.item.note);
     if (note.isExpired) return const SizedBox.shrink();
-    final hasReplies = !widget.inThread && !_muted && note.replyCount > 0;
+    final style = widget.style;
+    final replyCount = _update?.replies ?? note.replyCount;
+    final hasReplies = style == PostStyle.feed && !_muted && replyCount > 0;
     final isDeleted = NoteEdits.isDeleted(note.id);
     final isOwner = _isOwner(note);
-    final stats = _liveStats ?? _statsFromRaw(widget.rawActivity);
+    final stats = _stats;
     final content = _injectCustomEmoji(note.contentHtml, note.emojis);
     // Hashtags that already appear in the text are shown there (clickable), not
     // again in the row below, so a post never lists the same tag twice.
@@ -311,59 +375,666 @@ class _NoteCardState extends State<_NoteCardBody> {
     // whole width. Computers keep one card per post.
     final edge = postsEdgeToEdge(context);
     final side = edge ? 14.0 : 18.0;
+    // In a conversation the picture of the author has a column of its own, where
+    // the lines between the posts run.
+    final beside = style == PostStyle.reply || style == PostStyle.above;
+    final compact = style == PostStyle.reply;
+    final textSize = style == PostStyle.focused ? 17.0 : UiTokens.textBody;
     final hideMedia = note.sensitive && !_cwOpen;
-    final like = (canAct && !isDeleted && note.attributedTo.isNotEmpty)
+    final canReact = canAct && !isDeleted && note.attributedTo.isNotEmpty;
+    final like = canReact
         ? () => _toggleLike(context, api, note.id, note.attributedTo)
         : null;
+    final canQuote =
+        canAct && !isDeleted && !note.isVisual && note.interaction.canQuote;
 
+    final boostLine = [
+      if (_boostActor != null)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Row(
+            children: [
+              const SizedBox(width: 22),
+              const Icon(Icons.repeat, size: 16, color: Color(UiTokens.boost)),
+              const SizedBox(width: 8),
+              Expanded(
+                child: CustomEmojiText(
+                  widget.item.alsoBoostedBy == 0
+                      ? context.l10n.noteBoostedBy(_boostActor!.displayName)
+                      : context.l10n.noteBoostedByMany(
+                          _boostActor!.displayName, widget.item.alsoBoostedBy),
+                  emojis: _boostActor!.emojis,
+                  style: TextStyle(
+                      color: scheme.onSurfaceVariant,
+                      fontWeight: FontWeight.w600,
+                      fontSize: 12.5),
+                ),
+              ),
+            ],
+          ),
+        ),
+    ];
+    final menu = PopupMenuButton<Object>(
+      tooltip: context.l10n.noteMoreActions,
+      padding: compact ? EdgeInsets.zero : const EdgeInsets.all(8),
+      iconSize: compact ? 18 : null,
+      icon: Icon(Icons.more_horiz_rounded, color: scheme.onSurfaceVariant),
+      onSelected: (value) {
+        switch (value) {
+          case final AccountAction action:
+            runAccountAction(context, widget.appState, action, target);
+          case 'edit':
+            _editNote(context, api, note);
+          case 'delete':
+            _deleteNote(context, api, note);
+          case 'link':
+            _copyLink(context, note.id);
+          case 'translate':
+            _toggleTranslate(context, note.contentHtml);
+          case 'quote':
+            _quoteNote(context, note);
+          case 'bookmark':
+            _toggleFlag(context, 'bookmark', note.id);
+          case 'pin':
+            _toggleFlag(context, 'pin', note.id);
+          case 'mute':
+            _toggleFlag(context, 'mute', note.id);
+          case 'words':
+            showMutedWords(context, widget.appState, hashtags: note.hashtags);
+          case (final String tag, final bool muted):
+            setWordMuted(context, widget.appState, tag, muted);
+          case 'why':
+            showRankReasons(context, widget.rawActivity!);
+          case 'raw':
+            setState(() => _showRaw = !_showRaw);
+        }
+      },
+      itemBuilder: (context) => [
+        if (canAct && isOwner && !isDeleted) ...[
+          PopupMenuItem(
+              value: 'edit',
+              child: MenuRow(
+                  icon: Icons.edit_outlined, label: context.l10n.noteEdit)),
+          PopupMenuItem(
+              value: 'delete',
+              child: MenuRow(
+                  icon: Icons.delete_outline_rounded,
+                  label: context.l10n.noteDelete,
+                  danger: true)),
+          const PopupMenuDivider(),
+        ],
+        PopupMenuItem(
+          value: 'translate',
+          child: MenuRow(
+              icon: Icons.translate_rounded, label: context.l10n.noteTranslate),
+        ),
+        if (note.id.isNotEmpty)
+          PopupMenuItem(
+            value: 'link',
+            child: MenuRow(
+                icon: Icons.link_rounded, label: context.l10n.noteCopyLink),
+          ),
+        if (hasRankReasons(widget.rawActivity))
+          PopupMenuItem(
+            value: 'why',
+            child: MenuRow(
+                icon: Icons.help_outline_rounded, label: context.l10n.rankWhy),
+          ),
+        if (compact) ...[
+          if (canQuote)
+            PopupMenuItem(
+              value: 'quote',
+              child: MenuRow(
+                  icon: Icons.format_quote_rounded,
+                  label: context.l10n.quoteAction),
+            ),
+          PopupMenuItem(
+            value: 'bookmark',
+            child: MenuRow(
+                icon: _bookmarked
+                    ? Icons.bookmark_rounded
+                    : Icons.bookmark_border_rounded,
+                label: _bookmarked
+                    ? context.l10n.noteUnbookmark
+                    : context.l10n.noteBookmark),
+          ),
+        ],
+        PopupMenuItem(
+          value: 'pin',
+          child: MenuRow(
+              icon: Icons.push_pin_outlined,
+              label: _pinned ? context.l10n.noteUnpin : context.l10n.notePin),
+        ),
+        PopupMenuItem(
+          value: 'mute',
+          child: MenuRow(
+              icon: Icons.notifications_off_outlined,
+              label: _muted ? context.l10n.noteUnmute : context.l10n.noteMute),
+        ),
+        if (widget.showRawFallback && widget.rawActivity != null)
+          PopupMenuItem(
+            value: 'raw',
+            child: MenuRow(
+                icon: Icons.data_object_rounded,
+                label: _showRaw
+                    ? context.l10n.activityHideRaw
+                    : context.l10n.activityViewRaw),
+          ),
+        if (canAct && !isOwner && note.attributedTo.isNotEmpty) ...[
+          const PopupMenuDivider(),
+          ...mutedWordMenuEntries(context, note.hashtags),
+          ...accountMenuEntries(context, target),
+        ],
+      ],
+    );
+    final body = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (isDeleted)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Text(
+              context.l10n.noteDeleted,
+              style: TextStyle(
+                  color:
+                      Theme.of(context).colorScheme.onSurface.withAlpha(160)),
+            ),
+          )
+        else ...[
+          if (shouldCw)
+            _ContentWarning(
+              titleHtml: _injectCustomEmoji(cwTitle, note.emojis),
+              open: _cwOpen,
+              onToggle: () => setState(() => _cwOpen = !_cwOpen),
+              child: _NoteContent(
+                appState: widget.appState,
+                html: content,
+                size: textSize,
+                onTapUrl: (url) => _onTapContentUrl(context, url),
+              ),
+            )
+          else if (content.isNotEmpty)
+            _NoteContent(
+              appState: widget.appState,
+              html: content,
+              size: textSize,
+              onTapUrl: (url) => _onTapContentUrl(context, url),
+            )
+          // A media-only post (a reel or a photo without caption) is
+          // supported: the attachments below are its content.
+          else if (widget.showRawFallback && note.attachments.isEmpty)
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(context.l10n.activityUnsupported),
+                Builder(
+                  builder: (context) {
+                    final summary = _rawActivitySummary(widget.rawActivity);
+                    if (summary.isEmpty) return const SizedBox.shrink();
+                    return Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Text(
+                        summary,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: Theme.of(context)
+                              .colorScheme
+                              .onSurface
+                              .withAlpha(170),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ],
+            )
+          else
+            const SizedBox.shrink(),
+          if (note.poll case final poll? when !shouldCw || _cwOpen)
+            Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: PollView(
+                noteId: note.id,
+                poll: poll,
+                own: isOwner,
+                api: canAct ? api : null,
+              ),
+            ),
+        ],
+        if (chipTags.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 4,
+            runSpacing: 4,
+            children: [
+              for (final tag in chipTags)
+                _HashtagLink(
+                  tag: tag,
+                  onTap: () => _openHashtag(context, tag),
+                ),
+            ],
+          ),
+        ],
+        if (_translationVisible && _translatedText != null) ...[
+          const SizedBox(height: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: Theme.of(context)
+                  .colorScheme
+                  .surfaceContainerHighest
+                  .withAlpha(140),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                  color: Theme.of(context)
+                      .colorScheme
+                      .outlineVariant
+                      .withAlpha(120)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (_translationSource != null &&
+                    _translationSource!.isNotEmpty)
+                  Text(
+                    context.l10n.noteTranslatedFrom(_translationSource!),
+                    style: TextStyle(
+                        color: Theme.of(context)
+                            .colorScheme
+                            .onSurface
+                            .withAlpha(160),
+                        fontSize: 12),
+                  ),
+                if (_translationSource != null &&
+                    _translationSource!.isNotEmpty)
+                  const SizedBox(height: 6),
+                Text(_translatedText!, style: const TextStyle(fontSize: 14)),
+                const SizedBox(height: 6),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton(
+                    onPressed: () =>
+                        setState(() => _translationVisible = false),
+                    child: Text(context.l10n.noteShowOriginal),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+        if (_translationError != null && !_translationVisible) ...[
+          const SizedBox(height: 8),
+          Text(
+            _translationError!,
+            style: TextStyle(
+                color: Theme.of(context).colorScheme.error, fontSize: 12),
+          ),
+          // What is missing is set in one page: lead there.
+          if (_translationSetup)
+            TextButton(
+              style: TextButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                padding: EdgeInsets.zero,
+                alignment: Alignment.centerLeft,
+              ),
+              onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                      builder: (_) => TranslationSettingsScreen(
+                          appState: widget.appState))),
+              child: Text(context.l10n.noteTranslateOpenSettings),
+            ),
+        ],
+        if (previewUrl != null && !isDeleted) ...[
+          const SizedBox(height: 10),
+          LinkPreviewCard(url: previewUrl),
+        ],
+        if (!isDeleted)
+          if (_quotedNote() case final quoted?) ...[
+            const SizedBox(height: 10),
+            QuotedPostCard(
+              note: quoted,
+              onTap: () => _openQuoted(context, quoted),
+            ),
+          ],
+      ],
+    );
+    Widget? media;
+    if (note.attachments.isNotEmpty && !hideMedia) {
+      media = DoubleTapHeart(
+        onLike: like == null
+            ? null
+            : () {
+                if (_myLikeId == null) like();
+              },
+        child: _AttachmentsGrid(
+          attachments: note.attachments,
+          edge: edge,
+          heroScope: _heroScope,
+          onOpen: (index) {
+            final safe = index.clamp(0, note.attachments.length - 1);
+            Navigator.of(context).push(
+              mediaViewerRoute(
+                MediaViewerScreen(
+                  appState: widget.appState,
+                  heroScope: _heroScope,
+                  previewCacheWidth: _AttachmentsGrid.previewWidth(
+                      context, note.attachments.length),
+                  url: note.attachments[safe].url,
+                  mediaType: note.attachments[safe].mediaType,
+                  attachments: note.attachments,
+                  initialIndex: safe,
+                ),
+              ),
+            );
+          },
+          autoplay: widget.appState.prefs.mediaAutoplay,
+          muted: true,
+          resolveUrl: _resolveMediaUrl,
+        ),
+      );
+    }
+    final footer = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (stats.emojis.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          _ReactionRow(
+            reactions: stats.emojis,
+            pictures: {
+              for (final emoji in note.emojis)
+                emoji.name.trim(): emoji.iconUrl.trim(),
+            },
+            mine: _myEmojiIds.keys.toSet(),
+            small: compact,
+            onToggle: canReact
+                ? (emoji) => _toggleEmoji(
+                    context, api, note.id, note.attributedTo, emoji)
+                : null,
+            onWho: canAct
+                ? (emoji) =>
+                    _toggleList(api, note.id, 'EmojiReact', content: emoji)
+                : null,
+            onAdd: canReact ? () => _addReaction(context, api, note) : null,
+          ),
+        ],
+        const SizedBox(height: 4),
+        _PostActions(
+          compact: compact,
+          liked: _myLikeId != null,
+          likeCount: stats.likeCount,
+          onLike: like,
+          onReact: canReact ? () => _addReaction(context, api, note) : null,
+          reacted: _myEmojiIds.isNotEmpty,
+          onLikes: canAct ? () => _toggleList(api, note.id, 'Like') : null,
+          onBoosts: canAct ? () => _toggleList(api, note.id, 'Announce') : null,
+          quoteCount: note.quoteCount,
+          onQuotes: canAct ? () => _toggleList(api, note.id, 'quotes') : null,
+          // The icon opens the post: its replies, and the box to write one.
+          replyCount: replyCount,
+          onReply: canAct && note.interaction.canReply
+              ? () {
+                  final open = !_replying;
+                  setState(() => _replying = open);
+                  if (hasReplies) _setRepliesShown(api, open);
+                }
+              : hasReplies
+                  ? () => _setRepliesShown(api, !_showReplies)
+                  : null,
+          replyLimit: _replyLimit(context, note.interaction),
+          onQuote: canQuote ? () => _quoteNote(context, note) : null,
+          boosted: _myAnnounceId != null,
+          boostCount: stats.boostCount,
+          onBoost: canAct
+              ? () => _toggleBoost(context, api, note.id, note.attributedTo)
+              : null,
+          saved: _bookmarked,
+          onSave: () => _toggleFlag(context, 'bookmark', note.id),
+        ),
+        if (_listOpen case final open?) ...[
+          const SizedBox(height: 4),
+          _InteractionList(
+            key: ValueKey((open, _listContent)),
+            appState: widget.appState,
+            title: switch (open) {
+              'Like' => Text(context.l10n.noteLikedBy),
+              'Announce' => Text(context.l10n.noteBoostsOf),
+              'EmojiReact' => _EmojiOrImage(
+                  code: _listContent ?? '',
+                  url: stats.emojis
+                          .where((e) => e.emoji == _listContent)
+                          .firstOrNull
+                          ?.icon ??
+                      '',
+                  size: 22),
+              _ => Text(context.l10n.noteQuotedBy),
+            },
+            count: switch (open) {
+              'Like' => stats.likeCount,
+              'Announce' => stats.boostCount,
+              'EmojiReact' => stats.emojis
+                      .where((e) => e.emoji == _listContent)
+                      .firstOrNull
+                      ?.count ??
+                  0,
+              _ => 0,
+            },
+            people: _listPeople,
+            posts: _listPosts,
+            onClose: () => setState(() => _listOpen = null),
+            onOpenProfile: (url) => _openProfile(context, url),
+          ),
+        ],
+        if (_replying) ...[
+          const SizedBox(height: 8),
+          ReplyComposer(
+            key: ValueKey(note.id),
+            api: api,
+            inReplyTo: note.id,
+            replyToActor: note.attributedTo,
+            onCancel: () => setState(() => _replying = false),
+            onSent: () {
+              setState(() => _replying = false);
+              PostUpdates.answered(widget.item);
+            },
+          ),
+        ],
+        if (_muted) ...[
+          const SizedBox(height: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: Theme.of(context)
+                  .colorScheme
+                  .surfaceContainerHighest
+                  .withAlpha(120),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.volume_off, size: 16),
+                const SizedBox(width: 8),
+                Expanded(
+                    child: Text(context.l10n.noteThreadMuted,
+                        style: const TextStyle(fontWeight: FontWeight.w700))),
+                TextButton(
+                  onPressed: () => _toggleFlag(context, 'mute', note.id),
+                  child: Text(context.l10n.noteUnmute),
+                ),
+              ],
+            ),
+          ),
+        ] else if (hasReplies) ...[
+          const SizedBox(height: 4),
+          _InlineReplies(
+            appState: widget.appState,
+            post: note,
+            count: replyCount,
+            show: _showReplies,
+            loading: _repliesLoading,
+            looking: _repliesLooking,
+            thread: _thread,
+            onToggle: () => _setRepliesShown(api, !_showReplies),
+            onFold: (id) => setState(() {
+              if (!_thread.folded.remove(id)) _thread.folded.add(id);
+            }),
+            onOpen: _openConversation,
+          ),
+        ],
+        if (_showRaw && widget.rawActivity != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+              const JsonEncoder.withIndent('  ').convert(widget.rawActivity),
+              style: TextStyle(
+                fontFamily: 'monospace',
+                fontSize: 12,
+                color: Theme.of(context).colorScheme.onSurface.withAlpha(204),
+              ),
+            ),
+          ),
+      ],
+    );
+
+    final avatarSize = compact ? NoteCard.replyAvatar : 40.0;
+    final avatar = _Avatar(
+      url: _noteActor?.iconUrl ?? '',
+      size: avatarSize,
+      showStatus: true,
+      statusKey: _noteActor?.statusKey,
+    );
+    final time = _formatPublished(context, note.published);
+    final quiet =
+        TextStyle(color: scheme.onSurfaceVariant, fontSize: UiTokens.textMeta);
+    void openAuthor() => _openProfile(context, note.attributedTo);
+    final name = ActorHoverCard(
+      actorUrl: note.attributedTo,
+      onTap: openAuthor,
+      child: CustomEmojiText(
+        display,
+        emojis: _noteActor?.emojis ?? const {},
+        style: TextStyle(
+            fontWeight: FontWeight.w700,
+            fontSize: compact ? 14.5 : 15.5,
+            letterSpacing: -0.2),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+    );
+    final account = ActorHoverCard(
+      actorUrl: note.attributedTo,
+      onTap: openAuthor,
+      child: Text(handle,
+          style: quiet, maxLines: 1, overflow: TextOverflow.ellipsis),
+    );
+    final when = Text(
+      ' · $time',
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: quiet.copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
+    );
+
+    if (beside) {
+      final top = compact ? NoteCard.replyTop : 12.0;
+      return _PostFrame(
+        flat: true,
+        edge: edge,
+        onTap: isDeleted ? null : _openConversation,
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(
+              widget.leading ?? side, top, edge ? 6 : 10, compact ? 2 : 6),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              avatar,
+              SizedBox(width: compact ? NoteCard.replyGap : 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (widget.answered case final answered?)
+                      Text('${context.l10n.noteInReplyTo} $answered',
+                          style: quiet,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis),
+                    LayoutBuilder(
+                      builder: (context, constraints) {
+                        // Far in, or with large text, the name and the time
+                        // are what fits: the account is on the profile.
+                        final roomy = constraints.maxWidth >
+                            MediaQuery.textScalerOf(context).scale(200);
+                        return Row(
+                          children: [
+                            ConstrainedBox(
+                              constraints: BoxConstraints(
+                                  maxWidth: constraints.maxWidth *
+                                      (roomy ? 0.5 : 0.45)),
+                              child: name,
+                            ),
+                            if (widget.isAuthor && roomy) ...[
+                              const SizedBox(width: 6),
+                              _AuthorTag(text: context.l10n.noteAuthorTag),
+                            ],
+                            if (roomy) const SizedBox(width: 6),
+                            Expanded(
+                              child: Row(children: [
+                                if (roomy) Flexible(child: account),
+                                if (time.isNotEmpty)
+                                  if (roomy) when else Flexible(child: when),
+                              ]),
+                            ),
+                            SizedBox.square(dimension: 32, child: menu),
+                          ],
+                        );
+                      },
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: body,
+                    ),
+                    if (media != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 10, right: 8),
+                        child: media,
+                      ),
+                    Padding(
+                      padding: EdgeInsets.only(right: compact ? 0 : 8),
+                      child: footer,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final focused = style == PostStyle.focused;
     return _PostFrame(
+      flat: focused,
       edge: edge,
-      elevated: widget.elevated,
-      onTap: widget.rawActivity == null ? null : _openConversation,
+      onTap: focused || isDeleted ? null : _openConversation,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            padding: EdgeInsets.fromLTRB(side, edge ? 12 : 16, side, 0),
+            padding:
+                EdgeInsets.fromLTRB(side, edge || focused ? 12 : 16, side, 0),
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                if (_boostActor != null)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: Row(
-                      children: [
-                        const SizedBox(width: 22),
-                        const Icon(Icons.repeat,
-                            size: 16, color: Color(UiTokens.boost)),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: CustomEmojiText(
-                            widget.item.alsoBoostedBy == 0
-                                ? context.l10n
-                                    .noteBoostedBy(_boostActor!.displayName)
-                                : context.l10n.noteBoostedByMany(
-                                    _boostActor!.displayName,
-                                    widget.item.alsoBoostedBy),
-                            emojis: _boostActor!.emojis,
-                            style: TextStyle(
-                                color: scheme.onSurfaceVariant,
-                                fontWeight: FontWeight.w600,
-                                fontSize: 12.5),
-                          ),
-                        ),
-                      ],
-                    ),
+                ...boostLine,
+                // In the conversation the post answered is above in full.
+                if (note.inReplyTo.isNotEmpty && !focused && !isDeleted)
+                  _ReplyContext(
+                    inReplyTo: note.inReplyTo,
+                    parent: _repliedNote(),
+                    onOpen: _openConversation,
                   ),
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _Avatar(
-                      url: _noteActor?.iconUrl ?? '',
-                      size: 40,
-                      showStatus: true,
-                      statusKey: _noteActor?.statusKey,
-                    ),
+                    avatar,
                     const SizedBox(width: 12),
                     Expanded(
                       child: Column(
@@ -373,23 +1044,7 @@ class _NoteCardState extends State<_NoteCardBody> {
                           LayoutBuilder(
                             builder: (context, constraints) => Row(
                               children: [
-                                Expanded(
-                                  child: ActorHoverCard(
-                                    actorUrl: note.attributedTo,
-                                    onTap: () => _openProfile(
-                                        context, note.attributedTo),
-                                    child: CustomEmojiText(
-                                      display,
-                                      emojis: _noteActor?.emojis ?? const {},
-                                      style: const TextStyle(
-                                          fontWeight: FontWeight.w700,
-                                          fontSize: 15.5,
-                                          letterSpacing: -0.2),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
-                                ),
+                                Expanded(child: name),
                                 const SizedBox(width: 8),
                                 ConstrainedBox(
                                   constraints: BoxConstraints(
@@ -406,533 +1061,38 @@ class _NoteCardState extends State<_NoteCardBody> {
                           const SizedBox(height: 2),
                           Row(
                             children: [
-                              Flexible(
-                                child: ActorHoverCard(
-                                  actorUrl: note.attributedTo,
-                                  onTap: () =>
-                                      _openProfile(context, note.attributedTo),
-                                  child: Text(
-                                    handle,
-                                    style: TextStyle(
-                                        color: scheme.onSurfaceVariant,
-                                        fontSize: 13),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                              ),
-                              Text(
-                                ' · ${_formatPublished(context, note.published)}',
-                                style: TextStyle(
-                                    color: scheme.onSurfaceVariant,
-                                    fontFeatures: const [
-                                      FontFeature.tabularFigures()
-                                    ],
-                                    fontSize: UiTokens.textMeta),
-                              ),
+                              Flexible(child: account),
+                              if (!focused && time.isNotEmpty) when,
                             ],
                           ),
                         ],
                       ),
                     ),
-                    PopupMenuButton<Object>(
-                      tooltip: context.l10n.noteMoreActions,
-                      icon: Icon(Icons.more_horiz_rounded,
-                          color: scheme.onSurfaceVariant),
-                      onSelected: (value) {
-                        switch (value) {
-                          case final AccountAction action:
-                            runAccountAction(
-                                context, widget.appState, action, target);
-                          case 'edit':
-                            _editNote(context, api, note);
-                          case 'delete':
-                            _deleteNote(context, api, note);
-                          case 'link':
-                            _copyLink(context, note.id);
-                          case 'translate':
-                            _toggleTranslate(context, note.contentHtml);
-                          case 'pin':
-                            _toggleFlag(context, 'pin', note.id);
-                          case 'mute':
-                            _toggleFlag(context, 'mute', note.id);
-                          case 'words':
-                            showMutedWords(context, widget.appState,
-                                hashtags: note.hashtags);
-                          case (final String tag, final bool muted):
-                            setWordMuted(context, widget.appState, tag, muted);
-                          case 'why':
-                            showRankReasons(context, widget.rawActivity!);
-                          case 'raw':
-                            setState(() => _showRaw = !_showRaw);
-                        }
-                      },
-                      itemBuilder: (context) => [
-                        if (canAct && isOwner && !isDeleted) ...[
-                          PopupMenuItem(
-                              value: 'edit',
-                              child: MenuRow(
-                                  icon: Icons.edit_outlined,
-                                  label: context.l10n.noteEdit)),
-                          PopupMenuItem(
-                              value: 'delete',
-                              child: MenuRow(
-                                  icon: Icons.delete_outline_rounded,
-                                  label: context.l10n.noteDelete,
-                                  danger: true)),
-                          const PopupMenuDivider(),
-                        ],
-                        PopupMenuItem(
-                          value: 'translate',
-                          child: MenuRow(
-                              icon: Icons.translate_rounded,
-                              label: context.l10n.noteTranslate),
-                        ),
-                        if (note.id.isNotEmpty)
-                          PopupMenuItem(
-                            value: 'link',
-                            child: MenuRow(
-                                icon: Icons.link_rounded,
-                                label: context.l10n.noteCopyLink),
-                          ),
-                        if (hasRankReasons(widget.rawActivity))
-                          PopupMenuItem(
-                            value: 'why',
-                            child: MenuRow(
-                                icon: Icons.help_outline_rounded,
-                                label: context.l10n.rankWhy),
-                          ),
-                        PopupMenuItem(
-                          value: 'pin',
-                          child: MenuRow(
-                              icon: Icons.push_pin_outlined,
-                              label: _pinned
-                                  ? context.l10n.noteUnpin
-                                  : context.l10n.notePin),
-                        ),
-                        PopupMenuItem(
-                          value: 'mute',
-                          child: MenuRow(
-                              icon: Icons.notifications_off_outlined,
-                              label: _muted
-                                  ? context.l10n.noteUnmute
-                                  : context.l10n.noteMute),
-                        ),
-                        if (widget.showRawFallback &&
-                            widget.rawActivity != null)
-                          PopupMenuItem(
-                            value: 'raw',
-                            child: MenuRow(
-                                icon: Icons.data_object_rounded,
-                                label: _showRaw
-                                    ? context.l10n.activityHideRaw
-                                    : context.l10n.activityViewRaw),
-                          ),
-                        if (canAct &&
-                            !isOwner &&
-                            note.attributedTo.isNotEmpty) ...[
-                          const PopupMenuDivider(),
-                          ...mutedWordMenuEntries(context, note.hashtags),
-                          ...accountMenuEntries(context, target),
-                        ],
-                      ],
-                    ),
+                    menu,
                   ],
                 ),
                 const SizedBox(height: 12),
-                if (isDeleted)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    child: Text(
-                      context.l10n.noteDeleted,
-                      style: TextStyle(
-                          color: Theme.of(context)
-                              .colorScheme
-                              .onSurface
-                              .withAlpha(160)),
-                    ),
-                  )
-                else ...[
-                  // The quoted post has its own card under the text.
-                  if (note.inReplyTo.isNotEmpty && !widget.inThread)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 10),
-                      child: _ReplyContext(
-                        inReplyTo: note.inReplyTo,
-                        parent: _repliedNote(),
-                        onOpen: _openConversation,
-                      ),
-                    ),
-                  if (shouldCw)
-                    _ContentWarning(
-                      titleHtml: _injectCustomEmoji(cwTitle, note.emojis),
-                      open: _cwOpen,
-                      onToggle: () => setState(() => _cwOpen = !_cwOpen),
-                      child: _NoteContent(
-                        appState: widget.appState,
-                        html: content,
-                        onTapUrl: (url) => _onTapContentUrl(context, url),
-                      ),
-                    )
-                  else if (content.isNotEmpty)
-                    _NoteContent(
-                      appState: widget.appState,
-                      html: content,
-                      onTapUrl: (url) => _onTapContentUrl(context, url),
-                    )
-                  // A media-only post (a reel or a photo without caption) is
-                  // supported: the attachments below are its content.
-                  else if (widget.showRawFallback && note.attachments.isEmpty)
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(context.l10n.activityUnsupported),
-                        Builder(
-                          builder: (context) {
-                            final summary =
-                                _rawActivitySummary(widget.rawActivity);
-                            if (summary.isEmpty) return const SizedBox.shrink();
-                            return Padding(
-                              padding: const EdgeInsets.only(top: 4),
-                              child: Text(
-                                summary,
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: Theme.of(context)
-                                      .colorScheme
-                                      .onSurface
-                                      .withAlpha(170),
-                                ),
-                              ),
-                            );
-                          },
-                        ),
-                      ],
-                    )
-                  else
-                    const SizedBox.shrink(),
-                  if (note.poll case final poll? when !shouldCw || _cwOpen)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 10),
-                      child: PollView(
-                        noteId: note.id,
-                        poll: poll,
-                        own: isOwner,
-                        api: canAct ? api : null,
-                      ),
-                    ),
-                ],
-                if (chipTags.isNotEmpty) ...[
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 4,
-                    runSpacing: 4,
-                    children: [
-                      for (final tag in chipTags)
-                        _HashtagLink(
-                          tag: tag,
-                          onTap: () => _openHashtag(context, tag),
-                        ),
-                    ],
-                  ),
-                ],
-                if (_translationVisible && _translatedText != null) ...[
-                  const SizedBox(height: 8),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 12, vertical: 10),
-                    decoration: BoxDecoration(
-                      color: Theme.of(context)
-                          .colorScheme
-                          .surfaceContainerHighest
-                          .withAlpha(140),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                          color: Theme.of(context)
-                              .colorScheme
-                              .outlineVariant
-                              .withAlpha(120)),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        if (_translationSource != null &&
-                            _translationSource!.isNotEmpty)
-                          Text(
-                            context.l10n
-                                .noteTranslatedFrom(_translationSource!),
-                            style: TextStyle(
-                                color: Theme.of(context)
-                                    .colorScheme
-                                    .onSurface
-                                    .withAlpha(160),
-                                fontSize: 12),
-                          ),
-                        if (_translationSource != null &&
-                            _translationSource!.isNotEmpty)
-                          const SizedBox(height: 6),
-                        Text(_translatedText!,
-                            style: const TextStyle(fontSize: 14)),
-                        const SizedBox(height: 6),
-                        Align(
-                          alignment: Alignment.centerRight,
-                          child: TextButton(
-                            onPressed: () =>
-                                setState(() => _translationVisible = false),
-                            child: Text(context.l10n.noteShowOriginal),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-                if (_translationError != null && !_translationVisible) ...[
-                  const SizedBox(height: 8),
-                  Text(
-                    _translationError!,
-                    style: TextStyle(
-                        color: Theme.of(context).colorScheme.error,
-                        fontSize: 12),
-                  ),
-                  // What is missing is set in one page: lead there.
-                  if (_translationSetup)
-                    TextButton(
-                      style: TextButton.styleFrom(
-                        visualDensity: VisualDensity.compact,
-                        padding: EdgeInsets.zero,
-                        alignment: Alignment.centerLeft,
-                      ),
-                      onPressed: () => Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                              builder: (_) => TranslationSettingsScreen(
-                                  appState: widget.appState))),
-                      child: Text(context.l10n.noteTranslateOpenSettings),
-                    ),
-                ],
-                if (previewUrl != null && !isDeleted) ...[
-                  const SizedBox(height: 10),
-                  LinkPreviewCard(url: previewUrl),
-                ],
-                if (!isDeleted)
-                  if (_quotedNote() case final quoted?) ...[
-                    const SizedBox(height: 10),
-                    QuotedPostCard(
-                      note: quoted,
-                      onTap: () => _openQuoted(context, quoted),
-                    ),
-                  ],
+                body,
               ],
             ),
           ),
-          if (note.attachments.isNotEmpty && !hideMedia)
+          if (media != null)
             Padding(
               padding:
                   EdgeInsets.fromLTRB(edge ? 0 : side, 12, edge ? 0 : side, 0),
-              // Two taps on a photo like it, and never take the like back.
-              child: DoubleTapHeart(
-                onLike: like == null
-                    ? null
-                    : () {
-                        if (_myLikeId == null) like();
-                      },
-                child: _AttachmentsGrid(
-                  attachments: note.attachments,
-                  edge: edge,
-                  heroScope: _heroScope,
-                  onOpen: (index) {
-                    final safe = index.clamp(0, note.attachments.length - 1);
-                    Navigator.of(context).push(
-                      mediaViewerRoute(
-                        MediaViewerScreen(
-                          appState: widget.appState,
-                          heroScope: _heroScope,
-                          previewCacheWidth: _AttachmentsGrid.previewWidth(
-                              context, note.attachments.length),
-                          url: note.attachments[safe].url,
-                          mediaType: note.attachments[safe].mediaType,
-                          attachments: note.attachments,
-                          initialIndex: safe,
-                        ),
-                      ),
-                    );
-                  },
-                  autoplay: widget.appState.prefs.mediaAutoplay,
-                  muted: true,
-                  resolveUrl: _resolveMediaUrl,
-                ),
-              ),
+              child: media,
             ),
           Padding(
             padding: EdgeInsets.fromLTRB(side, 0, side, edge ? 10 : 8),
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const SizedBox(height: 4),
-                _PostActions(
-                  liked: _myLikeId != null,
-                  likeCount: stats?.likeCount ?? 0,
-                  onLike: like,
-                  onReact: like == null
-                      ? null
-                      : () => _toggleReactions(api, note.id),
-                  reacted: _myEmojiIds.isNotEmpty,
-                  onLikes:
-                      canAct ? () => _toggleList(api, note.id, 'Like') : null,
-                  onBoosts: canAct
-                      ? () => _toggleList(api, note.id, 'Announce')
-                      : null,
-                  quoteCount: note.quoteCount,
-                  onQuotes:
-                      canAct ? () => _toggleList(api, note.id, 'quotes') : null,
-                  // The icon opens the post: its replies, and the box to write one.
-                  replyCount: note.replyCount,
-                  onReply: canAct && note.interaction.canReply
-                      ? () {
-                          final open = !_replying;
-                          setState(() => _replying = open);
-                          if (hasReplies) _setRepliesShown(api, note.id, open);
-                        }
-                      : hasReplies
-                          ? () => _setRepliesShown(api, note.id, !_showReplies)
-                          : null,
-                  replyLimit: _replyLimit(context, note.interaction),
-                  onQuote: canAct &&
-                          !isDeleted &&
-                          !note.isVisual &&
-                          note.interaction.canQuote
-                      ? () => _quoteNote(context, note)
-                      : null,
-                  boosted: _myAnnounceId != null,
-                  boostCount: stats?.boostCount ?? 0,
-                  onBoost: canAct
-                      ? () =>
-                          _toggleBoost(context, api, note.id, note.attributedTo)
-                      : null,
-                  saved: _bookmarked,
-                  onSave: () => _toggleFlag(context, 'bookmark', note.id),
-                ),
-                if (_reactionsOpen) ...[
-                  const SizedBox(height: 8),
-                  _ReactionsPanel(
-                    loading: _reactionsLoading,
-                    error: _reactionsError,
-                    counts: _reactionCounts,
-                    myEmojis: _myEmojiIds.keys.toSet(),
-                    onToggle: (canAct && note.attributedTo.isNotEmpty)
-                        ? (emoji) async => _toggleEmoji(
-                            context, api, note.id, note.attributedTo, emoji)
-                        : null,
-                    onAdd: (canAct && note.attributedTo.isNotEmpty)
-                        ? () async {
-                            final picked = await _pickReaction(context);
-                            if (picked == null) return;
-                            if (!context.mounted) return;
-                            await _toggleEmoji(context, api, note.id,
-                                note.attributedTo, picked,
-                                forceAdd: true);
-                          }
-                        : null,
-                  ),
+                // The whole date: in a conversation the order of things counts.
+                if (focused && time.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  Text(_fullDate(context, note.published), style: quiet),
                 ],
-                if (_listOpen case final open?) ...[
-                  const SizedBox(height: 4),
-                  _InteractionList(
-                    key: ValueKey(open),
-                    appState: widget.appState,
-                    title: switch (open) {
-                      'Like' => context.l10n.noteLikedBy,
-                      'Announce' => context.l10n.noteBoostsOf,
-                      _ => context.l10n.noteQuotedBy,
-                    },
-                    people: _listPeople,
-                    posts: _listPosts,
-                    onClose: () => setState(() => _listOpen = null),
-                    onOpenProfile: (url) => _openProfile(context, url),
-                  ),
-                ],
-                if (_replying) ...[
-                  const SizedBox(height: 8),
-                  ReplyComposer(
-                    key: ValueKey(note.id),
-                    api: api,
-                    inReplyTo: note.id,
-                    replyToActor: note.attributedTo,
-                    onCancel: () => setState(() => _replying = false),
-                    onSent: () {
-                      setState(() => _replying = false);
-                      ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(content: Text(context.l10n.settingsOk)));
-                    },
-                  ),
-                ],
-                if (stats != null && stats.emojis.isNotEmpty) ...[
-                  const SizedBox(height: 10),
-                  _StatsRow(
-                    stats: stats,
-                    noteEmojis: note.emojis,
-                    onTap: canAct
-                        ? () => _showReactionsPopup(context, api, note.id)
-                        : null,
-                  ),
-                ],
-                if (_muted) ...[
-                  const SizedBox(height: 8),
-                  Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                    decoration: BoxDecoration(
-                      color: Theme.of(context)
-                          .colorScheme
-                          .surfaceContainerHighest
-                          .withAlpha(120),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Row(
-                      children: [
-                        const Icon(Icons.volume_off, size: 16),
-                        const SizedBox(width: 8),
-                        Expanded(
-                            child: Text(context.l10n.noteThreadMuted,
-                                style: const TextStyle(
-                                    fontWeight: FontWeight.w700))),
-                        TextButton(
-                          onPressed: () =>
-                              _toggleFlag(context, 'mute', note.id),
-                          child: Text(context.l10n.noteUnmute),
-                        ),
-                      ],
-                    ),
-                  ),
-                ] else if (!widget.inThread && note.replyCount > 0) ...[
-                  const SizedBox(height: 4),
-                  _InlineReplies(
-                    appState: widget.appState,
-                    count: note.replyCount,
-                    show: _showReplies,
-                    loading: _repliesLoading,
-                    error: _repliesError,
-                    replies: _replies,
-                    onToggle: () =>
-                        _setRepliesShown(api, note.id, !_showReplies),
-                    onOpen: _openConversation,
-                  ),
-                ],
-                if (_showRaw && widget.rawActivity != null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 6),
-                    child: Text(
-                      const JsonEncoder.withIndent('  ')
-                          .convert(widget.rawActivity),
-                      style: TextStyle(
-                        fontFamily: 'monospace',
-                        fontSize: 12,
-                        color: Theme.of(context)
-                            .colorScheme
-                            .onSurface
-                            .withAlpha(204),
-                      ),
-                    ),
-                  ),
+                footer,
               ],
             ),
           ),
@@ -941,13 +1101,27 @@ class _NoteCardState extends State<_NoteCardBody> {
     );
   }
 
-  /// The panel with the emoji reactions, under the buttons.
-  Future<void> _toggleReactions(CoreApi api, String noteId) async {
-    final next = !_reactionsOpen;
-    setState(() => _reactionsOpen = next);
-    if (next && _reactionCounts.isEmpty && !_reactionsLoading) {
-      await _loadReactions(api, noteId);
+  static String _fullDate(BuildContext context, String published) {
+    final at = DateTime.tryParse(published.trim());
+    if (at == null) return '';
+    final locale = Localizations.localeOf(context).toLanguageTag();
+    return DateFormat.yMMMMd(locale).add_Hm().format(at.toLocal());
+  }
+
+  Future<void> _addReaction(
+      BuildContext context, CoreApi api, Note note) async {
+    final picked = await ReactionPicker.show(
+      context,
+      noteEmojis: note.emojis,
+      prefs: widget.appState.prefs,
+    );
+    // One that is already there is left on: a tap on it takes it back.
+    if (picked == null ||
+        !context.mounted ||
+        _myEmojiIds.containsKey(picked.trim())) {
+      return;
     }
+    await _toggleEmoji(context, api, note.id, note.attributedTo, picked);
   }
 
   Future<void> _copyLink(BuildContext context, String noteId) async {
@@ -1120,6 +1294,7 @@ class _NoteCardState extends State<_NoteCardBody> {
       builder: (_) => NoteDetailScreen(
         appState: widget.appState,
         activity: widget.rawActivity ??
+            widget.item.activity ??
             {
               'id': widget.item.activityId,
               'type': 'Create',
@@ -1139,7 +1314,7 @@ class _NoteCardState extends State<_NoteCardBody> {
 
   /// The post this one answers, as the core attached it.
   Note? _repliedNote() {
-    final preview = widget.item.inReplyToPreview;
+    final preview = widget.item.inReplyToPreview ?? _update?.answered;
     if (!identical(preview, _repliedSource)) {
       _repliedSource = preview;
       _replied = preview == null ? null : Note.tryParse(preview);
@@ -1152,7 +1327,7 @@ class _NoteCardState extends State<_NoteCardBody> {
 
   /// The post this one quotes, as the core attached it.
   Note? _quotedNote() {
-    final preview = widget.item.quotePreview;
+    final preview = widget.item.quotePreview ?? _update?.quoted;
     if (preview == null) return null;
     if (!identical(preview, _quotedSource)) {
       _quotedSource = preview;
@@ -1172,7 +1347,7 @@ class _NoteCardState extends State<_NoteCardBody> {
           'id': quoted.id,
           'type': 'Create',
           'actor': quoted.attributedTo,
-          'object': widget.item.quotePreview,
+          'object': _quotedSource,
         },
       ),
     ));
@@ -1266,7 +1441,6 @@ class _NoteCardState extends State<_NoteCardBody> {
         _myLikeId = null;
         _myAnnounceId = null;
         _myEmojiIds.clear();
-        _reactionsOpen = false;
         _replying = false;
       });
       if (!context.mounted) return;
@@ -1379,10 +1553,7 @@ class _NoteCardState extends State<_NoteCardBody> {
       if (key == 'bookmark') _bookmarked = next;
       if (key == 'pin') _pinned = next;
       if (key == 'mute') _muted = next;
-      if (key == 'mute' && next) {
-        _showReplies = false;
-        _replies = const [];
-      }
+      if (key == 'mute' && next) _showReplies = false;
     });
   }
 
@@ -1421,7 +1592,7 @@ class _NoteCardState extends State<_NoteCardBody> {
         return;
       }
     }
-    await _loadMyReactions(api, objectId);
+    await _reacted(api, objectId);
   }
 
   Future<void> _toggleBoost(BuildContext context, CoreApi api, String objectId,
@@ -1458,280 +1629,139 @@ class _NoteCardState extends State<_NoteCardBody> {
         return;
       }
     }
-    await _loadMyReactions(api, objectId);
+    await _reacted(api, objectId);
   }
 
-  Future<void> _toggleEmoji(
-    BuildContext context,
-    CoreApi api,
-    String objectId,
-    String objectActor,
-    String emoji, {
-    bool forceAdd = false,
-  }) async {
+  Future<void> _toggleEmoji(BuildContext context, CoreApi api, String objectId,
+      String objectActor, String emoji) async {
     final em = emoji.trim();
     if (em.isEmpty) return;
     final existing = _myEmojiIds[em];
-    if (existing != null && !forceAdd) {
+    // Not sent yet: the second tap of a double tap.
+    if (existing != null && existing.isEmpty) return;
+    String? icon;
+    if (existing != null) {
       _myEmojiIds.remove(em);
       _applyLocalDelta(emoji: em, emojiDelta: -1);
-      try {
+    } else {
+      _myEmojiIds[em] = '';
+      icon = _pictureOf(em);
+      _applyLocalDelta(emoji: em, emojiDelta: 1, icon: icon);
+    }
+    try {
+      if (existing != null) {
         await api.undoReaction(
             innerType: 'EmojiReact',
             objectId: objectId,
             objectActor: objectActor,
             innerId: existing,
             content: em);
-      } catch (e) {
-        _myEmojiIds[em] = existing;
-        _applyLocalDelta(emoji: em, emojiDelta: 1);
-        if (!context.mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(context.l10n.settingsErr(e.toString()))));
-        return;
-      }
-    } else {
-      _applyLocalDelta(emoji: em, emojiDelta: 1);
-      try {
+      } else {
+        icon ??= em.startsWith(':') ? (await EmojiStore.read())[em] : null;
         await api.react(
-            objectId: objectId, objectActor: objectActor, emoji: em);
-        await ReactionStore.add(em);
-      } catch (e) {
-        _applyLocalDelta(emoji: em, emojiDelta: -1);
-        if (!context.mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(context.l10n.settingsErr(e.toString()))));
-        return;
+            objectId: objectId,
+            objectActor: objectActor,
+            emoji: em,
+            icon: icon);
+        // Drawn with its picture, now that it is known.
+        if (icon != null) _applyLocalDelta(emoji: em, icon: icon);
+        // For the picker: the reaction is given even if this cannot be kept.
+        unawaited(ReactionStore.add(em).onError<Object>(
+            (e, _) => debugPrint('Recent reactions not saved: $e')));
       }
-    }
-    await _loadReactions(api, objectId);
-    await _loadMyReactions(api, objectId);
-  }
-
-  Future<void> _showReactionsPopup(
-      BuildContext context, CoreApi api, String objectId) async {
-    if (_reactionCounts.isEmpty && !_reactionsLoading) {
-      await _loadReactions(api, objectId);
-    }
-    if (!context.mounted) return;
-    showDialog(
-      context: context,
-      builder: (context) {
-        if (_reactionCounts.isEmpty) {
-          return AlertDialog(
-            title: Text(context.l10n.noteReactionAdd),
-            content: Text(context.l10n.listNoItems),
-            actions: [
-              TextButton(
-                  onPressed: () => Navigator.of(context).pop(),
-                  child: Text(context.l10n.activityCancel)),
-            ],
-          );
-        }
-        return AlertDialog(
-          title: Text(context.l10n.noteReactionAdd),
-          content: SizedBox(
-            width: 320,
-            child: ListView(
-              shrinkWrap: true,
-              children: [
-                for (final r in _reactionCounts)
-                  ListTile(
-                    dense: true,
-                    leading: Text(
-                      (r['content'] as String?)?.trim().isNotEmpty == true
-                          ? (r['content'] as String)
-                          : _emojiOfReaction(r['type']?.toString() ?? ''),
-                    ),
-                    title: Text(
-                        '${(r['count'] is num) ? (r['count'] as num).toInt() : int.tryParse(r['count']?.toString() ?? '') ?? 0}'),
-                    trailing: TextButton(
-                      onPressed: () {
-                        final ty = (r['type'] as String?)?.trim() ?? '';
-                        final content = (r['content'] as String?)?.trim();
-                        if (ty.isEmpty) return;
-                        Navigator.of(context).pop();
-                        _showReactionActorsDialog(
-                            context, api, objectId, ty, content);
-                      },
-                      child: Text(context.l10n.noteUsers),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-                onPressed: () => Navigator.of(context).pop(),
-                child: Text(context.l10n.activityCancel)),
-          ],
-        );
-      },
-    );
-  }
-
-  Future<void> _showReactionActorsDialog(
-    BuildContext context,
-    CoreApi api,
-    String objectId,
-    String type,
-    String? content,
-  ) async {
-    final label = (content != null && content.trim().isNotEmpty)
-        ? content.trim()
-        : _emojiOfReaction(type);
-    showDialog(
-      context: context,
-      builder: (context) {
-        return AlertDialog(
-          title: Text(context.l10n.noteReactionsTitle(label)),
-          content: SizedBox(
-            width: 320,
-            child: FutureBuilder<List<String>>(
-              future: api.fetchReactionActors(
-                  objectId: objectId, type: type, content: content),
-              builder: (context, snap) {
-                if (snap.connectionState == ConnectionState.waiting) {
-                  return const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 12),
-                    child: Center(child: CircularProgressIndicator()),
-                  );
-                }
-                if (snap.hasError) {
-                  return Text('${snap.error}',
-                      style: TextStyle(
-                          color: Theme.of(context).colorScheme.error));
-                }
-                final items = snap.data ?? const [];
-                if (items.isEmpty) return Text(context.l10n.listNoItems);
-                return ListView(
-                  shrinkWrap: true,
-                  children: [
-                    for (final url in items)
-                      FutureBuilder<ActorProfile?>(
-                        future: ActorRepository.instance.getActor(url),
-                        builder: (context, actorSnap) {
-                          final profile = actorSnap.data;
-                          final name =
-                              profile?.displayName.trim().isNotEmpty == true
-                                  ? profile!.displayName
-                                  : url;
-                          return ListTile(
-                            dense: true,
-                            leading: _Avatar(
-                              url: profile?.iconUrl ?? '',
-                              size: 28,
-                              showStatus: true,
-                              statusKey: profile?.statusKey,
-                            ),
-                            title: Text(name, overflow: TextOverflow.ellipsis),
-                            subtitle:
-                                Text(url, overflow: TextOverflow.ellipsis),
-                            onTap: () => _openProfile(context, url),
-                          );
-                        },
-                      ),
-                  ],
-                );
-              },
-            ),
-          ),
-          actions: [
-            TextButton(
-                onPressed: () => Navigator.of(context).pop(),
-                child: Text(context.l10n.activityCancel)),
-          ],
-        );
-      },
-    );
-  }
-
-  Future<void> _loadReactions(CoreApi api, String objectId) async {
-    final oid = objectId.trim();
-    if (oid.isEmpty) return;
-    setState(() {
-      _reactionsLoading = true;
-      _reactionsError = null;
-    });
-    try {
-      final resp = await api.fetchReactions(oid, limit: 50);
-      final items = (resp['items'] as List<dynamic>? ?? const [])
-          .whereType<Map>()
-          .map((m) => m.cast<String, dynamic>())
-          .toList();
-      if (!mounted) return;
-      setState(() {
-        _reactionCounts
-          ..clear()
-          ..addAll(items);
-      });
     } catch (e) {
       if (!mounted) return;
-      setState(() => _reactionsError = e.toString());
-    } finally {
-      if (mounted) setState(() => _reactionsLoading = false);
+      if (existing != null) {
+        _myEmojiIds[em] = existing;
+      } else {
+        _myEmojiIds.remove(em);
+      }
+      _applyLocalDelta(emoji: em, emojiDelta: existing != null ? 1 : -1);
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(context.l10n.settingsErr(e.toString()))));
+      return;
     }
+    await _reacted(api, objectId);
   }
 
-  Future<String?> _pickReaction(BuildContext context) async {
-    final note = widget.item.note;
-    final picked = await ReactionPicker.show(
-      context,
-      noteEmojis: note.emojis,
-      prefs: widget.appState.prefs,
-    );
-    if (picked == null) return null;
-    await ReactionStore.add(picked);
-    return picked;
+  /// The picture of a custom emoji, as the post or a reaction to it gives it.
+  String? _pictureOf(String emoji) {
+    for (final e in _stats.emojis) {
+      if (e.emoji == emoji && e.icon.isNotEmpty) return e.icon;
+    }
+    for (final e in widget.item.note.emojis) {
+      if (e.name.trim() == emoji) return e.iconUrl.trim();
+    }
+    return null;
   }
+
+  /// What this account gave to the post changed: the other cards of the same
+  /// post show it too.
+  Future<void> _reacted(CoreApi api, String objectId) async {
+    await _loadMyReactions(api, objectId);
+    _reacting = true;
+    PostUpdates.reacted(objectId);
+    _reacting = false;
+  }
+
+  bool _reacting = false;
+
+  /// What was heard of the post since the page received it.
+  PostUpdate? get _update => PostUpdates.of(widget.item.note.id);
+
+  _ReactionStats get _stats {
+    final counts = _update?.reactions ??
+        switch (widget.item.reactionCounts) {
+          [] => switch (widget.rawActivity?['fedi3ReactionCounts']) {
+              final List counts => counts,
+              _ => const <dynamic>[],
+            },
+          final counts => counts,
+        };
+    if (!identical(counts, _statsSource)) {
+      _statsSource = counts;
+      _readStats = _ReactionStats.read(counts);
+    }
+    return _readStats;
+  }
+
+  List<dynamic>? _statsSource;
+  _ReactionStats _readStats = const _ReactionStats();
 
   void _applyLocalDelta(
       {int likeDelta = 0,
       int boostDelta = 0,
       String? emoji,
+      String? icon,
       int emojiDelta = 0}) {
     if (!mounted) return;
-    final base = _liveStats ??
-        _statsFromRaw(widget.rawActivity) ??
-        const _ReactionStats(likeCount: 0, boostCount: 0, emojis: []);
-    final likes = (base.likeCount + likeDelta).clamp(0, 1 << 30);
-    final boosts = (base.boostCount + boostDelta).clamp(0, 1 << 30);
-
-    final nextEmojis = base.emojis
-        .map((e) => _EmojiCount(emoji: e.emoji, count: e.count))
-        .toList();
-    final em = (emoji ?? '').trim();
-    if (em.isNotEmpty && emojiDelta != 0) {
-      final idx = nextEmojis.indexWhere((e) => e.emoji == em);
-      if (idx >= 0) {
-        final updated = (nextEmojis[idx].count + emojiDelta).clamp(0, 1 << 30);
-        nextEmojis[idx] = _EmojiCount(emoji: em, count: updated);
-      } else if (emojiDelta > 0) {
-        nextEmojis.insert(0, _EmojiCount(emoji: em, count: emojiDelta));
-      }
-      nextEmojis.removeWhere((e) => e.count <= 0);
-      nextEmojis.sort((a, b) => b.count.compareTo(a.count));
-    }
-
-    setState(() {
-      _liveStats = _ReactionStats(
-          likeCount: likes, boostCount: boosts, emojis: nextEmojis);
-    });
+    PostUpdates.setReactions(
+        widget.item,
+        _stats
+            .changed(
+                likes: likeDelta,
+                boosts: boostDelta,
+                emoji: emoji,
+                icon: icon,
+                emojis: emojiDelta)
+            .toJson());
   }
 
-  /// Reads the replies that this device holds, to show the first of them.
   /// Opens under the post who liked or boosted it, or the posts that quote it. The
   /// same number again closes the list.
-  void _toggleList(CoreApi api, String noteId, String kind) {
-    if (_listOpen == kind) {
+  void _toggleList(CoreApi api, String noteId, String kind, {String? content}) {
+    if (_listOpen == kind && _listContent == content) {
       setState(() => _listOpen = null);
       return;
     }
     setState(() {
       _listOpen = kind;
+      _listContent = content;
       _listPeople = kind == 'quotes'
           ? null
-          : api.fetchReactionActors(objectId: noteId, type: kind);
+          : api.fetchReactionActors(
+              objectId: noteId, type: kind, content: content);
       _listPosts = kind != 'quotes'
           ? null
           : api.fetchNoteReplies(noteId, limit: 50, quotes: true).then((resp) =>
@@ -1747,31 +1777,45 @@ class _NoteCardState extends State<_NoteCardBody> {
   }
 
   /// Opens or closes the replies under the post.
-  void _setRepliesShown(CoreApi api, String noteId, bool show) {
+  void _setRepliesShown(CoreApi api, bool show) {
     setState(() => _showReplies = show);
-    if (show && widget.appState.isRunning) _loadReplies(api, noteId);
+    if (show && widget.appState.isRunning) _loadReplies(api);
   }
 
-  Future<void> _loadReplies(CoreApi api, String noteId) async {
-    if (_repliesLoading) return;
+  /// The replies that this device holds first, then those that their servers
+  /// give.
+  Future<void> _loadReplies(CoreApi api, {bool network = true}) async {
+    if (_repliesLoading || (network && _repliesLooking)) return;
+    final id = widget.item.note.id;
+    bool show() {
+      if (mounted) setState(() {});
+      return mounted && _showReplies;
+    }
+
     setState(() {
       _repliesLoading = true;
-      _repliesError = null;
+      _thread.put(widget.item);
     });
+    await _thread.load(api, id,
+        onLevel: show, maxLevels: _InlineReplies.levels);
+    if (!mounted) return;
+    setState(() {
+      _repliesLoading = false;
+      if (network) _repliesLooking = _showReplies;
+    });
+    if (!network || !_repliesLooking) return;
     try {
-      final resp = await api.fetchNoteReplies(noteId, limit: 50);
-      final replies = [
-        for (final item in resp['items'] as List<dynamic>? ?? const [])
-          if (item is Map)
-            if (TimelineItem.tryFromActivity(item.cast<String, dynamic>())
-                case final reply?)
-              reply,
-      ]..sort((a, b) => a.note.published.compareTo(b.note.published));
-      if (mounted) setState(() => _replies = replies);
-    } catch (e) {
-      if (mounted) setState(() => _repliesError = e.toString());
+      final more = await api.fetchNoteReplies(id, limit: 1, network: true);
+      _thread.addMissing(more['missing']);
+      if (mounted && (more['fetched'] as int? ?? 0) > 0) {
+        await _thread.load(api, id,
+            onLevel: show, maxLevels: _InlineReplies.levels);
+      }
+    } on CoreApiException catch (e) {
+      // What is on the device stays on screen.
+      debugPrint('Replies not read from their servers: $e');
     } finally {
-      if (mounted) setState(() => _repliesLoading = false);
+      if (mounted) setState(() => _repliesLooking = false);
     }
   }
 

@@ -581,6 +581,7 @@ pub(crate) async fn publish_activity(
                                     .flatten()
                             });
                         if let Some(rid) = rid {
+                            let _ = state.social.undeclare_reaction(&rid);
                             let _ = state.social.remove_reaction(&rid);
                         }
                     }

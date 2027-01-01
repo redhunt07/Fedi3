@@ -62,11 +62,12 @@ Un Mi piace arriva solo all'autore del post. Perché gli altri sappiano che un p
 popolare, un post pubblico dichiara quante persone hanno reagito in `likes`, `shares` e
 `replies` (`totalItems`), i campi che usa Mastodon. Non dice mai chi.
 
-Quando si apre In evidenza, il core chiede i totali di al massimo 40 post recenti, ciascuno
-al massimo ogni 30 minuti. Tutti i post recenti fanno a turno, letti o no, quindi le
-richieste non rivelano cosa leggi. I server di quei post vedono comunque una richiesta
-firmata dal tuo account, come per ogni post che il core scarica. In modalità solo P2P non si
-chiede nulla.
+Quando si apre In evidenza, il core chiede i totali di al massimo 40 post recenti,
+ciascuno al massimo ogni 30 minuti. Tutti i post recenti fanno a turno, letti o no, quindi
+le richieste non rivelano cosa leggi. Ogni altro elenco di post chiede allo stesso modo
+per tutti i post di ogni pagina che carica, che tu li scorra o no. I server di quei post
+vedono comunque una richiesta firmata dal tuo account, come per ogni post che il core
+scarica. In modalità solo P2P non si chiede nulla.
 
 ## Boost dello stesso post
 

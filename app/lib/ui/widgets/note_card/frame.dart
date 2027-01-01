@@ -10,13 +10,15 @@ part of '../note_card.dart';
 class _PostFrame extends StatefulWidget {
   const _PostFrame({
     required this.edge,
-    required this.elevated,
+    this.flat = false,
     required this.onTap,
     required this.child,
   });
 
   final bool edge;
-  final bool elevated;
+
+  /// Part of a conversation, whose posts share one surface.
+  final bool flat;
   final VoidCallback? onTap;
   final Widget child;
 
@@ -31,6 +33,12 @@ class _PostFrameState extends State<_PostFrame> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    if (widget.flat) {
+      return Material(
+        type: MaterialType.transparency,
+        child: InkWell(onTap: widget.onTap, child: widget.child),
+      );
+    }
     if (widget.edge) {
       return Material(
         color: Colors.transparent,
@@ -46,7 +54,7 @@ class _PostFrameState extends State<_PostFrame> {
       onExit: (_) => setState(() => _hovered = false),
       child: Card(
         color: _hovered ? scheme.surfaceContainerHigh : null,
-        elevation: widget.elevated ? 2 : 0,
+        elevation: 0,
         child: InkWell(
           borderRadius: BorderRadius.circular(UiTokens.radiusCard),
           onTap: widget.onTap,
@@ -59,6 +67,7 @@ class _PostFrameState extends State<_PostFrame> {
 
 class _PostActions extends StatelessWidget {
   const _PostActions({
+    required this.compact,
     required this.liked,
     required this.likeCount,
     required this.onLike,
@@ -79,6 +88,8 @@ class _PostActions extends StatelessWidget {
     required this.onSave,
   });
 
+  /// Smaller, and without what a reply keeps in its menu.
+  final bool compact;
   final bool liked;
   final int likeCount;
   final VoidCallback? onLike;
@@ -121,6 +132,7 @@ class _PostActions extends StatelessWidget {
               child: Wrap(
                 children: [
                   _ActionButton(
+                    compact: compact,
                     tooltip: l.activityLike,
                     icon: Icons.favorite_border_rounded,
                     activeIcon: Icons.favorite_rounded,
@@ -132,6 +144,7 @@ class _PostActions extends StatelessWidget {
                     onLongPress: onReact,
                   ),
                   _ActionButton(
+                    compact: compact,
                     tooltip: replyLimit ?? l.activityReply,
                     icon: replyLimit != null && onReply == null
                         ? Icons.comments_disabled_outlined
@@ -140,6 +153,7 @@ class _PostActions extends StatelessWidget {
                     onTap: onReply,
                   ),
                   _ActionButton(
+                    compact: compact,
                     tooltip: l.activityBoost,
                     icon: Icons.repeat_rounded,
                     active: boosted,
@@ -148,8 +162,11 @@ class _PostActions extends StatelessWidget {
                     onCountTap: onBoosts,
                     onTap: onBoost,
                   ),
-                  if (onQuote != null || quoteCount > 0)
+                  if (compact
+                      ? quoteCount > 0
+                      : onQuote != null || quoteCount > 0)
                     _ActionButton(
+                      compact: compact,
                       tooltip: l.quoteAction,
                       icon: Icons.format_quote_rounded,
                       count: quoteCount,
@@ -157,6 +174,7 @@ class _PostActions extends StatelessWidget {
                       onTap: onQuote,
                     ),
                   _ActionButton(
+                    compact: compact,
                     tooltip: l.activityReact,
                     icon: Icons.add_reaction_outlined,
                     active: reacted,
@@ -166,17 +184,18 @@ class _PostActions extends StatelessWidget {
                 ],
               ),
             ),
-            Transform.translate(
-              offset: const Offset(20, 0),
-              child: _ActionButton(
-                tooltip: saved ? l.noteUnbookmark : l.noteBookmark,
-                icon: Icons.bookmark_border_rounded,
-                activeIcon: Icons.bookmark_rounded,
-                active: saved,
-                activeColor: scheme.onSurface,
-                onTap: onSave,
+            if (!compact)
+              Transform.translate(
+                offset: const Offset(20, 0),
+                child: _ActionButton(
+                  tooltip: saved ? l.noteUnbookmark : l.noteBookmark,
+                  icon: Icons.bookmark_border_rounded,
+                  activeIcon: Icons.bookmark_rounded,
+                  active: saved,
+                  activeColor: scheme.onSurface,
+                  onTap: onSave,
+                ),
               ),
-            ),
           ],
         ),
       ),
@@ -196,6 +215,7 @@ class _ActionButton extends StatelessWidget {
     this.count = 0,
     this.onCountTap,
     this.onLongPress,
+    this.compact = false,
   });
 
   final String tooltip;
@@ -209,9 +229,11 @@ class _ActionButton extends StatelessWidget {
   final VoidCallback? onCountTap;
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
+    final height = compact ? 38.0 : 44.0;
     final scheme = Theme.of(context).colorScheme;
     final color = active
         ? activeColor ?? scheme.primary
@@ -244,7 +266,8 @@ class _ActionButton extends StatelessWidget {
               },
         onLongPress: onLongPress,
         child: Container(
-          constraints: BoxConstraints(minWidth: apart ? 39 : 44, minHeight: 44),
+          constraints: BoxConstraints(
+              minWidth: apart ? height - 5 : height, minHeight: height),
           padding: EdgeInsets.only(left: 10, right: apart ? 5 : 10),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -260,7 +283,7 @@ class _ActionButton extends StatelessWidget {
                 child: Icon(
                   active ? activeIcon ?? icon : icon,
                   key: ValueKey(active),
-                  size: 24,
+                  size: compact ? 19 : 24,
                   color: color,
                 ),
               ),
@@ -288,7 +311,7 @@ class _ActionButton extends StatelessWidget {
               radius: 22,
               onTap: onCountTap,
               child: Container(
-                constraints: const BoxConstraints(minWidth: 28, minHeight: 44),
+                constraints: BoxConstraints(minWidth: 28, minHeight: height),
                 padding: const EdgeInsets.only(right: 10),
                 alignment: Alignment.centerLeft,
                 child: number,

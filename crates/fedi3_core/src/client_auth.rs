@@ -249,6 +249,7 @@ fn client_api_path(rest: &str, read: bool) -> bool {
         "profile/refresh",
         "polls/vote",
         "polls/refresh",
+        "posts/refresh",
         "scheduled/update",
         "scheduled/delete",
         "scheduled/publish",

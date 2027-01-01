@@ -181,3 +181,160 @@ async fn a_post_that_never_arrived_is_read_signed_or_explained() {
     assert_eq!(ask("gone", "&net=1").await, 404);
     assert_eq!(ask("broken", "&net=1").await, 502);
 }
+
+/// A server like Mastodon: its public interface shows the whole conversation, of which its
+/// `replies` collection lists nothing, and how many people reacted.
+async fn mastodon() -> String {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let url = |n: u32| format!("{base}/users/dana/statuses/{n}");
+    let status = |n: u32, parent: Option<u32>, likes: u32, replies: u32| {
+        json!({"id": n.to_string(), "in_reply_to_id": parent.map(|p| p.to_string()),
+            "uri": url(n), "url": format!("{base}/@dana/{n}"), "account": {"acct": "dana"},
+            "favourites_count": likes, "reblogs_count": 2, "replies_count": replies})
+    };
+    let mut docs = std::collections::HashMap::from([
+        ("/api/v1/statuses/1".to_string(), status(1, None, 9, 2)),
+        (
+            "/api/v1/statuses/1/context".to_string(),
+            json!({"ancestors": [], "descendants": [
+                status(2, Some(1), 4, 1), status(3, Some(2), 0, 0), status(4, Some(1), 0, 1),
+                status(5, Some(4), 0, 0),
+            ]}),
+        ),
+        ("/api/v1/statuses/2".to_string(), status(2, Some(1), 4, 1)),
+    ]);
+    // The fourth is listed, but its server no longer gives it.
+    for (n, parent) in [(1, None), (2, Some(1)), (3, Some(2)), (5, Some(4))] {
+        let mut post = note(&base, "x", parent.map(url).as_deref(), PUBLIC);
+        post["id"] = url(n).into();
+        post["content"] = format!("post {n}").into();
+        post["replies"] = json!({"type": "Collection", "items": []});
+        docs.insert(format!("/users/dana/statuses/{n}"), post);
+    }
+    let app = axum::Router::new().fallback(move |uri: axum::http::Uri| {
+        let found = docs.get(uri.path()).cloned();
+        async move {
+            found
+                .map(axum::Json)
+                .ok_or(axum::http::StatusCode::NOT_FOUND)
+        }
+    });
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    base
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_server_of_a_post_gives_the_whole_conversation_and_its_numbers() {
+    let core = TestCore::new().unwrap();
+    let base = mastodon().await;
+    let url = |n: u32| format!("{base}/users/dana/statuses/{n}");
+
+    let page = replies(&core, &url(1), true).await;
+    assert_eq!(contents(&page), ["post 2"]);
+    assert_eq!(page["fetched"], 3);
+    // The reply to a reply, and the one under a post that is gone, which has its place.
+    assert_eq!(contents(&replies(&core, &url(2), false).await), ["post 3"]);
+    assert_eq!(contents(&replies(&core, &url(4), false).await), ["post 5"]);
+    let missing = page["missing"].as_array().unwrap();
+    assert_eq!(missing.len(), 1);
+    assert_eq!(missing[0]["id"], url(4));
+    assert_eq!(missing[0]["parent"], url(1));
+    assert!(missing[0]["author"].as_str().unwrap().starts_with("@dana@"));
+    // The numbers are those of the server, though nobody reacted here.
+    let second = &page["items"][0];
+    assert_eq!(second["object"]["fedi3ReplyCount"], 1);
+    assert_eq!(second["fedi3ReactionCounts"][0]["type"], "Like");
+    assert_eq!(second["fedi3ReactionCounts"][0]["count"], 4);
+    // Opened again at once: nothing is asked, what is missing is still said.
+    let again = replies(&core, &url(1), true).await;
+    assert_eq!(again["fetched"], 0);
+    assert_eq!(again["missing"].as_array().unwrap().len(), 1);
+}
+
+/// A reply that arrived by itself has replies of its own that did not.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_branch_under_a_reply_already_here_is_read_too() {
+    let core = TestCore::new().unwrap();
+    let (base, server) = server().await;
+    let at = |name: &str| format!("{base}/users/dana/notes/{name}");
+    let first = at("first");
+    let path = format!("/_fedi3/object?url={}&net=1", urlencoding::encode(&first));
+    assert!(core.get(&path).await.status().is_success());
+    rusqlite::Connection::open(core.db_path())
+        .unwrap()
+        .execute(
+            "INSERT INTO note_replies(note_id, activity_id, created_at_ms) VALUES(?1, ?2, 1)",
+            [&at("post"), &format!("{first}#search")],
+        )
+        .unwrap();
+
+    let page = replies(&core, &at("post"), true).await;
+    assert_eq!(contents(&page), ["first", "second"]);
+    assert_eq!(contents(&replies(&core, &first, false).await), ["nested"]);
+    server.abort();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_page_of_posts_learns_its_numbers_and_the_posts_answered() {
+    let core = TestCore::new().unwrap();
+    let base = mastodon().await;
+    let url = |n: u32| format!("{base}/users/dana/statuses/{n}");
+    // Only the reply is here, without the post it answers.
+    let path = format!("/_fedi3/object?url={}&net=1", urlencoding::encode(&url(2)));
+    assert!(core.get(&path).await.status().is_success());
+
+    let me = core.actor_url();
+    let outbox = format!("/users/{}/outbox", core.username);
+    for ty in ["Announce", "Like"] {
+        let activity = json!({"type": ty, "actor": me, "object": url(2), "to": [PUBLIC]});
+        let sent = core.post_internal(&outbox, &json_body(&activity)).await;
+        assert_eq!(sent.status(), 202);
+    }
+    // A boost says as much of its post as the post itself.
+    async fn home(core: &TestCore) -> Value {
+        let page = core.get("/_fedi3/timeline/home").await;
+        page.json().await.unwrap()
+    }
+    assert_eq!(home(&core).await["items"][0]["type"], "Announce");
+
+    let answer: Value = core
+        .post_internal(
+            "/_fedi3/posts/refresh",
+            &json_body(&json!({"ids": [url(2), "https://nowhere.test/1"]})),
+        )
+        .await
+        .json()
+        .await
+        .unwrap();
+    let post = &answer["items"][url(2)];
+    assert_eq!(answer["items"].as_object().unwrap().len(), 1);
+    assert_eq!(post["replies"], 1);
+    assert_eq!(post["answered"]["content"], "post 1");
+    let count = |reactions: &Value, ty: &str| {
+        reactions
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["type"] == ty)
+            .map(|r| r["count"].as_u64().unwrap())
+    };
+    // The server was asked after the like, so it is among its four.
+    assert_eq!(count(&post["reactions"], "Like"), Some(4));
+
+    let boost = home(&core).await["items"][0].clone();
+    assert_eq!(boost["object"]["fedi3ReplyCount"], 1);
+    assert_eq!(boost["object"]["fedi3InReplyToObject"]["content"], "post 1");
+
+    // Taken back: the number goes down at once.
+    let undo = json!({"type": "Undo", "actor": me, "to": [PUBLIC],
+        "object": {"type": "Like", "actor": me, "object": url(2)}});
+    assert_eq!(
+        core.post_internal(&outbox, &json_body(&undo))
+            .await
+            .status(),
+        202
+    );
+    let boost = home(&core).await["items"][0].clone();
+    assert_eq!(count(&boost["fedi3ReactionCounts"], "Like"), Some(3));
+}

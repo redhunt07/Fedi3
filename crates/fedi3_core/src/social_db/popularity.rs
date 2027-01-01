@@ -159,6 +159,57 @@ impl SocialDb {
         )?;
         Ok(())
     }
+
+    /// Keeps the emoji reactions that the server of a post shows, next to its totals.
+    pub fn store_declared_emoji(&self, object_id: &str, emoji_json: &str) -> Result<()> {
+        self.connect()?.execute(
+            "UPDATE object_counts SET emoji=?2 WHERE object_id=?1",
+            params![object_id, emoji_json],
+        )?;
+        Ok(())
+    }
+
+    pub fn declared_emoji(&self, object_id: &str) -> Result<Option<String>> {
+        Ok(self
+            .connect()?
+            .prepare_cached("SELECT emoji FROM object_counts WHERE object_id=?1")?
+            .query_row([object_id], |r| r.get(0))
+            .optional()?
+            .flatten())
+    }
+
+    /// Takes a reaction of this account out of the declared numbers, when it is undone: the
+    /// server of the post counted it only if it was asked after the reaction was made.
+    pub fn undeclare_reaction(&self, reaction_id: &str) -> Result<()> {
+        let conn = self.connect()?;
+        let found: Option<(String, String, Option<String>, Option<String>)> = conn
+            .query_row(
+                "SELECT r.object_id, r.type, r.content, c.emoji FROM reactions r
+                 JOIN object_counts c ON c.object_id=r.object_id
+                 WHERE r.reaction_id=?1 AND c.checked_at_ms>=r.created_at_ms",
+                [reaction_id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+            .optional()?;
+        let Some((object_id, ty, content, emoji)) = found else {
+            return Ok(());
+        };
+        let column = if ty == "Announce" { "shares" } else { "likes" };
+        conn.execute(
+            &format!("UPDATE object_counts SET {column}=MAX(0,{column}-1) WHERE object_id=?1"),
+            [&object_id],
+        )?;
+        let list = emoji.and_then(|json| serde_json::from_str::<serde_json::Value>(&json).ok());
+        if let (Some(mut list), Some(content)) = (list, content) {
+            for item in list.as_array_mut().into_iter().flatten() {
+                if item["content"] == content.as_str() {
+                    item["count"] = item["count"].as_u64().unwrap_or(0).saturating_sub(1).into();
+                }
+            }
+            self.store_declared_emoji(&object_id, &list.to_string())?;
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]

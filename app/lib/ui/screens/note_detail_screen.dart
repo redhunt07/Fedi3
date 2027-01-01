@@ -4,23 +4,26 @@
  */
 
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/core_api.dart';
 import '../../l10n/l10n_ext.dart';
+import '../../model/conversation.dart';
 import '../../model/note_models.dart';
 import '../../state/app_state.dart';
+import '../../state/post_updates.dart';
 import '../theme/ui_tokens.dart';
 import '../utils/post_layout.dart';
 import '../widgets/fedi3_ui.dart';
-import '../widgets/network_error_card.dart';
 import '../widgets/note_card.dart';
 import '../widgets/skeleton.dart';
+import '../widgets/thread_tree.dart';
 
 /// A post in its conversation. The page opens on the post: the posts it
-/// answers are above it, back to the first one, and the replies below, each
-/// under the post it answers and in order of time.
+/// answers are above it, back to the first one, and its replies below, each tied
+/// by a line to the post it answers.
 class NoteDetailScreen extends StatefulWidget {
   const NoteDetailScreen({
     super.key,
@@ -36,90 +39,129 @@ class NoteDetailScreen extends StatefulWidget {
 }
 
 class _NoteDetailScreenState extends State<NoteDetailScreen> {
-  static const _maxAncestors = 20;
-  static const _maxPosts = 200;
-  static const _parallel = 6;
+  static const _maxAncestors = 60;
 
-  /// The posts of the conversation, by the id of their post.
-  final _posts = <String, TimelineItem>{};
-  final _children = <String, List<String>>{};
-  final _collapsed = <String>{};
-  final _nodeKeys = <String, GlobalKey>{};
+  /// How much of the post above shows when the page opens: that there is one.
+  static const _peek = 72.0;
+
+  final _conversation = Conversation();
   final _currentKey = GlobalKey();
+  final _scroll = ScrollController();
   late final TimelineItem? _current =
       TimelineItem.tryFromActivity(widget.activity);
-  String? _rootId;
+  late final StreamSubscription<String> _answered;
+  Timer? _again;
 
   /// The first post read answers one that is deleted or not for this account.
   bool _earlierHidden = false;
   bool _loading = false;
+  bool _climbing = false;
   bool _looking = false;
+  bool _reading = false;
+  bool _readAgain = false;
   bool _newestFirst = false;
-  String? _error;
+  bool _peeked = false;
 
   @override
   void initState() {
     super.initState();
+    _answered = PostUpdates.answeredHere.listen((id) {
+      if (_conversation.posts.containsKey(id)) unawaited(_readReplies());
+    });
     unawaited(_load());
+  }
+
+  @override
+  void dispose() {
+    _again?.cancel();
+    unawaited(_answered.cancel());
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  CoreApi? get _api {
+    final config = widget.appState.config;
+    return config == null ? null : CoreApi(config: config);
+  }
+
+  String get _rootId {
+    final id = _current!.note.id;
+    return _conversation.ancestorsOf(id).firstOrNull ?? id;
   }
 
   Future<void> _load() async {
     final current = _current;
-    final config = widget.appState.config;
-    if (current == null || config == null) return;
-    final api = CoreApi(config: config);
+    final api = _api;
+    if (current == null || api == null) return;
     setState(() {
-      _loading = true;
-      _error = null;
+      _loading = _climbing = true;
       _earlierHidden = false;
-      _posts
-        ..clear()
-        ..[current.note.id] = current;
-      _children.clear();
+      _conversation.put(current);
     });
+    // What is on this device shows at once, on both sides of the post.
+    await Future.wait([
+      _loadAncestors(api, _conversation.posts[_rootId]!.note),
+      _readReplies(),
+    ]);
+    if (!mounted) return;
+    setState(() {
+      _loading = false;
+      _looking = true;
+    });
+    // What never reached this device is read from the servers of the
+    // conversation, now that the reader asked for it. It arrives a little at a
+    // time, and shows as it does.
+    _again = Timer.periodic(
+        const Duration(seconds: 3), (_) => unawaited(_readReplies()));
     try {
-      final root = await _loadAncestors(api, current.note);
-      if (!mounted) return;
-      setState(() => _rootId = root);
-      await _loadReplies(api, root);
-      if (!mounted) return;
-      setState(() {
-        _loading = false;
-        _looking = true;
-      });
-      // What never reached this device is read from the servers of the
-      // conversation, now that the reader asked for it.
-      final more = await api.fetchNoteReplies(root, limit: 1, network: true);
-      if (mounted && (more['fetched'] as int? ?? 0) > 0) {
-        await _loadReplies(api, root);
-      }
-    } catch (e) {
-      if (mounted && _posts.length < 2) _error = e.toString();
-    } finally {
-      if (mounted) {
-        setState(() {
-          _loading = false;
-          _looking = false;
-        });
-      }
+      final more = await api.fetchNoteReplies(_rootId, limit: 1, network: true);
+      _conversation.addMissing(more['missing']);
+    } on CoreApiException catch (e) {
+      debugPrint('Conversation not read from its servers: $e');
     }
+    _again?.cancel();
+    if (!mounted) return;
+    await _readReplies(whole: true);
+    // The servers said how many like the post, too.
+    final again = (await api.lookUpPost(current.note.id)).object;
+    if (again != null) {
+      if (_itemOf(again) case final item?) PostUpdates.seen([item]);
+    }
+    if (mounted) setState(() => _looking = false);
   }
 
-  /// Climbs from [from] to the first post that can be read. Returns its id.
-  Future<String> _loadAncestors(CoreApi api, Note from) async {
+  /// Climbs from [from] to the first post that can be read.
+  Future<void> _loadAncestors(CoreApi api, Note from) async {
     var top = from;
     for (var i = 0; i < _maxAncestors && top.inReplyTo.isNotEmpty; i++) {
       final found = await api.lookUpPost(top.inReplyTo);
+      if (!mounted) return;
       final object = found.object;
       final item = object == null ? null : _itemOf(object);
-      if (item == null) {
+      if (item == null || _conversation.posts.containsKey(item.note.id)) {
         _earlierHidden = found.hidden;
         break;
       }
-      _posts[item.note.id] = item;
+      // Under the address that the post below answers, if it has another too.
+      setState(() => _conversation.putParent(top.id, item));
       top = item.note;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _showPeek());
     }
-    return top.id;
+    if (!mounted) return;
+    setState(() => _climbing = false);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _showPeek());
+  }
+
+  /// Lets the end of the post above appear, unless the reader is already
+  /// moving.
+  void _showPeek() {
+    if (_peeked || !mounted || !_scroll.hasClients) return;
+    final position = _scroll.position;
+    if (position.minScrollExtent >= 0) return;
+    _peeked = true;
+    if (position.pixels != 0) return;
+    unawaited(_scroll.animateTo(math.max(position.minScrollExtent, -_peek),
+        duration: UiTokens.motionBase, curve: Curves.easeOut));
   }
 
   static TimelineItem? _itemOf(Map<String, dynamic> object) {
@@ -133,85 +175,45 @@ class _NoteDetailScreenState extends State<NoteDetailScreen> {
     });
   }
 
-  /// Reads the replies under [root] one level at a time, a few posts at once,
-  /// and shows each level as it arrives.
-  Future<void> _loadReplies(CoreApi api, String root) async {
-    final seen = <String>{root};
-    var level = [root];
-    while (level.isNotEmpty && _posts.length < _maxPosts) {
-      final next = <String>[];
-      for (var i = 0; i < level.length; i += _parallel) {
-        final pages = await Future.wait(
-          level.skip(i).take(_parallel).map((id) => api
-              .fetchNoteReplies(id, limit: 50)
-              .catchError((Object _) => const <String, dynamic>{})),
-        );
-        for (final page in pages) {
-          for (final raw in page['items'] as List<dynamic>? ?? const []) {
-            if (raw is! Map || _posts.length >= _maxPosts) continue;
-            final item = TimelineItem.tryFromActivity(raw.cast());
-            if (item == null || !seen.add(item.note.id)) continue;
-            _posts[item.note.id] = item;
-            next.add(item.note.id);
-          }
-        }
-        if (!mounted) return;
-        setState(_rebuildChildren);
+  /// Shows the replies to the post that this device holds; with [whole], all
+  /// those of the conversation, to count them.
+  Future<void> _readReplies({bool whole = false}) async {
+    final api = _api;
+    if (api == null) return;
+    if (_reading && !whole) {
+      _readAgain = true;
+      return;
+    }
+    _reading = true;
+    bool show() {
+      if (mounted) setState(() {});
+      return mounted;
+    }
+
+    try {
+      final id = _current!.note.id;
+      await _conversation.load(api, id, onLevel: show);
+      if (whole && mounted && _rootId != id) {
+        await _conversation.load(api, _rootId, onLevel: show);
       }
-      level = next;
+    } finally {
+      _reading = false;
     }
-    if (mounted) setState(_rebuildChildren);
-  }
-
-  void _rebuildChildren() {
-    _children.clear();
-    for (final MapEntry(key: id, value: item) in _posts.entries) {
-      final parent = item.note.inReplyTo;
-      if (_posts.containsKey(parent)) (_children[parent] ??= []).add(id);
-    }
-    int byTime(String a, String b) =>
-        _posts[a]!.note.published.compareTo(_posts[b]!.note.published);
-    for (final MapEntry(key: parent, value: replies) in _children.entries) {
-      // A dialogue reads from its start; only the replies to the first post
-      // follow the order that the reader chose.
-      replies.sort(
-          parent == _rootId && _newestFirst ? (a, b) => byTime(b, a) : byTime);
+    if (_readAgain && mounted) {
+      _readAgain = false;
+      await _readReplies();
     }
   }
 
-  /// The conversation from its first post, each reply after the post it
-  /// answers.
-  List<_ThreadEntry> _flatten(String rootId) {
-    final out = <_ThreadEntry>[];
-    void walk(String id, int depth) {
-      final item = _posts[id];
-      if (item == null) return;
-      out.add(_ThreadEntry(item: item, depth: depth));
-      if (_collapsed.contains(id)) return;
-      for (final reply in _children[id] ?? const <String>[]) {
-        walk(reply, depth + 1);
-      }
-    }
-
-    walk(rootId, 0);
-    return out;
+  void _openWhole() {
+    final root = _conversation.posts[_rootId];
+    final activity = root?.activity;
+    if (activity == null) return;
+    Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) =>
+          NoteDetailScreen(appState: widget.appState, activity: activity),
+    ));
   }
-
-  void _toggle(String id) => setState(() {
-        if (!_collapsed.remove(id)) _collapsed.add(id);
-      });
-
-  void _jumpToParent(String id) {
-    final target = _nodeKeys[_posts[id]?.note.inReplyTo]?.currentContext;
-    if (target == null) return;
-    Scrollable.ensureVisible(target,
-        duration: UiTokens.motionBase, curve: Curves.easeOut);
-  }
-
-  void _setOrder(bool newestFirst) => setState(() {
-        _newestFirst = newestFirst;
-        _rebuildChildren();
-      });
 
   @override
   Widget build(BuildContext context) {
@@ -237,56 +239,63 @@ class _NoteDetailScreenState extends State<NoteDetailScreen> {
       );
     }
 
-    final rootId = _rootId ?? current.note.id;
-    final entries = _flatten(rootId);
-    // Until the posts above are read, and if the post is under a collapsed
-    // one, the page stays on its first post.
-    final at = entries.indexWhere((e) => e.item.note.id == current.note.id);
-    final first = at < 0 ? 0 : at;
-    final earlierMissing =
-        !_loading && (_posts[rootId]?.note.inReplyTo.isNotEmpty ?? false);
+    final id = current.note.id;
+    final posts = _conversation.posts;
+    final above = _conversation.ancestorsOf(id);
+    final root = posts[above.firstOrNull ?? id]!.note;
+    final entries = _conversation.entriesUnder(id,
+        maxLevel: ThreadRow.maxLevel(context), newestFirst: _newestFirst);
+    final count = _conversation.countUnder(id);
+    final whole = above.isEmpty ? 0 : _conversation.countUnder(root.id) + 1;
+    final earlierMissing = !_climbing && root.inReplyTo.isNotEmpty;
+    final postSide = edge ? 14.0 : 18.0;
+    final line = threadLineColor(context);
 
-    Widget row(int index) {
-      final entry = entries[index];
-      final id = entry.item.note.id;
-      final node = _ThreadNodeRow(
-        key: _nodeKeys.putIfAbsent(id, GlobalKey.new),
-        appState: widget.appState,
-        item: entry.item,
-        depth: entry.depth,
-        isCurrent: id == current.note.id,
-        answered: replyTargetLabel(
-            _posts[entry.item.note.inReplyTo]?.note.attributedTo ??
-                entry.item.note.inReplyTo),
-        replyCount: _children[id]?.length ?? 0,
-        // The replies to the first post have their own bar, with the order.
-        collapsible: id != rootId,
-        collapsed: _collapsed.contains(id),
-        onToggleCollapse: () => _toggle(id),
-        onJumpToParent: () => _jumpToParent(id),
-      );
-      if (id != rootId) return node;
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (earlierMissing)
-            _earlierHidden
-                ? _Notice(text: l.threadEarlierHidden)
-                : _Notice(
-                    text: l.threadEarlierMissing,
-                    onRetry: () => unawaited(_load())),
-          node,
-          if (!_loading || _posts.length > 1)
-            _RepliesBar(
-              count: _posts.length - 1,
-              newestFirst: _newestFirst,
-              onOrder: _setOrder,
-            ),
-        ],
-      );
-    }
+    // A post of the way from the first one to this, all on the same line.
+    Widget onLine(Widget child, {required bool first, required bool last}) =>
+        CustomPaint(
+          painter: ThreadLinePainter(
+            color: line,
+            x: postSide + 20,
+            avatarTop: 12,
+            avatarSize: 40,
+            link: first ? ThreadLink.none : ThreadLink.straight,
+            below: !last,
+          ),
+          child: child,
+        );
 
-    final side = edge ? 0.0 : 12.0;
+    final lead = [
+      if (earlierMissing)
+        _earlierHidden
+            ? _Notice(text: l.threadEarlierHidden)
+            : _Notice(
+                text: l.threadEarlierMissing, onRetry: () => unawaited(_load()))
+      else if (_climbing && root.inReplyTo.isNotEmpty)
+        _Notice(text: l.threadLookingForEarlier, busy: true),
+      for (final (i, post) in above.indexed)
+        onLine(
+          NoteCard(
+            key: ValueKey(post),
+            appState: widget.appState,
+            item: posts[post]!,
+            style: PostStyle.above,
+            isAuthor:
+                i > 0 && posts[post]!.note.attributedTo == root.attributedTo,
+          ),
+          first: i == 0 && root.inReplyTo.isEmpty,
+          last: false,
+        ),
+    ];
+
+    final surface = conversationBackground(context);
+    // On a wide screen the conversation is a column: long lines are hard to
+    // follow.
+    final width = MediaQuery.sizeOf(context).width;
+    final side =
+        edge ? 0.0 : math.max(12.0, (width - UiTokens.contentMaxWidth) / 2);
+    Widget column(Widget child) => ColoredBox(color: surface, child: child);
+
     return Scaffold(
       backgroundColor: scaffold,
       appBar: AppBar(
@@ -295,34 +304,80 @@ class _NoteDetailScreenState extends State<NoteDetailScreen> {
       ),
       // The page opens on the post: what comes before it grows upwards.
       body: CustomScrollView(
+        controller: _scroll,
         center: _currentKey,
         slivers: [
           SliverPadding(
             padding: EdgeInsets.symmetric(horizontal: side),
             sliver: SliverList.builder(
-              itemCount: first,
-              itemBuilder: (context, index) => row(first - 1 - index),
+              itemCount: lead.length,
+              itemBuilder: (context, index) =>
+                  column(lead[lead.length - 1 - index]),
             ),
           ),
           SliverPadding(
             key: _currentKey,
-            padding: EdgeInsets.fromLTRB(side, edge ? 0 : 12, side, 0),
+            padding: EdgeInsets.symmetric(horizontal: side),
+            sliver: SliverList.list(
+              children: [
+                column(onLine(
+                  NoteCard(
+                    appState: widget.appState,
+                    item: current,
+                    style: PostStyle.focused,
+                  ),
+                  first: current.note.inReplyTo.isEmpty,
+                  last: true,
+                )),
+                column(const Divider(height: 1)),
+                if (!_loading || count > 0)
+                  column(_RepliesBar(
+                    count: count,
+                    newestFirst: _newestFirst,
+                    onOrder: (newest) => setState(() => _newestFirst = newest),
+                  )),
+              ],
+            ),
+          ),
+          SliverPadding(
+            padding: EdgeInsets.symmetric(horizontal: side),
             sliver: SliverList.builder(
-              itemCount: entries.length - first,
-              itemBuilder: (context, index) => row(first + index),
+              itemCount: entries.length,
+              itemBuilder: (context, index) {
+                final entry = entries[index];
+                return column(ThreadRow(
+                  key: ValueKey(entry.id),
+                  appState: widget.appState,
+                  entry: entry,
+                  side: postSide,
+                  author: root.attributedTo,
+                  answered: _conversation.authorAnswered(entry.id),
+                  onFold: () => setState(() {
+                    final folded = _conversation.folded;
+                    if (!folded.remove(entry.id)) folded.add(entry.id);
+                  }),
+                ));
+              },
             ),
           ),
           SliverPadding(
             padding: EdgeInsets.fromLTRB(side, 0, side, 24),
             sliver: SliverList.list(
               children: [
-                if (_error case final error?)
-                  NetworkErrorCard(
-                      message: error, onRetry: _load, compact: true),
-                if (_loading)
-                  Skeleton.posts(count: 2)
+                if (_loading && count == 0)
+                  column(Skeleton.posts(count: 2))
                 else if (_looking)
-                  _Notice(text: l.threadLookingForReplies, busy: true),
+                  column(_Notice(text: l.threadLookingForReplies, busy: true)),
+                // The other branches of the conversation.
+                if (whole > above.length + 1 + count)
+                  column(Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: OutlinedButton.icon(
+                      onPressed: _openWhole,
+                      icon: const Icon(Icons.forum_outlined, size: 18),
+                      label: Text(l.threadShowAll(whole)),
+                    ),
+                  )),
               ],
             ),
           ),
@@ -330,13 +385,6 @@ class _NoteDetailScreenState extends State<NoteDetailScreen> {
       ),
     );
   }
-}
-
-class _ThreadEntry {
-  const _ThreadEntry({required this.item, required this.depth});
-
-  final TimelineItem item;
-  final int depth;
 }
 
 /// A line of the page that is not a post.
@@ -376,8 +424,8 @@ class _Notice extends StatelessWidget {
   }
 }
 
-/// Under the first post: how many replies the conversation has, and in which
-/// order the replies to the first post are read.
+/// Under the post: how many replies it has, and in which order those to the post
+/// itself are read: a dialogue always reads from its start.
 class _RepliesBar extends StatelessWidget {
   const _RepliesBar({
     required this.count,
@@ -448,122 +496,5 @@ class _RepliesBar extends StatelessWidget {
         ],
       ),
     );
-  }
-}
-
-class _ThreadNodeRow extends StatelessWidget {
-  const _ThreadNodeRow({
-    super.key,
-    required this.appState,
-    required this.item,
-    required this.depth,
-    required this.isCurrent,
-    required this.answered,
-    required this.replyCount,
-    required this.collapsible,
-    required this.collapsed,
-    required this.onToggleCollapse,
-    required this.onJumpToParent,
-  });
-
-  final AppState appState;
-  final TimelineItem item;
-  final int depth;
-  final bool isCurrent;
-
-  /// `@user@host` of whom the post answers.
-  final String answered;
-  final int replyCount;
-  final bool collapsible;
-  final bool collapsed;
-  final VoidCallback onToggleCollapse;
-  final VoidCallback onJumpToParent;
-
-  @override
-  Widget build(BuildContext context) {
-    final l = context.l10n;
-    final scheme = Theme.of(context).colorScheme;
-    final narrow = postsEdgeToEdge(context);
-    // Indentation stops growing past a few levels so deep replies keep a
-    // readable width on phones; the "In reply to" link keeps the relation.
-    final maxRails = narrow ? 3 : 6;
-    final rails = depth.clamp(0, maxRails);
-    final quiet = TextButton.styleFrom(
-      visualDensity: VisualDensity.compact,
-      padding: const EdgeInsets.symmetric(horizontal: 8),
-      foregroundColor: scheme.onSurfaceVariant,
-    );
-
-    Widget body = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        // Where the lines no longer say it, and on the post the page opened
-        // on, whose conversation starts above it.
-        if (depth > maxRails || (isCurrent && depth > 0))
-          Padding(
-            padding: const EdgeInsets.only(left: 8, top: 4),
-            child: TextButton.icon(
-              style: quiet,
-              onPressed: onJumpToParent,
-              icon: const Icon(Icons.arrow_upward_rounded, size: 16),
-              label: Text('${l.noteThreadUp} $answered'),
-            ),
-          ),
-        NoteCard(
-          appState: appState,
-          item: item,
-          elevated: isCurrent,
-          inThread: true,
-        ),
-        if (collapsible && replyCount > 0)
-          Padding(
-            padding: const EdgeInsets.only(left: 8, bottom: 4),
-            child: TextButton.icon(
-              style: quiet,
-              onPressed: onToggleCollapse,
-              icon: Icon(
-                collapsed
-                    ? Icons.expand_more_rounded
-                    : Icons.expand_less_rounded,
-                size: 18,
-              ),
-              label: Text(collapsed
-                  ? l.noteRepliesShow(replyCount)
-                  : l.noteHideReplies),
-            ),
-          ),
-      ],
-    );
-    if (isCurrent) {
-      body = DecoratedBox(
-        decoration: BoxDecoration(
-          color: scheme.primary.withAlpha(18),
-          borderRadius:
-              narrow ? null : BorderRadius.circular(UiTokens.radiusCard),
-        ),
-        child: body,
-      );
-    }
-    body = Padding(padding: const EdgeInsets.only(bottom: 4), child: body);
-    // Thread rails: one thin line per level, drawn as a left border so it
-    // stretches with the content and runs unbroken from post to post.
-    for (var level = rails; level >= 1; level--) {
-      body = Container(
-        margin: const EdgeInsets.only(left: 10),
-        padding: const EdgeInsets.only(left: 8),
-        decoration: BoxDecoration(
-          border: Border(
-            left: BorderSide(
-              color: level == rails
-                  ? scheme.primary.withAlpha(110)
-                  : scheme.outlineVariant.withAlpha(140),
-              width: 2,
-            ),
-          ),
-        ),
-        child: body,
-      );
-    }
-    return body;
   }
 }

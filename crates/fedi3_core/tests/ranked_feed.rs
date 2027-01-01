@@ -208,6 +208,19 @@ async fn own_public_posts_declare_totals_without_names() {
         db.upsert_reaction(name, "Like", "https://x.test/users/ann", &id)
             .unwrap();
     }
+    // A public reply is listed, one for few people is not.
+    for (name, to) in [("open", PUBLIC), ("closed", "https://x.test/users/ann")] {
+        let reply = format!("https://x.test/notes/{name}");
+        let note = json!({"id": reply, "type": "Note", "attributedTo": "https://x.test/users/b",
+            "content": "y", "to": [to], "inReplyTo": format!("{actor}/objects/public")});
+        db.upsert_object(&reply, json_body(&note)).unwrap();
+        db.upsert_note_reply(
+            &format!("{actor}/objects/public"),
+            &format!("{reply}#search"),
+            1,
+        )
+        .unwrap();
+    }
     let path = format!("/users/{}/objects/public", core.username);
     let response = TestCore::client()
         .get(core.url(&path))
@@ -218,6 +231,10 @@ async fn own_public_posts_declare_totals_without_names() {
     let note: Value = serde_json::from_str(&body).unwrap();
     assert_eq!(note["likes"]["totalItems"], 1);
     assert_eq!(note["shares"]["totalItems"], 0);
+    assert_eq!(
+        note["replies"]["first"]["items"],
+        json!(["https://x.test/notes/open"])
+    );
     assert!(!body.contains("ann"));
     let private = TestCore::client()
         .get(core.url(&path.replace("public", "friends")))

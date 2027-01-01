@@ -919,15 +919,6 @@ class AppLocalizationsIt extends AppLocalizations {
   String get noteThreadTitle => 'Conversazione';
 
   @override
-  String get noteThreadUp => 'In risposta a';
-
-  @override
-  String get noteShowThread => 'Mostra thread';
-
-  @override
-  String get noteHideThread => 'Nascondi thread';
-
-  @override
   String get noteLoadingThread => 'Caricamento…';
 
   @override
@@ -996,6 +987,9 @@ class AppLocalizationsIt extends AppLocalizations {
   String get threadLookingForReplies => 'Cerco altre risposte…';
 
   @override
+  String get threadLookingForEarlier => 'Cerco i post precedenti…';
+
+  @override
   String get threadEarlierMissing =>
       'Il server dei post precedenti di questa conversazione ora non risponde.';
 
@@ -1004,7 +998,37 @@ class AppLocalizationsIt extends AppLocalizations {
       'Questa è una risposta a un post cancellato o non pubblico, che non puoi vedere.';
 
   @override
-  String get noteReactionLoading => 'Caricamento reazioni…';
+  String noteInteractionsMore(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'e altre $count persone, che il server del post non nomina',
+      one: 'e un\'altra persona, che il server del post non nomina',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get noteMoreReactions => 'Mostra tutte le reazioni';
+
+  @override
+  String get noteAuthorTag => 'Autore';
+
+  @override
+  String get threadReplyMissing => 'Questa risposta non si può mostrare qui';
+
+  @override
+  String threadReplyMissingFrom(String author) {
+    return 'La risposta di $author non si può mostrare qui';
+  }
+
+  @override
+  String get threadOpenInBrowser => 'Apri nel browser';
+
+  @override
+  String threadShowAll(int count) {
+    return 'Mostra tutta la conversazione ($count)';
+  }
 
   @override
   String get noteReactionAdd => 'Aggiungi reazione';
@@ -3286,14 +3310,6 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get noteLinkCopied => 'Link copiato';
-
-  @override
-  String get noteUsers => 'Utenti';
-
-  @override
-  String noteReactionsTitle(String label) {
-    return 'Reazioni $label';
-  }
 
   @override
   String get semanticsAvatar => 'Avatar';

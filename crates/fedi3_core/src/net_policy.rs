@@ -187,11 +187,24 @@ pub async fn get_checked_media(raw_url: &str) -> Result<reqwest::Response> {
     .await
 }
 
-async fn get_checked_within(
+/// POST of a JSON question to a public interface, with the same policy. Redirects are not
+/// followed: an interface that moved is not worth asking somewhere else.
+pub async fn post_json_checked(
     raw_url: &str,
-    mut headers: reqwest::header::HeaderMap,
-    timeout: Duration,
+    body: &serde_json::Value,
 ) -> Result<reqwest::Response> {
+    check_url_allowed(raw_url).await?;
+    Ok(checked_client()
+        .post(raw_url)
+        .timeout(Duration::from_secs(20))
+        .header("Content-Type", "application/json")
+        .body(serde_json::to_vec(body)?)
+        .send()
+        .await?)
+}
+
+/// Client without redirects of its own, for requests whose every hop is checked.
+fn checked_client() -> &'static reqwest::Client {
     static PUBLIC_CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
     static LAN_CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
     let allow_private = allow_private_fetch();
@@ -200,7 +213,7 @@ async fn get_checked_within(
     } else {
         &PUBLIC_CLIENT
     };
-    let client = slot.get_or_init(|| {
+    slot.get_or_init(|| {
         fedi3_protocol::net::guard_client(reqwest::Client::builder(), allow_private)
             .redirect(reqwest::redirect::Policy::none())
             .connect_timeout(Duration::from_secs(10))
@@ -208,7 +221,15 @@ async fn get_checked_within(
             .user_agent(concat!("fedi3/", env!("CARGO_PKG_VERSION")))
             .build()
             .expect("valid HTTP client configuration")
-    });
+    })
+}
+
+async fn get_checked_within(
+    raw_url: &str,
+    mut headers: reqwest::header::HeaderMap,
+    timeout: Duration,
+) -> Result<reqwest::Response> {
+    let client = checked_client();
     let mut url = reqwest::Url::parse(raw_url)?;
     for hop in 0..=MAX_REDIRECTS {
         check_url_allowed(url.as_str()).await?;
