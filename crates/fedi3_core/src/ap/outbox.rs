@@ -37,7 +37,7 @@ pub(super) async fn outbox_get(
     let col = format!("{base}/users/{}/outbox", state.cfg.username);
     let query = req.uri().query().unwrap_or("");
     let is_page = query.contains("page=");
-    let cursor = query_param(query, "cursor").map(str::to_string);
+    let cursor = query_text(query, "cursor");
 
     if !is_page {
         let total = state
@@ -85,12 +85,9 @@ pub(super) async fn outbox_get(
         hide_own_votes(item);
     }
 
-    let next = page
-        .next
-        .as_ref()
-        .map(|c| format!("{col}?page=true&cursor={c}"));
+    let next = page.next.as_ref().map(|c| page_link(&col, c));
     let id = if let Some(c) = cursor.as_deref() {
-        format!("{col}?page=true&cursor={c}")
+        page_link(&col, c)
     } else {
         format!("{col}?page=true")
     };
