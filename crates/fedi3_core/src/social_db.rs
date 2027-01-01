@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 mod actors;
 mod chat_calls;
 mod chat_delivery;
+mod chat_groups;
 mod chat_keys;
 mod chat_messages;
 mod chat_sync;
@@ -36,6 +37,7 @@ mod views;
 
 pub use actors::*;
 pub use chat_delivery::*;
+pub use chat_groups::*;
 pub use chat_messages::*;
 pub use chat_threads::*;
 pub use feeds::*;
@@ -235,6 +237,27 @@ impl SocialDb {
               PRIMARY KEY(thread_id, actor_id)
             );
             CREATE INDEX IF NOT EXISTS idx_chat_members_actor ON chat_members(actor_id);
+            -- Settings of a group, with the time of their last change (see chat_groups.rs).
+            CREATE TABLE IF NOT EXISTS chat_groups (
+              thread_id TEXT PRIMARY KEY,
+              about TEXT NOT NULL DEFAULT '',
+              photo_json TEXT NULL,
+              info_at_ms INTEGER NOT NULL DEFAULT 0,
+              rules_json TEXT NULL,
+              rules_at_ms INTEGER NOT NULL DEFAULT 0,
+              invite TEXT NOT NULL DEFAULT '',
+              invite_at_ms INTEGER NOT NULL DEFAULT 0,
+              owner_known INTEGER NOT NULL DEFAULT 0,
+              owner_since_ms INTEGER NOT NULL
+            );
+            -- Who left: an older copy of the group must not bring them back.
+            CREATE TABLE IF NOT EXISTS chat_former_members (
+              thread_id TEXT NOT NULL,
+              actor_id TEXT NOT NULL,
+              left_at_ms INTEGER NOT NULL,
+              removed INTEGER NOT NULL DEFAULT 0,
+              PRIMARY KEY(thread_id, actor_id)
+            );
             CREATE TABLE IF NOT EXISTS chat_messages (
               message_id TEXT PRIMARY KEY,
               thread_id TEXT NOT NULL,
@@ -521,6 +544,17 @@ impl SocialDb {
             ],
         )?;
         ensure_columns(&conn, "reactions", &[("content", "TEXT NULL")])?;
+        ensure_columns(
+            &conn,
+            "chat_members",
+            &[("changed_at_ms", "INTEGER NOT NULL DEFAULT 0")],
+        )?;
+        // Deleted by this account for itself alone.
+        ensure_columns(
+            &conn,
+            "chat_messages",
+            &[("hidden", "INTEGER NOT NULL DEFAULT 0")],
+        )?;
         crate::feeds::create_indexes(&conn)?;
         create_followed_schema(&conn)?;
         create_news_schema(&conn)?;
@@ -533,6 +567,7 @@ impl SocialDb {
         start_search_backfill(&path, &mut conn)?;
         backfill_chat_message_log(&mut conn)?;
         forget_boosts_of_activities(&mut conn)?;
+        adopt_old_groups(&mut conn)?;
         secure_db_permissions(&path);
         let pool = std::sync::Arc::new(ConnPool::default());
         pool.put(conn);

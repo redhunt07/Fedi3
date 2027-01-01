@@ -4,10 +4,12 @@
  */
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:camera_platform_interface/camera_platform_interface.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// The camera of a phone, which writes its recordings in [folder] like the
@@ -69,6 +71,24 @@ class FakeCamera extends CameraPlatform {
     calls.add('stop');
     if (stuck) await Completer<void>().future;
     return XFile(_file!.path);
+  }
+
+  @override
+  Widget buildPreview(int cameraId) => const SizedBox.expand();
+  @override
+  Future<void> lockCaptureOrientation(
+      int cameraId, DeviceOrientation orientation) async {}
+  @override
+  Future<void> setFlashMode(int cameraId, FlashMode mode) async {}
+
+  @override
+  Future<XFile> takePicture(int cameraId) async {
+    calls.add('photo');
+    // The smallest picture, so that it can be shown.
+    final file = File('${folder.path}/CAP1.jpg')
+      ..writeAsBytesSync(base64Decode(
+          'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'));
+    return XFile(file.path);
   }
 
   @override

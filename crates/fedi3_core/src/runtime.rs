@@ -1406,6 +1406,11 @@ fn run_core(
             shutdown_rx.clone(),
         ));
 
+        shutdown_handles.push(crate::chat_groups::start_worker(
+            state.clone(),
+            shutdown_rx.clone(),
+        ));
+
         // Relay chat spool: every linked client of the account pulls the envelopes the relay
         // stored for it, so history and call signalling reach clients that were offline.
         // P2P-only accounts (no relay token) keep using direct delivery only.

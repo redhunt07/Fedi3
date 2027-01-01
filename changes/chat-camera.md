@@ -1,0 +1,3 @@
+- Chat: on phones a camera button takes normal photos and videos, up to three minutes on Android, and sends them with a caption. The + menu also opens the photos and videos already on the phone.
+- Chat: the buttons of the message bar are aligned with the text.
+- Stories and reels: the close and flash buttons are at the top of the camera.

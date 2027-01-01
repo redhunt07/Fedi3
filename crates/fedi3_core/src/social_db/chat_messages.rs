@@ -84,7 +84,7 @@ impl SocialDb {
     ) -> Result<CollectionPage<ChatMessage>> {
         let conn = self.connect()?;
         let total: i64 = conn.query_row(
-            "SELECT COUNT(*) FROM chat_messages WHERE thread_id=?1",
+            "SELECT COUNT(*) FROM chat_messages WHERE thread_id=?1 AND hidden=0",
             params![thread_id],
             |r| r.get(0),
         )?;
@@ -92,12 +92,12 @@ impl SocialDb {
         let limit = limit.min(200).max(1);
         let (sql, params_vec): (String, Vec<rusqlite::types::Value>) = if let Some(c) = cursor {
             (
-                "SELECT message_id, thread_id, sender_actor, sender_device, created_at_ms, edited_at_ms, deleted, body_json FROM chat_messages WHERE thread_id=?1 AND created_at_ms < ?2 ORDER BY created_at_ms DESC LIMIT ?3".to_string(),
+                "SELECT message_id, thread_id, sender_actor, sender_device, created_at_ms, edited_at_ms, deleted, body_json FROM chat_messages WHERE thread_id=?1 AND hidden=0 AND created_at_ms < ?2 ORDER BY created_at_ms DESC LIMIT ?3".to_string(),
                 vec![thread_id.to_string().into(), c.into(), (limit as i64).into()],
             )
         } else {
             (
-                "SELECT message_id, thread_id, sender_actor, sender_device, created_at_ms, edited_at_ms, deleted, body_json FROM chat_messages WHERE thread_id=?1 ORDER BY created_at_ms DESC LIMIT ?2".to_string(),
+                "SELECT message_id, thread_id, sender_actor, sender_device, created_at_ms, edited_at_ms, deleted, body_json FROM chat_messages WHERE thread_id=?1 AND hidden=0 ORDER BY created_at_ms DESC LIMIT ?2".to_string(),
                 vec![thread_id.to_string().into(), (limit as i64).into()],
             )
         };
@@ -170,6 +170,63 @@ impl SocialDb {
             params![message_id],
         )?;
         Ok(())
+    }
+
+    /// Takes a message off this account's devices. The others keep it.
+    pub fn hide_chat_message(&self, thread_id: &str, message_id: &str) -> Result<()> {
+        self.connect()?.execute(
+            "UPDATE chat_messages SET hidden=1 WHERE message_id=?1 AND thread_id=?2",
+            params![message_id, thread_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn hide_chat_history(&self, thread_id: &str, until_ms: i64) -> Result<()> {
+        self.connect()?.execute(
+            "UPDATE chat_messages SET hidden=1 WHERE thread_id=?1 AND created_at_ms<=?2",
+            params![thread_id, until_ms],
+        )?;
+        Ok(())
+    }
+
+    pub fn hidden_chat_messages(&self) -> Result<std::collections::HashSet<String>> {
+        let conn = self.connect()?;
+        let mut stmt = conn.prepare("SELECT message_id FROM chat_messages WHERE hidden=1")?;
+        let rows = stmt.query_map([], |r| r.get(0))?;
+        rows.collect::<rusqlite::Result<_>>().map_err(Into::into)
+    }
+
+    /// Messages of the others that `reader` has not read, at most `max`. What comes before
+    /// the last one read, or before the last answer, was read.
+    pub fn count_unread_chat_messages(
+        &self,
+        thread_id: &str,
+        reader: &str,
+        max: u32,
+    ) -> Result<u32> {
+        let conn = self.connect()?;
+        let mut stmt = conn.prepare_cached(
+            "SELECT m.sender_actor=?2, m.deleted<>0,
+                    json_extract(m.body_json, '$.op')='system',
+                    EXISTS(SELECT 1 FROM chat_message_status s WHERE s.message_id=m.message_id
+                           AND s.actor_id=?2 AND s.status IN ('seen', 'read'))
+             FROM chat_messages m WHERE m.thread_id=?1 AND m.hidden=0
+             ORDER BY m.created_at_ms DESC LIMIT ?3",
+        )?;
+        let mut rows = stmt.query(params![thread_id, reader, max])?;
+        let mut count = 0;
+        while let Some(row) = rows.next()? {
+            let (own, deleted, notice, seen): (bool, bool, Option<bool>, bool) =
+                (row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?);
+            let notice = notice.unwrap_or(false);
+            if seen || own && !notice {
+                break;
+            }
+            if !own && !deleted && !notice {
+                count += 1;
+            }
+        }
+        Ok(count)
     }
 
     pub fn upsert_chat_message_status(
@@ -340,7 +397,7 @@ impl SocialDb {
                FROM chat_messages m
                JOIN chat_threads t ON t.thread_id = m.thread_id
                JOIN chat_members cm ON cm.thread_id = m.thread_id AND cm.actor_id = ?1
-               WHERE m.deleted = 0 AND json_extract(m.body_json, '$.text') LIKE ?2 ESCAPE '\'
+               WHERE m.deleted = 0 AND m.hidden = 0 AND json_extract(m.body_json, '$.text') LIKE ?2 ESCAPE '\'
                  AND json_extract(m.body_json, '$.op') <> 'post'
                ORDER BY m.created_at_ms DESC
                LIMIT ?3"#,
@@ -388,7 +445,7 @@ impl SocialDb {
             r#"SELECT message_id, thread_id, sender_actor, sender_device, created_at_ms,
                       edited_at_ms, deleted, body_json
                FROM chat_messages
-               WHERE thread_id=?1 AND deleted=0 AND json_extract(body_json, '$.text') LIKE ?2 ESCAPE '\'
+               WHERE thread_id=?1 AND deleted=0 AND hidden=0 AND json_extract(body_json, '$.text') LIKE ?2 ESCAPE '\'
                ORDER BY created_at_ms DESC
                LIMIT ?3"#,
         )?;

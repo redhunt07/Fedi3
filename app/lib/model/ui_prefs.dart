@@ -38,6 +38,9 @@ class UiPrefs {
     this.chatSeenBaselineMs = 0,
     this.deviceSyncPending = false,
     required this.pinnedChatThreads,
+    this.mutedChats = const [],
+    this.unreadChatMarks = const [],
+    this.chatDrafts = const {},
     required this.mediaAutoplay,
     required this.mediaMuted,
     required this.mediaQuality,
@@ -80,6 +83,15 @@ class UiPrefs {
   /// This device was linked and has not copied the whole account yet.
   final bool deviceSyncPending;
   final List<String> pinnedChatThreads;
+
+  /// Chats that neither ring nor count among the unread ones.
+  final List<String> mutedChats;
+
+  /// Chats that the user marked as not read.
+  final List<String> unreadChatMarks;
+
+  /// What was being written in a chat, by thread.
+  final Map<String, String> chatDrafts;
   final bool mediaAutoplay;
   final bool mediaMuted;
   final MediaQuality mediaQuality;
@@ -166,6 +178,9 @@ class UiPrefs {
     int? chatSeenBaselineMs,
     bool? deviceSyncPending,
     List<String>? pinnedChatThreads,
+    List<String>? mutedChats,
+    List<String>? unreadChatMarks,
+    Map<String, String>? chatDrafts,
     bool? mediaAutoplay,
     bool? mediaMuted,
     MediaQuality? mediaQuality,
@@ -205,6 +220,9 @@ class UiPrefs {
       chatSeenBaselineMs: chatSeenBaselineMs ?? this.chatSeenBaselineMs,
       deviceSyncPending: deviceSyncPending ?? this.deviceSyncPending,
       pinnedChatThreads: pinnedChatThreads ?? this.pinnedChatThreads,
+      mutedChats: mutedChats ?? this.mutedChats,
+      unreadChatMarks: unreadChatMarks ?? this.unreadChatMarks,
+      chatDrafts: chatDrafts ?? this.chatDrafts,
       mediaAutoplay: mediaAutoplay ?? this.mediaAutoplay,
       mediaMuted: mediaMuted ?? this.mediaMuted,
       mediaQuality: mediaQuality ?? this.mediaQuality,
@@ -252,6 +270,9 @@ class UiPrefs {
         'chatSeenBaselineMs': chatSeenBaselineMs,
         'deviceSyncPending': deviceSyncPending,
         'pinnedChatThreads': pinnedChatThreads,
+        'mutedChats': mutedChats,
+        'unreadChatMarks': unreadChatMarks,
+        'chatDrafts': chatDrafts,
         'mediaAutoplay': mediaAutoplay,
         'mediaMuted': mediaMuted,
         'mediaQuality': mediaQuality.name,
@@ -289,6 +310,9 @@ class UiPrefs {
     'chatSeenBaselineMs',
     'deviceSyncPending',
     'pinnedChatThreads',
+    'mutedChats',
+    'unreadChatMarks',
+    'chatDrafts',
     'relayAdminToken',
     'presenceStatus',
   ];
@@ -323,6 +347,10 @@ class UiPrefs {
         return 'online';
     }
   }
+
+  static List<String> _strings(Object? raw) => raw is List
+      ? raw.map((e) => e.toString()).where((e) => e.isNotEmpty).toList()
+      : const [];
 
   static UiPrefs fromJson(Map<String, dynamic> raw) {
     UiThemeMode parseTheme(String? v) {
@@ -398,12 +426,14 @@ class UiPrefs {
           ? (raw['chatSeenBaselineMs'] as num).toInt()
           : 0,
       deviceSyncPending: raw['deviceSyncPending'] == true,
-      pinnedChatThreads: (raw['pinnedChatThreads'] is List)
-          ? (raw['pinnedChatThreads'] as List)
-              .map((e) => e.toString())
-              .where((e) => e.isNotEmpty)
-              .toList()
-          : const [],
+      pinnedChatThreads: _strings(raw['pinnedChatThreads']),
+      mutedChats: _strings(raw['mutedChats']),
+      unreadChatMarks: _strings(raw['unreadChatMarks']),
+      chatDrafts: {
+        if (raw['chatDrafts'] case final Map drafts)
+          for (final entry in drafts.entries)
+            if (entry.value is String) entry.key.toString(): entry.value,
+      },
       mediaAutoplay: raw['mediaAutoplay'] == null
           ? UiPrefs.defaults().mediaAutoplay
           : raw['mediaAutoplay'] == true,

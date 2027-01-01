@@ -543,6 +543,7 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
       if (ev.activityType != 'message' && ev.activityType != 'system') return;
       final lastSeen = widget.appState.prefs.lastChatSeenMs;
       if (ev.tsMs <= lastSeen) return;
+      if (widget.appState.prefs.mutedChats.contains(ev.activityId)) return;
       _chatDebounce?.cancel();
       _chatDebounce = Timer(const Duration(milliseconds: 350), () {
         if (!mounted) return;

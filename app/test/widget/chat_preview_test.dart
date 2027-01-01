@@ -155,7 +155,7 @@ void main() {
     expect(app.unreadChats, 1);
     FontWeight? weight(String text) =>
         tester.widget<Text>(find.text(text)).style?.fontWeight;
-    expect(weight('from my phone'), FontWeight.w400);
-    expect(weight('from bob'), FontWeight.w500);
+    expect(weight('You: from my phone'), FontWeight.w400);
+    expect(weight('bob: from bob'), FontWeight.w500);
   });
 }

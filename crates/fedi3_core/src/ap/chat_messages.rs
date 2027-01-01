@@ -33,6 +33,9 @@ pub(super) struct ChatEditReq {
 #[derive(Debug, serde::Deserialize)]
 pub(super) struct ChatDeleteReq {
     pub(super) message_id: String,
+    /// Only on the devices of this account.
+    #[serde(default)]
+    pub(super) for_me: bool,
 }
 
 #[derive(Debug, serde::Deserialize)]
@@ -146,6 +149,16 @@ pub(super) async fn chat_inbox_post(state: &ApState, req: Request<Body>) -> Resp
             Some(env.sender_actor.clone()),
         ));
         return simple(StatusCode::OK, "ok");
+    }
+    match crate::chat_groups::from_unknown_member(state, &env, &payload) {
+        Ok(false) => {}
+        Ok(true) => {
+            return match crate::chat_groups::defer(state, &env) {
+                Ok(()) => simple(StatusCode::OK, "ok"),
+                Err(e) => simple(StatusCode::BAD_GATEWAY, &format!("store failed: {e}")),
+            }
+        }
+        Err(e) => return simple(StatusCode::BAD_GATEWAY, &format!("store failed: {e}")),
     }
     if let Err(e) = chat::store_incoming_payload(state, &env, &payload).await {
         return simple(StatusCode::BAD_GATEWAY, &format!("store failed: {e}"));
@@ -269,6 +282,17 @@ pub(super) async fn chat_send_post(state: &ApState, req: Request<Body>) -> Respo
         state.cfg.public_base_url.trim_end_matches('/'),
         state.cfg.username
     );
+    if let Some(id) = input.thread_id.as_deref() {
+        // The others would drop it without a word.
+        if let Ok(Some(group)) = state.social.chat_group(id) {
+            if group.role(&self_actor).is_none() {
+                return simple(StatusCode::FORBIDDEN, "not a member");
+            }
+            if !group.allows(&self_actor, |r| r.send) {
+                return simple(StatusCode::FORBIDDEN, "only administrators can write");
+            }
+        }
+    }
     let mut members = if let Some(id) = input.thread_id.as_deref() {
         state
             .social
@@ -317,13 +341,11 @@ pub(super) async fn chat_send_post(state: &ApState, req: Request<Body>) -> Respo
         let _ = state
             .social
             .create_chat_thread(&thread_id, &kind, input.title.as_deref());
-        for actor in &members {
-            let role = if actor == &self_actor {
-                "owner"
-            } else {
-                "member"
-            };
-            let _ = state.social.upsert_chat_member(&thread_id, actor, role);
+        // A retry with the same request id finds the group that it made before.
+        if !matches!(state.social.chat_group(&thread_id), Ok(Some(g)) if !g.members.is_empty()) {
+            if let Err(e) = announce_new_group(state, &thread_id, &members, "Group created").await {
+                return simple(StatusCode::BAD_GATEWAY, &format!("db error: {e}"));
+            }
         }
     }
 
@@ -629,7 +651,15 @@ pub(super) async fn chat_delete_post(state: &ApState, req: Request<Body>) -> Res
     let Some((sender, deleted)) = meta else {
         return simple(StatusCode::NOT_FOUND, "message not found");
     };
-    if sender != self_actor {
+    let thread_id = match state.social.get_chat_message_thread_id(&input.message_id) {
+        Ok(v) => v.unwrap_or_default(),
+        Err(e) => return simple(StatusCode::BAD_GATEWAY, &format!("db error: {e}")),
+    };
+    if input.for_me {
+        return hide_for_me(state, &thread_id, Some(input.message_id)).await;
+    }
+    let group = state.social.chat_group(&thread_id).ok().flatten();
+    if sender != self_actor && !group.is_some_and(|g| g.manages(&self_actor)) {
         return simple(StatusCode::FORBIDDEN, "not owner");
     }
     if deleted {
@@ -1037,37 +1067,98 @@ pub(crate) async fn send_chat_receipt(
     Ok(())
 }
 
-/// Records a notice about the group in the thread and sends it to `members`.
-#[allow(clippy::too_many_arguments)]
-pub(super) async fn send_chat_system(
+/// Takes one message, or all of them, off the devices of this account.
+pub(super) async fn hide_for_me(
     state: &ApState,
     thread_id: &str,
-    members: &[String],
-    action: &str,
-    targets: Option<Vec<String>>,
-    title: Option<String>,
-    text: Option<String>,
-    members_full: Option<Vec<String>>,
-) {
-    if members.is_empty() {
-        return;
+    message_id: Option<String>,
+) -> Response<Body> {
+    let mut payload = ChatNotice::new("", "").payload(thread_id);
+    payload.op = chat::HIDE.to_string();
+    (payload.text, payload.action) = (None, None);
+    payload.status = message_id.is_none().then(|| now_ms().to_string());
+    payload.message_id = message_id;
+    if let Err(e) = chat::hide(&state.social, thread_id, &payload) {
+        return simple(StatusCode::BAD_GATEWAY, &format!("db error: {e}"));
     }
-    let message_id = format!("urn:fedi3:chat:msg:{}", chat::random_id());
-    let payload = chat::ChatPayload {
-        op: "system".to_string(),
-        text,
-        reply_to: None,
-        message_id: None,
-        status: None,
-        thread_id: Some(thread_id.to_string()),
-        attachments: None,
-        action: Some(action.to_string()),
-        targets,
-        members: members_full,
-        title,
-        reaction: None,
-        emojis: None,
-    };
+    let _ = state.ui_events.send(UiEvent::new(
+        "chat",
+        Some("delete".to_string()),
+        Some(thread_id.to_string()),
+    ));
+    let (state, thread_id) = (state.clone(), thread_id.to_string());
+    tokio::spawn(async move {
+        chat_delivery::dispatch(&state, &thread_id, &[], &payload, &chat::random_id()).await;
+    });
+    simple(StatusCode::OK, "ok")
+}
+
+/// Something that happened in a group, shown between its messages.
+pub(super) struct ChatNotice {
+    /// Made when missing.
+    pub id: Option<String>,
+    pub action: String,
+    /// For the versions that do not know the action.
+    pub text: String,
+    pub targets: Option<Vec<String>>,
+    pub title: Option<String>,
+    pub members: Option<Vec<String>>,
+    /// When it happened: a member who was away gets the notice later.
+    pub at: i64,
+}
+
+impl ChatNotice {
+    pub(super) fn new(action: &str, text: &str) -> Self {
+        Self {
+            id: None,
+            action: action.to_string(),
+            text: text.to_string(),
+            targets: None,
+            title: None,
+            members: None,
+            at: now_ms(),
+        }
+    }
+
+    pub(super) fn payload(self, thread_id: &str) -> chat::ChatPayload {
+        chat::ChatPayload {
+            op: "system".to_string(),
+            text: Some(self.text),
+            reply_to: None,
+            message_id: None,
+            status: Some(self.at.to_string()),
+            thread_id: Some(thread_id.to_string()),
+            attachments: None,
+            action: Some(self.action),
+            targets: self.targets,
+            members: self.members,
+            title: self.title,
+            reaction: None,
+            emojis: None,
+        }
+    }
+}
+
+/// Longest time the app waits for the members to be told. The rest goes on without it.
+const NOTICE_LIMIT: Duration = Duration::from_secs(2);
+
+pub(super) async fn in_time(work: impl std::future::Future<Output = ()> + Send + 'static) {
+    let _ = tokio::time::timeout(NOTICE_LIMIT, tokio::spawn(work)).await;
+}
+
+/// Records a notice in the thread, sends it to `to` and then the state of the group to its
+/// members.
+pub(super) async fn send_chat_notice(
+    state: &ApState,
+    thread_id: &str,
+    to: Vec<String>,
+    notice: ChatNotice,
+) {
+    let message_id = notice
+        .id
+        .clone()
+        .unwrap_or_else(|| format!("urn:fedi3:chat:msg:{}", chat::random_id()));
+    let payload = notice.payload(thread_id);
     let msg = crate::social_db::ChatMessage {
         message_id: message_id.clone(),
         thread_id: thread_id.to_string(),
@@ -1084,5 +1175,15 @@ pub(super) async fn send_chat_system(
     };
     let _ = state.social.insert_chat_message(&msg);
     let _ = state.social.touch_chat_thread(thread_id);
-    chat_delivery::dispatch(state, thread_id, members, &payload, &message_id).await;
+    let _ = state.ui_events.send(UiEvent::new(
+        "chat",
+        Some("thread".to_string()),
+        Some(thread_id.to_string()),
+    ));
+    let (state, thread_id) = (state.clone(), thread_id.to_string());
+    in_time(async move {
+        chat_delivery::dispatch(&state, &thread_id, &to, &payload, &message_id).await;
+        crate::chat_groups::broadcast(&state, &thread_id).await;
+    })
+    .await;
 }

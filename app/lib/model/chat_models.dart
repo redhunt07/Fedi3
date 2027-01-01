@@ -21,6 +21,9 @@ class ChatThreadItem {
     this.lastMessageSender = '',
     this.peerUsernames = const [],
     this.peerActors = const [],
+    this.unread = 0,
+    this.photo,
+    this.member = true,
   });
 
   final String threadId;
@@ -50,6 +53,15 @@ class ChatThreadItem {
   final List<String> peerUsernames;
   final List<String> peerActors;
 
+  /// Messages not read by this account, up to 100.
+  final int unread;
+
+  /// Picture of a group.
+  final ChatAttachment? photo;
+
+  /// False in a group this account was taken out of.
+  final bool member;
+
   factory ChatThreadItem.fromJson(Map<String, dynamic> json) {
     return ChatThreadItem(
       threadId: json['thread_id']?.toString() ?? '',
@@ -78,8 +90,101 @@ class ChatThreadItem {
               .where((e) => e.isNotEmpty)
               .toList(growable: false) ??
           const [],
+      unread: (json['unread'] as num?)?.toInt() ?? 0,
+      photo: ChatAttachment.maybe(json['photo']),
+      member: json['member'] != false,
     );
   }
+}
+
+/// What the members of a group agree on, and what this account may do there.
+class ChatGroup {
+  const ChatGroup({
+    this.title = '',
+    this.about = '',
+    this.photo,
+    this.rules = const ChatGroupRules(),
+    this.role = '',
+    this.owner = '',
+    this.canSend = true,
+    this.canAdd = false,
+    this.canEdit = false,
+    this.canPin = false,
+    this.canManage = false,
+  });
+
+  final String title;
+  final String about;
+  final ChatAttachment? photo;
+  final ChatGroupRules rules;
+
+  /// Of this account. Empty when it is not in the group any more.
+  final String role;
+
+  /// Empty when nobody knows who owns the group.
+  final String owner;
+  final bool canSend;
+  final bool canAdd;
+  final bool canEdit;
+  final bool canPin;
+
+  /// Permissions, invitation link, and what the others wrote.
+  final bool canManage;
+
+  bool get member => role.isNotEmpty;
+  bool get isOwner => role == 'owner';
+
+  static ChatGroup? maybe(Object? raw) {
+    if (raw is! Map) return null;
+    return ChatGroup(
+      title: raw['title']?.toString() ?? '',
+      about: raw['about']?.toString() ?? '',
+      photo: ChatAttachment.maybe(raw['photo']),
+      rules: ChatGroupRules.fromJson(raw['rules']),
+      role: raw['role']?.toString() ?? '',
+      owner: raw['owner']?.toString() ?? '',
+      canSend: raw['can_send'] == true,
+      canAdd: raw['can_add'] == true,
+      canEdit: raw['can_edit'] == true,
+      canPin: raw['can_pin'] == true,
+      canManage: raw['can_manage'] == true,
+    );
+  }
+}
+
+/// What the members who do not administer a group may do.
+class ChatGroupRules {
+  const ChatGroupRules({
+    this.send = true,
+    this.add = true,
+    this.info = true,
+    this.pin = false,
+  });
+
+  final bool send;
+  final bool add;
+  final bool info;
+  final bool pin;
+
+  factory ChatGroupRules.fromJson(Object? raw) => raw is Map
+      ? ChatGroupRules(
+          send: raw['send'] != false,
+          add: raw['add'] != false,
+          info: raw['info'] != false,
+          pin: raw['pin'] == true,
+        )
+      : const ChatGroupRules();
+
+  ChatGroupRules copyWith({bool? send, bool? add, bool? info, bool? pin}) =>
+      ChatGroupRules(
+        send: send ?? this.send,
+        add: add ?? this.add,
+        info: info ?? this.info,
+        pin: pin ?? this.pin,
+      );
+
+  Map<String, dynamic> toJson() =>
+      {'send': send, 'add': add, 'info': info, 'pin': pin};
 }
 
 class ChatSearchHit {
@@ -317,6 +422,12 @@ class ChatAttachment {
   Duration? get duration => durationMs == null || durationMs! <= 0
       ? null
       : Duration(milliseconds: durationMs!);
+
+  static ChatAttachment? maybe(Object? raw) {
+    if (raw is! Map) return null;
+    final file = ChatAttachment.fromJson(raw.cast<String, dynamic>());
+    return file.url.isEmpty ? null : file;
+  }
 
   /// Same file in another message: the key and the preview go with it.
   Map<String, dynamic> toJson() => {

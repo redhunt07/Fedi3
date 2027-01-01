@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import '../utils/chat_notice.dart';
 import '../utils/chat_preview.dart';
 import '../utils/app_sheet.dart';
 import 'dart:async';
@@ -15,6 +16,7 @@ import 'package:flutter/services.dart';
 
 import '../../core/core_api.dart';
 import '../../l10n/l10n_ext.dart';
+import '../../model/chat_link.dart';
 import '../../model/chat_models.dart';
 import '../../model/core_config.dart';
 import '../../services/actor_repository.dart';
@@ -30,11 +32,15 @@ import '../widgets/fedi3_ui.dart';
 import '../widgets/skeleton.dart';
 import '../widgets/network_error_card.dart';
 import '../theme/ui_tokens.dart';
+import '../utils/chat_actions.dart';
+import '../utils/chat_media_url.dart';
 import '../utils/reselect.dart';
 import '../utils/time_ago.dart';
 import 'chat_search_screen.dart';
 import 'chat_thread_screen.dart';
+import 'group_info_screen.dart';
 import 'new_chat_screen.dart';
+import 'profile_screen.dart';
 
 class ChatScreen extends StatefulWidget {
   const ChatScreen({super.key, required this.appState});
@@ -231,8 +237,11 @@ class _ChatScreenState extends State<ChatScreen>
   Future<void> _resolvePeerProfiles(List<ChatThreadItem> items) async {
     final targets = <String>{};
     for (final thread in items) {
-      if (thread.kind != 'dm') continue;
-      final actor = _peerActorForThread(thread);
+      // In a group the list names who wrote last.
+      final actor = thread.kind == 'dm'
+          ? _peerActorForThread(thread)
+          : thread.lastMessageSender;
+      if (actor == _selfActor) continue;
       if (actor.isEmpty || _peerProfiles.containsKey(actor)) continue;
       if (_peerProfilesInFlight.contains(actor)) continue;
       targets.add(actor);
@@ -329,12 +338,31 @@ class _ChatScreenState extends State<ChatScreen>
   }
 
   void _updateUnreadCounts(List<ChatThreadItem> items) {
-    final prefs = widget.appState.prefs;
-    var unread = 0;
-    for (final t in items) {
-      if (t.isUnread(prefs.threadSeenMs(t.threadId), _selfActor)) unread += 1;
-    }
+    final muted = widget.appState.prefs.mutedChats;
+    final unread =
+        items.where((t) => _isUnread(t) && !muted.contains(t.threadId)).length;
     widget.appState.setUnreadChats(unread);
+  }
+
+  bool _isUnread(ChatThreadItem thread) {
+    final prefs = widget.appState.prefs;
+    return prefs.unreadChatMarks.contains(thread.threadId) ||
+        thread.isUnread(prefs.threadSeenMs(thread.threadId), _selfActor);
+  }
+
+  /// In a group the last message says who wrote it.
+  String _preview(ChatThreadItem thread) {
+    final l = context.l10n;
+    final text = chatThreadPreview(l, thread) ?? l.chatNoMessages;
+    final sender = thread.lastMessageSender;
+    if (thread.kind != 'group' ||
+        sender.isEmpty ||
+        thread.lastMessageDeleted ||
+        chatSystemNotice(l, thread.lastMessageAction) != null) {
+      return text;
+    }
+    final name = sender == _selfActor ? l.chatPreviewYou : _writerName(sender);
+    return l.chatPreviewBy(name, text);
   }
 
   Future<void> _openNewChatDialog() async {
@@ -350,7 +378,10 @@ class _ChatScreenState extends State<ChatScreen>
 
   Future<void> _openJoinDialog() async {
     final clip = await Clipboard.getData(Clipboard.kTextPlain);
-    final controller = TextEditingController(text: clip?.text?.trim() ?? '');
+    // Only a link is worth proposing.
+    final pasted = clip?.text?.trim() ?? '';
+    final controller = TextEditingController(
+        text: ChatLink.tryParse(pasted) == null ? '' : pasted);
     if (!mounted) {
       controller.dispose();
       return;
@@ -382,42 +413,28 @@ class _ChatScreenState extends State<ChatScreen>
       ),
     );
     controller.dispose();
-    if (raw == null || raw.trim().isEmpty) return;
-    final match =
-        RegExp(r'urn:fedi3:chat:[A-Za-z0-9:_-]+').firstMatch(raw.trim());
-    final threadId = match?.group(0) ?? '';
-    if (threadId.isEmpty) {
-      if (!mounted) return;
+    if (raw == null || raw.trim().isEmpty || !mounted) return;
+    final link = ChatLink.tryParse(raw);
+    if (link == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(context.l10n.chatJoinInvalid)),
       );
       return;
     }
-    final cfg = widget.appState.config;
-    if (cfg == null) return;
-    try {
-      await CoreApi(config: cfg).joinChatThread(threadId: threadId);
-      await _loadThreads(reset: true);
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.chatJoinSuccess)),
-      );
-      await Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (context) => ChatThreadScreen(
-            appState: widget.appState,
-            threadId: threadId,
-            title: context.l10n.chatGroup,
-            isGroup: true,
-          ),
+    if (!await joinGroup(context, widget.appState, link) || !mounted) return;
+    final known =
+        _threads.where((t) => t.threadId == link.threadId).firstOrNull;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (context) => ChatThreadScreen(
+          appState: widget.appState,
+          threadId: link.threadId,
+          title: known?.title ?? context.l10n.chatGroup,
+          isGroup: true,
         ),
-      );
-      if (!mounted) return;
-      await _loadThreads(reset: true);
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _error = e.toString());
-    }
+      ),
+    );
+    if (mounted) await _loadThreads(reset: true);
   }
 
   @override
@@ -582,14 +599,16 @@ class _ChatScreenState extends State<ChatScreen>
             : (thread.title?.trim().isNotEmpty == true
                 ? thread.title!.trim()
                 : context.l10n.chatGroup);
-        final preview = chatThreadPreview(context.l10n, thread) ??
-            context.l10n.chatNoMessages;
+        final draft =
+            widget.appState.prefs.chatDrafts[thread.threadId]?.trim() ?? '';
+        final preview = _preview(thread);
         final previewIcon = chatThreadPreviewIcon(thread);
         final ts = thread.lastMessageMs ?? thread.updatedAtMs;
         final when =
             ts > 0 ? DateTime.fromMillisecondsSinceEpoch(ts) : DateTime.now();
-        final seenMs = widget.appState.prefs.threadSeenMs(thread.threadId);
-        final isUnread = thread.isUnread(seenMs, _selfActor);
+        final isUnread = _isUnread(thread);
+        final muted =
+            widget.appState.prefs.mutedChats.contains(thread.threadId);
         final isPinned = pinnedIds.contains(thread.threadId);
         final scheme = Theme.of(context).colorScheme;
         final wide =
@@ -646,7 +665,7 @@ class _ChatScreenState extends State<ChatScreen>
                       name: name,
                       imageUrl: thread.kind == 'dm'
                           ? (peerProfile?.iconUrl ?? '')
-                          : '',
+                          : groupPhotoUrl(widget.appState.config, thread.photo),
                       group: thread.kind == 'group',
                       statusKey: thread.kind == 'dm'
                           ? peerProfile?.statusKey ?? peerActor
@@ -678,6 +697,13 @@ class _ChatScreenState extends State<ChatScreen>
                                   ),
                                 ),
                               ),
+                              if (muted) ...[
+                                const SizedBox(width: 5),
+                                Icon(Icons.notifications_off_rounded,
+                                    size: 14,
+                                    semanticLabel: context.l10n.chatMuted,
+                                    color: scheme.onSurfaceVariant),
+                              ],
                               const SizedBox(width: 8),
                               Text(
                                 formatTimeShort(context, when),
@@ -699,9 +725,12 @@ class _ChatScreenState extends State<ChatScreen>
                               Expanded(
                                 child: _lastLine(
                                   thread,
-                                  previewIcon,
+                                  draft.isEmpty ? previewIcon : null,
                                   CustomEmojiText(
-                                    preview,
+                                    draft.isEmpty
+                                        ? preview
+                                        : context.l10n.chatDraft(
+                                            draft.replaceAll('\n', ' ')),
                                     emojis: {
                                       ..._customEmoji,
                                       ...thread.lastMessageEmojis,
@@ -711,9 +740,11 @@ class _ChatScreenState extends State<ChatScreen>
                                     style: TextStyle(
                                       fontSize: 14,
                                       height: 1.35,
-                                      color: isUnread
-                                          ? scheme.onSurface
-                                          : scheme.onSurfaceVariant,
+                                      color: draft.isNotEmpty
+                                          ? scheme.error
+                                          : isUnread
+                                              ? scheme.onSurface
+                                              : scheme.onSurfaceVariant,
                                       fontWeight: isUnread
                                           ? FontWeight.w500
                                           : FontWeight.w400,
@@ -722,15 +753,8 @@ class _ChatScreenState extends State<ChatScreen>
                                 ),
                               ),
                               if (isUnread)
-                                Container(
-                                  margin: const EdgeInsets.only(left: 8),
-                                  width: 10,
-                                  height: 10,
-                                  decoration: BoxDecoration(
-                                    shape: BoxShape.circle,
-                                    color: scheme.primary,
-                                  ),
-                                ),
+                                _UnreadBadge(
+                                    count: thread.unread, muted: muted),
                               if (wide)
                                 IconButton(
                                   tooltip: context.l10n.chatMoreActions,
@@ -799,13 +823,67 @@ class _ChatScreenState extends State<ChatScreen>
     final now = DateTime.now().millisecondsSinceEpoch;
     final next = Map<String, int>.from(prefs.chatThreadSeenMs);
     next[thread.threadId] = ts > now ? ts + 1 : now;
-    await widget.appState
-        .updatePrefs((current) => current.copyWith(chatThreadSeenMs: next));
+    await widget.appState.updatePrefs((current) => current.copyWith(
+          chatThreadSeenMs: next,
+          unreadChatMarks: List.of(current.unreadChatMarks)
+            ..remove(thread.threadId),
+        ));
     if (mounted) setState(() {});
+  }
+
+  /// Like opening the chat: the others learn that it was read.
+  Future<void> _markRead(ChatThreadItem thread) async {
+    await _markThreadSeen(thread, thread.lastMessageMs ?? 0);
+    _updateUnreadCounts(_threads);
+    final cfg = widget.appState.config;
+    if (cfg == null || thread.unread == 0) return;
+    try {
+      final api = CoreApi(config: cfg);
+      final page =
+          await api.fetchChatMessages(threadId: thread.threadId, limit: 1);
+      final last = (page['items'] as List?)?.whereType<Map>().firstOrNull;
+      final id = last?['message_id']?.toString() ?? '';
+      if (id.isEmpty) return;
+      await api.markChatSeen(threadId: thread.threadId, messageId: id);
+      await _loadThreads(reset: true);
+    } catch (_) {
+      // Read here; the others learn it when the chat is opened.
+    }
+  }
+
+  Future<void> _markUnread(ChatThreadItem thread) async {
+    await widget.appState.updatePrefs((current) => current.copyWith(
+        unreadChatMarks:
+            {...current.unreadChatMarks, thread.threadId}.toList()));
+    if (mounted) setState(() {});
+    _updateUnreadCounts(_threads);
+  }
+
+  Future<void> _openGroupInfo(ChatThreadItem thread) async {
+    final result = await Navigator.of(context).push(
+      MaterialPageRoute<GroupInfoResult>(
+        builder: (context) => GroupInfoScreen(
+          appState: widget.appState,
+          threadId: thread.threadId,
+          title: thread.title ?? context.l10n.chatGroup,
+        ),
+      ),
+    );
+    if (!mounted) return;
+    if (result == GroupInfoResult.removed) _forget(thread);
+    await _loadThreads(reset: true);
+  }
+
+  void _forget(ChatThreadItem thread) {
+    if (_selectedThreadId != thread.threadId) return;
+    setState(() => _selectedThreadId = null);
   }
 
   Future<void> _showThreadMenu(ChatThreadItem thread, bool pinned) async {
     final isGroup = thread.kind == 'group';
+    final muted = widget.appState.prefs.mutedChats.contains(thread.threadId);
+    final unread = _isUnread(thread);
+    final peer = isGroup ? '' : _peerActorForThread(thread);
     final action = await showAppSheet<String>(
       context: context,
       backgroundColor: Theme.of(context).colorScheme.surface,
@@ -817,82 +895,150 @@ class _ChatScreenState extends State<ChatScreen>
       ),
       builder: (context) {
         return SafeArea(
-          child: Wrap(
-            children: [
-              ListTile(
-                leading:
-                    Icon(pinned ? Icons.push_pin_outlined : Icons.push_pin),
-                title: Text(
-                    pinned ? context.l10n.chatUnpin : context.l10n.chatPin),
-                onTap: () => Navigator.of(context).pop('pin'),
-              ),
-              ListTile(
-                leading: Icon(isGroup
-                    ? Icons.logout_rounded
-                    : Icons.delete_outline_rounded),
-                title: Text(isGroup
-                    ? context.l10n.chatLeaveGroup
-                    : context.l10n.chatDeleteThread),
-                subtitle: Text(isGroup
-                    ? context.l10n.chatLeaveGroupHint
-                    : context.l10n.chatDeleteThreadHint),
-                onTap: () => Navigator.of(context).pop(
-                  isGroup ? 'leave' : 'delete',
-                ),
-              ),
-            ],
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final (action, icon, label, danger) in [
+                  (
+                    'pin',
+                    pinned ? Icons.push_pin_outlined : Icons.push_pin,
+                    pinned ? context.l10n.chatUnpin : context.l10n.chatPin,
+                    false,
+                  ),
+                  (
+                    'mute',
+                    muted
+                        ? Icons.notifications_outlined
+                        : Icons.notifications_off_outlined,
+                    muted ? context.l10n.chatUnmute : context.l10n.chatMute,
+                    false,
+                  ),
+                  (
+                    'read',
+                    unread
+                        ? Icons.mark_chat_read_outlined
+                        : Icons.mark_chat_unread_outlined,
+                    unread
+                        ? context.l10n.chatMarkRead
+                        : context.l10n.chatMarkUnread,
+                    false,
+                  ),
+                  if (isGroup)
+                    (
+                      'info',
+                      Icons.info_outline_rounded,
+                      context.l10n.groupInfo,
+                      false,
+                    )
+                  else if (peer.isNotEmpty)
+                    (
+                      'profile',
+                      Icons.person_outline_rounded,
+                      context.l10n.reelsViewProfile,
+                      false,
+                    ),
+                  (
+                    'clear',
+                    Icons.cleaning_services_outlined,
+                    context.l10n.chatClear,
+                    false,
+                  ),
+                  (
+                    'remove',
+                    isGroup && thread.member
+                        ? Icons.logout_rounded
+                        : Icons.delete_outline_rounded,
+                    isGroup && thread.member
+                        ? context.l10n.chatLeaveGroup
+                        : context.l10n.chatDeleteThread,
+                    true,
+                  ),
+                ])
+                  ListTile(
+                    leading: Icon(icon,
+                        color: danger
+                            ? Theme.of(context).colorScheme.error
+                            : null),
+                    title: Text(label,
+                        style: danger
+                            ? TextStyle(
+                                color: Theme.of(context).colorScheme.error)
+                            : null),
+                    onTap: () => Navigator.of(context).pop(action),
+                  ),
+              ],
+            ),
           ),
         );
       },
     );
-    if (action == null) return;
-    if (action == 'pin') {
-      await _togglePin(thread);
-      return;
+    if (action == null || !mounted) return;
+    switch (action) {
+      case 'pin':
+        await _togglePin(thread);
+      case 'mute':
+        await toggleChatMuted(widget.appState, thread.threadId);
+        if (mounted) setState(() {});
+        _updateUnreadCounts(_threads);
+      case 'read':
+        await (unread ? _markRead(thread) : _markUnread(thread));
+      case 'info':
+        await _openGroupInfo(thread);
+      case 'profile':
+        await Navigator.of(context).push(MaterialPageRoute<void>(
+          builder: (_) =>
+              ProfileScreen(appState: widget.appState, actorUrl: peer),
+        ));
+      case 'clear':
+        if (await clearChat(context, widget.appState, thread.threadId)) {
+          await _loadThreads(reset: true);
+        }
+      case 'remove':
+        final gone = await removeChat(context, widget.appState,
+            threadId: thread.threadId, group: isGroup, member: thread.member);
+        if (!gone || !mounted) return;
+        _forget(thread);
+        await _loadThreads(reset: true);
     }
+  }
+}
 
-    final cfg = widget.appState.config;
-    if (cfg == null || !mounted) return;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(action == 'leave'
-            ? context.l10n.chatLeaveGroup
-            : context.l10n.chatDeleteThread),
-        content: Text(action == 'leave'
-            ? context.l10n.chatLeaveGroupHint
-            : context.l10n.chatDeleteThreadHint),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: Text(context.l10n.cancel),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: Text(action == 'leave'
-                ? context.l10n.chatLeaveGroup
-                : context.l10n.chatDeleteThread),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true || !mounted) return;
-    try {
-      final api = CoreApi(config: cfg);
-      if (action == 'leave') {
-        await api.leaveChatThread(threadId: thread.threadId);
-      } else {
-        await api.deleteChatThread(threadId: thread.threadId);
-      }
-      if (mounted && _selectedThreadId == thread.threadId) {
-        setState(() => _selectedThreadId = null);
-      }
-      if (mounted) await _loadThreads(reset: true);
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.toString())),
+/// How many messages wait in a chat; a dot when the number is not known.
+class _UnreadBadge extends StatelessWidget {
+  const _UnreadBadge({required this.count, required this.muted});
+
+  final int count;
+  final bool muted;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final color = muted ? scheme.outline : scheme.primary;
+    if (count <= 0) {
+      return Container(
+        margin: const EdgeInsets.only(left: 8),
+        width: 10,
+        height: 10,
+        decoration: BoxDecoration(shape: BoxShape.circle, color: color),
       );
     }
+    return Container(
+      margin: const EdgeInsets.only(left: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 6),
+      constraints: const BoxConstraints(minWidth: 20, minHeight: 20),
+      alignment: Alignment.center,
+      decoration: ShapeDecoration(shape: const StadiumBorder(), color: color),
+      child: Text(
+        count > 99 ? '99+' : '$count',
+        textScaler: TextScaler.noScaling,
+        style: TextStyle(
+          fontSize: 12,
+          height: 1.1,
+          fontWeight: FontWeight.w700,
+          color: muted ? scheme.surface : scheme.onPrimary,
+        ),
+      ),
+    );
   }
 }

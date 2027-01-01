@@ -8,11 +8,13 @@ import 'dart:io';
 
 import 'package:camera/camera.dart';
 import 'package:file_selector/file_selector.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mime/mime.dart';
 
 import '../../services/busy_activity.dart';
+import '../../services/chat_outbox.dart';
 import '../../core/core_api.dart';
 import '../../l10n/l10n_ext.dart';
 import '../../services/media_upload_service.dart';
@@ -21,15 +23,33 @@ import '../../utils/mfm_codec.dart';
 import '../widgets/fedi_media_player.dart';
 import '../widgets/video_progress.dart';
 
-bool get _canPublishVisual => Platform.isAndroid || Platform.isIOS;
+/// Where the app has a camera of its own.
+bool get canCapture =>
+    defaultTargetPlatform == TargetPlatform.android ||
+    defaultTargetPlatform == TargetPlatform.iOS;
 
 /// Longest clip the capture button records. At [_videoBitrate] this stays
 /// well under the upload limit.
 const visualMaxRecording = Duration(seconds: 60);
 const _videoBitrate = 2000000;
+
+/// A video for a chat. Android makes it lighter before it is sent, so that
+/// three minutes stay under the limit too.
+Duration get _chatMaxRecording =>
+    defaultTargetPlatform == TargetPlatform.android
+        ? const Duration(minutes: 3)
+        : visualMaxRecording;
+const _chatVideoBitrate = 3000000;
 const _audioBitrate = 96000;
 
-/// Story and reel composer. It opens straight on the camera: tap the shutter
+/// What the camera of a chat gives back.
+class ChatCapture {
+  const ChatCapture(this.media, this.caption);
+  final PickedMedia media;
+  final String caption;
+}
+
+/// Story and reel composer, and the camera of the chats. It opens straight on the camera: tap the shutter
 /// for a photo (stories), hold it to record a video, or pick from the
 /// gallery. The capture is then shown full screen with a caption field and
 /// a single share button.
@@ -37,8 +57,19 @@ class VisualComposer extends StatefulWidget {
   const VisualComposer({super.key, required this.appState, required this.kind});
   final AppState appState;
 
-  /// Initial mode, 'story' or 'reel'. The user can switch before capturing.
+  /// Initial mode: 'story' or 'reel', or 'photo' or 'video' for a chat. The
+  /// user can switch before capturing.
   final String kind;
+
+  /// Takes a photo or a video for a chat. Null when it was closed.
+  static Future<ChatCapture?> forChat(
+          BuildContext context, AppState appState) =>
+      Navigator.of(context, rootNavigator: true).push(
+        MaterialPageRoute<ChatCapture>(
+          fullscreenDialog: true,
+          builder: (_) => VisualComposer(appState: appState, kind: 'photo'),
+        ),
+      );
 
   @override
   State<VisualComposer> createState() => _VisualComposerState();
@@ -47,7 +78,10 @@ class VisualComposer extends StatefulWidget {
 class _VisualComposerState extends State<VisualComposer>
     with BusyScreen, WidgetsBindingObserver, SingleTickerProviderStateMixin {
   final _caption = TextEditingController();
-  late String _kind = widget.kind == 'reel' ? 'reel' : 'story';
+  late String _kind = widget.kind;
+  late final bool _chat = widget.kind == 'photo' || widget.kind == 'video';
+  late final Duration _maxRecording =
+      _chat ? _chatMaxRecording : visualMaxRecording;
 
   // Camera stage.
   List<CameraDescription> _cameras = const [];
@@ -61,7 +95,7 @@ class _VisualComposerState extends State<VisualComposer>
   bool _holdActive = false;
   bool _stoppingRecording = false;
   late final AnimationController _recordProgress =
-      AnimationController(vsync: this, duration: visualMaxRecording)
+      AnimationController(vsync: this, duration: _maxRecording)
         ..addStatusListener((status) {
           if (status == AnimationStatus.completed) unawaited(_stopRecording());
         });
@@ -74,7 +108,8 @@ class _VisualComposerState extends State<VisualComposer>
   bool _busy = false;
   String? _error;
 
-  bool get _story => _kind == 'story';
+  /// A tap takes a photo.
+  bool get _story => _kind == 'story' || _kind == 'photo';
 
   String get _mime {
     final file = _file;
@@ -128,7 +163,7 @@ class _VisualComposerState extends State<VisualComposer>
   }
 
   Future<void> _startCamera() async {
-    if (!_canPublishVisual || _cameraStarting || _camera != null) return;
+    if (!canCapture || _cameraStarting || _camera != null) return;
     _cameraStarting = true;
     try {
       if (_cameras.isEmpty) _cameras = await availableCameras();
@@ -137,8 +172,8 @@ class _VisualComposerState extends State<VisualComposer>
       if (_cameraIndex >= _cameras.length) _cameraIndex = 0;
       final controller = CameraController(
         _cameras[_cameraIndex],
-        ResolutionPreset.high,
-        videoBitrate: _videoBitrate,
+        _chat ? ResolutionPreset.veryHigh : ResolutionPreset.high,
+        videoBitrate: _chat ? _chatVideoBitrate : _videoBitrate,
         audioBitrate: _audioBitrate,
       );
       await controller.initialize();
@@ -273,14 +308,14 @@ class _VisualComposerState extends State<VisualComposer>
   }
 
   Future<void> _pickFromGallery() async {
-    if (_busy || _recording || !_canPublishVisual) return;
+    if (_busy || _recording || !canCapture) return;
     try {
       final file = await openFile(acceptedTypeGroups: [
         XTypeGroup(label: 'Media', mimeTypes: [
-          if (_story) 'image/*',
+          if (_story || _chat) 'image/*',
           'video/*',
         ], uniformTypeIdentifiers: [
-          if (_story) 'public.image',
+          if (_story || _chat) 'public.image',
           'public.movie',
         ]),
       ]);
@@ -294,7 +329,8 @@ class _VisualComposerState extends State<VisualComposer>
   void _useCapture(XFile file, {required bool own}) {
     if (!mounted) return;
     final mime = lookupMimeType(file.name) ?? file.mimeType ?? '';
-    if (!mime.startsWith('video/') && !(_story && mime.startsWith('image/'))) {
+    if (!mime.startsWith('video/') &&
+        !((_story || _chat) && mime.startsWith('image/'))) {
       if (own) {
         unawaited(File(file.path)
             .delete()
@@ -328,10 +364,34 @@ class _VisualComposerState extends State<VisualComposer>
     unawaited(_startCamera());
   }
 
+  Future<void> _sendToChat() async {
+    final file = _file;
+    if (_busy || file == null) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final bytes = await file.readAsBytes();
+      if (!mounted) return;
+      // The chat uploads it, and keeps it when that fails.
+      Navigator.of(context).pop(ChatCapture(
+          PickedMedia(name: file.name, bytes: bytes), _caption.text.trim()));
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _error = e.toString();
+        });
+      }
+    }
+  }
+
   Future<void> _publish() async {
+    if (_chat) return _sendToChat();
     final file = _file;
     final cfg = widget.appState.config;
-    if (!_canPublishVisual ||
+    if (!canCapture ||
         _busy ||
         file == null ||
         cfg == null ||
@@ -424,7 +484,7 @@ class _VisualComposerState extends State<VisualComposer>
                       )
                     : Center(
                         child: _cameraError == null
-                            ? (_canPublishVisual
+                            ? (canCapture
                                 ? const CircularProgressIndicator(
                                     color: Colors.white54, strokeWidth: 2)
                                 : _CameraMessage(
@@ -444,7 +504,9 @@ class _VisualComposerState extends State<VisualComposer>
         ),
         // Top bar: close and flash.
         SafeArea(
-          child: Padding(
+          child: Container(
+            // The stack gives it the whole screen.
+            alignment: Alignment.topCenter,
             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
             child: Row(
               children: [
@@ -460,7 +522,7 @@ class _VisualComposerState extends State<VisualComposer>
                   AnimatedBuilder(
                     animation: _recordProgress,
                     builder: (context, _) => _RecordingBadge(
-                      elapsed: visualMaxRecording * _recordProgress.value,
+                      elapsed: _maxRecording * _recordProgress.value,
                     ),
                   ),
                 const Spacer(),
@@ -501,9 +563,8 @@ class _VisualComposerState extends State<VisualComposer>
                         icon: Icons.photo_library_outlined,
                         tooltip: l.visualPickGallery,
                         size: 48,
-                        onPressed: _recording || !_canPublishVisual
-                            ? null
-                            : _pickFromGallery,
+                        onPressed:
+                            _recording || !canCapture ? null : _pickFromGallery,
                       ),
                       _Shutter(
                         recording: _recording,
@@ -539,10 +600,13 @@ class _VisualComposerState extends State<VisualComposer>
                   _ModeSwitch(
                     story: _story,
                     enabled: !_recording,
-                    storyLabel: l.createStory,
-                    reelLabel: l.createReel,
+                    storyLabel: _chat ? l.chatCameraPhoto : l.createStory,
+                    reelLabel: _chat ? l.chatCameraVideo : l.createReel,
                     onChanged: (story) =>
-                        setState(() => _kind = story ? 'story' : 'reel'),
+                        setState(() => _kind = switch (story) {
+                              true => _chat ? 'photo' : 'story',
+                              false => _chat ? 'video' : 'reel',
+                            }),
                   ),
                 ],
               ),
@@ -557,6 +621,8 @@ class _VisualComposerState extends State<VisualComposer>
     final l = context.l10n;
     final file = _file!;
     final image = _mime.startsWith('image/');
+    // A chat shows the whole picture, a story fills the screen.
+    final fit = _chat ? BoxFit.contain : BoxFit.cover;
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -567,19 +633,21 @@ class _VisualComposerState extends State<VisualComposer>
             child: ClipRRect(
               borderRadius: BorderRadius.circular(18),
               child: image
-                  ? Image.file(File(file.path), fit: BoxFit.cover)
+                  ? Image.file(File(file.path), fit: fit)
                   : FediMediaPlayer(
                       url: file.path,
                       autoplay: true,
                       loop: true,
                       showControls: false,
-                      fit: BoxFit.cover,
+                      fit: fit,
                     ),
             ),
           ),
         ),
         SafeArea(
-          child: Padding(
+          child: Container(
+            // The stack gives it the whole screen.
+            alignment: Alignment.topCenter,
             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
             child: Row(
               children: [
@@ -589,16 +657,17 @@ class _VisualComposerState extends State<VisualComposer>
                   onPressed: _busy ? null : _retake,
                 ),
                 const Spacer(),
-                _RoundIcon(
-                  icon: _sensitive
-                      ? Icons.visibility_off_rounded
-                      : Icons.visibility_outlined,
-                  tooltip: l.composeSensitiveMediaTitle,
-                  selected: _sensitive,
-                  onPressed: _busy
-                      ? null
-                      : () => setState(() => _sensitive = !_sensitive),
-                ),
+                if (!_chat)
+                  _RoundIcon(
+                    icon: _sensitive
+                        ? Icons.visibility_off_rounded
+                        : Icons.visibility_outlined,
+                    tooltip: l.composeSensitiveMediaTitle,
+                    selected: _sensitive,
+                    onPressed: _busy
+                        ? null
+                        : () => setState(() => _sensitive = !_sensitive),
+                  ),
               ],
             ),
           ),
@@ -645,9 +714,11 @@ class _VisualComposerState extends State<VisualComposer>
                     children: [
                       Expanded(
                         child: Text(
-                          _story
-                              ? l.visualStoryPublicHint
-                              : l.visualReelPublicHint,
+                          _chat
+                              ? ''
+                              : _story
+                                  ? l.visualStoryPublicHint
+                                  : l.visualReelPublicHint,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
@@ -674,11 +745,16 @@ class _VisualComposerState extends State<VisualComposer>
                             : Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  Text(_story
-                                      ? l.visualShareStory
-                                      : l.visualShareReel),
+                                  Text(_chat
+                                      ? l.chatCameraSend
+                                      : _story
+                                          ? l.visualShareStory
+                                          : l.visualShareReel),
                                   const SizedBox(width: 6),
-                                  const Icon(Icons.arrow_forward_rounded,
+                                  Icon(
+                                      _chat
+                                          ? Icons.send_rounded
+                                          : Icons.arrow_forward_rounded,
                                       size: 18),
                                 ],
                               ),

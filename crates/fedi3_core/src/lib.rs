@@ -40,6 +40,7 @@ pub mod ap;
 mod catchup;
 pub mod chat;
 mod chat_delivery;
+mod chat_groups;
 pub mod chat_history;
 pub mod chat_media;
 pub mod client_auth;

@@ -117,27 +117,6 @@ impl SocialDb {
         Ok(())
     }
 
-    pub fn set_chat_members(&self, thread_id: &str, members: &[String]) -> Result<()> {
-        let mut conn = self.connect()?;
-        let tx = conn.transaction()?;
-        tx.execute(
-            "DELETE FROM chat_members WHERE thread_id=?1",
-            params![thread_id],
-        )?;
-        let now = now_ms();
-        for actor in members {
-            if actor.trim().is_empty() {
-                continue;
-            }
-            tx.execute(
-                "INSERT OR REPLACE INTO chat_members (thread_id, actor_id, role, added_at_ms) VALUES (?1, ?2, ?3, ?4)",
-                params![thread_id, actor, "member", now],
-            )?;
-        }
-        tx.commit()?;
-        Ok(())
-    }
-
     /// Makes a thread the direct chat of `local` and `peer`, and of nobody else.
     pub fn set_direct_chat(&self, thread_id: &str, local: &str, peer: &str) -> Result<()> {
         let mut conn = self.connect()?;
@@ -161,27 +140,6 @@ impl SocialDb {
         }
         tx.commit()?;
         Ok(())
-    }
-
-    /// Who created a group: the sender of the first announcement stored here, while still
-    /// a member. `None` for a group joined later or whose creator left.
-    pub fn chat_group_creator(&self, thread_id: &str) -> Result<Option<String>> {
-        self.connect()?
-            .query_row(
-                r#"
-                SELECT actor_id FROM chat_members
-                WHERE thread_id=?1 AND actor_id=(
-                  SELECT sender_actor FROM chat_messages
-                  WHERE thread_id=?1 AND json_extract(body_json, '$.op')='system'
-                    AND json_extract(body_json, '$.action')='create_group'
-                  ORDER BY rowid LIMIT 1
-                )
-                "#,
-                params![thread_id],
-                |r| r.get(0),
-            )
-            .optional()
-            .map_err(Into::into)
     }
 
     /// Whether this account wrote in its direct chat with `peer`.
@@ -275,7 +233,8 @@ impl SocialDb {
         let limit = limit.min(200).max(1);
         // The date of the last message, not of the last change made here: it is the same on
         // every device of the account. A date in the future does not hold the first place.
-        let mut stmt = conn.prepare(&r#"
+        let mut stmt = conn.prepare(
+            &r#"
             SELECT * FROM (
               SELECT t.thread_id, t.kind, t.title, t.created_at_ms, t.updated_at_ms,
                      m.created_at_ms, m.body_json,
@@ -283,7 +242,8 @@ impl SocialDb {
                      COALESCE(m.deleted, 0), m.sender_actor
               FROM chat_threads t
               LEFT JOIN chat_messages m ON m.message_id = (
-                  SELECT message_id FROM chat_messages WHERE thread_id=t.thread_id ORDER BY created_at_ms DESC LIMIT 1
+                  SELECT message_id FROM chat_messages WHERE thread_id=t.thread_id AND hidden=0
+                  ORDER BY created_at_ms DESC LIMIT 1
               )
               WHERE {{filter}}
             )
@@ -394,6 +354,10 @@ impl SocialDb {
             params![old_actor],
         )?;
         tx.execute(
+            "UPDATE OR REPLACE chat_former_members SET actor_id=?2 WHERE actor_id=?1",
+            params![old_actor, new_actor],
+        )?;
+        tx.execute(
             "UPDATE chat_messages SET sender_actor=?2 WHERE sender_actor=?1",
             params![old_actor, new_actor],
         )?;
@@ -474,6 +438,12 @@ impl SocialDb {
             "DELETE FROM chat_threads WHERE thread_id=?1",
             params![thread_id],
         )?;
+        for table in ["chat_groups", "chat_former_members", "chat_pins"] {
+            tx.execute(
+                &format!("DELETE FROM {table} WHERE thread_id=?1"),
+                params![thread_id],
+            )?;
+        }
         // Another device may still hold the conversation: do not take it back from there.
         tx.execute(
             "INSERT OR REPLACE INTO chat_deleted_threads(thread_id, deleted_at_ms) VALUES (?1, ?2)",

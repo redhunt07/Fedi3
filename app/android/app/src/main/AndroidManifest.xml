@@ -57,6 +57,7 @@
                 <category android:name="android.intent.category.DEFAULT"/>
                 <category android:name="android.intent.category.BROWSABLE"/>
                 <data android:scheme="fedi3" android:host="invite"/>
+                <data android:scheme="fedi3" android:host="chat"/>
             </intent-filter>
         </activity>
         <!-- Keeps the process (and the local core plus its event streams) alive

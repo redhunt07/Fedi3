@@ -419,9 +419,6 @@ class AppLocalizationsIt extends AppLocalizations {
   String get chatDeleteTitle => 'Elimina messaggio';
 
   @override
-  String get chatDeleteHint => 'Questo rimuoverà il messaggio per tutti.';
-
-  @override
   String get chatSave => 'Salva';
 
   @override
@@ -476,12 +473,6 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get chatRoleAdmin => 'Amministratore';
-
-  @override
-  String get chatRoleMember => 'Membro';
-
-  @override
-  String get chatRoleChange => 'Cambia ruolo';
 
   @override
   String get callAudio => 'Chiamata audio';
@@ -709,21 +700,6 @@ class AppLocalizationsIt extends AppLocalizations {
   String get chatMembers => 'Membri';
 
   @override
-  String get chatRename => 'Rinomina chat';
-
-  @override
-  String get chatRenameHint => 'Nuovo titolo chat';
-
-  @override
-  String get chatAddMember => 'Aggiungi membro';
-
-  @override
-  String get chatAddMemberHint => 'Cerca o incolla un actor';
-
-  @override
-  String get chatRemoveMember => 'Rimuovi membro';
-
-  @override
   String get chatReact => 'Reagisci';
 
   @override
@@ -775,9 +751,6 @@ class AppLocalizationsIt extends AppLocalizations {
   String get chatUnpinned => 'Messaggio rimosso dai fissati';
 
   @override
-  String get chatInviteLink => 'Copia link invito';
-
-  @override
   String get chatInviteCopied => 'Link invito copiato';
 
   @override
@@ -791,9 +764,6 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get chatJoinInvalid => 'Link invito non valido';
-
-  @override
-  String get chatJoinSuccess => 'Sei entrato nel gruppo';
 
   @override
   String chatTyping(String name) {
@@ -5921,4 +5891,350 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get newsLoadImages => 'Mostra le immagini';
+
+  @override
+  String chatNoticeCreated(String self, String who) {
+    String _temp0 = intl.Intl.selectLogic(
+      self,
+      {
+        'true': 'Hai creato il gruppo',
+        'other': '$who ha creato il gruppo',
+      },
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatNoticeRenamed(String self, String who, String title) {
+    String _temp0 = intl.Intl.selectLogic(
+      self,
+      {
+        'true': 'Hai rinominato il gruppo in “$title”',
+        'other': '$who ha rinominato il gruppo in “$title”',
+      },
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatNoticeAdded(String self, String who, String names) {
+    String _temp0 = intl.Intl.selectLogic(
+      self,
+      {
+        'true': 'Hai aggiunto $names',
+        'other': '$who ha aggiunto $names',
+      },
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatNoticeRemoved(String self, String who, String names) {
+    String _temp0 = intl.Intl.selectLogic(
+      self,
+      {
+        'true': 'Hai rimosso $names',
+        'other': '$who ha rimosso $names',
+      },
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatNoticeLeft(String self, String who) {
+    String _temp0 = intl.Intl.selectLogic(
+      self,
+      {
+        'true': 'Sei uscito dal gruppo',
+        'other': '$who ha lasciato il gruppo',
+      },
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatNoticeAbout(String self, String who) {
+    String _temp0 = intl.Intl.selectLogic(
+      self,
+      {
+        'true': 'Hai cambiato la descrizione del gruppo',
+        'other': '$who ha cambiato la descrizione del gruppo',
+      },
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatNoticePhoto(String self, String who) {
+    String _temp0 = intl.Intl.selectLogic(
+      self,
+      {
+        'true': 'Hai cambiato la foto del gruppo',
+        'other': '$who ha cambiato la foto del gruppo',
+      },
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatNoticeRules(String self, String who) {
+    String _temp0 = intl.Intl.selectLogic(
+      self,
+      {
+        'true': 'Hai cambiato i permessi del gruppo',
+        'other': '$who ha cambiato i permessi del gruppo',
+      },
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatNoticePromoted(String self, String who, String names) {
+    String _temp0 = intl.Intl.selectLogic(
+      self,
+      {
+        'true': 'Hai nominato amministratore $names',
+        'other': '$who ha nominato amministratore $names',
+      },
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatNoticeDemoted(String self, String who, String names) {
+    String _temp0 = intl.Intl.selectLogic(
+      self,
+      {
+        'true': 'Hai tolto il ruolo di amministratore a $names',
+        'other': '$who ha tolto il ruolo di amministratore a $names',
+      },
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatNoticeTransferred(String self, String who, String names) {
+    String _temp0 = intl.Intl.selectLogic(
+      self,
+      {
+        'true': 'Hai ceduto il gruppo a $names',
+        'other': '$who ha ceduto il gruppo a $names',
+      },
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get chatGroupAboutChanged => 'Descrizione del gruppo cambiata';
+
+  @override
+  String get chatGroupPhotoChanged => 'Foto del gruppo cambiata';
+
+  @override
+  String get chatGroupRulesChanged => 'Permessi del gruppo cambiati';
+
+  @override
+  String get chatGroupPromoted => 'Nuovo amministratore';
+
+  @override
+  String get chatGroupDemoted => 'Amministratore rimosso';
+
+  @override
+  String get chatGroupTransferred => 'Il gruppo ha un nuovo proprietario';
+
+  @override
+  String get chatYou => 'te';
+
+  @override
+  String chatPreviewBy(String name, String text) {
+    return '$name: $text';
+  }
+
+  @override
+  String get chatPreviewYou => 'Tu';
+
+  @override
+  String chatDraft(String text) {
+    return 'Bozza: $text';
+  }
+
+  @override
+  String get chatMute => 'Silenzia';
+
+  @override
+  String get chatUnmute => 'Riattiva notifiche';
+
+  @override
+  String get chatMuted => 'Silenziata';
+
+  @override
+  String get chatMarkRead => 'Segna come letta';
+
+  @override
+  String get chatMarkUnread => 'Segna come non letta';
+
+  @override
+  String get chatClear => 'Svuota chat';
+
+  @override
+  String get chatClearHint =>
+      'I messaggi spariscono dai tuoi dispositivi. Agli altri restano.';
+
+  @override
+  String get chatDeleteForMe => 'Elimina per me';
+
+  @override
+  String get chatDeleteForAll => 'Elimina per tutti';
+
+  @override
+  String get chatDeleteChoice =>
+      'Se lo elimini per tutti, il messaggio sparisce dalla chat di tutti. Se lo elimini per te, agli altri resta.';
+
+  @override
+  String get chatDeleteForMeHint =>
+      'Il messaggio sparisce dai tuoi dispositivi. Agli altri resta.';
+
+  @override
+  String get chatNotMember => 'Non fai più parte di questo gruppo.';
+
+  @override
+  String get chatOnlyAdmins => 'Qui possono scrivere solo gli amministratori.';
+
+  @override
+  String get chatMessageNotFound => 'Il messaggio non è più in questa chat.';
+
+  @override
+  String get chatJoinConfirm => 'Vuoi chiedere di entrare in questo gruppo?';
+
+  @override
+  String get chatJoinSent =>
+      'Richiesta inviata. Il gruppo appare qui appena un dispositivo di chi ti ha invitato è online.';
+
+  @override
+  String get chatJoinOldLink =>
+      'Questo link è di una versione precedente e non funziona più. Fattene mandare uno nuovo.';
+
+  @override
+  String get groupInfo => 'Info gruppo';
+
+  @override
+  String groupMembersCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count membri',
+      one: '1 membro',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get groupEdit => 'Modifica gruppo';
+
+  @override
+  String get groupAbout => 'Descrizione';
+
+  @override
+  String get groupAboutHint => 'Di cosa parla il gruppo';
+
+  @override
+  String get groupPhotoChange => 'Cambia foto';
+
+  @override
+  String get groupPhotoRemove => 'Rimuovi foto';
+
+  @override
+  String get groupPhotoNotImage => 'Scegli un\'immagine.';
+
+  @override
+  String get groupAddPeople => 'Aggiungi persone';
+
+  @override
+  String get groupAddSearch => 'Cerca per nome o @utente@server';
+
+  @override
+  String get groupAddNobody => 'Nessuna persona trovata.';
+
+  @override
+  String get groupPermissions => 'Cosa possono fare i membri';
+
+  @override
+  String get groupPermissionsHint =>
+      'Il proprietario e gli amministratori possono sempre fare tutto.';
+
+  @override
+  String get groupCanSend => 'Scrivere messaggi';
+
+  @override
+  String get groupCanAdd => 'Aggiungere persone';
+
+  @override
+  String get groupCanEdit => 'Cambiare nome, foto e descrizione';
+
+  @override
+  String get groupCanPin => 'Fissare messaggi';
+
+  @override
+  String get groupInvite => 'Link di invito';
+
+  @override
+  String get groupInviteHint =>
+      'Chi ha il link può entrare nel gruppo. L\'ingresso avviene quando è online il tuo dispositivo o quello del proprietario.';
+
+  @override
+  String get groupInviteCopy => 'Copia link di invito';
+
+  @override
+  String get groupInviteReset => 'Crea un nuovo link';
+
+  @override
+  String get groupInviteResetHint => 'Il link attuale smette di funzionare.';
+
+  @override
+  String get groupPromote => 'Nomina amministratore';
+
+  @override
+  String get groupDemote => 'Togli da amministratore';
+
+  @override
+  String get groupTransfer => 'Cedi il gruppo';
+
+  @override
+  String groupTransferHint(String name) {
+    return '$name diventa proprietario e tu resti amministratore. Solo $name può restituirti il gruppo.';
+  }
+
+  @override
+  String get groupRemove => 'Rimuovi dal gruppo';
+
+  @override
+  String groupRemoveHint(String name) {
+    return '$name non riceverà più i messaggi del gruppo.';
+  }
+
+  @override
+  String get groupLeaveOwnerHint =>
+      'Sei il proprietario. Il gruppo passa al primo amministratore o al primo membro.';
+
+  @override
+  String get groupOwnerUnknown =>
+      'Non si sa ancora chi è il proprietario di questo gruppo. Apparirà quando sarà online, con l\'ultima versione, un membro che lo conosce.';
+
+  @override
+  String get chatCamera => 'Fotocamera';
+
+  @override
+  String get chatGallery => 'Foto e video';
+
+  @override
+  String get chatFile => 'File';
+
+  @override
+  String get chatCameraPhoto => 'Foto';
+
+  @override
+  String get chatCameraVideo => 'Video';
+
+  @override
+  String get chatCameraSend => 'Invia';
 }

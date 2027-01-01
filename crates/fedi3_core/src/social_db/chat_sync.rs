@@ -283,7 +283,7 @@ impl SocialDb {
         {
             let mut stmt = conn.prepare(
                 "SELECT l.seq, m.message_id, m.thread_id, m.sender_actor, m.sender_device,
-                        m.created_at_ms, m.edited_at_ms, m.deleted, m.body_json
+                        m.created_at_ms, m.edited_at_ms, m.deleted, m.body_json, m.hidden
                  FROM chat_message_log l JOIN chat_messages m ON m.message_id=l.message_id
                  WHERE l.seq>?1 ORDER BY l.seq LIMIT ?2",
             )?;
@@ -298,6 +298,7 @@ impl SocialDb {
                     edited_at_ms: r.get(6)?,
                     deleted: r.get::<_, i64>(7)? != 0,
                     body_json: r.get(8)?,
+                    hidden: r.get(9)?,
                 };
                 bytes += message.body_json.len() + 512;
                 if bytes > max_bytes && !snapshot.messages.is_empty() {
@@ -313,6 +314,7 @@ impl SocialDb {
             .map(|m| m.thread_id.as_str())
             .collect();
         for thread in threads {
+            snapshot.groups.extend(self.chat_group(thread)?);
             snapshot.threads.extend(
                 conn.prepare(
                     "SELECT thread_id, kind, title, created_at_ms, updated_at_ms
@@ -463,6 +465,7 @@ impl SocialDb {
         let new_thread = |thread: &str| changed.contains(thread) && !known_threads.contains(thread);
         snapshot.threads.retain(|t| new_thread(&t.thread_id));
         snapshot.members.retain(|m| new_thread(&m.thread_id));
+        snapshot.groups.retain(|g| new_thread(&g.thread_id));
         snapshot.pins.retain(|p| new_thread(&p.thread_id));
         snapshot.reactions.retain(|r| added.contains(&r.message_id));
         snapshot.statuses.retain(|s| added.contains(&s.message_id));
@@ -578,8 +581,8 @@ impl SocialDb {
             }
             tx.execute(
                 "INSERT INTO chat_messages
-                   (message_id, thread_id, sender_actor, sender_device, created_at_ms, edited_at_ms, deleted, body_json)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+                   (message_id, thread_id, sender_actor, sender_device, created_at_ms, edited_at_ms, deleted, body_json, hidden)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
                  ON CONFLICT(message_id) DO UPDATE SET
                    body_json=excluded.body_json, edited_at_ms=excluded.edited_at_ms, deleted=excluded.deleted
                  WHERE chat_messages.sender_actor=excluded.sender_actor
@@ -595,7 +598,8 @@ impl SocialDb {
                     message.created_at_ms,
                     message.edited_at_ms,
                     if message.deleted { 1 } else { 0 },
-                    message.body_json
+                    message.body_json,
+                    message.hidden
                 ],
             )?;
         }
@@ -682,7 +686,28 @@ impl SocialDb {
             )?;
         }
         tx.commit()?;
+        drop(conn);
+        for group in &snapshot.groups {
+            self.merge_chat_group(&group.thread_id, group, "", true)?;
+        }
         Ok(())
+    }
+
+    /// What waits for the members of `thread_id` can be tried again now.
+    pub fn hasten_chat_envelopes(&self, thread_id: &str) -> Result<usize> {
+        Ok(self.connect()?.execute(
+            "UPDATE chat_deferred_envelopes SET next_at_ms=0
+             WHERE json_extract(envelope_json, '$.thread_id')=?1",
+            [thread_id],
+        )?)
+    }
+
+    pub fn count_deferred_chat_envelopes(&self) -> Result<u32> {
+        Ok(self
+            .connect()?
+            .query_row("SELECT COUNT(*) FROM chat_deferred_envelopes", [], |r| {
+                r.get(0)
+            })?)
     }
 }
 

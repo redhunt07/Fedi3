@@ -240,7 +240,7 @@ async fn linked_devices_share_post_quantum_chat_history_and_state() {
     connection
         .execute_batch(
             "INSERT INTO chat_threads VALUES('old-thread','dm',NULL,1,1);
-             INSERT INTO chat_members VALUES('old-thread','https://old.example/u','member',1);
+             INSERT INTO chat_members(thread_id,actor_id,role,added_at_ms) VALUES('old-thread','https://old.example/u','member',1);
              INSERT INTO chat_messages(message_id,thread_id,sender_actor,sender_device,created_at_ms,body_json)
              VALUES('old-message','old-thread','https://old.example/u','d',1,'{\"op\":\"message\",\"text\":\"anni fa\"}');",
         )
