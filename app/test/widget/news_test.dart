@@ -18,6 +18,7 @@ import 'package:fedi3/ui/shell.dart';
 import 'package:fedi3/ui/widgets/feed_tabs_bar.dart';
 import 'package:fedi3/ui/widgets/news/news_feed_view.dart';
 import 'package:fedi3/ui/widgets/news/news_reader.dart';
+import 'package:file_selector_platform_interface/file_selector_platform_interface.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
@@ -36,6 +37,7 @@ class _News {
   final items = <Map<String, dynamic>>[];
   final refreshes = <bool>[];
   final readAll = <Map<String, dynamic>>[];
+  final imported = <String>[];
   String? addError;
 
   /// What the stream of the core says at every connection.
@@ -134,6 +136,9 @@ class _News {
               hour: 9);
           event = 'data: {"kind":"news","ts_ms":2}\n\n';
         }
+      case ('POST', '/_fedi3/news/import'):
+        imported.add(body['opml'] as String);
+        answer = {'ok': true, 'added': 200, 'skipped': 3};
       case ('POST', '/_fedi3/news/feeds/add'):
         if (addError != null) {
           return FakeHttpResponse(
@@ -180,6 +185,32 @@ Future<(AppState, _News)> _start(WidgetTester tester,
   return (app, news);
 }
 
+/// The section with the panel that the shell puts beside it.
+Widget _desktop(AppState app) => Row(
+      children: [
+        Expanded(child: NewsScreen(appState: app)),
+        SizedBox(
+            width: 320, child: Material(child: NewsSidebar(appState: app))),
+      ],
+    );
+
+/// A file picker that gives a list written in Latin-1.
+class _Picker extends FileSelectorPlatform {
+  _Picker(this.onOpen);
+
+  final Future<void> Function() onOpen;
+
+  @override
+  Future<XFile?> openFile(
+      {List<XTypeGroup>? acceptedTypeGroups,
+      String? initialDirectory,
+      String? confirmButtonText}) async {
+    await onOpen();
+    return XFile.fromData(latin1.encode(
+        '<?xml version="1.0" encoding="ISO-8859-1"?><opml>Novità</opml>'));
+  }
+}
+
 void _wide(WidgetTester tester) {
   tester.view.physicalSize = const Size(1400, 900);
   tester.view.devicePixelRatio = 1;
@@ -215,7 +246,7 @@ void main() {
       (tester) async {
     _wide(tester);
     final (app, news) = await _start(tester);
-    await pumpScreen(tester, NewsScreen(appState: app));
+    await pumpScreen(tester, _desktop(app));
     await tester.pumpAndSettle();
     expect(_titles(tester), ['First snow on the ridge', 'Walking in the fog']);
     // Opening the section asks for what the sites published meanwhile, once.
@@ -236,6 +267,104 @@ void main() {
     await tester.pumpAndSettle();
     expect(news.readAll, hasLength(1));
     expect(find.text('You have read everything'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('beside the list the panel has the feeds, folders and filters',
+      (tester) async {
+    _wide(tester);
+    final (app, news) = await _start(tester);
+    news
+      ..follow(_paper, 'The Paper', folder: 'Papers')
+      ..publish('p1', _paper, 'Paper one', hour: 3)
+      ..publish('p2', _paper, 'Paper two', hour: 2);
+    news.item('p2')['read'] = true;
+    await pumpScreen(tester, _desktop(app));
+    await tester.pumpAndSettle();
+    expect(find.byType(NewsSourcesBar), findsNothing);
+    expect(find.byType(NewsFilterBar), findsNothing);
+    expect(_titles(tester), hasLength(4));
+
+    await tester.tap(find.text('Papers'));
+    await tester.pumpAndSettle();
+    expect(_titles(tester), ['Paper one', 'Paper two']);
+    // What is to be read, inside the folder and then in one feed.
+    await tester.tap(find.text('To read'));
+    await tester.pumpAndSettle();
+    expect(_titles(tester), ['Paper one']);
+    await tester.tap(find.byKey(const ValueKey(_blog)));
+    await tester.pumpAndSettle();
+    expect(_titles(tester), ['First snow on the ridge', 'Walking in the fog']);
+    await tester.tap(find.byTooltip('Mark all these as read'));
+    await tester.pumpAndSettle();
+    expect(news.readAll.single, {'feed': _blog});
+    await tester.tap(find.text('All'));
+    await tester.pumpAndSettle();
+    expect(_titles(tester), hasLength(4));
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a window without the panel keeps the rows above the list',
+      (tester) async {
+    _wide(tester);
+    tester.view.physicalSize = const Size(1100, 900);
+    final (app, _) = await _start(tester);
+    await pumpScreen(tester, NewsScreen(appState: app));
+    await tester.pumpAndSettle();
+    expect(find.byType(NewsSourcesBar), findsOneWidget);
+    expect(find.byType(NewsFilterBar), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a button brings the news back to the top', (tester) async {
+    _wide(tester);
+    final (app, news) = await _start(tester);
+    for (var i = 0; i < 20; i++) {
+      news.publish('more$i', _blog, 'More $i', summary: 'Text', hour: 0);
+    }
+    await pumpScreen(tester, _desktop(app));
+    await tester.pumpAndSettle();
+    final button = find.byTooltip('Back to top');
+    expect(button.hitTestable(), findsNothing);
+    await tester.drag(find.byType(NewsFeedView), const Offset(0, -1500));
+    await tester.pumpAndSettle();
+    expect(find.text('First snow on the ridge').hitTestable(), findsNothing);
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    expect(find.text('First snow on the ridge').hitTestable(), findsOneWidget);
+    expect(button.hitTestable(), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a list is imported also when the core stopped behind the picker',
+      (tester) async {
+    final (app, news) = await _start(tester);
+    final before = FileSelectorPlatform.instance;
+    addTearDown(() => FileSelectorPlatform.instance = before);
+    FileSelectorPlatform.instance = _Picker(() => app.stopCore());
+    await pumpScreen(tester, NewsSourcesScreen(appState: app));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+        find.text('Import from another reader'), 200,
+        scrollable: find.byType(Scrollable).first);
+    await tester.tap(find.text('Import from another reader'));
+    await tester.pump();
+    await tester
+        .runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await tester.pump(const Duration(seconds: 2));
+    expect(news.imported, isEmpty);
+
+    await app.startCore();
+    for (var i = 0; i < 10; i++) {
+      await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 5)));
+      await tester.pump(const Duration(milliseconds: 300));
+    }
+    expect(news.imported.single, endsWith('<opml>Novità</opml>'));
+    expect(
+        find.text('200 sources added. 3 sources were left out: '
+            'you can follow up to 200.'),
+        findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 

@@ -17,6 +17,7 @@ import '../utils/post_layout.dart';
 import '../utils/reselect.dart';
 import '../utils/time_ago.dart';
 import '../widgets/fedi3_ui.dart';
+import '../widgets/news/news_actions.dart';
 import '../widgets/news/news_feed_icon.dart';
 import '../widgets/news/news_feed_view.dart';
 import '../widgets/news/news_reader.dart';
@@ -154,6 +155,9 @@ class _NewsScreenState extends State<NewsScreen> with ReselectAware {
                       appBar: header,
                       barHeight: kToolbarHeight,
                       selectedId: reading?.id,
+                      // From here up the shell puts [NewsSidebar] beside it.
+                      showBars: MediaQuery.sizeOf(context).width <
+                          UiTokens.rightSidebarBreakpoint,
                     ),
                   ),
                 ),
@@ -208,17 +212,26 @@ class NewsSidebar extends StatelessWidget {
 }
 
 class _PanelTitle extends StatelessWidget {
-  const _PanelTitle(this.text);
+  const _PanelTitle(this.text, {this.action});
 
   final String text;
+  final Widget? action;
 
   @override
   Widget build(BuildContext context) => Padding(
         padding: const EdgeInsets.fromLTRB(4, 0, 0, 8),
-        child: Text(text,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(text,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                      fontSize: 16, fontWeight: FontWeight.w700)),
+            ),
+            if (action != null) action!,
+          ],
+        ),
       );
 }
 
@@ -234,51 +247,50 @@ class _YourFeeds extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final muted = scheme.onSurfaceVariant;
     final view = store.view.value;
+    // A feed or a folder keeps showing only what is to be read, when that is
+    // what is on screen; pressing what is chosen lets it go.
+    final kept =
+        view.filter == NewsFilter.unread ? NewsFilter.unread : NewsFilter.all;
+    void show(NewsView next) => store.view.value = next;
+
+    Widget filter(NewsFilter value, IconData icon, String label, int count) {
+      final selected = view.filter == value &&
+          (value != NewsFilter.all ||
+              (view.feed == null && view.folder == null));
+      return _PanelRow(
+        key: ValueKey('filter-${value.name}'),
+        leading: Icon(icon, size: 20, color: selected ? scheme.primary : muted),
+        label: label,
+        count: count,
+        selected: selected,
+        onTap: () => show(switch (value) {
+          NewsFilter.unread => NewsView(
+              filter: selected ? NewsFilter.all : NewsFilter.unread,
+              feed: view.feed,
+              folder: view.folder),
+          _ => NewsView(filter: value),
+        }),
+      );
+    }
+
     Widget row(NewsFeed feed) {
       final selected = view.feed == feed.url;
-      return Material(
+      return _PanelRow(
         key: ValueKey(feed.url),
-        color: selected ? scheme.primaryContainer : Colors.transparent,
-        borderRadius: BorderRadius.circular(12),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(12),
-          onTap: () => store.view.value =
-              selected ? const NewsView() : NewsView(feed: feed.url),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
-            child: Row(
-              children: [
-                NewsFeedIcon(
-                    seed: feed.url,
-                    title: feed.title,
-                    iconUrl: feed.iconUrl,
-                    size: 28),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(feed.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                          fontSize: 14, fontWeight: FontWeight.w600)),
-                ),
-                const SizedBox(width: 8),
-                if (feed.error.isNotEmpty)
-                  Icon(Icons.error_outline_rounded,
-                      size: 17, color: scheme.error)
-                else if (feed.unread > 0)
-                  Text(feed.unread > 99 ? '99+' : '${feed.unread}',
-                      style: TextStyle(
-                          fontSize: UiTokens.textMeta,
-                          fontWeight: FontWeight.w700,
-                          color: scheme.primary)),
-              ],
-            ),
-          ),
-        ),
+        leading: NewsFeedIcon(
+            seed: feed.url, title: feed.title, iconUrl: feed.iconUrl, size: 28),
+        label: feed.title,
+        count: feed.unread,
+        problem:
+            feed.error.isEmpty ? null : newsFeedProblem(context, feed.error),
+        selected: selected,
+        onTap: () =>
+            show(NewsView(filter: kept, feed: selected ? null : feed.url)),
       );
     }
 
     final loose = store.feeds.where((f) => f.folder.isEmpty);
+    final unread = store.unreadIn(feedUrl: view.feed, folder: view.folder);
     return GlassPanel(
       padding: const EdgeInsets.fromLTRB(10, 14, 10, 10),
       child: Column(
@@ -286,24 +298,50 @@ class _YourFeeds extends StatelessWidget {
         children: [
           Padding(
             padding: const EdgeInsets.only(left: 4),
-            child: _PanelTitle(l.newsYourFeeds),
+            child: _PanelTitle(
+              l.newsYourFeeds,
+              action: store.isEmpty
+                  ? null
+                  : IconButton(
+                      tooltip: l.newsMarkAllRead,
+                      visualDensity: VisualDensity.compact,
+                      onPressed: unread > 0
+                          ? () => markNewsViewRead(context, appState)
+                          : null,
+                      icon: const Icon(Icons.done_all_rounded, size: 20),
+                    ),
+            ),
           ),
           if (store.isEmpty)
             Padding(
               padding: const EdgeInsets.fromLTRB(8, 0, 8, 10),
               child: Text(l.newsFollowedEmpty,
                   style: TextStyle(color: muted, fontSize: 14, height: 1.4)),
-            ),
+            )
+          else
+            filter(NewsFilter.all, Icons.all_inbox_rounded, l.newsFilterAll, 0),
+          if (!store.isEmpty)
+            filter(NewsFilter.unread, Icons.mark_email_unread_outlined,
+                l.newsFilterUnread, unread),
+          // What was saved stays when its feed is no longer followed.
+          if (!store.isEmpty || store.saved > 0)
+            filter(NewsFilter.saved, Icons.bookmark_border_rounded,
+                l.newsFilterSaved, 0),
+          if (loose.isNotEmpty) const SizedBox(height: 8),
           for (final feed in loose) row(feed),
           for (final folder in store.folders) ...[
-            Padding(
-              padding: const EdgeInsets.fromLTRB(8, 12, 8, 4),
-              child: Text(folder.toUpperCase(),
-                  style: TextStyle(
-                      fontSize: 11,
-                      letterSpacing: 0.6,
-                      fontWeight: FontWeight.w700,
-                      color: muted)),
+            const SizedBox(height: 8),
+            _PanelRow(
+              key: ValueKey('folder-$folder'),
+              leading: Icon(Icons.folder_open_rounded,
+                  size: 18,
+                  color: view.folder == folder ? scheme.primary : muted),
+              label: folder,
+              heading: true,
+              count: store.unreadIn(folder: folder),
+              selected: view.folder == folder,
+              onTap: () => show(NewsView(
+                  filter: kept, folder: view.folder == folder ? null : folder)),
             ),
             for (final feed in store.feeds.where((f) => f.folder == folder))
               row(feed),
@@ -315,6 +353,84 @@ class _YourFeeds extends StatelessWidget {
             label: Text(store.isEmpty ? l.newsAddFeed : l.newsManage),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Something the list can show: a filter, a folder or a feed.
+class _PanelRow extends StatelessWidget {
+  const _PanelRow({
+    super.key,
+    required this.leading,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+    this.count = 0,
+    this.problem,
+    this.heading = false,
+  });
+
+  final Widget leading;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+  final int count;
+
+  /// Why the feed could not be read the last time.
+  final String? problem;
+
+  /// A folder, above its feeds.
+  final bool heading;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final problem = this.problem;
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: Material(
+        color: selected ? scheme.primaryContainer : Colors.transparent,
+        borderRadius: BorderRadius.circular(12),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+            child: Row(
+              children: [
+                SizedBox(width: 28, child: Center(child: leading)),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                          fontSize: heading ? UiTokens.textMeta : 14,
+                          fontWeight:
+                              heading ? FontWeight.w700 : FontWeight.w600,
+                          color: heading && !selected
+                              ? scheme.onSurfaceVariant
+                              : null)),
+                ),
+                const SizedBox(width: 8),
+                if (problem != null)
+                  Tooltip(
+                    message: problem,
+                    child: Icon(Icons.error_outline_rounded,
+                        size: 17, color: scheme.error),
+                  )
+                else if (count > 0)
+                  Text(count > 99 ? '99+' : '$count',
+                      style: TextStyle(
+                          fontSize: UiTokens.textMeta,
+                          fontWeight: FontWeight.w700,
+                          color: scheme.primary)),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

@@ -9887,6 +9887,12 @@ abstract class AppLocalizations {
   /// **'{count,plural,=0{No new source: you already follow them all}=1{1 source added}other{{count} sources added}}'**
   String newsImportDone(int count);
 
+  /// No description provided for @newsImportSkipped.
+  ///
+  /// In en, this message translates to:
+  /// **'{count,plural,=1{1 source was left out}other{{count} sources were left out}}: you can follow up to {max}.'**
+  String newsImportSkipped(int count, int max);
+
   /// No description provided for @newsExport.
   ///
   /// In en, this message translates to:

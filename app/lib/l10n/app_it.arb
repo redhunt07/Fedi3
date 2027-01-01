@@ -2339,6 +2339,7 @@
   "newsImportFileType": "File OPML",
   "newsImportInvalid": "Quel file non è un elenco di fonti (OPML).",
   "newsImportDone": "{count,plural,=0{Nessuna fonte nuova: le segui già tutte}=1{1 fonte aggiunta}other{{count} fonti aggiunte}}",
+  "newsImportSkipped": "{count,plural,=1{1 fonte è rimasta fuori}other{{count} fonti sono rimaste fuori}}: se ne possono seguire al massimo {max}.",
   "newsExport": "Esporta le tue fonti",
   "newsExportDone": "Elenco delle fonti salvato.",
   "newsEmptyTitle": "Le tue notizie, in un posto solo",

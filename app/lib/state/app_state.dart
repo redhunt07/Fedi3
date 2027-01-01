@@ -157,6 +157,20 @@ class AppState extends ChangeNotifier {
     return isRunning && await probeCoreHealth();
   }
 
+  /// Waits for the core to answer, without starting it: on a phone it stops
+  /// while another app, such as the file picker, is in front, and the app
+  /// starts it again on return.
+  Future<bool> waitForCore(
+      {Duration timeout = const Duration(seconds: 30)}) async {
+    const pause = Duration(milliseconds: 300);
+    for (var waited = Duration.zero; !_disposed; waited += pause) {
+      if (isRunning && await probeCoreHealth()) return true;
+      if (waited >= timeout) break;
+      await Future<void>.delayed(pause);
+    }
+    return false;
+  }
+
   @override
   void notifyListeners() {
     if (!_disposed) super.notifyListeners();
