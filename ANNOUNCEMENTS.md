@@ -4,6 +4,10 @@ Official updates from the maintainers. This page is read directly from the Git
 repository and the client checks it periodically. The Italian counterpart is
 [ANNOUNCEMENTS.it.md](ANNOUNCEMENTS.it.md).
 
+## 2027-01-01 — Fedi3 1.0.4
+
+Fedi3 1.0.4 gives groups the same people, roles and name for every member. Whoever created a group is its owner again and can name administrators, and a new page holds photo, description, members and invitation link. A post of another server opens with its whole conversation, with lines that tie each reply to the post it answers, and reactions are one row of emoji. People are found with a few letters of their name, and writing @ opens a list to choose from. On Linux and Windows the number of unread notifications and chats is on the icon of the app, where the desktop supports it. On phones the chat has a camera button. In groups all the members need this version, and invitation links made before no longer work. Accounts, followers, posts and chat stay the same. [Release and downloads](https://github.com/redhunt07/Fedi3/releases/tag/v1.0.4) · [Notes and limitations](docs/releases/v1.0.4.md)
+
 ## 2026-12-31 — Fedi3 1.0.3
 
 Fedi3 1.0.3 makes chats clearer and faster: you see who is typing and who has read a message, and what you send appears at once. Under your own stories you see who watched them, and reels show their number of views. On Linux the app is smoother, because the graphics card draws it again, and it no longer closes at the first video. The false notice of a relay down for hours is gone, activities from servers such as Loops arrive, and with an updated relay the public posts of someone offline can still be read. On Android, with the app closed, Fedi3 fetches only what has arrived. To see typing, readers and views, both sides need this version. Accounts, followers, posts and chat stay the same. [Release and downloads](https://github.com/redhunt07/Fedi3/releases/tag/v1.0.3) · [Notes and limitations](docs/releases/v1.0.3.md)

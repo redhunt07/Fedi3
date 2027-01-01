@@ -98,7 +98,7 @@ const home = {
           { title: 'Keys in the client', text: 'Signing and encryption run in the local core; the relay keeps ciphertext and public data.' },
           { title: 'Peer-to-peer client delivery', text: 'Posts and chat can travel directly between Fedi3 devices, with no relay at all.' },
           { title: 'ActivityPub compatibility', text: 'WebFinger, HTTP signatures and valid actors: Mastodon, Misskey, GoToSocial, Pleroma, Lemmy and the wider fediverse see a normal actor.' },
-          { title: 'Encrypted chat in the client', text: '1:1 and group chat with hybrid post-quantum keys (X25519 + ML-KEM-768), plus audio and video calls with screen sharing.' },
+          { title: 'Encrypted chat in the client', text: '1:1 and group chat with hybrid post-quantum keys (X25519 + ML-KEM-768), groups with administrators and an invitation link, plus audio and video calls with screen sharing.' },
           { title: 'One feed, stories and reels', text: 'Filter the home feed by source, publish stories and reels, or go live for up to 20 viewers.' },
           { title: 'Several devices, one account', text: 'Link a phone and a computer with a QR code: posts, chats and settings stay in sync.' },
         ]),
@@ -117,7 +117,7 @@ const home = {
         { title: 'Search across the network', text: 'Posts on your device appear at once, those of the relays follow. Filters for account, media, links, polls and period; only public posts are found.' },
         { title: 'Muted words and "What I missed"', text: 'Hide the words and hashtags you do not want to read, and find the posts you would have lost after hours away. Nothing you read is tracked.' },
         { title: 'News from the sites you follow', text: 'Read the RSS, Atom and JSON feeds of sites, blogs and newspapers next to your Home, the same on all your devices. The relay does not know what you read.' },
-        { title: 'Readable conversations', text: 'A reply shows the post it answers; a conversation opens with the earlier posts above and the replies below.' },
+        { title: 'Readable conversations', text: 'A reply shows the post it answers; a conversation opens whole, with the earlier posts above and the replies below, also those of other servers.' },
         { title: 'Several accounts', text: 'Keep more than one account in the same app, each with its own key and data, and import who you follow from Mastodon.' },
         { title: 'One key to keep', text: 'Sign-up asks for a username and nothing else. One recovery key opens the account on a new device, and the account key is encrypted on disk.' },
       ]) + phoneRow([

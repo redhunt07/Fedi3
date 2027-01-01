@@ -83,7 +83,7 @@ const home = {
           { title: 'Chiavi nel client', text: 'Firma e cifratura girano nel core locale; il relay conserva ciphertext e dati pubblici.' },
           { title: 'Consegna P2P fra client', text: 'Post e chat possono viaggiare direttamente tra dispositivi Fedi3, senza alcun relay.' },
           { title: 'Compatibilità ActivityPub', text: 'WebFinger, firme HTTP e attori validi: Mastodon, Misskey, GoToSocial, Pleroma, Lemmy e il resto del fediverso vedono un attore normale.' },
-          { title: 'Chat cifrata nel client', text: 'Chat 1:1 e di gruppo con chiavi ibride post-quantum (X25519 + ML-KEM-768), più chiamate audio e video con condivisione dello schermo.' },
+          { title: 'Chat cifrata nel client', text: 'Chat 1:1 e di gruppo con chiavi ibride post-quantum (X25519 + ML-KEM-768), gruppi con amministratori e link di invito, più chiamate audio e video con condivisione dello schermo.' },
           { title: 'Un feed, storie e reel', text: 'Filtri il feed per fonte, pubblichi storie e reel o vai in diretta con un massimo di 20 spettatori.' },
           { title: 'Più dispositivi, un account', text: 'Colleghi telefono e computer con un codice QR: post, chat e impostazioni restano sincronizzati.' },
         ]),
@@ -102,7 +102,7 @@ const home = {
         { title: 'Ricerca in tutta la rete', text: 'I post sul dispositivo compaiono subito, quelli dei relay seguono. Filtri per account, media, link, sondaggi e periodo; si trovano solo i post pubblici.' },
         { title: 'Parole silenziate e «Cosa mi sono perso»', text: 'Nascondi le parole e gli hashtag che non vuoi leggere e ritrovi i post che avresti perso dopo ore di assenza. Nulla di ciò che leggi viene tracciato.' },
         { title: 'Notizie dai siti che segui', text: 'Leggi i feed RSS, Atom e JSON di siti, blog e giornali accanto alla Home, gli stessi su tutti i tuoi dispositivi. Il relay non sa cosa leggi.' },
-        { title: 'Conversazioni leggibili', text: 'Una risposta mostra il post a cui risponde; una conversazione si apre con i post precedenti sopra e le risposte sotto.' },
+        { title: 'Conversazioni leggibili', text: 'Una risposta mostra il post a cui risponde; una conversazione si apre intera, con i post precedenti sopra e le risposte sotto, anche quelle degli altri server.' },
         { title: 'Più account', text: 'Tieni più account nella stessa app, ognuno con chiave e dati propri, e importi da Mastodon chi segui.' },
         { title: 'Una sola chiave da conservare', text: 'La registrazione chiede un nome utente e nient\'altro. Una sola chiave di recupero apre l\'account su un nuovo dispositivo, e la chiave dell\'account è cifrata su disco.' },
       ]) + phoneRow([
