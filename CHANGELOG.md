@@ -5,6 +5,61 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.0.4] - 2027-01-01
+
+- Chat: on phones a camera button takes normal photos and videos, up to three minutes on Android, and sends them with a caption. The + menu also opens the photos and videos already on the phone.
+- Chat: the buttons of the message bar are aligned with the text.
+- Stories and reels: the close and flash buttons are at the top of the camera.
+- Groups: every member now sees the same people, roles and name. A device that missed a change asks for it, so nobody stays with an incomplete list or misses the messages of people it did not know.
+- Groups: whoever created a group is its owner again, also in the groups made before this version. The owner names administrators, can hand over the group, and the roles reach all the members. All of them need this version.
+- Groups: new info page with photo, description, members, invitation link and what the members can do. People can be searched and added several at a time.
+- Groups: the invitation link now really lets people in, and can be replaced. Links made by earlier versions no longer work.
+- Groups: owner and administrators can delete the messages of anybody, and notices say who did what.
+- Chat: mute, mark as read or unread and clear a chat; delete a message only for yourself; drafts; number of unread messages; who wrote last in a group; a tap on a quote or on the pinned message goes to it.
+- People are found with a few letters of their name or address: `mar`, `@mar` or
+  `mario@ser` are enough, in Search, in lists and when adding someone to a group.
+  Who you follow, chat with or are followed by comes first.
+- Writing `@` and a letter in a post, a reply, a comment or a chat opens a list of
+  people to choose from, with the finger or with the arrow keys and Enter. In a chat
+  the list is made on the device, without asking the relay.
+- Followers and following: the own lists still stopped at 20 people, because
+  the link to the next page was not read back correctly. They now show
+  everyone, and the own profile lists posts past the first 20 for the same
+  reason.
+- Conversations: a post of another server opens with its whole conversation, rebuilt from
+  that server (Mastodon, Misskey, Lemmy, PieFed and those that publish their replies). A
+  reply that its server does not hand over is named in its place, with a link to its page.
+- Conversations: lines tie each reply to the post it answers, a dialogue reads straight
+  down and only real branches move to the right. Branches fold on their line, the author
+  of the conversation is marked, and a tap on a reply opens it.
+- Home: a reply shows the post it answers above it, joined by a line, and the replies
+  opened under a post are the same tree as in the conversation.
+- Replies: likes, boosts and emoji of the replies are shown and work, and a reply you send
+  appears at once under the post.
+- Reactions: one row of emoji with their pictures. A tap adds yours or takes it back, a
+  long press or a right click shows who gave it. Custom emoji reach other servers with
+  their picture, and an emoji is no longer counted twice.
+- Posts: the numbers of likes, boosts, emoji and replies are read from the server of the
+  post, in every list and for boosted posts too.
+- Conversations on a computer: the page is a column in the middle, as wide as Home, and no
+  longer fills the whole window. Photos and videos take at most about half the height of the
+  window, in Home too.
+- News on a computer: the rows of sources and filters above the articles are gone.
+  The panel on the side now has everything: all, to read, saved, folders you can
+  open, and mark all as read. A button brings you back to the top, as in the Home.
+- News: importing a list of sources (OPML) no longer fails on a phone because the
+  app was pausing behind the file picker, accepts lists that are not written
+  perfectly, and says how many sources were left out when you reach the limit.
+- News: articles of an imported list appear as they arrive, and one site that does
+  not answer no longer holds back the others. Feeds that start with an empty line,
+  such as the one of Il Post, are read.
+- Linux and Windows: the number of unread notifications and chats is shown in red on
+  the icon of the taskbar or dock, and on the icon in the system tray.
+- Linux: the open window is recognised as the Fedi3 of the menu, so the dock keeps a
+  single icon for it.
+- Desktop: a notification that arrives while the window is behind others stays unread
+  until the window is used again.
+
 ## [1.0.3] - 2026-12-31
 
 - Linux, AppImage and packages that carry their own libmpv: fix the app closing at the
