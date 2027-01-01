@@ -30,6 +30,7 @@ import '../../model/ui_prefs.dart';
 import '../../services/actor_repository.dart';
 import '../../services/core_event_stream.dart';
 import '../../services/gif_service.dart';
+import '../../services/people_search.dart';
 import '../../state/app_state.dart';
 import '../theme/ui_tokens.dart';
 import '../utils/open_url.dart';
@@ -66,6 +67,7 @@ import '../widgets/voice/video_recorder.dart';
 import '../widgets/voice/voice_recorder.dart';
 import '../widgets/voice/voice_tile.dart';
 import '../widgets/fedi3_ui.dart';
+import '../widgets/mention_suggestions.dart';
 
 class ChatThreadScreen extends StatefulWidget {
   const ChatThreadScreen({
@@ -1447,26 +1449,19 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
                   setState(() => suggestions = const []);
                   return;
                 }
+                bool current() =>
+                    context.mounted && searchCtrl.text.trim() == query;
                 try {
-                  final resp = await api.searchUsers(
-                    query: query,
-                    source: 'all',
-                    consistency: 'best',
-                    limit: 6,
-                  );
-                  final rawItems = resp['items'];
-                  final list = <ActorProfile>[];
-                  if (rawItems is List) {
-                    for (final it in rawItems) {
-                      if (it is! Map) continue;
-                      final profile =
-                          ActorProfile.tryParse(it.cast<String, dynamic>());
-                      if (profile != null) list.add(profile);
-                    }
+                  await for (final found
+                      in PeopleSearch(cfg).find(query, limit: 6)) {
+                    if (!current()) return;
+                    setState(() => suggestions = found.people
+                        .where((p) => !members.contains(p.id))
+                        .take(6)
+                        .toList());
                   }
-                  if (context.mounted) setState(() => suggestions = list);
                 } catch (_) {
-                  if (context.mounted) setState(() => suggestions = const []);
+                  if (current()) setState(() => suggestions = const []);
                 }
               });
             }
@@ -1573,7 +1568,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
                                 title: Text(profile.displayName,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis),
-                                subtitle: Text(profile.id,
+                                subtitle: Text('@${profile.handle}',
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis),
                                 onTap: () => addMember(profile.id),
@@ -3033,23 +3028,30 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
                   icon: const Icon(Icons.add_circle_outline_rounded, size: 22),
                 ),
                 Expanded(
-                  child: TextField(
-                    controller: _composerCtrl,
-                    focusNode: _composerFocus,
-                    minLines: 1,
-                    maxLines: 5,
-                    textCapitalization: TextCapitalization.sentences,
-                    textInputAction: TextInputAction.send,
-                    decoration: InputDecoration(
-                      hintText: context.l10n.chatMessageHint,
-                      filled: false,
-                      isDense: true,
-                      border: InputBorder.none,
-                      enabledBorder: InputBorder.none,
-                      focusedBorder: InputBorder.none,
-                      contentPadding: const EdgeInsets.symmetric(vertical: 10),
+                  child: MentionSuggestions(
+                    controller: _composerCtrl, focusNode: _composerFocus,
+                    first: _profiles.values,
+// What is written in a chat is private: the relay is not asked.
+                    network: false,
+                    child: TextField(
+                      controller: _composerCtrl,
+                      focusNode: _composerFocus,
+                      minLines: 1,
+                      maxLines: 5,
+                      textCapitalization: TextCapitalization.sentences,
+                      textInputAction: TextInputAction.send,
+                      decoration: InputDecoration(
+                        hintText: context.l10n.chatMessageHint,
+                        filled: false,
+                        isDense: true,
+                        border: InputBorder.none,
+                        enabledBorder: InputBorder.none,
+                        focusedBorder: InputBorder.none,
+                        contentPadding:
+                            const EdgeInsets.symmetric(vertical: 10),
+                      ),
+                      onSubmitted: (_) => _sendMessage(),
                     ),
-                    onSubmitted: (_) => _sendMessage(),
                   ),
                 ),
                 IconButton(

@@ -141,6 +141,25 @@ pub(super) async fn search_notes(state: &ApState, req: Request<Body>) -> Respons
     .into_response()
 }
 
+/// What to ask the relay, which compares names and addresses: for `@nick@ser` the name
+/// `nick`, and `ser` is how the server of the results must begin.
+fn name_and_server(typed: &str) -> (String, String) {
+    let typed = typed.trim().trim_start_matches('@');
+    match typed.split_once('@') {
+        Some((name, host)) if !name.is_empty() => (name.to_string(), host.trim().to_lowercase()),
+        _ => (typed.to_string(), String::new()),
+    }
+}
+
+fn on_server(actor: &serde_json::Value, host: &str) -> bool {
+    host.is_empty()
+        || actor["id"]
+            .as_str()
+            .and_then(fedi3_protocol::search::author_of)
+            .and_then(|author| author.host)
+            .is_some_and(|server| server.starts_with(host))
+}
+
 pub(super) async fn search_users(state: &ApState, req: Request<Body>) -> Response<Body> {
     let (parts, _body) = req.into_parts();
     if let Err(resp) = require_internal(state, &parts.headers) {
@@ -162,6 +181,26 @@ pub(super) async fn search_users(state: &ApState, req: Request<Body>) -> Respons
     let mut total = 0u64;
     let mut next = None;
     let mut seen = std::collections::HashSet::new();
+
+    if source != "relay" && cursor.is_none() {
+        let people = match state.social.search_known_people(&q, limit) {
+            Ok(people) => people,
+            Err(e) => return simple(StatusCode::BAD_GATEWAY, &format!("db error: {e}")),
+        };
+        for person in people {
+            let mut v = person.actor;
+            set_search_source(&mut v, "local");
+            if !person.relation.is_empty() {
+                v["fedi3Relation"] = person.relation.into();
+            }
+            if let Some(id) = v.get("id").and_then(|i| i.as_str()) {
+                if seen.insert(id.to_string()) {
+                    items.push(v);
+                }
+            }
+        }
+        total = items.len() as u64;
+    }
 
     if source != "relay" {
         let page = match state.social.search_actors_by_text(&q, limit, cursor) {
@@ -196,13 +235,14 @@ pub(super) async fn search_users(state: &ApState, req: Request<Body>) -> Respons
                 return resp;
             }
         }
-        if let Ok(Some(relay_page)) = relay_search_users(state, &q, limit, cursor).await {
+        let (name, host) = name_and_server(&q);
+        if let Ok(Some(relay_page)) = relay_search_users(state, &name, limit, cursor).await {
             total = total.saturating_add(relay_page.total);
             if next.is_none() {
                 next = relay_page.next.clone();
             }
             for mut v in relay_page.items {
-                if !is_actor_value(&v) {
+                if !is_actor_value(&v) || !on_server(&v, &host) {
                     continue;
                 }
                 set_search_source(&mut v, "relay");
@@ -700,6 +740,27 @@ pub(super) async fn relay_search_coverage(state: &ApState) -> anyhow::Result<ser
     }
     let value = resp.json::<serde_json::Value>().await?;
     Ok(value)
+}
+
+#[cfg(test)]
+mod people_tests {
+    use super::{name_and_server, on_server};
+
+    #[test]
+    fn a_part_of_the_address_is_split_for_the_relay() {
+        for (typed, name, host) in [
+            ("nick", "nick", ""),
+            ("@nick", "nick", ""),
+            (" nick@", "nick", ""),
+            ("@nick@Ser", "nick", "ser"),
+            ("Mario Rossi", "Mario Rossi", ""),
+        ] {
+            assert_eq!(name_and_server(typed), (name.into(), host.into()));
+        }
+        let actor = serde_json::json!({"id": "https://server.example/users/nick"});
+        assert!(on_server(&actor, "") && on_server(&actor, "ser"));
+        assert!(!on_server(&actor, "other"));
+    }
 }
 
 #[cfg(test)]

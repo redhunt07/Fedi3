@@ -9,6 +9,7 @@
 //! stored, together with an index of their trigrams. A search then reads no JSON and
 //! finds a text also in the middle of a word. A post that is not public never enters it,
 //! so it cannot be found, whoever wrote it.
+use super::people::people_words;
 use super::*;
 use fedi3_protocol::search::{self as rules, SearchQuery};
 use rusqlite::types::Value as SqlValue;
@@ -169,7 +170,7 @@ pub(super) fn unindex_object(conn: &Connection, object_id: &str) -> Result<()> {
 }
 
 /// The JSON of an object. A row copied from another device can hold it as text.
-fn json_column(row: &rusqlite::Row, column: usize) -> rusqlite::Result<Vec<u8>> {
+pub(super) fn json_column(row: &rusqlite::Row, column: usize) -> rusqlite::Result<Vec<u8>> {
     Ok(row
         .get_ref(column)?
         .as_bytes()
@@ -402,12 +403,7 @@ impl SocialDb {
         limit: u32,
         cursor: Option<i64>,
     ) -> Result<CollectionPage<ObjectRow>> {
-        let words: Vec<String> = rules::plain_text(q)
-            .split(' ')
-            .map(|word| word.trim_start_matches('@').to_string())
-            .filter(|word| !word.is_empty())
-            .take(8)
-            .collect();
+        let words = people_words(q);
         if words.is_empty() {
             return Ok(CollectionPage {
                 total: 0,

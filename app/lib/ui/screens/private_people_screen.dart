@@ -117,13 +117,9 @@ class _PeoplePickerScreenState extends State<PeoplePickerScreen> {
   @override
   Widget build(BuildContext context) {
     final l = context.l10n;
-    final query = _query.trim().toLowerCase();
     final shown = [
       for (final p in _people)
-        if (query.isEmpty ||
-            p.displayName.toLowerCase().contains(query) ||
-            p.preferredUsername.toLowerCase().contains(query))
-          p,
+        if (p.matches(_query)) p,
     ];
     Widget body;
     if (_loading) {
