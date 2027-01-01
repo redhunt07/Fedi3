@@ -217,7 +217,7 @@ const sitemap = `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
 ${urls.map((u) => `  <url>
     <loc>${SITE}/${u}</loc>
-    <lastmod>2026-12-31</lastmod>
+    <lastmod>2027-01-01</lastmod>
     <changefreq>monthly</changefreq>
     <priority>${u === '' || u === 'it/' ? '1.0' : u.includes('vs/') || u === 'download/' || u === 'it/download/' ? '0.9' : '0.8'}</priority>
   </url>`).join('\n')}
@@ -228,6 +228,13 @@ write('sitemap.xml', sitemap);
 // ---------------------------------------------------------------- feed
 
 const feedEntries = [
+  {
+    title: 'Fedi3 1.0.4: gruppi con ruoli per tutti, conversazioni complete e menzioni più facili',
+    link: `${REPO}/releases/tag/v1.0.4`,
+    date: '2027-01-01',
+    updated: '2027-01-01T19:15:00Z',
+    summary: 'I membri di un gruppo vedono le stesse persone e gli stessi ruoli, con amministratori, permessi e link di invito. Un post di un altro server si apre con tutta la sua conversazione. Le persone si trovano con poche lettere e scrivendo @ si scelgono da un elenco. Su Linux e Windows il numero di notifiche da leggere è sull\'icona dell\'app.',
+  },
   {
     title: 'Fedi3 1.0.3: chi scrive e chi ha letto, visualizzazioni, e un Linux più fluido',
     link: `${REPO}/releases/tag/v1.0.3`,

@@ -4,6 +4,10 @@ Aggiornamenti ufficiali dai maintainer. Questa pagina è letta direttamente dal
 repository Git e il client la controlla periodicamente. La controparte inglese è
 [ANNOUNCEMENTS.md](ANNOUNCEMENTS.md).
 
+## 2027-01-01 — Fedi3 1.0.4
+
+Con Fedi3 1.0.4 tutti i membri di un gruppo vedono le stesse persone, gli stessi ruoli e lo stesso nome. Chi ha creato un gruppo torna a esserne il proprietario e può nominare amministratori, e una nuova pagina raccoglie foto, descrizione, membri e link di invito. Un post di un altro server si apre con tutta la sua conversazione, con linee che uniscono ogni risposta al post a cui risponde, e le reazioni sono una sola riga di emoji. Le persone si trovano con poche lettere del nome, e scrivendo @ compare un elenco da cui scegliere. Su Linux e Windows il numero di notifiche e chat da leggere è sull'icona dell'app, dove il desktop lo permette. Sui telefoni la chat ha un pulsante fotocamera. Nei gruppi tutti i membri devono avere questa versione, e i link di invito creati prima non funzionano più. Account, follower, post e chat restano gli stessi. [Release e download](https://github.com/redhunt07/Fedi3/releases/tag/v1.0.4) · [Note e limiti](docs/releases/v1.0.4.md)
+
 ## 2026-12-31 — Fedi3 1.0.3
 
 Fedi3 1.0.3 rende le chat più chiare e veloci: vedi chi sta scrivendo e chi ha letto un messaggio, e quello che invii compare subito. Sotto le tue storie vedi chi le ha guardate, e i reel mostrano il numero di visualizzazioni. Su Linux l'app è più fluida, perché torna a disegnarla la scheda grafica, e non si chiude più al primo video. Sparisce il falso avviso di relay irraggiungibile da ore, arrivano le attività di server come Loops e, con un relay aggiornato, i post pubblici di chi è scollegato si leggono ancora. Su Android, ad app chiusa, Fedi3 scarica solo ciò che è arrivato. Per vedere chi scrive, chi ha letto e le visualizzazioni serve questa versione da entrambe le parti. Account, follower, post e chat restano gli stessi. [Release e download](https://github.com/redhunt07/Fedi3/releases/tag/v1.0.3) · [Note e limiti](docs/releases/v1.0.3.md)
