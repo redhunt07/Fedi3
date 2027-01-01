@@ -18,6 +18,18 @@ pub(super) fn query_text(query: &str, name: &str) -> Option<String> {
     query_param(query, name).map(url_decode)
 }
 
+/// The address of the page of `collection` that starts at `cursor`.
+///
+/// A cursor holds the address of an actor or of a post. It is escaped because
+/// clients normalise the link before they follow it (`|` becomes `%7C`), and an
+/// address may hold `&`, `#` or `+`.
+pub(super) fn page_link(collection: &str, cursor: &str) -> String {
+    format!(
+        "{collection}?page=true&cursor={}",
+        urlencoding::encode(cursor)
+    )
+}
+
 /// The parameter as a number, `None` when it is missing or not valid.
 pub(super) fn query_number<T: std::str::FromStr>(query: &str, name: &str) -> Option<T> {
     query_param(query, name)?.parse().ok()
