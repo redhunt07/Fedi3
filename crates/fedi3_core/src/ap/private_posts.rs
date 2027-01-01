@@ -276,24 +276,9 @@ pub(super) async fn private_communities_post(
     {
         return db_error(e);
     }
-    for actor in &members {
-        let role = if *actor == me { "owner" } else { "member" };
-        if let Err(e) = state.social.upsert_chat_member(&thread_id, actor, role) {
-            return db_error(e);
-        }
+    if let Err(e) = announce_new_group(state, &thread_id, &members, "Community created").await {
+        return db_error(e);
     }
-    // The notice is what creates the community on the devices of its members.
-    send_chat_system(
-        state,
-        &thread_id,
-        &members,
-        "create_group",
-        None,
-        Some(title.clone()),
-        Some("Community created".to_string()),
-        Some(members.clone()),
-    )
-    .await;
     changed(state, chat::FEED_EVENT, &thread_id);
     axum::Json(serde_json::json!({ "thread_id": thread_id, "title": title })).into_response()
 }

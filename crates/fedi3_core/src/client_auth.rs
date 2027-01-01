@@ -273,6 +273,8 @@ fn client_api_path(rest: &str, read: bool) -> bool {
         "chat/thread/delete",
         "chat/thread/leave",
         "chat/thread/join",
+        "chat/thread/invite",
+        "chat/thread/clear",
         "chat/call/signal",
         "conference/start",
         "conference/join",

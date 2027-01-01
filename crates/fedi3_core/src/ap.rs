@@ -88,6 +88,7 @@ pub use anchor::*;
 use catchup::*;
 use chat_files::*;
 pub use chat_messages::*;
+pub(crate) use chat_threads::add_group_members;
 use chat_threads::*;
 pub(crate) use client_access::*;
 pub(crate) use compat::*;
@@ -519,6 +520,8 @@ async fn route_request(state: &ApState, req: Request<Body>) -> Response<Body> {
         ("GET", "/_fedi3/chat/thread/search") => chat_thread_search_get(state, req).await,
         ("GET", "/_fedi3/chat/thread/pin") => chat_thread_pin_get(state, req).await,
         ("POST", "/_fedi3/chat/thread/pin") => chat_thread_pin_post(state, req).await,
+        ("POST", "/_fedi3/chat/thread/invite") => chat_thread_invite_post(state, req).await,
+        ("POST", "/_fedi3/chat/thread/clear") => chat_thread_clear_post(state, req).await,
         ("POST", "/_fedi3/chat/thread/join") => chat_thread_join_post(state, req).await,
         ("POST", "/_fedi3/polls/vote") => poll_vote_post(state, req).await,
         ("POST", "/_fedi3/polls/refresh") => poll_refresh_post(state, req).await,

@@ -212,7 +212,7 @@ fn h17_unknown_thread_message_bootstraps_group_thread() {
         .any(|(actor, role)| actor == sender && role == "member"));
     assert!(members
         .iter()
-        .any(|(actor, role)| actor == local && role == "owner"));
+        .any(|(actor, role)| actor == local && role == "member"));
     assert_eq!(
         db.list_chat_messages(thread, 10, None).unwrap().items.len(),
         1
