@@ -2,8 +2,9 @@
 use super::*;
 use fedi3_protocol::chat;
 
-/// Upper bound for a held request; common reverse proxies give up after 60 seconds.
-const MAX_WAIT: Duration = Duration::from_secs(55);
+/// Upper bound for a held request. Cloudflare gives up after 100 seconds; clients behind
+/// a proxy that does after 60 ask for less.
+const MAX_WAIT: Duration = Duration::from_secs(90);
 /// Another relay process on the same database cannot wake this one, so a held request
 /// also looks for itself at the pace clients used to poll.
 const RECHECK: Duration = Duration::from_secs(3);
@@ -52,9 +53,9 @@ impl PollingDevice {
 
 /// Keep-alive pollers only look for news and never read an envelope.
 const KEEP_ALIVE: &str = "keepalive";
-/// Keep-alive pollers hold their request up to 50 seconds and ask later when the phone
+/// Keep-alive pollers hold their request up to 90 seconds and ask later when the phone
 /// sleeps.
-const BACKGROUND_TTL: Duration = Duration::from_secs(180);
+const BACKGROUND_TTL: Duration = Duration::from_secs(240);
 
 pub(super) struct AccountEvents {
     started: Instant,

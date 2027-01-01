@@ -144,11 +144,15 @@ resta per i relay precedenti a questa modifica, che non svegliano i telefoni da 
 Android ha anche una modalità che non richiede né Google né un'altra app: il
 foreground service dell'app funziona in modalità solo-push. Invece di tenere
 vivi il core locale e lo swarm P2P, il servizio tiene aperta una richiesta allo
-spool chat del relay via HTTPS autenticato (`GET /_fedi3/chat/spool?wait=50` con
+spool chat del relay via HTTPS autenticato (`GET /_fedi3/chat/spool?wait=90` con
 il Bearer token dell'account) e ricorda l'ultimo id visto in `relay_spool.json`.
 Il relay risponde appena arriva qualcosa, e questo sveglia il telefono anche a
 schermo spento, quando Android ha fermato i timer dell'app. Un relay che non tiene
-aperte le richieste viene interrogato ogni 15 secondi. La richiesta viene rifatta
+aperte le richieste viene interrogato ogni 15 secondi. Dove una richiesta di 90
+secondi non sopravvive, dietro un proxy che si arrende dopo 60, le successive ne
+durano 50. Dopo un errore la pausa raddoppia ogni volta, da 15 secondi a cinque
+minuti. Le copie di ciò che l'utente ha scritto su un altro dispositivo non avviano
+il core. La richiesta viene rifatta
 quando il telefono cambia rete. Quando arrivano nuovi elementi il servizio tiene
 acceso il processore per 30 secondi al massimo, poi avvia il core on-demand, lo adotta,
 svuota lo spool, mostra le notifiche di chat, chiamate e timeline, e ferma di

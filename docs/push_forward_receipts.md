@@ -136,11 +136,14 @@ still there for relays older than this change, which do not wake phones by thems
 Android also has a mode that needs neither Google nor another app: the app's own
 foreground service runs in push-only mode. Instead of keeping the local core and
 the P2P swarm alive, the service keeps one request open at the relay chat spool
-over authenticated HTTPS (`GET /_fedi3/chat/spool?wait=50` with the account's
+over authenticated HTTPS (`GET /_fedi3/chat/spool?wait=90` with the account's
 Bearer token) and remembers the last seen id in `relay_spool.json`. The relay
 answers as soon as something arrives, which wakes the phone also when the screen
 is off and Android has stopped the timers of the app. A relay that does not hold
-requests is asked every 15 seconds. The request is renewed when the phone changes
+requests is asked every 15 seconds. Where a request of 90 seconds does not survive,
+behind a proxy that gives up after 60, the next ones last 50. After a failure the
+pause doubles each time, from 15 seconds to five minutes. Copies of what the user
+wrote on another device do not start the core. The request is renewed when the phone changes
 network. When it returns new items the service keeps the processor on for up to
 30 seconds, then starts the core on demand, adopts it, drains the
 spool, shows chat, call and timeline notifications, and stops the core again
