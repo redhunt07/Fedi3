@@ -13,3 +13,6 @@
   their picture, and an emoji is no longer counted twice.
 - Posts: the numbers of likes, boosts, emoji and replies are read from the server of the
   post, in every list and for boosted posts too.
+- Conversations on a computer: the page is a column in the middle, as wide as Home, and no
+  longer fills the whole window. Photos and videos take at most about half the height of the
+  window, in Home too.

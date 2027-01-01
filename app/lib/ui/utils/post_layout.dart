@@ -3,6 +3,8 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/ui_tokens.dart';
@@ -18,3 +20,9 @@ Color postBackground(BuildContext context) {
       ? theme.colorScheme.surface
       : theme.scaffoldBackgroundColor;
 }
+
+/// The most height that the media of a post take on a computer, whose windows
+/// are wide and low: the words and the buttons stay in sight with them.
+double postMediaMaxHeight(BuildContext context) => postsEdgeToEdge(context)
+    ? double.infinity
+    : math.max(220, MediaQuery.sizeOf(context).height * 0.55);

@@ -11,6 +11,7 @@ import 'package:fedi3/model/note_models.dart';
 import 'package:fedi3/state/app_state.dart';
 import 'package:fedi3/state/post_updates.dart';
 import 'package:fedi3/ui/screens/note_detail_screen.dart';
+import 'package:fedi3/ui/widgets/inline_media_tile.dart';
 import 'package:fedi3/ui/widgets/note_card.dart';
 import 'package:fedi3/ui/widgets/quoted_post_card.dart';
 import 'package:fedi3/ui/widgets/reply_composer.dart';
@@ -369,6 +370,47 @@ void main() {
     expect(find.text('words of late', findRichText: true), findsOneWidget);
     expect(find.text('1'), findsOneWidget);
   });
+
+  for (final photos in [1, 2]) {
+    testWidgets('on a low wide window $photos tall photos leave room for words',
+        (tester) async {
+      await setUpPumpEnv(tester);
+      tester.view.physicalSize = const Size(1280, 760);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      _core();
+      final app = await _runningApp();
+      final post = {
+        ..._post('root', 0),
+        'attachment': [
+          for (var i = 0; i < photos; i++)
+            {
+              'type': 'Image',
+              'mediaType': 'image/jpeg',
+              'url': '$_host/media/$i.jpg',
+              'width': 800,
+              'height': 1200,
+            },
+        ],
+      };
+      await pumpScreen(
+          tester, NoteDetailScreen(appState: app, activity: _create(post)));
+      await tester.pump(const Duration(milliseconds: 200));
+      final card = tester.getRect(find.byType(NoteCard).first);
+      // A column in the middle, as in Home.
+      expect(card.width, 720);
+      expect(card.center.dx, 640);
+      for (final tile in find.byType(InlineMediaTile).evaluate()) {
+        final size = tester.getSize(find.byWidget(tile.widget));
+        expect(size.height, lessThanOrEqualTo(760 * 0.55 + 1));
+        expect(size.height, greaterThan(300));
+      }
+      // The buttons are on screen with the photos.
+      expect(tester.getBottomLeft(find.byIcon(Icons.repeat_rounded).first).dy,
+          lessThan(760));
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
 
   testWidgets('a deep conversation fits a small phone with large text',
       (tester) async {

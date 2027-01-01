@@ -305,6 +305,19 @@ void main() {
     await _open(tester,
         find.textContaining('Say hi if you use it', findRichText: true).last);
     await _save(tester, 'desktop-conversation', ratio);
+    tester.view.physicalSize = const Size(1280, 720) * ratio;
+    await _settle(tester);
+    await tester.binding.handlePopRoute();
+    await _settle(tester);
+    await tester.dragUntilVisible(
+        find.textContaining('the city at night', findRichText: true),
+        find.byType(RefreshIndicator).first,
+        const Offset(0, 200));
+    await _settle(tester);
+    await _save(tester, 'desktop-photos', ratio);
+    await _open(
+        tester, find.textContaining('the city at night', findRichText: true));
+    await _save(tester, 'desktop-conversation-photos', ratio);
     await _finish(tester);
   });
 

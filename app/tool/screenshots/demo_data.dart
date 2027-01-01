@@ -336,6 +336,20 @@ Map<String, dynamic> _quotePost() {
   return post;
 }
 
+/// Two photos in one post.
+Map<String, dynamic> _photosPost() {
+  final post = _post('yuki', 'photos', const Duration(hours: 4),
+      '<p>Two of my favourite places: the city at night and the forest.</p>',
+      image: 'city');
+  final object = post['object'] as Map<String, dynamic>;
+  final city = (object['attachment'] as List).first as Map<String, Object>;
+  object['attachment'] = [
+    city,
+    {...city, 'url': 'https://misskey.example/media/forest.jpg'},
+  ];
+  return post;
+}
+
 List<Map<String, dynamic>> _feed() => [
       _post('yuki', 'lake', const Duration(minutes: 6),
           '<p>Moonrise over the lake tonight. No wind, no phone signal, perfect.</p>',
@@ -350,6 +364,7 @@ List<Map<String, dynamic>> _feed() => [
       _post('elif', 'forest', const Duration(hours: 3),
           '<p>Third year of the regrowth survey. The young pines are winning.</p>',
           image: 'forest', width: 800, height: 1200),
+      _photosPost(),
       _relayFirstReply(),
       _relayPost(),
     ];
