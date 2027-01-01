@@ -19,13 +19,11 @@ class TimelineActivityCard extends StatefulWidget {
     super.key,
     required this.appState,
     required this.activity,
-    this.elevated = false,
     this.showHidden = false,
   });
 
   final AppState appState;
   final Map<String, dynamic> activity;
-  final bool elevated;
 
   /// Show the posts of a muted or blocked account: its own profile does.
   final bool showHidden;
@@ -192,7 +190,6 @@ class _TimelineActivityCardState extends State<TimelineActivityCard> {
       child: NoteCard(
         appState: widget.appState,
         item: item,
-        elevated: widget.elevated,
         showRawFallback: true,
         rawActivity: a,
       ),

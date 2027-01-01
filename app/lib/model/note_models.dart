@@ -552,6 +552,8 @@ class TimelineItem {
     this.alsoBoostedBy = 0,
     required this.inReplyToPreview,
     required this.quotePreview,
+    this.reactionCounts = const [],
+    this.activity,
   });
 
   /// An activity that carries no post the app can read, to show it as it is.
@@ -586,6 +588,13 @@ class TimelineItem {
   final int alsoBoostedBy;
   final Map<String, dynamic>? inReplyToPreview;
   final Map<String, dynamic>? quotePreview;
+
+  /// People per reaction, as the core counts them: `{type, content, count,
+  /// icon}`.
+  final List<dynamic> reactionCounts;
+
+  /// What the post was read from.
+  final Map<String, dynamic>? activity;
 
   static TimelineItem? tryFromActivity(Map<String, dynamic> activity) {
     final activityId = _text(activity['id']);
@@ -657,6 +666,12 @@ class TimelineItem {
       },
       inReplyToPreview: inReplyToPreview,
       quotePreview: quotePreview,
+      reactionCounts: switch (
+          activity['fedi3ReactionCounts'] ?? noteJson?['fedi3ReactionCounts']) {
+        final List counts => counts,
+        _ => const [],
+      },
+      activity: activity,
     );
   }
 }

@@ -368,9 +368,6 @@
     }
   },
   "noteThreadTitle": "Conversazione",
-  "noteThreadUp": "In risposta a",
-  "noteShowThread": "Mostra thread",
-  "noteHideThread": "Nascondi thread",
   "noteLoadingThread": "Caricamento…",
   "noteShowReplies": "Mostra risposte",
   "noteHideReplies": "Nascondi risposte",
@@ -390,9 +387,19 @@
   "threadOrderOldest": "Dalla più vecchia",
   "threadOrderNewest": "Dalla più recente",
   "threadLookingForReplies": "Cerco altre risposte…",
+  "threadLookingForEarlier": "Cerco i post precedenti…",
   "threadEarlierMissing": "Il server dei post precedenti di questa conversazione ora non risponde.",
   "threadEarlierHidden": "Questa è una risposta a un post cancellato o non pubblico, che non puoi vedere.",
-  "noteReactionLoading": "Caricamento reazioni…",
+  "noteInteractionsMore": "{count, plural, =1{e un'altra persona, che il server del post non nomina} other{e altre {count} persone, che il server del post non nomina}}",
+  "@noteInteractionsMore": {"placeholders": {"count": {"type": "int"}}},
+  "noteMoreReactions": "Mostra tutte le reazioni",
+  "noteAuthorTag": "Autore",
+  "threadReplyMissing": "Questa risposta non si può mostrare qui",
+  "threadReplyMissingFrom": "La risposta di {author} non si può mostrare qui",
+  "@threadReplyMissingFrom": {"placeholders": {"author": {"type": "String"}}},
+  "threadOpenInBrowser": "Apri nel browser",
+  "threadShowAll": "Mostra tutta la conversazione ({count})",
+  "@threadShowAll": {"placeholders": {"count": {"type": "int"}}},
   "noteReactionAdd": "Aggiungi reazione",
   "noteContentWarning": "Contenuto sensibile",
   "noteShowContent": "Mostra",
@@ -1427,15 +1434,6 @@
   "noteMute": "Silenzia thread",
   "noteCopyLink": "Copia link",
   "noteLinkCopied": "Link copiato",
-  "noteUsers": "Utenti",
-  "noteReactionsTitle": "Reazioni {label}",
-  "@noteReactionsTitle": {
-    "placeholders": {
-      "label": {
-        "type": "String"
-      }
-    }
-  },
   "semanticsAvatar": "Avatar",
   "semanticsMedia": "Allegato media",
   "onboardingErrUsername": "Lo username deve avere 1-64 caratteri: lettere, cifre o underscore.",

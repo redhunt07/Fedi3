@@ -11,59 +11,21 @@ pub(super) fn hydrate_activity(
     activity: &mut Value,
     cache: &mut std::collections::HashMap<String, Value>,
 ) {
-    // Attach lightweight aggregated reaction stats (Like/Announce/EmojiReact) for UI.
-    // This is served from the local DB and avoids per-note UI requests.
-    if !activity.get("fedi3ReactionCounts").is_some() {
-        let obj_id = match activity.get("object") {
-            Some(Value::String(url)) => {
-                let u = url.trim();
-                if u.is_empty() {
-                    None
-                } else {
-                    Some(u.to_string())
-                }
-            }
-            Some(v) => {
-                // Support both `Create{object: Note}` and wrapper forms `Create{object: {object: Note}}`.
-                v.get("id")
-                    .and_then(|v| v.as_str())
-                    .or_else(|| {
-                        v.get("object")
-                            .and_then(|o| o.get("id"))
-                            .and_then(|v| v.as_str())
-                    })
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
-                    .map(|s| s.to_string())
-            }
-            None => None,
-        };
-        if let Some(obj_id) = obj_id {
-            if let Ok(rows) = state.social.list_reaction_counts(&obj_id, 12) {
-                if !rows.is_empty() {
-                    let mut out = Vec::<serde_json::Value>::new();
-                    for (ty, content, count) in rows {
-                        out.push(serde_json::json!({
-                          "type": ty,
-                          "content": content,
-                          "count": count,
-                        }));
-                    }
-                    activity.as_object_mut().map(|m| {
-                        m.insert(
-                            "fedi3ReactionCounts".to_string(),
-                            serde_json::Value::Array(out),
-                        )
-                    });
-                }
-            }
+    // Only this core writes these fields: whoever sent the activity cannot.
+    forget_app_fields(activity);
+    // How many people reacted, so that the app does not ask for each post.
+    let object_id = activity_object_ref_id(activity);
+    if let (Some(id), Some(activity)) = (&object_id, activity.as_object_mut()) {
+        let counts = server_view::reaction_counts(state, id);
+        if !counts.is_empty() {
+            activity.insert("fedi3ReactionCounts".to_string(), counts.into());
         }
     }
 
     // Prefer the latest stored version of the object. This is what makes an edit
     // visible after a timeline/profile refresh even when the feed row still holds
     // the original Create activity.
-    let latest_obj_id = activity_object_ref_id(activity);
+    let latest_obj_id = object_id;
     let latest = latest_obj_id.as_ref().and_then(|id| {
         if state.social.is_object_deleted(id).unwrap_or(false) {
             return None;
@@ -96,13 +58,13 @@ pub(super) fn hydrate_activity(
                 }
             }
         }
-        show_own_votes(state, obj);
-        return;
-    }
-
-    // 2) If `object` is embedded, replace it (or the wrapped inner Note) with the
-    // latest version, then attach best-effort context previews (reply/quote).
-    if let Some(latest) = latest {
+        // A boost: its post gets the same as any other, unless it never arrived.
+        if !obj.is_object() {
+            return;
+        }
+    } else if let Some(latest) = latest {
+        // 2) If `object` is embedded, replace it (or the wrapped inner Note) with the
+        // latest version, then attach best-effort context previews (reply/quote).
         let target_id = latest_obj_id.as_deref().unwrap_or("");
         let whole_match = match obj {
             Value::Object(m) => m.get("id").and_then(|v| v.as_str()) == Some(target_id),
@@ -119,6 +81,7 @@ pub(super) fn hydrate_activity(
         }
     }
     if let Some(obj) = activity.get_mut("object") {
+        forget_app_fields(obj);
         show_own_votes(state, obj);
     }
     let Some(obj_map) = activity.get_mut("object").and_then(|o| o.as_object_mut()) else {
@@ -141,12 +104,11 @@ pub(super) fn hydrate_activity(
             *obj_map = post;
         }
     }
-    // How many replies are listed here, so that the app offers them only when there are.
+    // How many replies there are, so that the app offers them only when there are.
     let replies = obj_map
         .get("id")
         .and_then(Value::as_str)
-        .and_then(|id| state.social.note_reply_count(id).ok())
-        .unwrap_or(0);
+        .map_or(0, |id| server_view::reply_count(state, id));
     if replies > 0 {
         obj_map.insert("fedi3ReplyCount".to_string(), replies.into());
     }
@@ -170,6 +132,37 @@ pub(super) fn hydrate_activity(
     hydrate_link_field(state, cache, obj_map, "quote", "fedi3QuoteObject");
 }
 
+/// Takes out what only this core may say of a post.
+fn forget_app_fields(value: &mut Value) {
+    const FIELDS: [&str; 5] = [
+        "fedi3ReactionCounts",
+        "fedi3ReplyCount",
+        "fedi3QuoteCount",
+        "fedi3InReplyToObject",
+        "fedi3QuoteObject",
+    ];
+    if let Some(map) = value.as_object_mut() {
+        for field in FIELDS {
+            map.remove(field);
+        }
+        if let Some(inner) = map.get_mut("object").filter(|v| v.is_object()) {
+            forget_app_fields(inner);
+        }
+    }
+}
+
+/// A post on its own, completed as the posts of a timeline are.
+pub(super) fn hydrate_post(state: &ApState, post: Value) -> Value {
+    let mut activity = serde_json::json!({"type": "Create", "object": post});
+    hydrate_activity(state, &mut activity, &mut HashMap::new());
+    let counts = activity["fedi3ReactionCounts"].take();
+    let mut post = activity["object"].take();
+    if let (Some(map), false) = (post.as_object_mut(), counts.is_null()) {
+        map.insert("fedi3ReactionCounts".into(), counts);
+    }
+    post
+}
+
 pub(super) fn hydrate_link_field(
     state: &ApState,
     cache: &mut std::collections::HashMap<String, Value>,
@@ -189,6 +182,10 @@ pub(super) fn hydrate_link_field(
     }
     if let Some(v) = cache.get(url).cloned() {
         obj_map.insert(out_field.to_string(), v);
+        return;
+    }
+    // Deleted by its author: whoever answers or quotes it does not bring it back.
+    if state.social.is_object_deleted(url).unwrap_or(false) {
         return;
     }
     if let Ok(Some(bytes)) = state.social.get_object_json(url) {

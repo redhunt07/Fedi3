@@ -6,12 +6,15 @@
 import 'dart:convert';
 
 import 'package:fedi3/core/core_http.dart';
+import 'package:fedi3/model/conversation.dart';
 import 'package:fedi3/model/note_models.dart';
 import 'package:fedi3/state/app_state.dart';
+import 'package:fedi3/state/post_updates.dart';
 import 'package:fedi3/ui/screens/note_detail_screen.dart';
 import 'package:fedi3/ui/widgets/note_card.dart';
 import 'package:fedi3/ui/widgets/quoted_post_card.dart';
 import 'package:fedi3/ui/widgets/reply_composer.dart';
+import 'package:fedi3/ui/widgets/thread_tree.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -108,6 +111,8 @@ List<String> _order(WidgetTester tester) {
 }
 
 void main() {
+  setUp(PostUpdates.clear);
+
   test('the post answered is read from the post, where the core writes it', () {
     final item = TimelineItem.tryFromActivity(_create(
         _post('early', 10, answers: 'root', answered: _post('root', 0))))!;
@@ -260,13 +265,9 @@ void main() {
             activity: _create(_post('early', 10, answers: 'root'))));
     await tester.pumpAndSettle();
 
-    // The page opens on the post; the first post of the conversation is above.
-    expect(_order(tester), ['early', 'deep', 'late']);
-    expect(find.text('2 replies'), findsNothing);
-    await tester.drag(find.byType(CustomScrollView), const Offset(0, 600));
-    await tester.pumpAndSettle();
-    expect(_order(tester), ['root', 'early', 'deep', 'late']);
-    expect(find.text('3 replies'), findsOneWidget);
+    // The post with its replies, and the end of the one it answers above it.
+    expect(_order(tester), ['root', 'early', 'deep']);
+    expect(find.text('1 reply'), findsOneWidget);
     // The other replies of the conversation were asked to their servers once.
     expect(
         client.requests.where((r) =>
@@ -274,13 +275,210 @@ void main() {
             r.url.queryParameters['net'] == '1'),
         hasLength(1));
 
+    // The other branches are one tap away.
+    await tester.tap(find.text('Show the whole conversation (4)'));
+    await tester.pumpAndSettle();
+    expect(find.text('3 replies'), findsOneWidget);
+    expect(_order(tester), ['root', 'early', 'deep', 'late']);
     await tester.tap(find.text('Oldest first'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Newest first').last);
     await tester.pumpAndSettle();
-    // Only the replies to the first post turn: a dialogue reads from its start.
+    // Only the replies to the post turn: a dialogue reads from its start.
     expect(_order(tester), ['root', 'late', 'early', 'deep']);
+
+    // A branch folds on its line, and says what it holds.
+    await tester.tap(find.byTooltip('Hide replies'));
+    await tester.pumpAndSettle();
+    expect(_order(tester), ['root', 'late', 'early']);
+    await tester.tap(find.text('Show 1 reply'));
+    await tester.pumpAndSettle();
+    expect(_order(tester), ['root', 'late', 'early', 'deep']);
+
+    // A tap on a reply opens it in its turn.
+    await tester.tap(find.text('words of deep', findRichText: true));
+    await tester.pumpAndSettle();
+    expect(find.text('No replies yet'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a reply that its server keeps for itself is named',
+      (tester) async {
+    await setUpPumpEnv(tester);
+    final client = _core();
+    final answer = client.handler!;
+    client.handler = (request) => request.url.queryParameters['net'] == '1' &&
+            request.url.path == '/_fedi3/note/replies'
+        ? FakeHttpResponse(
+            body: jsonEncode({
+            'items': const <Object>[],
+            'fetched': 0,
+            'missing': [
+              {
+                'id': 'https://quiet.test/1',
+                'page': 'https://quiet.test/@iris/1',
+                'parent': '$_host/notes/root',
+                'author': '@iris@quiet.test',
+              }
+            ],
+          }))
+        : answer(request);
+    final app = await _runningApp();
+    await pumpScreen(
+        tester,
+        NoteDetailScreen(
+            appState: app, activity: _create(_post('root', 0, replies: 2))));
+    await tester.pumpAndSettle();
+    expect(find.text('4 replies'), findsOneWidget);
+    await tester.scrollUntilVisible(
+        find.text('The reply of @iris@quiet.test cannot be shown here'), 200);
+    expect(find.byTooltip('Open in the browser'), findsOneWidget);
+  });
+
+  testWidgets('a reply sent from a post shows under it at once',
+      (tester) async {
+    await setUpPumpEnv(tester);
+    final client = _core();
+    final answer = client.handler!;
+    var sent = false;
+    client.handler = (request) {
+      if (request.method == 'POST' && request.url.path.endsWith('/outbox')) {
+        sent = true;
+      }
+      if (sent &&
+          request.url.path == '/_fedi3/note/replies' &&
+          request.url.queryParameters['note'] == '$_host/notes/deep') {
+        return FakeHttpResponse(
+            body: jsonEncode({
+          'items': [_create(_post('late', 59, answers: 'deep'))]
+        }));
+      }
+      return answer(request);
+    };
+    final app = await _runningApp();
+    final post = TimelineItem.tryFromActivity(_create(_post('deep', 20)))!;
+    await pumpScreen(tester,
+        SingleChildScrollView(child: NoteCard(appState: app, item: post)));
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.tap(find.byIcon(Icons.mode_comment_outlined));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'my answer');
+    await tester.tap(find.text('Send'));
+    await tester.pumpAndSettle();
+    expect(find.byType(ReplyComposer), findsNothing);
+    expect(find.text('words of late', findRichText: true), findsOneWidget);
+    expect(find.text('1'), findsOneWidget);
+  });
+
+  testWidgets('a deep conversation fits a small phone with large text',
+      (tester) async {
+    await setUpPumpEnv(tester);
+    tester.view.physicalSize = const Size(320, 3000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final app = await _runningApp();
+    Map<String, dynamic> post(String name, String? answers) => {
+          ..._post(name, 1, answers: answers, replies: 120),
+          'fedi3ReactionCounts': [
+            {'type': 'Like', 'count': 12345},
+            {'type': 'Announce', 'count': 2345},
+            {'type': 'EmojiReact', 'content': ':averylongname:', 'count': 999},
+          ],
+        };
+    await pumpScreen(
+        tester,
+        MediaQuery(
+          data: const MediaQueryData(
+              size: Size(320, 3000), textScaler: TextScaler.linear(2)),
+          child: Scaffold(
+            body: SingleChildScrollView(
+              child: Column(children: [
+                for (var level = 0; level < 4; level++)
+                  ThreadRow(
+                    appState: app,
+                    side: 14,
+                    author: '$_host/users/p$level',
+                    answered: '$_host/users/root',
+                    onFold: () {},
+                    entry: ThreadEntry(
+                      id: 'p$level',
+                      level: level,
+                      link: ThreadLink.branch,
+                      below: true,
+                      replies: 2,
+                      named: true,
+                      hidden: level == 2 ? 120 : 0,
+                      item: TimelineItem.tryFromActivity(
+                          _create(post('p$level', 'root'))),
+                    ),
+                  ),
+                const Text('end'),
+              ]),
+            ),
+          ),
+        ));
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(tester.takeException(), isNull);
+  });
+
+  test('the lines say who answers whom', () {
+    final conversation = Conversation();
+    void add(String name, int minute, [String? answers]) =>
+        conversation.put(TimelineItem.tryFromActivity(
+            _create(_post(name, minute, answers: answers)))!);
+    add('root', 0);
+    add('a', 1, 'root');
+    add('b', 2, 'root');
+    add('a1', 3, 'a');
+    add('a2', 4, 'a');
+    add('a1x', 5, 'a1');
+    add('a1xy', 6, 'a1x');
+    conversation.addMissing([
+      {'id': 'gone', 'parent': '$_host/notes/a1xy', 'author': '@x@y.test'}
+    ]);
+    String name(String id) => id.split('/').last;
+    final entries = conversation.entriesUnder('$_host/notes/root', maxLevel: 3);
+    expect([
+      for (final e in entries) (name(e.id), e.level, e.link, e.below)
+    ], [
+      ('a', 0, ThreadLink.none, true),
+      ('a1', 1, ThreadLink.branch, true),
+      // One who answers alone stays in the same column.
+      ('a1x', 1, ThreadLink.straight, true),
+      ('a1xy', 1, ThreadLink.straight, true),
+      ('gone', 1, ThreadLink.straight, false),
+      ('a2', 1, ThreadLink.branch, false),
+      ('b', 0, ThreadLink.none, false),
+    ]);
+    // The line from `a` to `a2` passes beside the whole dialogue.
+    expect([
+      for (final e in entries) e.through
+    ], [
+      <int>[],
+      [0],
+      [0],
+      [0],
+      [0],
+      <int>[],
+      <int>[]
+    ]);
+    // Without room for another step, the posts name whom they answer.
+    final flat = conversation.entriesUnder('$_host/notes/root', maxLevel: 0);
+    expect({for (final e in flat) e.level}, {0});
+    expect([
+      for (final e in flat)
+        if (e.named) name(e.id)
+    ], [
+      'a1',
+      'a2'
+    ]);
+    conversation.folded.add('$_host/notes/a');
+    expect(
+        conversation
+            .entriesUnder('$_host/notes/root', maxLevel: 3)
+            .first
+            .hidden,
+        5);
   });
 
   testWidgets(

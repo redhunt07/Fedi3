@@ -45,7 +45,7 @@ impl SocialDb {
         let conn = self.connect()?;
         let mut stmt = conn.prepare(
             r#"
-            SELECT type, content, COUNT(*) AS c
+            SELECT type, content, COUNT(DISTINCT RTRIM(actor_id,'/')) AS c
             FROM reactions
             WHERE object_id=?1 AND type<>'Vote'
             GROUP BY type, content
@@ -61,6 +61,66 @@ impl SocialDb {
             ))
         })?;
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    /// People per reaction to a post, each once, and how many of them are `me` reacting after
+    /// `since_ms`.
+    pub fn reaction_counts_with_own(
+        &self,
+        object_id: &str,
+        me: &str,
+        since_ms: i64,
+    ) -> Result<Vec<(String, Option<String>, u64, u64)>> {
+        let conn = self.connect()?;
+        let mut stmt = conn.prepare_cached(
+            "SELECT type, content, COUNT(DISTINCT RTRIM(actor_id,'/')),
+                    MAX(RTRIM(actor_id,'/')=RTRIM(?2,'/') AND created_at_ms>?3)
+             FROM reactions WHERE object_id=?1 AND type IN ('Like','Announce','EmojiReact')
+             GROUP BY type, content",
+        )?;
+        let rows = stmt.query_map(params![object_id.trim(), me, since_ms], |r| {
+            Ok((
+                r.get(0)?,
+                r.get(1)?,
+                r.get::<_, i64>(2)? as u64,
+                r.get::<_, i64>(3)? as u64,
+            ))
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Picture of the custom emoji `content` (`:name:`), from a reaction received with it.
+    pub fn reaction_icon(&self, object_id: &str, content: &str) -> Result<Option<String>> {
+        if !(content.len() > 2 && content.starts_with(':') && content.ends_with(':')) {
+            return Ok(None);
+        }
+        let conn = self.connect()?;
+        let mut stmt = conn.prepare_cached(
+            "SELECT i.activity_json FROM reactions r JOIN inbox_items i ON i.activity_id=r.reaction_id
+             WHERE r.object_id=?1 AND r.content=?2 LIMIT 5",
+        )?;
+        let rows = stmt.query_map(params![object_id, content], |r| r.get::<_, Vec<u8>>(0))?;
+        for json in rows {
+            let Ok(activity) = serde_json::from_slice::<serde_json::Value>(&json?) else {
+                continue;
+            };
+            let tags = match &activity["tag"] {
+                serde_json::Value::Array(tags) => tags.as_slice(),
+                tag => std::slice::from_ref(tag),
+            };
+            let icon = tags
+                .iter()
+                .filter(|tag| {
+                    tag["name"]
+                        .as_str()
+                        .is_some_and(|name| name.trim_matches(':') == content.trim_matches(':'))
+                })
+                .find_map(|tag| tag["icon"]["url"].as_str());
+            if let Some(icon) = icon.filter(|url| url.starts_with("http")) {
+                return Ok(Some(icon.to_string()));
+            }
+        }
+        Ok(None)
     }
 
     pub fn list_reactions_for_actor_object(

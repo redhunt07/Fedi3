@@ -281,10 +281,30 @@ void main() {
         find.textContaining('Hi from the hills', findRichText: true), 300,
         scrollable: find.byType(Scrollable).first);
     await _settle(tester);
-    await _open(tester, find.text('Show 2 replies'));
+    await _save(tester, 'android-reply', ratio);
+    await tester.scrollUntilVisible(find.text('Show 7 replies'), 300,
+        scrollable: find.byType(Scrollable).first);
+    await _open(tester, find.text('Show 7 replies'));
     await _save(tester, 'android-replies', ratio);
-    await _open(tester, find.text('Open the conversation'));
+    await _open(tester,
+        find.textContaining('Say hi if you use it', findRichText: true).last);
     await _save(tester, 'android-conversation', ratio);
+    await _open(
+        tester, find.textContaining('How was the move', findRichText: true));
+    await _save(tester, 'android-conversation-reply', ratio);
+    await _finish(tester);
+  });
+
+  testWidgets('conversation desktop screenshots', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+    const ratio = 1.5;
+    await _pumpDemo(tester, size: const Size(1440, 900), ratio: ratio);
+    await tester.dragUntilVisible(find.text('Show 7 replies'),
+        find.byType(RefreshIndicator).first, const Offset(0, -200));
+    await _settle(tester);
+    await _open(tester,
+        find.textContaining('Say hi if you use it', findRichText: true).last);
+    await _save(tester, 'desktop-conversation', ratio);
     await _finish(tester);
   });
 

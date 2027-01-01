@@ -506,7 +506,7 @@ pub(super) async fn note_replies_get(state: &ApState, req: Request<Body>) -> Res
     let fetched = if !quotes && query_text(query, "net").as_deref() == Some("1") {
         thread_replies::fetch_remote_replies(state, &note_id).await
     } else {
-        0
+        thread_replies::Outcome::default()
     };
 
     let page = match state.social.list_note_replies(&listed, limit, cursor) {
@@ -547,7 +547,8 @@ pub(super) async fn note_replies_get(state: &ApState, req: Request<Body>) -> Res
       "total": page.total,
       "items": items,
       "next": page.next,
-      "fetched": fetched,
+      "fetched": fetched.fetched,
+      "missing": fetched.missing,
     }))
     .into_response()
 }

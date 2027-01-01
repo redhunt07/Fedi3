@@ -161,16 +161,21 @@ class _AttachmentsGrid extends StatelessWidget {
 
 class _NoteContent extends StatelessWidget {
   const _NoteContent(
-      {required this.appState, required this.html, required this.onTapUrl});
+      {required this.appState,
+      required this.html,
+      required this.size,
+      required this.onTapUrl});
 
   final AppState appState;
   final String html;
+  final double size;
   final FutureOr<bool> Function(String url) onTapUrl;
 
   @override
   Widget build(BuildContext context) {
     return HtmlWidget(
       html,
+      textStyle: TextStyle(fontSize: size),
       // Only very long posts are laid out later: a short one must not show a
       // spinner first and then push the page down.
       enableCaching: true,

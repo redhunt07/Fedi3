@@ -64,7 +64,8 @@ public post declares how many people reacted in `likes`, `shares` and `replies`
 
 When Highlights opens, the core asks for the totals of up to 40 recent posts, each at most
 every 30 minutes. All recent posts take turns, read or not, so the requests do not reveal
-what you read. The servers of those posts do see a signed request from your account, as for
+what you read. Every other list of posts asks in the same way for all the posts of each page it
+loads, whether you scroll to them or not. The servers of those posts do see a signed request from your account, as for
 any post that the core fetches. In P2P-only mode nothing is asked.
 
 ## Boosts of the same post

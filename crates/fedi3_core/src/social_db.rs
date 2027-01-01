@@ -513,7 +513,11 @@ impl SocialDb {
         ensure_columns(
             &conn,
             "object_counts",
-            &[("views", "INTEGER NOT NULL DEFAULT 0")],
+            &[
+                ("views", "INTEGER NOT NULL DEFAULT 0"),
+                // Emoji reactions that the server of the post shows, as JSON.
+                ("emoji", "TEXT NULL"),
+            ],
         )?;
         ensure_columns(&conn, "reactions", &[("content", "TEXT NULL")])?;
         crate::feeds::create_indexes(&conn)?;

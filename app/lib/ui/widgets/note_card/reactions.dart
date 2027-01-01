@@ -8,244 +8,299 @@ part of '../note_card.dart';
 
 class _ReactionStats {
   const _ReactionStats({
-    required this.likeCount,
-    required this.boostCount,
-    required this.emojis,
+    this.likeCount = 0,
+    this.boostCount = 0,
+    this.emojis = const [],
   });
 
   final int likeCount;
   final int boostCount;
+
+  /// The most used first.
   final List<_EmojiCount> emojis;
+
+  /// From the counts of the core: `{type, content, count, icon}`.
+  static _ReactionStats read(List<dynamic> counts) {
+    var likes = 0;
+    var boosts = 0;
+    final emojis = <_EmojiCount>[];
+    for (final entry in counts) {
+      if (entry is! Map) continue;
+      final count = switch (entry['count']) {
+        final num n => n.toInt(),
+        final other => int.tryParse('$other') ?? 0,
+      };
+      if (count <= 0) continue;
+      switch (entry['type']) {
+        case 'Like':
+          likes += count;
+        case 'Announce':
+          boosts += count;
+        case 'EmojiReact':
+          final emoji = '${entry['content'] ?? ''}'.trim();
+          if (emoji.isEmpty) continue;
+          emojis.add(_EmojiCount(
+              emoji: emoji, count: count, icon: '${entry['icon'] ?? ''}'));
+      }
+    }
+    return _ReactionStats(likeCount: likes, boostCount: boosts, emojis: emojis);
+  }
+
+  List<dynamic> toJson() => [
+        {'type': 'Like', 'count': likeCount},
+        {'type': 'Announce', 'count': boostCount},
+        for (final e in emojis)
+          {
+            'type': 'EmojiReact',
+            'content': e.emoji,
+            'count': e.count,
+            if (e.icon.isNotEmpty) 'icon': e.icon,
+          },
+      ];
+
+  /// After something given or taken back here. The emoji keep their places, so
+  /// that they do not move under the finger.
+  _ReactionStats changed(
+      {int likes = 0,
+      int boosts = 0,
+      String? emoji,
+      String? icon,
+      int emojis = 0}) {
+    final next = [
+      for (final e in this.emojis)
+        if (e.emoji != emoji)
+          e
+        else if (e.count + emojis > 0)
+          _EmojiCount(
+              emoji: e.emoji, count: e.count + emojis, icon: icon ?? e.icon),
+      if (emoji != null &&
+          emojis > 0 &&
+          !this.emojis.any((e) => e.emoji == emoji))
+        _EmojiCount(emoji: emoji, count: emojis, icon: icon ?? ''),
+    ];
+    return _ReactionStats(
+      likeCount: (likeCount + likes).clamp(0, 1 << 40),
+      boostCount: (boostCount + boosts).clamp(0, 1 << 40),
+      emojis: next,
+    );
+  }
 }
 
 class _EmojiCount {
-  const _EmojiCount({required this.emoji, required this.count});
+  const _EmojiCount({required this.emoji, required this.count, this.icon = ''});
   final String emoji;
   final int count;
+
+  /// Picture of a custom emoji.
+  final String icon;
 }
 
-_ReactionStats? _statsFromRaw(Map<String, dynamic>? activity) {
-  final a = activity;
-  if (a == null) return null;
-  final list = a['fedi3ReactionCounts'];
-  if (list is! List) return null;
+/// The emoji under a post with how many people gave each. A tap adds the same
+/// one or takes it back; a long press or a right click shows who gave it.
+class _ReactionRow extends StatefulWidget {
+  const _ReactionRow({
+    required this.reactions,
+    required this.pictures,
+    required this.mine,
+    required this.small,
+    required this.onToggle,
+    required this.onWho,
+    required this.onAdd,
+  });
 
-  var likes = 0;
-  var boosts = 0;
-  final emojis = <_EmojiCount>[];
+  final List<_EmojiCount> reactions;
 
-  for (final it in list) {
-    if (it is! Map) continue;
-    final m = it.cast<String, dynamic>();
-    final ty = (m['type'] as String?)?.trim() ?? '';
-    final count = (m['count'] is num)
-        ? (m['count'] as num).toInt()
-        : int.tryParse(m['count']?.toString() ?? '') ?? 0;
-    if (count <= 0) continue;
+  /// Pictures of the custom emoji used in the post.
+  final Map<String, String> pictures;
+  final Set<String> mine;
+  final bool small;
+  final void Function(String emoji)? onToggle;
+  final void Function(String emoji)? onWho;
+  final VoidCallback? onAdd;
 
-    if (ty == 'Like') {
-      likes += count;
-      continue;
-    }
-    if (ty == 'Announce') {
-      boosts += count;
-      continue;
-    }
-    if (ty == 'EmojiReact') {
-      final e = (m['content'] as String?)?.trim() ?? '';
-      if (e.isEmpty) continue;
-      emojis.add(_EmojiCount(emoji: e, count: count));
-    }
-  }
-
-  if (likes == 0 && boosts == 0 && emojis.isEmpty) return null;
-  return _ReactionStats(likeCount: likes, boostCount: boosts, emojis: emojis);
+  @override
+  State<_ReactionRow> createState() => _ReactionRowState();
 }
 
-class _StatsRow extends StatelessWidget {
-  const _StatsRow(
-      {required this.stats, required this.noteEmojis, required this.onTap});
-
-  final _ReactionStats stats;
-  final List<NoteEmoji> noteEmojis;
-  final VoidCallback? onTap;
+class _ReactionRowState extends State<_ReactionRow> {
+  /// Some posts of Misskey have dozens of them.
+  static const _shown = 8;
+  bool _all = false;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final fg = theme.colorScheme.onSurface.withAlpha(179);
+    final l = context.l10n;
+    final scheme = Theme.of(context).colorScheme;
+    final all = widget.reactions;
+    final few = all.length <= _shown + 1 || _all;
+    final height = widget.small ? 28.0 : 32.0;
 
-    final emojiChips = stats.emojis.take(6).toList(growable: false);
-    // Like and boost counts sit next to their buttons; this row only shows
-    // emoji reactions.
-    if (emojiChips.isEmpty) return const SizedBox.shrink();
-    final emojiMap = <String, String>{
-      for (final e in noteEmojis) e.name.trim(): e.iconUrl.trim(),
-    };
-
-    final row = Wrap(
-      spacing: 10,
-      runSpacing: 8,
-      children: [
-        for (final e in emojiChips)
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-            decoration: BoxDecoration(
-              color: theme.colorScheme.surfaceContainerHighest.withAlpha(150),
-              borderRadius: BorderRadius.circular(999),
+    Widget chip({
+      required Widget child,
+      required VoidCallback? onTap,
+      VoidCallback? onWho,
+      bool mine = false,
+      String? tooltip,
+      String? label,
+    }) {
+      final chip = Material(
+        color: mine
+            ? scheme.primary.withAlpha(38)
+            : scheme.surfaceContainerHighest.withAlpha(150),
+        shape: StadiumBorder(
+            side: BorderSide(
+                color:
+                    mine ? scheme.primary.withAlpha(170) : Colors.transparent)),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          onLongPress: onWho,
+          onSecondaryTap: onWho,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: height),
+            child: Padding(
+              padding: EdgeInsets.symmetric(horizontal: widget.small ? 8 : 10),
+              child: Center(widthFactor: 1, heightFactor: 1, child: child),
             ),
+          ),
+        ),
+      );
+      return Semantics(
+        button: onTap != null,
+        selected: mine,
+        label: label,
+        child: tooltip == null
+            ? chip
+            : Tooltip(
+                message: tooltip,
+                triggerMode: TooltipTriggerMode.manual,
+                child: chip),
+      );
+    }
+
+    return Wrap(
+      spacing: 6,
+      runSpacing: 6,
+      children: [
+        for (final e in few ? all : all.take(_shown))
+          chip(
+            mine: widget.mine.contains(e.emoji),
+            tooltip: e.emoji,
+            onTap: widget.onToggle == null
+                ? null
+                : () {
+                    HapticFeedback.selectionClick();
+                    widget.onToggle!(e.emoji);
+                  },
+            onWho: widget.onWho == null ? null : () => widget.onWho!(e.emoji),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                _EmojiOrImage(code: e.emoji, emojiMap: emojiMap),
+                Flexible(
+                    child: _EmojiOrImage(
+                  code: e.emoji,
+                  url: e.icon.isNotEmpty
+                      ? e.icon
+                      : widget.pictures[e.emoji] ?? '',
+                  size: widget.small ? 16 : 18,
+                )),
                 const SizedBox(width: 6),
-                Text('${e.count}',
-                    style: TextStyle(
-                        color: fg, fontSize: 12, fontWeight: FontWeight.w700)),
+                Text(
+                  compactCount(e.count),
+                  style: TextStyle(
+                    fontSize: UiTokens.textCaption,
+                    fontWeight: FontWeight.w700,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                    color: widget.mine.contains(e.emoji)
+                        ? scheme.primary
+                        : scheme.onSurfaceVariant,
+                  ),
+                ),
               ],
             ),
           ),
+        if (!few)
+          chip(
+            tooltip: l.noteMoreReactions,
+            onTap: () => setState(() => _all = true),
+            child: Text(
+              '+${all.length - _shown}',
+              style: TextStyle(
+                  fontSize: UiTokens.textCaption,
+                  fontWeight: FontWeight.w700,
+                  color: scheme.onSurfaceVariant),
+            ),
+          ),
+        if (widget.onAdd != null)
+          chip(
+            tooltip: l.noteReactionAdd,
+            label: l.noteReactionAdd,
+            onTap: widget.onAdd,
+            child: Icon(Icons.add_rounded,
+                size: 18, color: scheme.onSurfaceVariant),
+          ),
       ],
-    );
-    if (onTap == null) return row;
-    return InkWell(
-      borderRadius: BorderRadius.circular(10),
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 4),
-        child: row,
-      ),
     );
   }
 }
 
 class _EmojiOrImage extends StatelessWidget {
-  const _EmojiOrImage({required this.code, required this.emojiMap});
+  const _EmojiOrImage(
+      {required this.code, required this.url, required this.size});
 
   final String code;
-  final Map<String, String> emojiMap;
+  final String url;
+  final double size;
 
   @override
   Widget build(BuildContext context) {
-    final c = code.trim();
-    final url = emojiMap[c];
-    if (url == null || url.isEmpty) {
-      return Text(c, style: const TextStyle(fontSize: 14));
-    }
-    return Image.network(
-      url,
-      semanticLabel: code,
-      cacheWidth: 48,
-      width: 16,
-      height: 16,
-      fit: BoxFit.contain,
-      errorBuilder: (_, __, ___) =>
-          Text(c, style: const TextStyle(fontSize: 14)),
+    // A name without its picture still has to fit in a chip.
+    final text = ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 120),
+      child: Text(
+        code.startsWith(':') ? code.replaceAll(':', '') : code,
+        style: TextStyle(fontSize: code.startsWith(':') ? size - 4 : size - 2),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+    );
+    if (url.isEmpty) return text;
+    return ConstrainedBox(
+      // Some are wide: a word, not a face.
+      constraints: BoxConstraints(maxWidth: size * 4),
+      child: Image.network(
+        url,
+        semanticLabel: code,
+        cacheHeight: (size * MediaQuery.devicePixelRatioOf(context)).round(),
+        height: size,
+        fit: BoxFit.contain,
+        errorBuilder: (_, __, ___) => text,
+      ),
     );
   }
 }
 
-class _ReactionsPanel extends StatelessWidget {
-  const _ReactionsPanel({
-    required this.loading,
-    required this.error,
-    required this.counts,
-    required this.onAdd,
-    required this.myEmojis,
-    required this.onToggle,
-  });
+/// Points out who started the conversation.
+class _AuthorTag extends StatelessWidget {
+  const _AuthorTag({required this.text});
 
-  final bool loading;
-  final String? error;
-  final List<Map<String, dynamic>> counts;
-  final VoidCallback? onAdd;
-  final Set<String> myEmojis;
-  final void Function(String emoji)? onToggle;
+  final String text;
 
   @override
   Widget build(BuildContext context) {
-    if (loading) {
-      return Text(context.l10n.noteReactionLoading);
-    }
-    if (error != null) {
-      return Text(error!,
-          style: TextStyle(color: Theme.of(context).colorScheme.error));
-    }
-    return Row(
-      children: [
-        Expanded(
-          child: Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final r in counts.take(16))
-                _ReactionChip(
-                  emoji: (r['content'] as String?)?.trim().isNotEmpty == true
-                      ? (r['content'] as String)
-                      : _emojiOfReaction(r['type']?.toString() ?? ''),
-                  count: (r['count'] is num)
-                      ? (r['count'] as num).toInt()
-                      : int.tryParse(r['count']?.toString() ?? '') ?? 0,
-                  selected: myEmojis
-                      .contains((r['content'] as String?)?.trim() ?? ''),
-                  onTap:
-                      (r['type']?.toString() == 'EmojiReact') ? onToggle : null,
-                ),
-            ],
-          ),
-        ),
-        const SizedBox(width: 10),
-        FilledButton(
-          onPressed: onAdd,
-          child: Text(context.l10n.noteReactionAdd),
-        ),
-      ],
-    );
-  }
-}
-
-class _ReactionChip extends StatelessWidget {
-  const _ReactionChip({
-    required this.emoji,
-    required this.count,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String emoji;
-  final int count;
-  final bool selected;
-  final void Function(String emoji)? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final color = Theme.of(context).colorScheme.primary;
     return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
       decoration: BoxDecoration(
-        color: selected
-            ? theme.colorScheme.primary.withAlpha(30)
-            : theme.colorScheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(999),
-        border: selected
-            ? Border.all(color: theme.colorScheme.primary.withAlpha(120))
-            : null,
+        color: color.withAlpha(34),
+        borderRadius: BorderRadius.circular(UiTokens.radiusPill),
       ),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(999),
-        onTap: onTap == null ? null : () => onTap!(emoji),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(emoji),
-              const SizedBox(width: 6),
-              Text('$count',
-                  style: const TextStyle(fontWeight: FontWeight.w700)),
-            ],
-          ),
-        ),
-      ),
+      child: Text(text,
+          style: TextStyle(
+              color: color,
+              fontSize: 11,
+              height: 1.2,
+              fontWeight: FontWeight.w700)),
     );
   }
 }
@@ -261,10 +316,3 @@ String compactCount(int n) {
   if (n < 1000000) return '${trim(n / 1000)}K';
   return '${trim(n / 1000000)}M';
 }
-
-/// What to show for a reaction without an emoji of its own.
-String _emojiOfReaction(String type) => switch (type) {
-      'Like' => '❤️',
-      'Announce' => '🔁',
-      _ => '⭐',
-    };

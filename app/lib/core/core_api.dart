@@ -726,7 +726,8 @@ class CoreApi {
 
   /// The replies to a post that this device holds, newest first. With
   /// [network] the core first reads from their servers the replies of the
-  /// conversation that never reached this device; `fetched` says how many.
+  /// conversation that never reached this device; `fetched` says how many, and
+  /// `missing` which ones exist but could not be read.
   Future<Map<String, dynamic>> fetchNoteReplies(String noteId,
       {String? cursor,
       int limit = 20,
@@ -740,9 +741,27 @@ class CoreApi {
       if (network) 'net': '1',
       if (cursor != null && cursor.trim().isNotEmpty) 'cursor': cursor.trim(),
     });
-    final resp =
-        await _request(method: 'GET', uri: uri, headers: _internalHeaders);
+    final resp = await _request(
+        method: 'GET',
+        uri: uri,
+        headers: _internalHeaders,
+        // The core gives itself 25 seconds for the servers.
+        timeout: network ? const Duration(seconds: 40) : null);
     return _decodeMap(resp, 'note replies');
+  }
+
+  /// Reads again, from the servers of these posts, how many people reacted and
+  /// replied, and the posts they answer or quote that never arrived. By id.
+  Future<Map<String, dynamic>> refreshPosts(List<String> ids) async {
+    final resp = await _request(
+      method: 'POST',
+      uri: _internal('/_fedi3/posts/refresh'),
+      headers: _jsonHeaders,
+      body: jsonEncode({'ids': ids}),
+      timeout: const Duration(seconds: 30),
+    );
+    final items = _decodeMap(resp, 'posts refresh')['items'];
+    return items is Map ? items.cast<String, dynamic>() : const {};
   }
 
   Future<Map<String, dynamic>> fetchReactions(String objectId,
@@ -1778,6 +1797,7 @@ class CoreApi {
     required String objectId,
     required String objectActor,
     required String emoji,
+    String? icon,
   }) async {
     final toActor = objectActor.trim();
     if (toActor.isEmpty) {
@@ -1796,6 +1816,16 @@ class CoreApi {
       'to': [toActor],
       'object': objectId,
       'content': e,
+      // Without its picture a custom emoji is only a name for who receives it.
+      if (icon != null && icon.isNotEmpty)
+        'tag': [
+          {
+            'type': 'Emoji',
+            'id': icon,
+            'name': e,
+            'icon': {'type': 'Image', 'url': icon},
+          }
+        ],
     });
   }
 

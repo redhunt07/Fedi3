@@ -75,6 +75,7 @@ mod receipts;
 mod relays;
 mod scheduled;
 mod search;
+mod server_view;
 mod spool;
 mod status;
 mod thread_replies;
@@ -521,6 +522,7 @@ async fn route_request(state: &ApState, req: Request<Body>) -> Response<Body> {
         ("POST", "/_fedi3/chat/thread/pin") => chat_thread_pin_post(state, req).await,
         ("POST", "/_fedi3/chat/thread/join") => chat_thread_join_post(state, req).await,
         ("POST", "/_fedi3/polls/vote") => poll_vote_post(state, req).await,
+        ("POST", "/_fedi3/posts/refresh") => thread_replies::posts_refresh(state, req).await,
         ("POST", "/_fedi3/polls/refresh") => poll_refresh_post(state, req).await,
         ("GET", "/_fedi3/scheduled") => scheduled_get(state, req).await,
         ("POST", "/_fedi3/scheduled") => scheduled_post(state, req).await,
@@ -931,8 +933,16 @@ async fn post_or_reason(state: &ApState, headers: &HeaderMap, url: &str) -> Resp
         .await
         .unwrap_or(Err(MissingPost::Unanswered));
     match found {
-        // From the store, which adds what only this account sees.
-        Ok(post) => object_response(state, headers, post["id"].as_str().unwrap_or(url)).await,
+        // From the store, which adds what only this account sees, and with the numbers and the
+        // posts around it, as in a timeline.
+        Ok(post) => {
+            let response =
+                object_response(state, headers, post["id"].as_str().unwrap_or(url)).await;
+            if response.status() != StatusCode::OK {
+                return response;
+            }
+            axum::Json(objects::hydrate_post(state, post)).into_response()
+        }
         Err(MissingPost::Hidden) => simple(StatusCode::NOT_FOUND, "deleted or not visible"),
         Err(MissingPost::Unanswered) => simple(StatusCode::BAD_GATEWAY, "server does not answer"),
     }
