@@ -1,2 +1,0 @@
-- Android: choosing a file from a cloud drive such as Nextcloud, for a profile picture, a post or a chat, no longer closes the app. The file is downloaded in the background, with a notice while you wait.
-- A file that cannot be used now says why, in plain words: format not supported or damaged, not readable, or too large. A profile picture or a cover only accepts images.

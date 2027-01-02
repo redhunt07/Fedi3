@@ -1,2 +1,0 @@
-- Android: phones that wait for news without Google or UnifiedPush, such as those with GrapheneOS, use less battery. The direct connection wakes the phone about half as often with an updated relay, no longer starts the whole app for what you wrote on another device, and slows down instead of insisting when something fails.
-- Opening the app again after a while downloads less: it stops at the posts it already has, and reads everything again only every six hours.

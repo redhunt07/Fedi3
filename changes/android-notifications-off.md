@@ -1,1 +1,0 @@
-- Android: with the notifications of Fedi3 turned off in the system, the app no longer stays active in the background to look for news it could not show. Accounts without a relay go on as before.

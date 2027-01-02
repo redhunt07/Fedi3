@@ -1,2 +1,0 @@
-- An open chat shows at once what arrived while the app was reconnecting to its own engine, for example after coming back to it: before, new messages could take up to 15 seconds or until the chat was opened again.
-- Android: opening the app soon after a notification no longer stops its engine a little later. New messages and "is typing" went missing meanwhile, and a notification arrived for the chat already open.

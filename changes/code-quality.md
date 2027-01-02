@@ -1,3 +1,0 @@
-- Changing account no longer leaves the followed hashtags, the lists and the news of the previous account on screen until the new ones arrive, and the news of the new account are refreshed at once.
-- Linux: the app no longer needs WebKitGTK, about 120 MB of system libraries that it loaded without using them.
-- Profiles and Discover open faster, and every received post costs less work: they no longer read all the stored posts.
