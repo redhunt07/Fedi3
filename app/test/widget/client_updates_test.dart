@@ -4,6 +4,7 @@
  */
 
 import 'package:fedi3/core/core_http.dart';
+import 'package:fedi3/services/store_install.dart';
 import 'package:fedi3/ui/screens/client_updates_screen.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -48,6 +49,19 @@ void main() {
     expect(find.text('View release'), findsOneWidget);
     expect(find.text('Download verified update'), findsNothing);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('leaves the updates to the Microsoft Store', (tester) async {
+    storeInstallOverride = true;
+    addTearDown(() => storeInstallOverride = null);
+    release('0.10.1');
+    await pumpScreen(tester, const ClientUpdatesScreen());
+    await tester.pumpAndSettle();
+    expect(find.text('The Microsoft Store updates this version of Fedi3.'),
+        findsOneWidget);
+    expect(find.text('Installed version: 0.10.0'), findsOneWidget);
+    expect(find.text('Check for updates'), findsNothing);
+    expect(client.requests, isEmpty);
   });
 
   testWidgets('does not offer an older release as an update', (tester) async {

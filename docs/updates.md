@@ -28,6 +28,8 @@ older than `0.10.0` require a manual first upgrade.
   directory), then reopen it. Replace the bundled core DLL together with the UI.
   No administrator access, local compilation or remote PowerShell execution is
   needed for a portable release.
+- **Windows from the Microsoft Store:** the Store updates it. That version does not check GitHub Releases
+  and does not offer their files. It keeps the account in the same folders as the ZIP.
 - **Linux source/package installs, macOS and mobile:** use the release page and
   the installation source/package manager/store that provided the application.
   The client does not replace system-managed files or offer an x64 package to

@@ -5657,6 +5657,12 @@ abstract class AppLocalizations {
   /// **'Check official releases. Downloads are verified before installation.'**
   String get clientUpdatesHint;
 
+  /// No description provided for @clientUpdatesStore.
+  ///
+  /// In en, this message translates to:
+  /// **'The Microsoft Store updates this version of Fedi3.'**
+  String get clientUpdatesStore;
+
   /// No description provided for @clientUpdatesCheck.
   ///
   /// In en, this message translates to:
@@ -6724,6 +6730,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'You muted this account. Its posts are hidden from your feeds.'**
   String get accountMutedNotice;
+
+  /// No description provided for @contentRulesTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Content rules'**
+  String get contentRulesTitle;
+
+  /// No description provided for @contentRulesHint.
+  ///
+  /// In en, this message translates to:
+  /// **'What may not be published and how to report it'**
+  String get contentRulesHint;
 
   /// No description provided for @reportTitle.
   ///

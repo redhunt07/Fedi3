@@ -1360,6 +1360,7 @@
   "corruptConfigHint": "Impossibile leggere la configurazione e la sua copia di sicurezza. Ripristina una copia valida del file, poi premi Riprova. I dati esistenti sono conservati.",
   "clientUpdatesTitle": "Aggiornamenti del client",
   "clientUpdatesHint": "Controlla le release ufficiali. I download vengono verificati prima dell’installazione.",
+  "clientUpdatesStore": "Questa versione di Fedi3 si aggiorna dal Microsoft Store.",
   "clientUpdatesCheck": "Controlla aggiornamenti",
   "clientUpdatesAvailable": "È disponibile la versione {version}",
   "@clientUpdatesAvailable": {
@@ -1646,6 +1647,8 @@
   "accountUnmuteAction": "Riattiva",
   "accountBlockedNotice": "Hai bloccato questo account.",
   "accountMutedNotice": "Hai silenziato questo account. I suoi post non compaiono nei tuoi feed.",
+  "contentRulesTitle": "Regole sui contenuti",
+  "contentRulesHint": "Che cosa non si può pubblicare e come segnalarlo",
   "reportTitle": "Segnala {name}",
   "@reportTitle": {
     "placeholders": {

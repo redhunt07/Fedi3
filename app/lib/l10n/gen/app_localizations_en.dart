@@ -3157,6 +3157,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Check official releases. Downloads are verified before installation.';
 
   @override
+  String get clientUpdatesStore =>
+      'The Microsoft Store updates this version of Fedi3.';
+
+  @override
   String get clientUpdatesCheck => 'Check for updates';
 
   @override
@@ -3795,6 +3799,13 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get accountMutedNotice =>
       'You muted this account. Its posts are hidden from your feeds.';
+
+  @override
+  String get contentRulesTitle => 'Content rules';
+
+  @override
+  String get contentRulesHint =>
+      'What may not be published and how to report it';
 
   @override
   String reportTitle(String name) {

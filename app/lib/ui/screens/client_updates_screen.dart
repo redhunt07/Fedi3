@@ -7,11 +7,13 @@ import 'dart:ffi' show Abi;
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../l10n/l10n_ext.dart';
 import '../../services/client_update_service.dart';
+import '../../services/store_install.dart';
 import '../widgets/markdown_view.dart';
 import '../widgets/settings_group.dart';
 
@@ -34,11 +36,17 @@ class _ClientUpdatesScreenState extends State<ClientUpdatesScreen> {
   bool _installed = false;
   double? _progress;
   String? _error;
+  String? _storeVersion;
 
   @override
   void initState() {
     super.initState();
-    _check();
+    installedFromStore ? _readVersion() : _check();
+  }
+
+  Future<void> _readVersion() async {
+    final info = await PackageInfo.fromPlatform();
+    if (mounted) setState(() => _storeVersion = info.version);
   }
 
   Future<void> _check() async {
@@ -121,6 +129,22 @@ class _ClientUpdatesScreenState extends State<ClientUpdatesScreen> {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
+    if (installedFromStore) {
+      return Scaffold(
+        appBar: AppBar(title: Text(l10n.clientUpdatesTitle)),
+        body: SettingsPage(children: [
+          SettingsGroup(children: [
+            SettingsRow(
+              icon: Icons.verified_outlined,
+              title: l10n.clientUpdatesStore,
+              subtitle: _storeVersion == null
+                  ? null
+                  : l10n.clientUpdatesVersion(_storeVersion!),
+            ),
+          ]),
+        ]),
+      );
+    }
     final update = _update;
     final package = _downloaded;
     final canInstall = Platform.isLinux &&
