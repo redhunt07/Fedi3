@@ -217,7 +217,7 @@ const sitemap = `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
 ${urls.map((u) => `  <url>
     <loc>${SITE}/${u}</loc>
-    <lastmod>2027-01-01</lastmod>
+    <lastmod>2027-01-02</lastmod>
     <changefreq>monthly</changefreq>
     <priority>${u === '' || u === 'it/' ? '1.0' : u.includes('vs/') || u === 'download/' || u === 'it/download/' ? '0.9' : '0.8'}</priority>
   </url>`).join('\n')}
@@ -228,6 +228,13 @@ write('sitemap.xml', sitemap);
 // ---------------------------------------------------------------- feed
 
 const feedEntries = [
+  {
+    title: 'Fedi3 1.0.5: notifiche e chat più affidabili su Android, meno dati e pacchetti più leggeri',
+    link: `${REPO}/releases/tag/v1.0.5`,
+    date: '2027-01-02',
+    updated: '2027-01-02T11:00:00Z',
+    summary: 'Le notifiche tornano ad arrivare dopo un aggiornamento fatto a telefono bloccato e una chat aperta resta aggiornata. Scegliere un file da Nextcloud non chiude più l\'app. Le immagini già viste non si scaricano di nuovo, i telefoni senza Google vengono svegliati meno spesso e su Linux i pacchetti pesano circa un terzo in meno.',
+  },
   {
     title: 'Fedi3 1.0.4: gruppi con ruoli per tutti, conversazioni complete e menzioni più facili',
     link: `${REPO}/releases/tag/v1.0.4`,
