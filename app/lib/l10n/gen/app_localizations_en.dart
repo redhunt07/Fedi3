@@ -1726,6 +1726,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get profileFollowed => 'Following';
 
   @override
+  String get profileFollowsYou => 'Follows you';
+
+  @override
   String get profileRequested => 'Requested';
 
   @override

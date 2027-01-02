@@ -91,6 +91,7 @@ class _ProfileScreenState extends State<ProfileScreen>
   String? _outboxNext;
   bool _loadingMore = false;
   String _followingStatus = 'none';
+  bool _followsYou = false;
   bool _followBusy = false;
   int? _followersCount;
   int? _followingCount;
@@ -309,10 +310,11 @@ class _ProfileScreenState extends State<ProfileScreen>
     if (p == null || cfg == null) return;
     try {
       final api = CoreApi(config: cfg);
-      final s = await api.fetchFollowingStatus(p.id);
+      final relation = await api.fetchRelation(p.id);
       if (!mounted) return;
       setState(() {
-        _followingStatus = s;
+        _followingStatus = relation.following;
+        _followsYou = relation.followsYou;
       });
       if (_followingStatus == 'pending') {
         _ensureFollowPoll();
@@ -435,6 +437,7 @@ class _ProfileScreenState extends State<ProfileScreen>
           ),
           ProfileInfo(
             profile: profile,
+            followsYou: _followsYou,
             followers: _followersCount,
             following: _followingCount,
             onFollowers: profile.followers.isEmpty
