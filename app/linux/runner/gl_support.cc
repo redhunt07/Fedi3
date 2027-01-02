@@ -25,6 +25,57 @@ static gboolean blit_is_blocked(const char* vendor) {
          strcmp(vendor, "ARM") == 0;
 }
 
+// glDrawArrays() as it was before correct_frame_drawing().
+static PFNGLDRAWARRAYSPROC draw_arrays = nullptr;
+
+// Draws with the texture that was bound last, read as the texture itself asks.
+//
+// Where the blit is blocked Flutter draws the finished frame from a texture
+// (composite_layer() in fl_compositor_opengl.cc), but leaves the texture unit
+// and the sampler as Skia left them. After a picture drawn with mipmaps, such
+// as the small ones of the emoji, that sampler asks for the mipmaps of the
+// frame, which has none: the whole window turns black.
+static void GLAPIENTRY draw_arrays_from_bound_texture(GLenum mode,
+                                                      GLint first,
+                                                      GLsizei count) {
+  // GTK draws through here too, with contexts of its own.
+  if (epoxy_is_desktop_gl() || epoxy_gl_version() < 30) {
+    draw_arrays(mode, first, count);
+    return;
+  }
+  GLint unit = GL_TEXTURE0;
+  glGetIntegerv(GL_ACTIVE_TEXTURE, &unit);
+  GLint texture = 0;
+  glGetIntegerv(GL_TEXTURE_BINDING_2D, &texture);
+
+  glActiveTexture(GL_TEXTURE0);
+  GLint saved_texture = 0;
+  glGetIntegerv(GL_TEXTURE_BINDING_2D, &saved_texture);
+  GLint saved_sampler = 0;
+  glGetIntegerv(GL_SAMPLER_BINDING, &saved_sampler);
+  glBindTexture(GL_TEXTURE_2D, texture);
+  glBindSampler(0, 0);
+
+  draw_arrays(mode, first, count);
+
+  // Skia expects to find everything as it was.
+  glBindSampler(0, saved_sampler);
+  glBindTexture(GL_TEXTURE_2D, saved_texture);
+  glActiveTexture(unit);
+}
+
+// Flutter calls OpenGL through the pointers of libepoxy, and only to put the
+// frame together: Skia and Impeller have their own. Needs a current context.
+static void correct_frame_drawing() {
+  if (draw_arrays != nullptr) {
+    return;
+  }
+  // The first call makes libepoxy look for the real function.
+  glDrawArrays(GL_TRIANGLES, 0, 0);
+  draw_arrays = epoxy_glDrawArrays;
+  epoxy_glDrawArrays = draw_arrays_from_bound_texture;
+}
+
 gboolean gl_supports_impeller() {
   GdkDisplay* display = gdk_display_get_default();
   EGLDisplay egl_display = EGL_NO_DISPLAY;
@@ -73,12 +124,16 @@ gboolean gl_supports_impeller() {
     // Without the blit Flutter reads the frame from a texture. With Impeller
     // there is one only if the driver has this extension: without it the
     // window stays black.
-    supported = vendor == nullptr || !blit_is_blocked(vendor) ||
+    const gboolean blocked = vendor != nullptr && blit_is_blocked(vendor);
+    supported = !blocked ||
                 epoxy_has_gl_extension("GL_EXT_multisampled_render_to_texture");
     g_print("[gl] %s | %s | %s%s\n", session,
             vendor != nullptr ? vendor : "?",
             renderer != nullptr ? renderer : "?",
             supported ? "" : " | without Impeller");
+    if (blocked) {
+      correct_frame_drawing();
+    }
     eglMakeCurrent(egl_display, EGL_NO_SURFACE, EGL_NO_SURFACE,
                    EGL_NO_CONTEXT);
   }
