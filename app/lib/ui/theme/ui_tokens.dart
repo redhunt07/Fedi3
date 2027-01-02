@@ -29,11 +29,9 @@ class UiTokens {
 
   static const double padScreen = 20;
   static const double padCard = 16;
-  static const double gapXs = 4;
   static const double gapSm = 8;
   static const double gapMd = 12;
   static const double gapLg = 20;
-  static const double gapXl = 28;
 
   static const Duration motionFast = Duration(milliseconds: 140);
   static const Duration motionBase = Duration(milliseconds: 220);
@@ -61,7 +59,6 @@ class UiTokens {
   static const int darkBg = 0xFF0B0C11;
   static const int darkSurface = 0xFF14161D;
   static const int darkSurfaceAlt = 0xFF1C1F28;
-  static const int darkSurfaceHover = 0xFF181B23;
   static const int darkBorder = 0x17FFFFFF;
   static const int darkText = 0xFFF1F2F6;
   static const int darkMuted = 0xFF9BA1B0;
@@ -70,20 +67,15 @@ class UiTokens {
   static const int lightBg = 0xFFF4F5F8;
   static const int lightSurface = 0xFFFFFFFF;
   static const int lightSurfaceAlt = 0xFFECEEF3;
-  static const int lightSurfaceHover = 0xFFF8F9FB;
   static const int lightBorder = 0x1A0B0D12;
   static const int lightText = 0xFF0F1117;
   static const int lightMuted = 0xFF5A6170;
 
   // Semantic colors shared by both themes.
-  static const int success = 0xFF22C55E;
   static const int warning = 0xFFF59E0B;
   static const int like = 0xFFF43F5E;
   static const int boost = 0xFF10B981;
 
   /// App typeface, bundled in assets/fonts.
   static const String fontFamily = 'Inter';
-
-  /// Gradient used for primary calls to action and the brand mark.
-  static const List<int> auroraGradient = [brandViolet, brandCyan];
 }

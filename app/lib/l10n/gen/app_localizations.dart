@@ -137,35 +137,11 @@ abstract class AppLocalizations {
   /// **'Stories'**
   String get visualStories;
 
-  /// No description provided for @visualReels.
-  ///
-  /// In en, this message translates to:
-  /// **'Reels'**
-  String get visualReels;
-
-  /// No description provided for @visualEmpty.
-  ///
-  /// In en, this message translates to:
-  /// **'No visual posts yet'**
-  String get visualEmpty;
-
-  /// No description provided for @visualMore.
-  ///
-  /// In en, this message translates to:
-  /// **'Load more'**
-  String get visualMore;
-
   /// No description provided for @visualDiscussion.
   ///
   /// In en, this message translates to:
   /// **'Open discussion'**
   String get visualDiscussion;
-
-  /// No description provided for @visualExpired.
-  ///
-  /// In en, this message translates to:
-  /// **'This story has expired'**
-  String get visualExpired;
 
   /// No description provided for @visualNewReel.
   ///
@@ -196,18 +172,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Record video'**
   String get visualRecordVideo;
-
-  /// No description provided for @visualPickStoryHint.
-  ///
-  /// In en, this message translates to:
-  /// **'Choose a photo or video'**
-  String get visualPickStoryHint;
-
-  /// No description provided for @visualPickReelHint.
-  ///
-  /// In en, this message translates to:
-  /// **'Choose a video'**
-  String get visualPickReelHint;
 
   /// No description provided for @visualCaption.
   ///
@@ -298,12 +262,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Home'**
   String get navTimeline;
-
-  /// No description provided for @navCompose.
-  ///
-  /// In en, this message translates to:
-  /// **'Compose'**
-  String get navCompose;
 
   /// No description provided for @navNotifications.
   ///
@@ -647,12 +605,6 @@ abstract class AppLocalizations {
   /// **'Chat'**
   String get chatTitle;
 
-  /// No description provided for @chatThreadTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Conversation'**
-  String get chatThreadTitle;
-
   /// No description provided for @chatNewTitle.
   ///
   /// In en, this message translates to:
@@ -665,53 +617,17 @@ abstract class AppLocalizations {
   /// **'Start a new chat'**
   String get chatNewTooltip;
 
-  /// No description provided for @chatNewMissingFields.
-  ///
-  /// In en, this message translates to:
-  /// **'Add recipients and a message.'**
-  String get chatNewMissingFields;
-
   /// No description provided for @chatNewFailed.
   ///
   /// In en, this message translates to:
   /// **'Failed to create chat.'**
   String get chatNewFailed;
 
-  /// No description provided for @chatRecipients.
-  ///
-  /// In en, this message translates to:
-  /// **'Recipients'**
-  String get chatRecipients;
-
-  /// No description provided for @chatRecipientsHint.
-  ///
-  /// In en, this message translates to:
-  /// **'e.g. @alice@example.com, https://server/users/bob'**
-  String get chatRecipientsHint;
-
-  /// No description provided for @chatMessage.
-  ///
-  /// In en, this message translates to:
-  /// **'Message'**
-  String get chatMessage;
-
   /// No description provided for @chatMessageHint.
   ///
   /// In en, this message translates to:
   /// **'Write a message…'**
   String get chatMessageHint;
-
-  /// No description provided for @chatCreate.
-  ///
-  /// In en, this message translates to:
-  /// **'Create'**
-  String get chatCreate;
-
-  /// No description provided for @chatSend.
-  ///
-  /// In en, this message translates to:
-  /// **'Send'**
-  String get chatSend;
 
   /// No description provided for @chatRefresh.
   ///
@@ -784,12 +700,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Last check: {when}'**
   String announcementsLastSync(String when);
-
-  /// No description provided for @announcementsMarkRead.
-  ///
-  /// In en, this message translates to:
-  /// **'Mark as read'**
-  String get announcementsMarkRead;
 
   /// No description provided for @chatSelectThreadHint.
   ///
@@ -1583,12 +1493,6 @@ abstract class AppLocalizations {
   /// **'Start core'**
   String get coreStart;
 
-  /// No description provided for @coreStop.
-  ///
-  /// In en, this message translates to:
-  /// **'Stop core'**
-  String get coreStop;
-
   /// No description provided for @timelineEmptyHint.
   ///
   /// In en, this message translates to:
@@ -1661,12 +1565,6 @@ abstract class AppLocalizations {
   /// **'React'**
   String get activityReact;
 
-  /// No description provided for @activityReplyTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Reply'**
-  String get activityReplyTitle;
-
   /// No description provided for @activityReplyHint.
   ///
   /// In en, this message translates to:
@@ -1720,18 +1618,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Conversation'**
   String get noteThreadTitle;
-
-  /// No description provided for @noteLoadingThread.
-  ///
-  /// In en, this message translates to:
-  /// **'Loading…'**
-  String get noteLoadingThread;
-
-  /// No description provided for @noteShowReplies.
-  ///
-  /// In en, this message translates to:
-  /// **'Show replies'**
-  String get noteShowReplies;
 
   /// No description provided for @noteHideReplies.
   ///
@@ -2069,12 +1955,6 @@ abstract class AppLocalizations {
   /// **'Invite someone'**
   String get inviteTitle;
 
-  /// No description provided for @inviteTileHint.
-  ///
-  /// In en, this message translates to:
-  /// **'A link and a QR code to bring friends to Fedi3.'**
-  String get inviteTileHint;
-
   /// No description provided for @inviteHint.
   ///
   /// In en, this message translates to:
@@ -2231,12 +2111,6 @@ abstract class AppLocalizations {
   /// **'Relay network preview'**
   String get firstRunRelayPreviewTitle;
 
-  /// No description provided for @firstRunRelayPreviewRelays.
-  ///
-  /// In en, this message translates to:
-  /// **'Relays'**
-  String get firstRunRelayPreviewRelays;
-
   /// No description provided for @firstRunRelayPreviewPeers.
   ///
   /// In en, this message translates to:
@@ -2254,12 +2128,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Failed to load relay preview.'**
   String get firstRunRelayPreviewError;
-
-  /// No description provided for @relayDirectoryTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Relay directory'**
-  String get relayDirectoryTitle;
 
   /// No description provided for @relayDirectoryHint.
   ///
@@ -2297,35 +2165,11 @@ abstract class AppLocalizations {
   /// **'Add your relay'**
   String get relayDirectoryAddYours;
 
-  /// No description provided for @relayDirectoryUse.
-  ///
-  /// In en, this message translates to:
-  /// **'Use'**
-  String get relayDirectoryUse;
-
-  /// No description provided for @relayDirectoryRank.
-  ///
-  /// In en, this message translates to:
-  /// **'#{rank}'**
-  String relayDirectoryRank(int rank);
-
-  /// No description provided for @relayDirectoryTapHint.
-  ///
-  /// In en, this message translates to:
-  /// **'Tap a relay to use it.'**
-  String get relayDirectoryTapHint;
-
   /// No description provided for @relayLatencyMs.
   ///
   /// In en, this message translates to:
   /// **'{ms} ms'**
   String relayLatencyMs(int ms);
-
-  /// No description provided for @relayLatencyOffline.
-  ///
-  /// In en, this message translates to:
-  /// **'unreachable'**
-  String get relayLatencyOffline;
 
   /// No description provided for @relayLatencyTlsMismatch.
   ///
@@ -2410,12 +2254,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Discovering…'**
   String get onboardingRelayDiscovering;
-
-  /// No description provided for @onboardingRelayListHint.
-  ///
-  /// In en, this message translates to:
-  /// **'Pick a relay from the shared list or enter one manually.'**
-  String get onboardingRelayListHint;
 
   /// No description provided for @onboardingRelayPick.
   ///
@@ -2537,12 +2375,6 @@ abstract class AppLocalizations {
   /// **'Compose'**
   String get composeTitle;
 
-  /// No description provided for @composeCharCount.
-  ///
-  /// In en, this message translates to:
-  /// **'{used}/{max}'**
-  String composeCharCount(int used, int max);
-
   /// No description provided for @composeCoreNotRunning.
   ///
   /// In en, this message translates to:
@@ -2554,18 +2386,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Write what you think.'**
   String get composeWhatsHappening;
-
-  /// No description provided for @composePublic.
-  ///
-  /// In en, this message translates to:
-  /// **'Public'**
-  String get composePublic;
-
-  /// No description provided for @composePublicHint.
-  ///
-  /// In en, this message translates to:
-  /// **'If off: followers-only'**
-  String get composePublicHint;
 
   /// No description provided for @backgroundServiceTitle.
   ///
@@ -2807,12 +2627,6 @@ abstract class AppLocalizations {
   /// **'Choose files'**
   String get composeChooseFiles;
 
-  /// No description provided for @composeAddMediaPath.
-  ///
-  /// In en, this message translates to:
-  /// **'Add media (path)'**
-  String get composeAddMediaPath;
-
   /// No description provided for @replyRemoveAttachment.
   ///
   /// In en, this message translates to:
@@ -2824,12 +2638,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Attach media'**
   String get composeAddMedia;
-
-  /// No description provided for @composeDropHere.
-  ///
-  /// In en, this message translates to:
-  /// **'Drop files to attach'**
-  String get composeDropHere;
 
   /// No description provided for @composeClearDraft.
   ///
@@ -2867,23 +2675,11 @@ abstract class AppLocalizations {
   /// **'Delete draft'**
   String get composeDraftDeleteTooltip;
 
-  /// No description provided for @composeQuickHint.
-  ///
-  /// In en, this message translates to:
-  /// **'What\'s happening in the Fediverse?'**
-  String get composeQuickHint;
-
   /// No description provided for @translationTitle.
   ///
   /// In en, this message translates to:
   /// **'Translation'**
   String get translationTitle;
-
-  /// No description provided for @translationHint.
-  ///
-  /// In en, this message translates to:
-  /// **'DeepL or DeepLX settings'**
-  String get translationHint;
 
   /// No description provided for @translationProviderLabel.
   ///
@@ -3005,12 +2801,6 @@ abstract class AppLocalizations {
   /// **'Translate'**
   String get noteTranslate;
 
-  /// No description provided for @noteShowTranslation.
-  ///
-  /// In en, this message translates to:
-  /// **'Show translation'**
-  String get noteShowTranslation;
-
   /// No description provided for @noteShowOriginal.
   ///
   /// In en, this message translates to:
@@ -3041,35 +2831,11 @@ abstract class AppLocalizations {
   /// **'Attachments'**
   String get composeAttachments;
 
-  /// No description provided for @composeMediaId.
-  ///
-  /// In en, this message translates to:
-  /// **'mediaId={id}'**
-  String composeMediaId(String id);
-
   /// No description provided for @composeFileFallback.
   ///
   /// In en, this message translates to:
   /// **'file'**
   String get composeFileFallback;
-
-  /// No description provided for @composeMediaFilePathLabel.
-  ///
-  /// In en, this message translates to:
-  /// **'Media file path (desktop/dev)'**
-  String get composeMediaFilePathLabel;
-
-  /// No description provided for @composeMediaFilePathHint.
-  ///
-  /// In en, this message translates to:
-  /// **'C:\\\\path\\\\img.png or /home/user/img.png'**
-  String get composeMediaFilePathHint;
-
-  /// No description provided for @composeNotUploaded.
-  ///
-  /// In en, this message translates to:
-  /// **'Not uploaded'**
-  String get composeNotUploaded;
 
   /// No description provided for @composeQueuedOk.
   ///
@@ -3088,12 +2854,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'ERR: unable to read file: {error}'**
   String composeErrUnableReadFile(String error);
-
-  /// No description provided for @composeErrUnablePickFile.
-  ///
-  /// In en, this message translates to:
-  /// **'ERR: file picker failed: {error}'**
-  String composeErrUnablePickFile(String error);
 
   /// No description provided for @composeErrInvalidMediaType.
   ///
@@ -3167,24 +2927,6 @@ abstract class AppLocalizations {
   /// **'Settings'**
   String get settingsTitle;
 
-  /// No description provided for @settingsCore.
-  ///
-  /// In en, this message translates to:
-  /// **'Core'**
-  String get settingsCore;
-
-  /// No description provided for @settingsCoreRunning.
-  ///
-  /// In en, this message translates to:
-  /// **'Running (handle={handle})'**
-  String settingsCoreRunning(int handle);
-
-  /// No description provided for @settingsCoreStopped.
-  ///
-  /// In en, this message translates to:
-  /// **'Stopped'**
-  String get settingsCoreStopped;
-
   /// No description provided for @savedTitle.
   ///
   /// In en, this message translates to:
@@ -3220,18 +2962,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Account'**
   String get settingsAccount;
-
-  /// No description provided for @settingsFollowSection.
-  ///
-  /// In en, this message translates to:
-  /// **'Follow / Unfollow'**
-  String get settingsFollowSection;
-
-  /// No description provided for @settingsActorUrlLabel.
-  ///
-  /// In en, this message translates to:
-  /// **'Actor URL (https://...)'**
-  String get settingsActorUrlLabel;
 
   /// No description provided for @settingsFollow.
   ///
@@ -3274,12 +3004,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Load more'**
   String get profileLoadMore;
-
-  /// No description provided for @profileEditHint.
-  ///
-  /// In en, this message translates to:
-  /// **'Public profile, avatar, banner, fields'**
-  String get profileEditHint;
 
   /// No description provided for @profileDisplayName.
   ///
@@ -3388,18 +3112,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Banner'**
   String get profileBanner;
-
-  /// No description provided for @profileFilePathHint.
-  ///
-  /// In en, this message translates to:
-  /// **'File path (desktop)'**
-  String get profileFilePathHint;
-
-  /// No description provided for @profileUpload.
-  ///
-  /// In en, this message translates to:
-  /// **'Upload'**
-  String get profileUpload;
 
   /// No description provided for @profileSave.
   ///
@@ -3959,78 +3671,6 @@ abstract class AppLocalizations {
   /// **'Backup error: {error}'**
   String backupErr(String error);
 
-  /// No description provided for @statusRelay.
-  ///
-  /// In en, this message translates to:
-  /// **'Relay'**
-  String get statusRelay;
-
-  /// No description provided for @statusP2p.
-  ///
-  /// In en, this message translates to:
-  /// **'P2P'**
-  String get statusP2p;
-
-  /// No description provided for @statusMailbox.
-  ///
-  /// In en, this message translates to:
-  /// **'Mailbox'**
-  String get statusMailbox;
-
-  /// No description provided for @statusWebrtc.
-  ///
-  /// In en, this message translates to:
-  /// **'WebRTC'**
-  String get statusWebrtc;
-
-  /// No description provided for @statusRelayRtt.
-  ///
-  /// In en, this message translates to:
-  /// **'R'**
-  String get statusRelayRtt;
-
-  /// No description provided for @statusP2pRtt.
-  ///
-  /// In en, this message translates to:
-  /// **'P'**
-  String get statusP2pRtt;
-
-  /// No description provided for @statusMailboxRtt.
-  ///
-  /// In en, this message translates to:
-  /// **'M'**
-  String get statusMailboxRtt;
-
-  /// No description provided for @statusRelayTraffic.
-  ///
-  /// In en, this message translates to:
-  /// **'R ↑/↓'**
-  String get statusRelayTraffic;
-
-  /// No description provided for @statusP2pTraffic.
-  ///
-  /// In en, this message translates to:
-  /// **'P ↑/↓'**
-  String get statusP2pTraffic;
-
-  /// No description provided for @statusMailboxTraffic.
-  ///
-  /// In en, this message translates to:
-  /// **'M ↑/↓'**
-  String get statusMailboxTraffic;
-
-  /// No description provided for @statusWebrtcTraffic.
-  ///
-  /// In en, this message translates to:
-  /// **'W ↑/↓'**
-  String get statusWebrtcTraffic;
-
-  /// No description provided for @statusCoreStoppedShort.
-  ///
-  /// In en, this message translates to:
-  /// **'core off'**
-  String get statusCoreStoppedShort;
-
   /// No description provided for @statusUnknownShort.
   ///
   /// In en, this message translates to:
@@ -4102,24 +3742,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Offline'**
   String get presenceOffline;
-
-  /// No description provided for @statusConnectedShort.
-  ///
-  /// In en, this message translates to:
-  /// **'on'**
-  String get statusConnectedShort;
-
-  /// No description provided for @statusDisconnectedShort.
-  ///
-  /// In en, this message translates to:
-  /// **'off'**
-  String get statusDisconnectedShort;
-
-  /// No description provided for @statusNoPeersShort.
-  ///
-  /// In en, this message translates to:
-  /// **'0/0'**
-  String get statusNoPeersShort;
 
   /// No description provided for @settingsOk.
   ///
@@ -4199,12 +3821,6 @@ abstract class AppLocalizations {
   /// **'Last seen {time}'**
   String relaysLastSeenLabel(String time);
 
-  /// No description provided for @relaysLastSeen.
-  ///
-  /// In en, this message translates to:
-  /// **'last_seen={ms}'**
-  String relaysLastSeen(String ms);
-
   /// No description provided for @relaysPeersTitle.
   ///
   /// In en, this message translates to:
@@ -4258,18 +3874,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Last index: {ms}'**
   String relaysCoverageLast(String ms);
-
-  /// No description provided for @onboardingTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Fedi3 setup'**
-  String get onboardingTitle;
-
-  /// No description provided for @onboardingIntro.
-  ///
-  /// In en, this message translates to:
-  /// **'Create your local instance and connect it to a relay (for legacy compatibility).'**
-  String get onboardingIntro;
 
   /// No description provided for @onboardingUsername.
   ///
@@ -4372,12 +3976,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Start'**
   String get devCoreStart;
-
-  /// No description provided for @devCoreStop.
-  ///
-  /// In en, this message translates to:
-  /// **'Stop'**
-  String get devCoreStop;
 
   /// No description provided for @devCoreFetchMigration.
   ///
@@ -4505,12 +4103,6 @@ abstract class AppLocalizations {
   /// **'Appearance & language'**
   String get uiSettingsTitle;
 
-  /// No description provided for @uiSettingsHint.
-  ///
-  /// In en, this message translates to:
-  /// **'Theme, language, density, font size'**
-  String get uiSettingsHint;
-
   /// No description provided for @uiLanguage.
   ///
   /// In en, this message translates to:
@@ -4595,29 +4187,11 @@ abstract class AppLocalizations {
   /// **'Giphy API key'**
   String get gifSettingsHint;
 
-  /// No description provided for @gifProviderLabel.
-  ///
-  /// In en, this message translates to:
-  /// **'Provider'**
-  String get gifProviderLabel;
-
   /// No description provided for @gifProviderHint.
   ///
   /// In en, this message translates to:
   /// **'Use your own API key to enable GIF search.'**
   String get gifProviderHint;
-
-  /// No description provided for @gifProviderTenor.
-  ///
-  /// In en, this message translates to:
-  /// **'Tenor'**
-  String get gifProviderTenor;
-
-  /// No description provided for @gifProviderGiphy.
-  ///
-  /// In en, this message translates to:
-  /// **'Giphy'**
-  String get gifProviderGiphy;
 
   /// No description provided for @gifApiKeyLabel.
   ///
@@ -4649,12 +4223,6 @@ abstract class AppLocalizations {
   /// **'Content warning'**
   String get composeContentWarningTitle;
 
-  /// No description provided for @composeContentWarningHint.
-  ///
-  /// In en, this message translates to:
-  /// **'Hide content behind a warning'**
-  String get composeContentWarningHint;
-
   /// No description provided for @composeContentWarningTextLabel.
   ///
   /// In en, this message translates to:
@@ -4667,23 +4235,11 @@ abstract class AppLocalizations {
   /// **'Sensitive media'**
   String get composeSensitiveMediaTitle;
 
-  /// No description provided for @composeSensitiveMediaHint.
-  ///
-  /// In en, this message translates to:
-  /// **'Mark media as sensitive'**
-  String get composeSensitiveMediaHint;
-
   /// No description provided for @composeEmojiButton.
   ///
   /// In en, this message translates to:
   /// **'Emoji'**
   String get composeEmojiButton;
-
-  /// No description provided for @composeMfmCheatsheet.
-  ///
-  /// In en, this message translates to:
-  /// **'MFM cheatsheet'**
-  String get composeMfmCheatsheet;
 
   /// No description provided for @composerBlockStyle.
   ///
@@ -4900,18 +4456,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Insert'**
   String get composerInsert;
-
-  /// No description provided for @composeMfmCheatsheetTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'MFM cheatsheet'**
-  String get composeMfmCheatsheetTitle;
-
-  /// No description provided for @composeMfmCheatsheetBody.
-  ///
-  /// In en, this message translates to:
-  /// **'**bold** -> bold\n*italic* -> italic\n~~strike~~ -> strike\n`code` -> inline code\n#tag -> hashtag\n:emoji: -> custom emoji\nLine breaks: new line'**
-  String get composeMfmCheatsheetBody;
 
   /// No description provided for @close.
   ///
@@ -5315,12 +4859,6 @@ abstract class AppLocalizations {
   /// **'Write the first one: only the members will read it.'**
   String get privateCommunityNoPostsHint;
 
-  /// No description provided for @composeFormat.
-  ///
-  /// In en, this message translates to:
-  /// **'Text formatting'**
-  String get composeFormat;
-
   /// No description provided for @composeMoveUp.
   ///
   /// In en, this message translates to:
@@ -5362,12 +4900,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Write a post'**
   String get composeExpand;
-
-  /// No description provided for @composeExpandTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Composer'**
-  String get composeExpandTitle;
 
   /// No description provided for @uiEmojiPaletteTitle.
   ///
@@ -6047,35 +5579,11 @@ abstract class AppLocalizations {
   /// **'One libp2p multiaddress per line. Changes restart the local core.'**
   String get networkingBootstrapHint;
 
-  /// No description provided for @profileImagesTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Profile images'**
-  String get profileImagesTitle;
-
-  /// No description provided for @profileImageDropHint.
-  ///
-  /// In en, this message translates to:
-  /// **'Drop an image here or click to choose one'**
-  String get profileImageDropHint;
-
-  /// No description provided for @profilePasteImage.
-  ///
-  /// In en, this message translates to:
-  /// **'Paste image'**
-  String get profilePasteImage;
-
   /// No description provided for @profileRemoveImage.
   ///
   /// In en, this message translates to:
   /// **'Remove image'**
   String get profileRemoveImage;
-
-  /// No description provided for @profileDetailsTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Profile details'**
-  String get profileDetailsTitle;
 
   /// No description provided for @backupScopeWarning.
   ///
@@ -6245,35 +5753,17 @@ abstract class AppLocalizations {
   /// **'Audio'**
   String get audioSettingsTitle;
 
-  /// No description provided for @audioSettingsHint.
-  ///
-  /// In en, this message translates to:
-  /// **'Choose the microphone and audio output used by calls on this PC, then test them.'**
-  String get audioSettingsHint;
-
   /// No description provided for @audioInputTitle.
   ///
   /// In en, this message translates to:
   /// **'Microphone'**
   String get audioInputTitle;
 
-  /// No description provided for @audioInputHint.
-  ///
-  /// In en, this message translates to:
-  /// **'Audio source for calls.'**
-  String get audioInputHint;
-
   /// No description provided for @audioOutputTitle.
   ///
   /// In en, this message translates to:
   /// **'Audio output'**
   String get audioOutputTitle;
-
-  /// No description provided for @audioOutputHint.
-  ///
-  /// In en, this message translates to:
-  /// **'Headphones or speakers for calls.'**
-  String get audioOutputHint;
 
   /// No description provided for @audioSystemDefault.
   ///
@@ -6809,12 +6299,6 @@ abstract class AppLocalizations {
   /// **'Could not start the live: {error}'**
   String liveStartFailed(String error);
 
-  /// No description provided for @liveIsLive.
-  ///
-  /// In en, this message translates to:
-  /// **'{name} is live'**
-  String liveIsLive(String name);
-
   /// No description provided for @liveSend.
   ///
   /// In en, this message translates to:
@@ -6994,12 +6478,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Stories and reels are published from the phone app.'**
   String get createMobileOnly;
-
-  /// No description provided for @storyReplyHint.
-  ///
-  /// In en, this message translates to:
-  /// **'Send a message…'**
-  String get storyReplyHint;
 
   /// No description provided for @storyReplySent.
   ///
@@ -10384,12 +9862,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Pin messages'**
   String get groupCanPin;
-
-  /// No description provided for @groupInvite.
-  ///
-  /// In en, this message translates to:
-  /// **'Invite link'**
-  String get groupInvite;
 
   /// No description provided for @groupInviteHint.
   ///

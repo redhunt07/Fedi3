@@ -8,7 +8,6 @@ pkgbase = fedi3-bin
 	depends = glib2
 	depends = gtk3
 	depends = libsecret
-	depends = webkit2gtk-4.1
 	depends = gstreamer
 	depends = gst-plugins-base-libs
 	depends = libpulse

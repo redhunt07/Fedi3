@@ -72,8 +72,6 @@ class CoreApiException implements Exception {
   final bool retryable;
   final Object? cause;
 
-  bool get isTimeout => kind == CoreApiErrorKind.timeout;
-
   /// The author of a post did not let this account reply to it or quote it.
   bool get isInteractionRefused =>
       kind == CoreApiErrorKind.forbidden &&
@@ -766,17 +764,6 @@ class CoreApi {
     );
     final items = _decodeMap(resp, 'posts refresh')['items'];
     return items is Map ? items.cast<String, dynamic>() : const {};
-  }
-
-  Future<Map<String, dynamic>> fetchReactions(String objectId,
-      {int limit = 50}) async {
-    final uri = _internal('/_fedi3/reactions', {
-      'object': objectId,
-      'limit': limit.toString(),
-    });
-    final resp =
-        await _request(method: 'GET', uri: uri, headers: _internalHeaders);
-    return _decodeMap(resp, 'reactions');
   }
 
   Future<Map<String, dynamic>> fetchMyReactions(String objectId) async {
@@ -2558,18 +2545,6 @@ class CoreApi {
             .toList(growable: false)
         : const <Map<String, dynamic>>[];
     return ConferencePoll(state: state, candidates: candidates);
-  }
-
-  /// Current conference state (role, roster, pending offer).
-  Future<ConferenceState> conferenceState() async {
-    final uri = _internal('/_fedi3/conference/state');
-    final resp = await _request(
-      method: 'GET',
-      uri: uri,
-      headers: _internalHeaders,
-      okStatus: const {200},
-    );
-    return ConferenceState.fromJson(_decodeMap(resp, 'conference state'));
   }
 
   /// Leaves the conference and announces the end when hosting it.

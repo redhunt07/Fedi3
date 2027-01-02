@@ -62,11 +62,4 @@ class RelayDirectoryStore {
     data['cached_at_ms'] = DateTime.now().millisecondsSinceEpoch;
     await _write(data);
   }
-
-  static Future<void> clear() async {
-    try {
-      final f = await _file();
-      if (await f.exists()) await f.delete();
-    } catch (_) {}
-  }
 }

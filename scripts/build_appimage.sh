@@ -106,7 +106,6 @@ if [[ -n "${WAYLAND_DISPLAY:-}" || "${XDG_SESSION_TYPE:-}" == "wayland" ]]; then
 else
   export GDK_BACKEND="${GDK_BACKEND:-x11}"
 fi
-export WEBKIT_DISABLE_COMPOSITING_MODE="${WEBKIT_DISABLE_COMPOSITING_MODE:-1}"
 # The graphics card draws the window, with the driver of the host. Do not set
 # LIBGL_DRI3_DISABLE here: Xwayland offers nothing else, so up to Mesa 25.1 the
 # whole interface would be drawn by the processor.

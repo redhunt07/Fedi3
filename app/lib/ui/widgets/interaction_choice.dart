@@ -17,11 +17,6 @@ typedef InteractionChoice = ({
   InteractionAudience quote
 });
 
-const openInteraction = (
-  reply: InteractionAudience.everyone,
-  quote: InteractionAudience.everyone,
-);
-
 String replyAudienceLabel(AppLocalizations l10n, InteractionAudience who) =>
     switch (who) {
       InteractionAudience.everyone => l10n.interactionEveryone,

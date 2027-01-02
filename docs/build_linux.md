@@ -11,7 +11,7 @@ sudo pacman -Syu --needed \
   base-devel git curl unzip xz zip \
   clang cmake ninja pkgconf \
   gtk3 gsettings-desktop-schemas libsecret jsoncpp \
-  webkit2gtk-4.1 gstreamer gst-plugins-base gst-plugins-good \
+  gstreamer gst-plugins-base gst-plugins-good \
   libxkbcommon libxss libxrandr libxcursor libxinerama libxi \
   mesa libglvnd \
   pango cairo gdk-pixbuf2 glib2 \
@@ -25,7 +25,7 @@ On Debian/Ubuntu:
 sudo apt-get update
 sudo apt-get install -y --no-install-recommends \
   clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev \
-  libwebkit2gtk-4.1-dev libmpv-dev libasound2-dev libpulse-dev \
+  libmpv-dev libasound2-dev libpulse-dev \
   libsecret-1-dev libjsoncpp-dev \
   libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
   curl unzip xz-utils

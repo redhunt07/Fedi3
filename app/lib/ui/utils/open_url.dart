@@ -36,8 +36,6 @@ Future<bool> openUrlExternal(String url) async {
 class UrlPolicy {
   UrlPolicy._();
 
-  static bool isAllowed(String url) => isAllowedExternalUrl(url);
-
   static FutureOr<bool> handleTap(String url) async {
     if (!isAllowedExternalUrl(url)) return false;
     return openUrlExternal(url);
