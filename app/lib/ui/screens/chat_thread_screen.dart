@@ -2845,6 +2845,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
                       textInputAction: TextInputAction.send,
                       decoration: InputDecoration(
                         hintText: context.l10n.chatMessageHint,
+                        hintMaxLines: 1,
                         filled: false,
                         isDense: true,
                         border: InputBorder.none,

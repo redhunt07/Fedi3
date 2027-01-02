@@ -287,6 +287,8 @@ class _CommentsPanelState extends State<CommentsPanel> {
                       textCapitalization: TextCapitalization.sentences,
                       decoration: InputDecoration(
                         hintText: l.commentsHint,
+                        hintStyle: TextStyle(
+                            color: scheme.onSurface.withValues(alpha: 0.8)),
                         isDense: true,
                         filled: true,
                         border: OutlineInputBorder(

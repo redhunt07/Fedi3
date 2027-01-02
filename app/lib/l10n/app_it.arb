@@ -106,7 +106,7 @@
   "chatNewTitle": "Nuova chat",
   "chatNewTooltip": "Avvia una nuova chat",
   "chatNewFailed": "Creazione chat non riuscita.",
-  "chatMessageHint": "Scrivi un messaggio…",
+  "chatMessageHint": "Messaggio…",
   "chatRefresh": "Aggiorna",
   "chatThreadsEmpty": "Nessuna chat",
   "chatE2eBadge": "Cifrata end-to-end",
