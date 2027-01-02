@@ -15,7 +15,8 @@ import 'ui_tokens.dart';
 /// than one screen gets its look from here, so screens stay consistent without
 /// local styling.
 class MisskeyTheme {
-  static ThemeData dark({Color? accent, VisualDensity? density}) {
+  static ThemeData dark(
+      {Color? accent, Color? onAccent, VisualDensity? density}) {
     final primary = accent ?? const Color(0xFF8B7DFF);
     final scheme = ColorScheme.dark(
       primary: primary,
@@ -32,7 +33,7 @@ class MisskeyTheme {
       surfaceContainer: const Color(UiTokens.darkSurface),
       surfaceContainerHigh: const Color(UiTokens.darkSurfaceAlt),
       surfaceContainerHighest: const Color(UiTokens.darkSurfaceAlt),
-      onPrimary: Colors.white,
+      onPrimary: onAccent ?? Colors.white,
       onSecondary: const Color(0xFF04121A),
       onSurface: const Color(UiTokens.darkText),
       onSurfaceVariant: const Color(UiTokens.darkMuted),
@@ -56,7 +57,8 @@ class MisskeyTheme {
     );
   }
 
-  static ThemeData light({Color? accent, VisualDensity? density}) {
+  static ThemeData light(
+      {Color? accent, Color? onAccent, VisualDensity? density}) {
     final primary = accent ?? const Color(UiTokens.brandVioletDeep);
     final scheme = ColorScheme.light(
       primary: primary,
@@ -73,7 +75,7 @@ class MisskeyTheme {
       surfaceContainer: const Color(UiTokens.lightSurface),
       surfaceContainerHigh: const Color(UiTokens.lightSurfaceAlt),
       surfaceContainerHighest: const Color(UiTokens.lightSurfaceAlt),
-      onPrimary: Colors.white,
+      onPrimary: onAccent ?? Colors.white,
       onSecondary: Colors.white,
       onSurface: const Color(UiTokens.lightText),
       onSurfaceVariant: const Color(UiTokens.lightMuted),

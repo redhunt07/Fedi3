@@ -17,6 +17,8 @@ pub(super) struct ChatSendReq {
     pub(super) attachments: Option<Vec<chat::ChatAttachment>>,
     #[serde(default)]
     pub(super) emojis: Option<Vec<chat::ChatEmoji>>,
+    #[serde(default)]
+    pub(super) link_preview: Option<chat::ChatLinkPreview>,
     /// `false` answers as soon as the message is stored. The delivery is then
     /// announced by a `receipt` event.
     pub(super) wait: Option<bool>,
@@ -28,6 +30,8 @@ pub(super) struct ChatEditReq {
     pub(super) text: String,
     #[serde(default)]
     pub(super) emojis: Option<Vec<chat::ChatEmoji>>,
+    #[serde(default)]
+    pub(super) link_preview: Option<chat::ChatLinkPreview>,
 }
 
 #[derive(Debug, serde::Deserialize)]
@@ -367,6 +371,7 @@ pub(super) async fn chat_send_post(state: &ApState, req: Request<Body>) -> Respo
         title: None,
         reaction: None,
         emojis: input.emojis.clone(),
+        link_preview: input.link_preview.clone(),
     };
 
     let msg = crate::social_db::ChatMessage {
@@ -486,6 +491,7 @@ pub(super) async fn chat_react_post(state: &ApState, req: Request<Body>) -> Resp
         title: None,
         reaction: Some(reaction.to_string()),
         emojis: None,
+        link_preview: None,
     };
     let sent =
         chat_delivery::dispatch(state, &thread_id, &member_ids, &payload, &chat::random_id())
@@ -606,6 +612,7 @@ pub(super) async fn chat_edit_post(state: &ApState, req: Request<Body>) -> Respo
         title: None,
         reaction: None,
         emojis: input.emojis.clone(),
+        link_preview: input.link_preview.clone(),
     };
     let _ = state.social.update_chat_message_edit(
         &input.message_id,
@@ -683,6 +690,7 @@ pub(super) async fn chat_delete_post(state: &ApState, req: Request<Body>) -> Res
             title: None,
             reaction: None,
             emojis: None,
+            link_preview: None,
         };
         let env_id = chat::random_id();
         let _sent = chat_delivery::dispatch_to_thread(state, &thread_id, &payload, &env_id).await;
@@ -734,6 +742,7 @@ pub(super) async fn chat_seen_post(state: &ApState, req: Request<Body>) -> Respo
         title: None,
         reaction: None,
         emojis: None,
+        link_preview: None,
     };
     // Remember locally that this account has read the thread up to here, so
     // the state survives a reopen without waiting for the network.
@@ -1020,6 +1029,7 @@ pub(super) async fn send_chat_pin(
         title: None,
         reaction: None,
         emojis: None,
+        link_preview: None,
     };
     let outcome = chat_delivery::dispatch_to_thread(state, thread_id, &payload, &envelope_id).await;
     outcome.sent.saturating_add(outcome.queued)
@@ -1044,6 +1054,7 @@ pub(crate) async fn send_chat_receipt(
         title: None,
         reaction: None,
         emojis: None,
+        link_preview: None,
     };
     // Receipts are locally originated payloads: sync them so every linked client sees
     // the same message status. This stays best-effort and never fails the receipt itself.
@@ -1135,6 +1146,7 @@ impl ChatNotice {
             title: self.title,
             reaction: None,
             emojis: None,
+            link_preview: None,
         }
     }
 }

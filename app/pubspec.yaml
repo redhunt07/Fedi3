@@ -1,7 +1,7 @@
 name: fedi3
 description: Personal ActivityPub instance client (Flutter UI + Rust core)
 publish_to: "none"
-version: 1.0.5+6060
+version: 1.0.6+6061
 
 environment:
   # Keep the Dart language baseline; locked dependencies require Dart >=3.13.
@@ -87,3 +87,19 @@ flutter:
           weight: 600
         - asset: assets/fonts/Inter-Bold.otf
           weight: 700
+    # Names of the profiles (SIL OFL 1.1, see assets/fonts/OFL-names.txt).
+    - family: Fedi3Serif
+      fonts:
+        - asset: assets/fonts/Fedi3Serif.ttf
+    - family: Fedi3Script
+      fonts:
+        - asset: assets/fonts/Fedi3Script.ttf
+    - family: Fedi3Mono
+      fonts:
+        - asset: assets/fonts/Fedi3Mono.ttf
+    - family: Fedi3Pixel
+      fonts:
+        - asset: assets/fonts/Fedi3Pixel.ttf
+    - family: Fedi3Display
+      fonts:
+        - asset: assets/fonts/Fedi3Display.ttf

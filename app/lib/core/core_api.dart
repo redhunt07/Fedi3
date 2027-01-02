@@ -943,6 +943,30 @@ class CoreApi {
     return _decodeMap(resp, 'net metrics');
   }
 
+  /// The own posts at the top of the profile, the last pinned first.
+  Future<List<String>> fetchPinnedPosts() async => _pinnedIds(await _request(
+      method: 'GET',
+      uri: _internal('/_fedi3/profile/pinned'),
+      headers: _internalHeaders));
+
+  /// Returns the pinned posts after the change, or null when there are already
+  /// as many as a profile can have.
+  Future<List<String>?> setPostPinned(String id, bool pinned) async {
+    final resp = await _request(
+      method: 'POST',
+      uri: _internal('/_fedi3/profile/pinned'),
+      headers: _jsonHeaders,
+      body: jsonEncode({'id': id, 'pinned': pinned}),
+      okStatus: const {200, 409},
+    );
+    return resp.statusCode == 409 ? null : _pinnedIds(resp);
+  }
+
+  List<String> _pinnedIds(http.Response resp) => [
+        for (final id in _decodeMap(resp, 'pinned posts')['ids'] as List? ?? [])
+          if (id is String) id,
+      ];
+
   Future<void> refreshProfile() async {
     final uri = _internal('/_fedi3/profile/refresh');
     await _request(
@@ -1419,6 +1443,7 @@ class CoreApi {
     String? title,
     List<Map<String, dynamic>>? attachments,
     List<Map<String, dynamic>>? emojis,
+    Map<String, dynamic>? linkPreview,
   }) async {
     final uri = _internal('/_fedi3/chat/send');
     final body = jsonEncode({
@@ -1433,6 +1458,7 @@ class CoreApi {
       if (attachments != null && attachments.isNotEmpty)
         'attachments': attachments,
       if (emojis != null && emojis.isNotEmpty) 'emojis': emojis,
+      if (linkPreview != null) 'link_preview': linkPreview,
       // Stored is enough: the ticks follow the delivery.
       'wait': false,
     });
@@ -1559,7 +1585,8 @@ class CoreApi {
   Future<void> editChatMessage(
       {required String messageId,
       required String text,
-      List<Map<String, dynamic>>? emojis}) async {
+      List<Map<String, dynamic>>? emojis,
+      Map<String, dynamic>? linkPreview}) async {
     final uri = _internal('/_fedi3/chat/edit');
     await _request(
       method: 'POST',
@@ -1569,6 +1596,7 @@ class CoreApi {
         'message_id': messageId,
         'text': text,
         if (emojis != null && emojis.isNotEmpty) 'emojis': emojis,
+        if (linkPreview != null) 'link_preview': linkPreview,
       }),
       anySuccess: true,
     );
@@ -1972,7 +2000,13 @@ class CoreApi {
       _postModeration('/_fedi3/report',
           {'actor': actor, 'objects': objects, 'comment': comment});
 
-  Future<String> fetchFollowingStatus(String actorUrl) async {
+  Future<String> fetchFollowingStatus(String actorUrl) async =>
+      (await fetchRelation(actorUrl)).following;
+
+  /// Whether this account follows [actorUrl] (`none`, `pending`, `accepted`),
+  /// and whether [actorUrl] follows this account.
+  Future<({String following, bool followsYou})> fetchRelation(
+      String actorUrl) async {
     final actor =
         (await _resolveActorInput(actorUrl)).replaceAll(RegExp(r'/+$'), '');
     final uri = _internal('/_fedi3/social/status', {'actor': actor});
@@ -1980,12 +2014,16 @@ class CoreApi {
         await _request(method: 'GET', uri: uri, headers: _internalHeaders);
     try {
       final json = jsonDecode(resp.body);
-      if (json is! Map) return 'none';
+      if (json is! Map) return (following: 'none', followsYou: false);
       final s = (json['status'] as String?)?.trim().toLowerCase() ?? '';
-      if (s == 'pending' || s == 'accepted') return s;
-      if (s == 'requested') return 'pending';
-      if (s == 'following' || s == 'approved') return 'accepted';
-      return 'none';
+      return (
+        following: switch (s) {
+          'pending' || 'requested' => 'pending',
+          'accepted' || 'following' || 'approved' => 'accepted',
+          _ => 'none',
+        },
+        followsYou: json['follows_you'] == true,
+      );
     } on FormatException catch (e) {
       throw CoreApiException(
           CoreApiErrorKind.decode, 'follow status returned invalid JSON',

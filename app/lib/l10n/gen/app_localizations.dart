@@ -650,7 +650,7 @@ abstract class AppLocalizations {
   /// No description provided for @chatMessageHint.
   ///
   /// In en, this message translates to:
-  /// **'Write a message…'**
+  /// **'Message…'**
   String get chatMessageHint;
 
   /// No description provided for @chatRefresh.
@@ -3065,6 +3065,12 @@ abstract class AppLocalizations {
   /// **'Following'**
   String get profileFollowed;
 
+  /// No description provided for @profileFollowsYou.
+  ///
+  /// In en, this message translates to:
+  /// **'Follows you'**
+  String get profileFollowsYou;
+
   /// No description provided for @profileRequested.
   ///
   /// In en, this message translates to:
@@ -3136,6 +3142,168 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Banner'**
   String get profileBanner;
+
+  /// No description provided for @profileBackground.
+  ///
+  /// In en, this message translates to:
+  /// **'Page background'**
+  String get profileBackground;
+
+  /// No description provided for @profilePicturesHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Whoever opens your profile sees it behind the page. Avatar, banner and background can be photos or animated GIFs.'**
+  String get profilePicturesHint;
+
+  /// No description provided for @profileStyleTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Profile style'**
+  String get profileStyleTitle;
+
+  /// No description provided for @profileStyleHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Whoever opens your profile with Fedi3 sees it. The frame shows also beside your posts, standing still.'**
+  String get profileStyleHint;
+
+  /// No description provided for @profileColor.
+  ///
+  /// In en, this message translates to:
+  /// **'Profile color'**
+  String get profileColor;
+
+  /// No description provided for @profileColorNone.
+  ///
+  /// In en, this message translates to:
+  /// **'No color'**
+  String get profileColorNone;
+
+  /// No description provided for @profileFrame.
+  ///
+  /// In en, this message translates to:
+  /// **'Avatar frame'**
+  String get profileFrame;
+
+  /// No description provided for @profileFrameNone.
+  ///
+  /// In en, this message translates to:
+  /// **'None'**
+  String get profileFrameNone;
+
+  /// No description provided for @profileFrameRing.
+  ///
+  /// In en, this message translates to:
+  /// **'Ring'**
+  String get profileFrameRing;
+
+  /// No description provided for @profileFrameNeon.
+  ///
+  /// In en, this message translates to:
+  /// **'Neon'**
+  String get profileFrameNeon;
+
+  /// No description provided for @profileFrameOrbit.
+  ///
+  /// In en, this message translates to:
+  /// **'Orbit'**
+  String get profileFrameOrbit;
+
+  /// No description provided for @profileFrameStars.
+  ///
+  /// In en, this message translates to:
+  /// **'Stars'**
+  String get profileFrameStars;
+
+  /// No description provided for @profileFramePetals.
+  ///
+  /// In en, this message translates to:
+  /// **'Petals'**
+  String get profileFramePetals;
+
+  /// No description provided for @profileRainbow.
+  ///
+  /// In en, this message translates to:
+  /// **'Rainbow'**
+  String get profileRainbow;
+
+  /// No description provided for @profileAurora.
+  ///
+  /// In en, this message translates to:
+  /// **'Aurora'**
+  String get profileAurora;
+
+  /// No description provided for @profileNameFont.
+  ///
+  /// In en, this message translates to:
+  /// **'Name font'**
+  String get profileNameFont;
+
+  /// No description provided for @profileStylePlain.
+  ///
+  /// In en, this message translates to:
+  /// **'Normal'**
+  String get profileStylePlain;
+
+  /// No description provided for @profileFontSerif.
+  ///
+  /// In en, this message translates to:
+  /// **'Elegant'**
+  String get profileFontSerif;
+
+  /// No description provided for @profileFontScript.
+  ///
+  /// In en, this message translates to:
+  /// **'Handwritten'**
+  String get profileFontScript;
+
+  /// No description provided for @profileFontDisplay.
+  ///
+  /// In en, this message translates to:
+  /// **'Retro'**
+  String get profileFontDisplay;
+
+  /// No description provided for @profileFontMono.
+  ///
+  /// In en, this message translates to:
+  /// **'Typewriter'**
+  String get profileFontMono;
+
+  /// No description provided for @profileFontPixel.
+  ///
+  /// In en, this message translates to:
+  /// **'Pixel'**
+  String get profileFontPixel;
+
+  /// No description provided for @profileNameEffect.
+  ///
+  /// In en, this message translates to:
+  /// **'Name colors'**
+  String get profileNameEffect;
+
+  /// No description provided for @profileEffectGradient.
+  ///
+  /// In en, this message translates to:
+  /// **'Gradient'**
+  String get profileEffectGradient;
+
+  /// No description provided for @profileEffectSunset.
+  ///
+  /// In en, this message translates to:
+  /// **'Sunset'**
+  String get profileEffectSunset;
+
+  /// No description provided for @profilePinned.
+  ///
+  /// In en, this message translates to:
+  /// **'Pinned'**
+  String get profilePinned;
+
+  /// No description provided for @fileErrAnimationTooLarge.
+  ///
+  /// In en, this message translates to:
+  /// **'An animated picture can be up to 10 MB. Choose a shorter or smaller one.'**
+  String get fileErrAnimationTooLarge;
 
   /// No description provided for @profileSave.
   ///
@@ -5432,14 +5600,32 @@ abstract class AppLocalizations {
   /// No description provided for @notePin.
   ///
   /// In en, this message translates to:
-  /// **'Pin'**
+  /// **'Pin to profile'**
   String get notePin;
 
   /// No description provided for @noteUnpin.
   ///
   /// In en, this message translates to:
-  /// **'Unpin'**
+  /// **'Unpin from profile'**
   String get noteUnpin;
+
+  /// No description provided for @notePinned.
+  ///
+  /// In en, this message translates to:
+  /// **'Post pinned to your profile'**
+  String get notePinned;
+
+  /// No description provided for @noteUnpinned.
+  ///
+  /// In en, this message translates to:
+  /// **'Post no longer pinned'**
+  String get noteUnpinned;
+
+  /// No description provided for @notePinFull.
+  ///
+  /// In en, this message translates to:
+  /// **'You can pin up to 5 posts: remove one first'**
+  String get notePinFull;
 
   /// No description provided for @noteMute.
   ///

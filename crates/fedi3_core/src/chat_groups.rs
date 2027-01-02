@@ -63,6 +63,7 @@ fn payload(thread_id: &str, action: &str, text: String) -> ChatPayload {
         title: None,
         reaction: None,
         emojis: None,
+        link_preview: None,
     }
 }
 

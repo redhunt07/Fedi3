@@ -313,6 +313,49 @@ class ChatMessageItem {
   }
 }
 
+/// What a page linked in a message says about itself.
+class ChatLinkPreview {
+  const ChatLinkPreview({
+    required this.url,
+    this.title = '',
+    this.description = '',
+    this.site = '',
+    this.image,
+  });
+
+  final String url;
+  final String title;
+  final String description;
+  final String site;
+
+  /// Small picture, encrypted like the other files of a chat.
+  final ChatAttachment? image;
+
+  static ChatLinkPreview? tryParse(Object? json) {
+    if (json is! Map) return null;
+    final url = json['url']?.toString().trim() ?? '';
+    if (url.isEmpty) return null;
+    final image = json['image'];
+    return ChatLinkPreview(
+      url: url,
+      title: json['title']?.toString().trim() ?? '',
+      description: json['description']?.toString().trim() ?? '',
+      site: json['site']?.toString().trim() ?? '',
+      image: image is Map
+          ? ChatAttachment.fromJson(image.cast<String, dynamic>())
+          : null,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'url': url,
+        'title': title,
+        'description': description,
+        'site': site,
+        if (image != null) 'image': image!.toJson(),
+      };
+}
+
 class ChatPayload {
   ChatPayload({
     required this.op,
@@ -328,6 +371,7 @@ class ChatPayload {
     this.title,
     this.reaction,
     this.emojis = const {},
+    this.linkPreview,
   });
 
   final String op;
@@ -345,6 +389,9 @@ class ChatPayload {
 
   /// Custom `:shortcode:` emoji the sender named in [text], as name to URL.
   final Map<String, String> emojis;
+
+  /// Card of the page linked in [text], made by the sender.
+  final ChatLinkPreview? linkPreview;
 
   factory ChatPayload.fromJson(Map<String, dynamic> json) {
     return ChatPayload(
@@ -370,6 +417,7 @@ class ChatPayload {
       title: json['title']?.toString(),
       reaction: json['reaction']?.toString(),
       emojis: _parseEmojis(json['emojis']),
+      linkPreview: ChatLinkPreview.tryParse(json['link_preview']),
     );
   }
 

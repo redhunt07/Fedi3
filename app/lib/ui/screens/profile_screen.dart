@@ -17,6 +17,8 @@ import '../../services/app_activity.dart';
 import '../../services/core_event_stream.dart';
 import '../../state/app_state.dart';
 import '../../state/moderation_store.dart';
+import '../../state/note_edits.dart';
+import '../../state/pinned_posts.dart';
 import '../widgets/followed_feeds_actions.dart';
 import '../widgets/account_moderation.dart';
 import '../widgets/network_error_card.dart';
@@ -27,6 +29,7 @@ import '../widgets/profile_header.dart';
 import '../widgets/skeleton.dart';
 import '../widgets/fedi3_ui.dart';
 import '../widgets/timeline_activity_card.dart';
+import '../theme/accent.dart';
 import '../theme/ui_tokens.dart';
 import '../utils/media_url.dart';
 import '../utils/post_layout.dart';
@@ -88,9 +91,13 @@ class _ProfileScreenState extends State<ProfileScreen>
   bool _showLoading = false;
   bool _pagesLoaded = false;
   List<Map<String, dynamic>> _outbox = const [];
+
+  /// Above the other posts, which do not show them again.
+  List<Map<String, dynamic>> _pinned = const [];
   String? _outboxNext;
   bool _loadingMore = false;
   String _followingStatus = 'none';
+  bool _followsYou = false;
   bool _followBusy = false;
   int? _followersCount;
   int? _followingCount;
@@ -109,6 +116,7 @@ class _ProfileScreenState extends State<ProfileScreen>
     _followCoreEvents();
     widget.appState.addListener(_onCoreState);
     ModerationStore.instance.addListener(_onModeration);
+    PinnedPosts.instance.addListener(_onPinned);
     unawaited(_loadModeration());
     _relationsPoll =
         visiblePeriodic(const Duration(seconds: 30), () => _refreshRelations());
@@ -165,6 +173,7 @@ class _ProfileScreenState extends State<ProfileScreen>
     _relationsPoll?.cancel();
     _activity?.cancel();
     ModerationStore.instance.removeListener(_onModeration);
+    PinnedPosts.instance.removeListener(_onPinned);
     _tabs.dispose();
     _outer.dispose();
     super.dispose();
@@ -172,6 +181,30 @@ class _ProfileScreenState extends State<ProfileScreen>
 
   void _onModeration() {
     if (mounted) setState(() {});
+  }
+
+  void _onPinned() {
+    final profile = _profile;
+    if (profile != null && _isSelf(profile)) unawaited(_loadPinned(profile));
+  }
+
+  /// Best effort: a page is complete also without its pinned posts.
+  Future<void> _loadPinned(ActorProfile profile, {bool refresh = false}) async {
+    final cfg = widget.appState.config;
+    if (cfg == null || !widget.appState.isRunning) return;
+    final api = CoreApi(config: cfg);
+    final own = _isSelf(profile);
+    try {
+      if (own && refresh) await PinnedPosts.instance.load(api, refresh: true);
+      final ids = own ? PinnedPosts.instance.ids : null;
+      final found = await ActorRepository.instance
+          .fetchPinned(profile, ids: ids, known: api.fetchCachedObject);
+      final posts = await api.hydrateProfilePosts(found);
+      if (!mounted || (own && !identical(ids, PinnedPosts.instance.ids))) {
+        return;
+      }
+      setState(() => _pinned = posts);
+    } catch (_) {}
   }
 
   /// Best effort: without the lists the menu still offers to block or mute.
@@ -225,6 +258,7 @@ class _ProfileScreenState extends State<ProfileScreen>
       setState(() => _profile = p);
       unawaited(_refreshRelations());
       if (p != null) {
+        unawaited(_loadPinned(p, refresh: true));
         final cached = await _cachedActorActivities(p.id);
         if (!mounted) return;
         // Show persisted content even when the remote server is unavailable.
@@ -309,10 +343,11 @@ class _ProfileScreenState extends State<ProfileScreen>
     if (p == null || cfg == null) return;
     try {
       final api = CoreApi(config: cfg);
-      final s = await api.fetchFollowingStatus(p.id);
+      final relation = await api.fetchRelation(p.id);
       if (!mounted) return;
       setState(() {
-        _followingStatus = s;
+        _followingStatus = relation.following;
+        _followsYou = relation.followsYou;
       });
       if (_followingStatus == 'pending') {
         _ensureFollowPoll();
@@ -325,7 +360,12 @@ class _ProfileScreenState extends State<ProfileScreen>
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => AccentTheme(
+        accent: _blocked ? null : _profile?.style.accent,
+        builder: _page,
+      );
+
+  Widget _page(BuildContext context) {
     final profile = _profile;
     if (profile == null) {
       return Scaffold(
@@ -348,6 +388,8 @@ class _ProfileScreenState extends State<ProfileScreen>
       );
     }
     final barHeight = ProfileBar.heightOf(context);
+    final collapsed = barHeight + (_blocked ? 0 : kTextTabBarHeight);
+    final backdrop = _blocked ? '' : profile.backgroundUrl.trim();
     return Scaffold(
       backgroundColor: postBackground(context),
       body: LayoutBuilder(
@@ -358,7 +400,13 @@ class _ProfileScreenState extends State<ProfileScreen>
           final column = EdgeInsets.symmetric(horizontal: side);
           return Stack(
             children: [
+              if (backdrop.isNotEmpty)
+                Positioned.fill(
+                  key: const ValueKey('backdrop'),
+                  child: ProfileBackdrop(url: backdrop, side: side),
+                ),
               RefreshIndicator(
+                key: const ValueKey('page'),
                 edgeOffset: barHeight,
                 // The lists of the tabs, not the tabs themselves.
                 notificationPredicate: (n) => n.depth == 2,
@@ -372,15 +420,17 @@ class _ProfileScreenState extends State<ProfileScreen>
                           context),
                       sliver: SliverCollapsingHeader(
                         // The tabs stay, below the bar.
-                        collapsed:
-                            barHeight + (_blocked ? 0 : kTextTabBarHeight),
+                        collapsed: collapsed,
                         // The posts can be under it: turning the phone makes
                         // the header taller than what has scrolled away.
                         child: Material(
-                          color: postBackground(context),
+                          color: backdrop.isEmpty
+                              ? postBackground(context)
+                              : Colors.transparent,
                           child: Padding(
                             padding: column,
-                            child: _header(context, profile, rounded: side > 0),
+                            child: _header(context, profile,
+                                rounded: side > 0, clear: backdrop.isNotEmpty),
                           ),
                         ),
                       ),
@@ -388,12 +438,15 @@ class _ProfileScreenState extends State<ProfileScreen>
                   ],
                   body: _blocked
                       ? const SizedBox.shrink()
-                      : TabBarView(
-                          controller: _tabs,
-                          children: [
-                            for (var tab = 0; tab < 3; tab++)
-                              _tab(context, tab, column),
-                          ],
+                      : ClipRect(
+                          clipper: BelowHeader(collapsed),
+                          child: TabBarView(
+                            controller: _tabs,
+                            children: [
+                              for (var tab = 0; tab < 3; tab++)
+                                _tab(context, tab, column),
+                            ],
+                          ),
                         ),
                 ),
               ),
@@ -415,7 +468,7 @@ class _ProfileScreenState extends State<ProfileScreen>
   }
 
   Widget _header(BuildContext context, ActorProfile profile,
-          {required bool rounded}) =>
+          {required bool rounded, required bool clear}) =>
       Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -435,6 +488,7 @@ class _ProfileScreenState extends State<ProfileScreen>
           ),
           ProfileInfo(
             profile: profile,
+            followsYou: _followsYou,
             followers: _followersCount,
             following: _followingCount,
             onFollowers: profile.followers.isEmpty
@@ -460,7 +514,7 @@ class _ProfileScreenState extends State<ProfileScreen>
                     : context.l10n.accountMutedNotice),
           if (!_blocked)
             ColoredBox(
-              color: postBackground(context),
+              color: clear ? Colors.transparent : postBackground(context),
               child: TabBar(
                 controller: _tabs,
                 labelPadding: EdgeInsets.zero,
@@ -497,7 +551,14 @@ class _ProfileScreenState extends State<ProfileScreen>
         },
         child: Builder(builder: (context) {
           final edge = postsEdgeToEdge(context);
-          final items = _filteredOutbox(tab);
+          final pinned =
+              tab == 0 ? _shownPinned : const <Map<String, dynamic>>[];
+          final ids = {for (final a in pinned) _noteMap(a)?['id']};
+          final items = [
+            ...pinned,
+            ..._filteredOutbox(tab).where((a) =>
+                a['type'] != 'Create' || !ids.contains(_noteMap(a)?['id'])),
+          ];
           final media = tab == 2 ? _mediaItems(items) : const <_GalleryItem>[];
           final empty = tab == 2 ? media.isEmpty : items.isEmpty;
           if (empty && _outboxNext != null) {
@@ -566,11 +627,14 @@ class _ProfileScreenState extends State<ProfileScreen>
                               horizontal: 16, vertical: 12),
                   sliver: SliverList.builder(
                     itemCount: items.length,
-                    itemBuilder: (context, index) => TimelineActivityCard(
-                        key: ValueKey(items[index]['id'] ?? index),
-                        appState: widget.appState,
-                        activity: items[index],
-                        showHidden: true),
+                    itemBuilder: (context, index) {
+                      final card = TimelineActivityCard(
+                          key: ValueKey(items[index]['id'] ?? index),
+                          appState: widget.appState,
+                          activity: items[index],
+                          showHidden: true);
+                      return index < pinned.length ? _PinnedPost(card) : card;
+                    },
                   ),
                 ),
               if (_outboxNext != null)
@@ -891,6 +955,15 @@ class _ProfileScreenState extends State<ProfileScreen>
     return m;
   }
 
+  /// Stories and reels have no card among the posts.
+  List<Map<String, dynamic>> get _shownPinned => [
+        for (final post in _pinned)
+          if (_noteMap(post) case final note?)
+            if (!NoteEdits.isDeleted('${note['id']}') &&
+                '${note['fedi3MediaKind'] ?? ''}'.isEmpty)
+              post,
+      ];
+
   List<Map<String, dynamic>> _filteredOutbox(int tab) {
     final notes = _outbox.where(_isNoteActivity).toList(growable: false);
     return notes.where((a) {
@@ -1040,6 +1113,44 @@ class _ProfileScreenState extends State<ProfileScreen>
   void _stopFollowPoll() {
     _followPoll?.cancel();
     _followPoll = null;
+  }
+}
+
+/// A post at the top of the page, with what says so.
+class _PinnedPost extends StatelessWidget {
+  const _PinnedPost(this.card);
+
+  final Widget card;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = Theme.of(context).colorScheme.onSurfaceVariant;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
+          child: Row(
+            spacing: 6,
+            children: [
+              Icon(Icons.push_pin_rounded, size: 15, color: color),
+              Flexible(
+                child: Text(
+                  context.l10n.profilePinned,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                      color: color,
+                      fontSize: UiTokens.textMeta,
+                      fontWeight: FontWeight.w600),
+                ),
+              ),
+            ],
+          ),
+        ),
+        card,
+      ],
+    );
   }
 }
 

@@ -204,6 +204,7 @@ pub(crate) async fn send_typing(state: &ApState, thread_id: &str) {
         title: None,
         reaction: None,
         emojis: None,
+        link_preview: None,
     };
     let (id, payload) = (&id, &payload);
     let sends = futures_util::stream::iter(recipients(state, &members, payload))
@@ -255,6 +256,7 @@ pub(crate) async fn broadcast_presence(
                 title: None,
                 reaction: None,
                 emojis: None,
+                link_preview: None,
             };
             let thread = format!("presence:{actor}");
             let sent = deliver(state, &actor, &thread, &payload, &id, Reach::EveryDevice).await;

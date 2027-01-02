@@ -788,7 +788,9 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
                           i != 0 &&
                           i != 2 &&
                           i != _reelsIndex &&
-                          i != _newsIndex
+                          i != _newsIndex &&
+                          // Its background takes the whole window.
+                          _pages[i] is! ProfileScreen
                       ? _CenteredSection(child: _pages[i])
                       : _pages[i],
                 ),

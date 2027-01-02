@@ -11,6 +11,7 @@ import 'package:flutter/foundation.dart';
 import '../core/core_api.dart';
 import '../model/chat_models.dart';
 import '../model/core_config.dart';
+import 'chat_link_previewer.dart';
 import 'media_upload_service.dart';
 
 /// A file chosen for a message.
@@ -47,6 +48,9 @@ class OutgoingMessage {
   final String? replyTo;
   final List<Map<String, dynamic>>? emojis;
   final int createdAtMs = DateTime.now().millisecondsSinceEpoch;
+
+  /// Card of the page linked in [text], made while the message leaves.
+  ChatLinkPreview? linkPreview;
 
   /// Given by the core when it accepts the message.
   String? messageId;
@@ -120,6 +124,9 @@ class ChatOutbox extends ChangeNotifier {
         attachments: attachments,
         replyTo: message.replyTo,
         emojis: message.emojis,
+        linkPreview: (message.linkPreview ??=
+                await ChatLinkPreviewer.of(api, message.text))
+            ?.toJson(),
       );
       message.messageId = answer['message_id']?.toString() ?? '';
     } catch (e) {

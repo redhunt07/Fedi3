@@ -249,6 +249,7 @@ mod tests {
             title: None,
             reaction: None,
             emojis: None,
+            link_preview: None,
         }
     }
 

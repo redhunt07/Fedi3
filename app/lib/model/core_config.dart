@@ -5,6 +5,7 @@
 
 import 'dart:math';
 import 'profile_content.dart';
+import 'profile_style.dart';
 
 import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform;
@@ -44,6 +45,9 @@ class CoreConfig {
     required this.manuallyApprovesFollowers,
     required this.blockedDomains,
     required this.blockedActors,
+    this.backgroundUrl = '',
+    this.backgroundMediaType = '',
+    this.profileStyle = const {},
     this.postDeliveryMode = postDeliveryP2pRelay,
     this.p2pRelayReserve = const [],
     this.p2pBootstrap = const [],
@@ -93,6 +97,14 @@ class CoreConfig {
   final String iconMediaType;
   final String imageUrl;
   final String imageMediaType;
+
+  /// Picture behind the profile page.
+  final String backgroundUrl;
+  final String backgroundMediaType;
+
+  /// How the page looks, by name (see `ProfileStyle`): what a newer version
+  /// added is kept as it is.
+  final Map<String, String> profileStyle;
   final List<ProfileFieldKV> profileFields;
   final bool manuallyApprovesFollowers;
   final List<String> blockedDomains;
@@ -159,6 +171,9 @@ class CoreConfig {
     String? iconMediaType,
     String? imageUrl,
     String? imageMediaType,
+    String? backgroundUrl,
+    String? backgroundMediaType,
+    Map<String, String>? profileStyle,
     List<ProfileFieldKV>? profileFields,
     bool? manuallyApprovesFollowers,
     List<String>? blockedDomains,
@@ -205,6 +220,9 @@ class CoreConfig {
       iconMediaType: iconMediaType ?? this.iconMediaType,
       imageUrl: imageUrl ?? this.imageUrl,
       imageMediaType: imageMediaType ?? this.imageMediaType,
+      backgroundUrl: backgroundUrl ?? this.backgroundUrl,
+      backgroundMediaType: backgroundMediaType ?? this.backgroundMediaType,
+      profileStyle: profileStyle ?? this.profileStyle,
       profileFields: profileFields ?? this.profileFields,
       manuallyApprovesFollowers:
           manuallyApprovesFollowers ?? this.manuallyApprovesFollowers,
@@ -331,6 +349,9 @@ class CoreConfig {
       iconMediaType: _str(json['iconMediaType']),
       imageUrl: _str(json['imageUrl']),
       imageMediaType: _str(json['imageMediaType']),
+      backgroundUrl: _str(json['backgroundUrl']),
+      backgroundMediaType: _str(json['backgroundMediaType']),
+      profileStyle: ProfileStyle.entries(json['profileStyle']),
       profileFields: json['profileFields'] is List
           ? (json['profileFields'] as List)
               .whereType<Map>()
@@ -383,6 +404,9 @@ class CoreConfig {
         'iconMediaType': iconMediaType,
         'imageUrl': imageUrl,
         'imageMediaType': imageMediaType,
+        'backgroundUrl': backgroundUrl,
+        'backgroundMediaType': backgroundMediaType,
+        'profileStyle': profileStyle,
         'profileFields': profileFields.map((f) => f.toJson()).toList(),
         'manuallyApprovesFollowers': manuallyApprovesFollowers,
         'blockedDomains': blockedDomains,
@@ -467,6 +491,13 @@ class CoreConfig {
     if (imageMediaType.trim().isNotEmpty) {
       cfg['image_media_type'] = imageMediaType.trim();
     }
+    if (backgroundUrl.trim().isNotEmpty) {
+      cfg['background_url'] = backgroundUrl.trim();
+    }
+    if (backgroundMediaType.trim().isNotEmpty) {
+      cfg['background_media_type'] = backgroundMediaType.trim();
+    }
+    if (profileStyle.isNotEmpty) cfg['profile_style'] = profileStyle;
     if (profileFields.isNotEmpty) {
       cfg['profile_fields'] = profileFields
           .map(

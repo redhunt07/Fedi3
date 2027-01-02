@@ -135,6 +135,25 @@ pub struct ChatPayload {
     /// Optional and ignored by older clients.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub emojis: Option<Vec<ChatEmoji>>,
+    /// Card of a page linked in `text`, made by the sender: the receivers show
+    /// it without contacting that site. Optional and ignored by older clients.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link_preview: Option<ChatLinkPreview>,
+}
+
+/// What a page linked in a chat message says about itself.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ChatLinkPreview {
+    pub url: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub site: String,
+    /// Small picture, encrypted like every other file of a chat.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image: Option<ChatAttachment>,
 }
 
 /// A custom emoji named in a chat message: its `:shortcode:` and image URL.
@@ -2083,9 +2102,11 @@ mod route_tests {
             title: None,
             reaction: None,
             emojis: None,
+            link_preview: None,
         };
         let encoded = serde_json::to_value(&plain).unwrap();
         assert!(encoded.get("emojis").is_none());
+        assert!(encoded.get("link_preview").is_none());
 
         let with_emoji: ChatPayload = serde_json::from_value(serde_json::json!({
             "op": "message",
@@ -2097,6 +2118,16 @@ mod route_tests {
         assert_eq!(carried.len(), 1);
         assert_eq!(carried[0].name, ":blobcat:");
         assert_eq!(carried[0].url, "https://a.test/blobcat.png");
+
+        // So does the card of a link, which needs nothing but the address.
+        let with_card: ChatPayload = serde_json::from_value(serde_json::json!({
+            "op": "message",
+            "text": "https://example.org/",
+            "link_preview": {"url": "https://example.org/"}
+        }))
+        .unwrap();
+        let encoded = serde_json::to_value(&with_card).unwrap();
+        assert_eq!(encoded["link_preview"]["url"], "https://example.org/");
 
         // An unknown field in a message from a newer client is ignored.
         let forward: ChatPayload =

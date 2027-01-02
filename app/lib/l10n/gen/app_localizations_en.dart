@@ -306,7 +306,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get chatNewFailed => 'Failed to create chat.';
 
   @override
-  String get chatMessageHint => 'Write a message…';
+  String get chatMessageHint => 'Message…';
 
   @override
   String get chatRefresh => 'Refresh';
@@ -1726,6 +1726,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get profileFollowed => 'Following';
 
   @override
+  String get profileFollowsYou => 'Follows you';
+
+  @override
   String get profileRequested => 'Requested';
 
   @override
@@ -1762,6 +1765,90 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get profileBanner => 'Banner';
+
+  @override
+  String get profileBackground => 'Page background';
+
+  @override
+  String get profilePicturesHint =>
+      'Whoever opens your profile sees it behind the page. Avatar, banner and background can be photos or animated GIFs.';
+
+  @override
+  String get profileStyleTitle => 'Profile style';
+
+  @override
+  String get profileStyleHint =>
+      'Whoever opens your profile with Fedi3 sees it. The frame shows also beside your posts, standing still.';
+
+  @override
+  String get profileColor => 'Profile color';
+
+  @override
+  String get profileColorNone => 'No color';
+
+  @override
+  String get profileFrame => 'Avatar frame';
+
+  @override
+  String get profileFrameNone => 'None';
+
+  @override
+  String get profileFrameRing => 'Ring';
+
+  @override
+  String get profileFrameNeon => 'Neon';
+
+  @override
+  String get profileFrameOrbit => 'Orbit';
+
+  @override
+  String get profileFrameStars => 'Stars';
+
+  @override
+  String get profileFramePetals => 'Petals';
+
+  @override
+  String get profileRainbow => 'Rainbow';
+
+  @override
+  String get profileAurora => 'Aurora';
+
+  @override
+  String get profileNameFont => 'Name font';
+
+  @override
+  String get profileStylePlain => 'Normal';
+
+  @override
+  String get profileFontSerif => 'Elegant';
+
+  @override
+  String get profileFontScript => 'Handwritten';
+
+  @override
+  String get profileFontDisplay => 'Retro';
+
+  @override
+  String get profileFontMono => 'Typewriter';
+
+  @override
+  String get profileFontPixel => 'Pixel';
+
+  @override
+  String get profileNameEffect => 'Name colors';
+
+  @override
+  String get profileEffectGradient => 'Gradient';
+
+  @override
+  String get profileEffectSunset => 'Sunset';
+
+  @override
+  String get profilePinned => 'Pinned';
+
+  @override
+  String get fileErrAnimationTooLarge =>
+      'An animated picture can be up to 10 MB. Choose a shorter or smaller one.';
 
   @override
   String get profileSave => 'Save';
@@ -3021,10 +3108,19 @@ class AppLocalizationsEn extends AppLocalizations {
   String get noteUnbookmark => 'Remove bookmark';
 
   @override
-  String get notePin => 'Pin';
+  String get notePin => 'Pin to profile';
 
   @override
-  String get noteUnpin => 'Unpin';
+  String get noteUnpin => 'Unpin from profile';
+
+  @override
+  String get notePinned => 'Post pinned to your profile';
+
+  @override
+  String get noteUnpinned => 'Post no longer pinned';
+
+  @override
+  String get notePinFull => 'You can pin up to 5 posts: remove one first';
 
   @override
   String get noteMute => 'Mute thread';

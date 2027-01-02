@@ -9,6 +9,7 @@ import '../../l10n/l10n_ext.dart';
 import '../../model/ui_prefs.dart';
 import '../../state/app_state.dart';
 import '../widgets/feed_video.dart';
+import '../widgets/accent_dot.dart';
 import '../widgets/settings_group.dart';
 import 'emoji_palette_screen.dart';
 import 'gif_settings_screen.dart';
@@ -64,7 +65,7 @@ class UiSettingsScreen extends StatelessWidget {
                       runSpacing: 10,
                       children: [
                         for (final (index, color) in _accents.indexed)
-                          _AccentDot(
+                          AccentDot(
                             color: Color(color),
                             label: '${l10n.settingsAccentName} ${index + 1}',
                             selected: color == prefs.accent,
@@ -164,49 +165,6 @@ class UiSettingsScreen extends StatelessWidget {
       },
     );
   }
-}
-
-class _AccentDot extends StatelessWidget {
-  const _AccentDot({
-    required this.color,
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final Color color;
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) => Semantics(
-        button: true,
-        selected: selected,
-        label: label,
-        child: InkResponse(
-          radius: 26,
-          onTap: onTap,
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 160),
-            width: 40,
-            height: 40,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: color,
-              border: Border.all(
-                color: selected
-                    ? Theme.of(context).colorScheme.onSurface
-                    : Colors.transparent,
-                width: 3,
-              ),
-            ),
-            child: selected
-                ? const Icon(Icons.check_rounded, size: 20, color: Colors.white)
-                : null,
-          ),
-        ),
-      );
 }
 
 class _EmojiPickerSettings extends StatelessWidget {

@@ -9,6 +9,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../../services/actor_repository.dart';
+import 'instance_badge.dart';
 import 'status_avatar.dart';
 import '../theme/ui_tokens.dart';
 
@@ -55,11 +56,12 @@ class _ActorHoverCardState extends State<ActorHoverCard> {
       builder: (context) => Positioned.fill(
         child: Stack(
           children: [
-            // Click outside to dismiss (desktop-like).
+            // A click outside closes the preview and still reaches what is
+            // below, such as the name itself.
             Positioned.fill(
-              child: GestureDetector(
+              child: Listener(
                 behavior: HitTestBehavior.translucent,
-                onTap: _remove,
+                onPointerDown: (_) => _remove(),
                 child: const SizedBox.shrink(),
               ),
             ),
@@ -97,6 +99,7 @@ class _ActorHoverCardState extends State<ActorHoverCard> {
         onEnter: (_) => _scheduleShow(),
         onExit: (_) => _remove(),
         child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
           onTap: widget.onTap,
           child: widget.child,
         ),
@@ -112,93 +115,104 @@ class _HoverCard extends StatelessWidget {
   final VoidCallback? onTap;
 
   @override
+  Widget build(BuildContext context) => ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 320),
+        child: Card(
+          elevation: 6,
+          child: InkWell(
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: ActorPreview(actorUrl: actorUrl),
+            ),
+          ),
+        ),
+      );
+}
+
+/// Who an account is, in a few lines: picture, name, server and bio.
+class ActorPreview extends StatelessWidget {
+  const ActorPreview({super.key, required this.actorUrl});
+
+  final String actorUrl;
+
+  @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final host = Uri.tryParse(actorUrl)?.host ?? '';
 
-    return ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 320),
-      child: Card(
-        elevation: 6,
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: FutureBuilder<ActorProfile?>(
-            future: ActorRepository.instance.getActor(actorUrl),
-            builder: (context, snap) {
-              final p = snap.data;
-              final iconUrl = (p?.iconUrl ?? '').trim();
-              final display = (p?.displayName ?? '').trim();
-              final username = (p?.preferredUsername ?? '').trim();
-              final handle = (username.isNotEmpty && host.isNotEmpty)
-                  ? '@$username@$host'
-                  : actorUrl;
-              final summary = (p?.summary ?? '').trim();
+    return FutureBuilder<ActorProfile?>(
+      future: ActorRepository.instance.getActor(actorUrl),
+      builder: (context, snap) {
+        final p = snap.data;
+        final iconUrl = (p?.iconUrl ?? '').trim();
+        final display = (p?.displayName ?? '').trim();
+        final username = (p?.preferredUsername ?? '').trim();
+        final handle = (username.isNotEmpty && host.isNotEmpty)
+            ? '@$username@$host'
+            : actorUrl;
+        final summary = (p?.summary ?? '').trim();
 
-              return InkWell(
-                onTap: onTap,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        _SmallAvatar(
-                          url: iconUrl,
-                          size: 40,
-                          showStatus: true,
-                          statusKey: p?.statusKey,
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                display.isNotEmpty ? display : handle,
-                                style: const TextStyle(
-                                    fontWeight: FontWeight.w800),
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                handle,
-                                style: TextStyle(
-                                    color: theme.colorScheme.onSurface
-                                        .withAlpha(170),
-                                    fontSize: UiTokens.textCaption),
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                    if (summary.isNotEmpty) ...[
-                      const SizedBox(height: 10),
-                      Text(
-                        _stripHtml(summary),
-                        maxLines: 5,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                            color: theme.colorScheme.onSurface.withAlpha(200),
-                            fontSize: UiTokens.textCaption),
-                      ),
-                    ],
-                    if (snap.connectionState == ConnectionState.waiting) ...[
-                      const SizedBox(height: 10),
-                      const SizedBox(
-                          width: 14,
-                          height: 14,
-                          child: CircularProgressIndicator(strokeWidth: 2)),
-                    ],
-                  ],
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _SmallAvatar(
+                  url: iconUrl,
+                  size: 40,
+                  showStatus: true,
+                  statusKey: p?.statusKey,
                 ),
-              );
-            },
-          ),
-        ),
-      ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        display.isNotEmpty ? display : handle,
+                        style: const TextStyle(fontWeight: FontWeight.w800),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        handle,
+                        style: TextStyle(
+                            color: theme.colorScheme.onSurface.withAlpha(170),
+                            fontSize: UiTokens.textCaption),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      const SizedBox(height: 6),
+                      InstanceBadge(
+                          actorUrl: actorUrl, isFedi3: p?.isFedi3 ?? false),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            if (summary.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Text(
+                _stripHtml(summary),
+                maxLines: 5,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                    color: theme.colorScheme.onSurface.withAlpha(200),
+                    fontSize: UiTokens.textCaption),
+              ),
+            ],
+            if (snap.connectionState == ConnectionState.waiting) ...[
+              const SizedBox(height: 10),
+              const SizedBox(
+                  width: 14,
+                  height: 14,
+                  child: CircularProgressIndicator(strokeWidth: 2)),
+            ],
+          ],
+        );
+      },
     );
   }
 
@@ -223,6 +237,7 @@ class _SmallAvatar extends StatelessWidget {
     return StatusAvatar(
       imageUrl: url,
       size: size,
+      animate: true,
       showStatus: showStatus,
       statusKey: statusKey,
     );

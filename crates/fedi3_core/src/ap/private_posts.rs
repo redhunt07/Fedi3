@@ -104,6 +104,7 @@ fn system_payload(
         title: None,
         reaction: None,
         emojis: None,
+        link_preview: None,
     }
 }
 
@@ -393,6 +394,7 @@ pub(super) async fn private_post_post(state: &ApState, req: Request<Body>) -> Re
             .filter(|s| !s.is_empty()),
         reaction: None,
         emojis: input.emojis,
+        link_preview: None,
     };
     let message = ChatMessage {
         message_id: message_id.clone(),

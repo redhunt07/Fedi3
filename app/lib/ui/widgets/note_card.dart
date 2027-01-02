@@ -18,7 +18,9 @@ import '../../l10n/l10n_ext.dart';
 import '../../model/interaction.dart';
 import '../../model/note_models.dart';
 import '../../model/conversation.dart';
+import '../../model/profile_style.dart';
 import '../../state/note_edits.dart';
+import '../../state/pinned_posts.dart';
 import '../../state/post_updates.dart';
 import '../../services/actor_repository.dart';
 import '../../services/translation_service.dart';
@@ -37,6 +39,7 @@ import '../utils/note_text.dart';
 import '../utils/post_layout.dart';
 import 'account_moderation.dart';
 import 'actor_hover_card.dart';
+import 'avatar_frame.dart';
 import 'custom_emoji_text.dart';
 import 'double_tap_heart.dart';
 import 'inline_media_tile.dart';
@@ -213,7 +216,6 @@ class _NoteCardState extends State<_NoteCardBody> {
   String? _myAnnounceId;
   final Map<String, String> _myEmojiIds = {};
   bool _bookmarked = false;
-  bool _pinned = false;
   bool _muted = false;
   bool _translationLoading = false;
   bool _translationVisible = false;
@@ -244,6 +246,7 @@ class _NoteCardState extends State<_NoteCardBody> {
       EmojiStore.addAll(note.emojis);
       _loadFlags(note.id);
       if (widget.appState.isRunning) {
+        if (_isOwner(note)) PinnedPosts.instance.load(api);
         _loadMyReactions(api, note.id);
       }
     });
@@ -437,7 +440,7 @@ class _NoteCardState extends State<_NoteCardBody> {
           case 'bookmark':
             _toggleFlag(context, 'bookmark', note.id);
           case 'pin':
-            _toggleFlag(context, 'pin', note.id);
+            _togglePin(context, api, note.id);
           case 'mute':
             _toggleFlag(context, 'mute', note.id);
           case 'words':
@@ -500,12 +503,15 @@ class _NoteCardState extends State<_NoteCardBody> {
                     : context.l10n.noteBookmark),
           ),
         ],
-        PopupMenuItem(
-          value: 'pin',
-          child: MenuRow(
-              icon: Icons.push_pin_outlined,
-              label: _pinned ? context.l10n.noteUnpin : context.l10n.notePin),
-        ),
+        if (canAct && isOwner && !isDeleted && _isPublic)
+          PopupMenuItem(
+            value: 'pin',
+            child: MenuRow(
+                icon: Icons.push_pin_outlined,
+                label: PinnedPosts.instance.contains(note.id)
+                    ? context.l10n.noteUnpin
+                    : context.l10n.notePin),
+          ),
         PopupMenuItem(
           value: 'mute',
           child: MenuRow(
@@ -904,6 +910,7 @@ class _NoteCardState extends State<_NoteCardBody> {
       size: avatarSize,
       showStatus: true,
       statusKey: _noteActor?.statusKey,
+      look: _noteActor?.style,
     );
     final time = _formatPublished(context, note.published);
     final quiet =
@@ -1503,12 +1510,10 @@ class _NoteCardState extends State<_NoteCardBody> {
     final id = noteId.trim();
     if (id.isEmpty) return;
     final bookmarked = await NoteFlagsStore.contains('bookmark', id);
-    final pinned = await NoteFlagsStore.contains('pin', id);
     final muted = await NoteFlagsStore.contains('mute', id);
     if (!mounted) return;
     setState(() {
       _bookmarked = bookmarked;
-      _pinned = pinned;
       _muted = muted;
     });
   }
@@ -1554,10 +1559,40 @@ class _NoteCardState extends State<_NoteCardBody> {
     if (!mounted) return;
     setState(() {
       if (key == 'bookmark') _bookmarked = next;
-      if (key == 'pin') _pinned = next;
       if (key == 'mute') _muted = next;
       if (key == 'mute' && next) _showReplies = false;
     });
+  }
+
+  /// Everybody can read what is at the top of a profile.
+  bool get _isPublic {
+    final object = widget.rawActivity?['object'];
+    if (object is! Map) return true;
+    final audience = [object['to'], object['cc']]
+        .expand((value) => value is List ? value : [value])
+        .nonNulls;
+    return audience.isEmpty ||
+        audience.any((value) => '$value'.endsWith('Public'));
+  }
+
+  /// Puts the post at the top of the own profile, or takes it away.
+  Future<void> _togglePin(
+      BuildContext context, CoreApi api, String noteId) async {
+    final l = context.l10n;
+    final messenger = ScaffoldMessenger.of(context);
+    final pin = !PinnedPosts.instance.contains(noteId);
+    String message;
+    try {
+      final done = await PinnedPosts.instance.setPinned(api, noteId, pin);
+      message = !done
+          ? l.notePinFull
+          : pin
+              ? l.notePinned
+              : l.noteUnpinned;
+    } catch (e) {
+      message = l.settingsErr(e.toString());
+    }
+    messenger.showSnackBar(SnackBar(content: Text(message)));
   }
 
   Future<void> _toggleLike(BuildContext context, CoreApi api, String objectId,
@@ -1862,6 +1897,7 @@ class _Avatar extends StatelessWidget {
     required this.size,
     this.showStatus = false,
     this.statusKey,
+    this.look,
   });
 
   final String url;
@@ -1869,13 +1905,20 @@ class _Avatar extends StatelessWidget {
   final bool showStatus;
   final String? statusKey;
 
+  /// Its frame stands still here.
+  final ProfileStyle? look;
+
   @override
   Widget build(BuildContext context) {
-    return StatusAvatar(
-      imageUrl: url,
+    return AvatarFrameView(
+      style: look ?? const ProfileStyle(),
       size: size,
-      showStatus: showStatus,
-      statusKey: statusKey,
+      child: StatusAvatar(
+        imageUrl: url,
+        size: size,
+        showStatus: showStatus,
+        statusKey: statusKey,
+      ),
     );
   }
 }
