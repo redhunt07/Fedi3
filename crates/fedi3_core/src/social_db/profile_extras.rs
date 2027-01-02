@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-//! Newer fields of the account's own profile, one row each (see `account_sync::EXTRAS`).
+//! Newer fields of the account's own profile, one row each (see `account_sync::STYLE`).
 use super::*;
 use std::collections::BTreeMap;
 

@@ -55,8 +55,9 @@ pub(crate) const EXTENDED_TABLES: &[&str] = &[
 
 /// Profile fields added after the first release of the synchronisation. An older device
 /// stops its whole exchange at a `profile` field it does not know, so these are rows of
-/// `profile_extras`, which it skips.
-const EXTRAS: &[&str] = &["background_url", "background_media_type"];
+/// `profile_extras`, which it skips. Each choice about the look of the profile is a row
+/// that begins with this; a core passes on also the ones that only a newer app knows.
+const STYLE: &str = "style:";
 
 /// Every table whose rows are replicated, in capture order.
 pub(crate) fn replicated_tables() -> impl Iterator<Item = &'static str> {
@@ -304,13 +305,26 @@ fn update_local_profile(db: &SocialDb, candidate: Value) -> Result<()> {
     Ok(())
 }
 fn extras_of(cfg: &ApConfig) -> BTreeMap<String, String> {
-    [
+    let mut extras: BTreeMap<String, String> = [
         ("background_url", &cfg.background_url),
         ("background_media_type", &cfg.background_media_type),
     ]
     .into_iter()
     .map(|(field, value)| (field.to_string(), value.clone().unwrap_or_default()))
-    .collect()
+    .collect();
+    for (name, value) in &cfg.profile_style {
+        // Everybody reads these in the profile: nothing but short names goes there.
+        let plain = |text: &str| {
+            text.len() <= 32
+                && text
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '#' | '-' | '_'))
+        };
+        if plain(name) && plain(value) {
+            extras.insert(format!("{STYLE}{name}"), value.clone());
+        }
+    }
+    extras
 }
 
 /// As [`update_local_profile`]: only what was changed on this device is written, and an
@@ -320,7 +334,8 @@ fn update_local_extras(db: &SocialDb, candidate: &BTreeMap<String, String>) -> R
         .get_local_meta("account_extras_config")?
         .and_then(|v| serde_json::from_str(&v).ok())
         .unwrap_or_default();
-    for (field, value) in candidate {
+    for field in candidate.keys().chain(previous.keys()) {
+        let value = candidate.get(field).map_or("", String::as_str);
         if previous.get(field).map_or("", String::as_str) != value {
             db.set_profile_extra(field, value)?;
         }
@@ -328,13 +343,22 @@ fn update_local_extras(db: &SocialDb, candidate: &BTreeMap<String, String>) -> R
     db.set_local_meta("account_extras_config", &serde_json::to_string(candidate)?)
 }
 
+fn style_of(extras: &BTreeMap<String, String>) -> BTreeMap<String, String> {
+    extras
+        .iter()
+        .filter(|(_, value)| !value.is_empty())
+        .filter_map(|(field, value)| Some((field.strip_prefix(STYLE)?.to_string(), value.clone())))
+        .collect()
+}
+
 /// The profile for the app, with the fields of every age together.
 pub fn shown_profile(state: &ApState) -> Option<Value> {
     let mut profile = current_profile(&state.social).ok().flatten()?;
     let extras = state.social.profile_extras().unwrap_or_default();
-    for field in EXTRAS {
-        profile[*field] = extras.get(*field).cloned().unwrap_or_default().into();
+    for field in ["background_url", "background_media_type"] {
+        profile[field] = extras.get(field).cloned().unwrap_or_default().into();
     }
+    profile["profile_style"] = serde_json::json!(style_of(&extras));
     Some(profile)
 }
 pub fn current_profile(db: &SocialDb) -> Result<Option<Value>> {
@@ -370,6 +394,7 @@ pub fn effective_config(state: &ApState) -> ApConfig {
             serde_json::from_value(v["blocked_actors"].clone()).unwrap_or_default();
     }
     if let Ok(mut extras) = state.social.profile_extras() {
+        cfg.profile_style = style_of(&extras);
         let mut take = |field| extras.remove(field).filter(|v| !v.is_empty());
         cfg.background_url = take("background_url");
         cfg.background_media_type = take("background_media_type");
@@ -1842,6 +1867,14 @@ mod tests {
         );
         update_local_extras(&a, &config("")).unwrap();
         assert_eq!(send(), "");
+        // A choice that is taken away leaves the configuration, and the other devices too.
+        let style = BTreeMap::from([("style:frame".to_string(), "neon".to_string())]);
+        update_local_extras(&a, &style).unwrap();
+        send();
+        assert_eq!(style_of(&b.profile_extras().unwrap())["frame"], "neon");
+        update_local_extras(&a, &BTreeMap::new()).unwrap();
+        send();
+        assert!(style_of(&b.profile_extras().unwrap()).is_empty());
     }
     #[test]
     fn concurrent_profile_fields_merge_and_blank_bootstrap_cannot_erase_profile() {
