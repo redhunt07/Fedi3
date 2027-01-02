@@ -23,19 +23,19 @@ jobs:
       - uses: actions/upload-artifact@v7
         with: {name: msix, path: dist/*.msix}
       - name: Sign for this runner only and install
+        shell: powershell
         run: |
           $c = New-SelfSignedCertificate -Type Custom -Subject "CN=Fedi3 Test" -KeyUsage DigitalSignature -CertStoreLocation Cert:\CurrentUser\My -TextExtension @("2.5.29.37={text}1.3.6.1.5.5.7.3.3","2.5.29.19={text}")
-          Export-Certificate $c -FilePath t.cer | Out-Null
+          Export-Certificate -Cert $c.PSPath -FilePath t.cer | Out-Null
           Import-Certificate t.cer -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
           $st = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.*\x64\signtool.exe" | Select-Object -Last 1
           Copy-Item dist\*.msix t.msix
           & $st.FullName sign /fd SHA256 /sha1 $c.Thumbprint t.msix; if ($LASTEXITCODE) { exit 1 }
-          Import-Module Appx -UseWindowsPowerShell -WarningAction SilentlyContinue
           Add-AppxPackage t.msix
           Get-AppxPackage *Fedi3* | Format-List Name,Version,PackageFullName,InstallLocation,Status
       - name: Start it
+        shell: powershell
         run: |
-          Import-Module Appx -UseWindowsPowerShell -WarningAction SilentlyContinue
           $pkg = Get-AppxPackage *Fedi3*
           # A file of the zip version that is already there
           New-Item -ItemType Directory "$env:APPDATA\FEDI3 Project\fedi3" -Force | Out-Null
