@@ -69,6 +69,7 @@ import '../widgets/voice/voice_recorder.dart';
 import '../widgets/voice/voice_tile.dart';
 import '../widgets/fedi3_ui.dart';
 import '../widgets/mention_suggestions.dart';
+import '../utils/file_error.dart';
 
 class ChatThreadScreen extends StatefulWidget {
   const ChatThreadScreen({
@@ -1249,9 +1250,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
     return Padding(
       padding: const EdgeInsets.fromLTRB(48, 2, 10, 0),
       child: _buildFailure(
-        error is MediaTooLargeException
-            ? context.l10n.visualFileTooLarge
-            : error.toString(),
+        fileErrorText(context, error) ?? error.toString(),
         onRetry: () {
           final cfg = widget.appState.config;
           if (cfg != null) unawaited(_deliver(cfg, message));
@@ -1327,10 +1326,8 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
       if (mounted) await _loadMessages(reset: true);
     } catch (e) {
       if (!mounted) return;
-      setState(() => _unsentNotes.add(unsent
-        ..error = e is MediaTooLargeException
-            ? context.l10n.visualFileTooLarge
-            : e.toString()));
+      setState(() => _unsentNotes
+          .add(unsent..error = fileErrorText(context, e) ?? e.toString()));
     } finally {
       if (mounted) setState(() => _sendingNotes--);
     }
@@ -1393,14 +1390,26 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
           ),
       ]);
       for (final f in files) {
-        final bytes = await f.readAsBytes();
-        final name = f.name.isNotEmpty ? f.name : 'file';
-        _media.add(PickedMedia(name: name, bytes: bytes));
+        try {
+          final bytes = await f.readAsBytes();
+          final name = f.name.isNotEmpty ? f.name : 'file';
+          _media.add(PickedMedia(name: name, bytes: bytes));
+        } catch (e) {
+          if (mounted) _sayFileError(e);
+        }
       }
       if (mounted) setState(() {});
     } catch (e) {
-      if (mounted) setState(() => _error = e.toString());
+      if (mounted) _sayFileError(e);
     }
+  }
+
+  void _sayFileError(Object error) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+          content: Text(fileErrorText(context, error) ??
+              context.l10n.composeErrUnableReadFile('$error'))));
   }
 
   Future<void> _insertEmoji() async {
@@ -2791,7 +2800,11 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
                       avatar: _media[i].bytes.isNotEmpty &&
                               _looksLikeImage(_media[i].name)
                           ? CircleAvatar(
-                              backgroundImage: MemoryImage(_media[i].bytes),
+                              backgroundImage: ResizeImage(
+                                  MemoryImage(_media[i].bytes),
+                                  width: 96),
+                              // Not every format can be shown.
+                              onBackgroundImageError: (_, __) {},
                             )
                           : const Icon(Icons.insert_drive_file, size: 18),
                       label: Text(_media[i].name,

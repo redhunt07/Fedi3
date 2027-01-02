@@ -7,6 +7,7 @@ import 'dart:async';
 import 'dart:io' show Directory, Platform;
 import 'dart:ui' show DartPluginRegistrant, PlatformDispatcher;
 
+import 'package:file_selector_platform_interface/file_selector_platform_interface.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'package:material_ui/material_ui.dart';
@@ -23,6 +24,7 @@ import 'core/core_api.dart';
 import 'core/fedi3_core.dart' show CorePowerMode;
 import 'l10n/l10n_ext.dart';
 import 'model/chat_models.dart';
+import 'services/android_file_picker.dart';
 import 'services/android_push.dart';
 import 'services/app_lock.dart';
 import 'services/recents_privacy.dart';
@@ -57,6 +59,7 @@ Future<void> main(List<String> args) async {
       }
     });
     if (kDebugMode) debugPrint('[startup] binding ready');
+    if (Platform.isAndroid) FileSelectorPlatform.instance = AndroidFilePicker();
     // D6/H-55: media_kit ships libmpv on Linux too, so it must always be
     // initialized. A failure here must not prevent the app from starting.
     try {

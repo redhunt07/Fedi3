@@ -27,6 +27,7 @@ class MainActivity : FlutterFragmentActivity() {
     private var photoConverter: PhotoConverter? = null
     private val overLock = CallOverLock(this)
     private val documentSaver = DocumentSaver(this)
+    private val filePicker = FilePicker(this)
     private val main = Handler(Looper.getMainLooper())
     private val stopKeepAlive = Runnable { KeepAliveService.stop(this) }
     private var resumed = false
@@ -75,6 +76,7 @@ class MainActivity : FlutterFragmentActivity() {
         videoCompressor = VideoCompressor(this, flutterEngine.dartExecutor.binaryMessenger)
         photoConverter = PhotoConverter(flutterEngine.dartExecutor.binaryMessenger)
         documentSaver.listen(flutterEngine.dartExecutor.binaryMessenger)
+        filePicker.listen(flutterEngine.dartExecutor.binaryMessenger)
         DeviceKey.listen(this, flutterEngine.dartExecutor.binaryMessenger)
         PushWake.listen(this, flutterEngine.dartExecutor.binaryMessenger)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
@@ -208,6 +210,7 @@ class MainActivity : FlutterFragmentActivity() {
         videoCompressor = null
         photoConverter?.dispose()
         photoConverter = null
+        filePicker.dispose()
         super.cleanUpFlutterEngine(flutterEngine)
     }
 

@@ -15,6 +15,8 @@ class PhotoConverter {
 
   static const MethodChannel channel = MethodChannel('org.fedi3.client/photo');
 
+  static const int maxBytes = 64 * 1024 * 1024;
+
   /// Whether [bytes] are a still HEIC or AVIF picture, whatever its name says.
   static bool handles(Uint8List bytes) {
     if (bytes.length < 12) return false;
@@ -33,6 +35,8 @@ class PhotoConverter {
   static Future<Uint8List?> toJpeg(Uint8List bytes,
       {required MediaQuality quality}) async {
     if (defaultTargetPlatform != TargetPlatform.android) return null;
+    // The bytes have to fit in the small memory Android gives to an app.
+    if (bytes.length > maxBytes) return null;
     try {
       return await channel.invokeMethod<Uint8List>('toJpeg', {
         'bytes': bytes,

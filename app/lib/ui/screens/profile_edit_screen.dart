@@ -22,6 +22,7 @@ import '../utils/app_sheet.dart';
 import '../utils/post_layout.dart';
 import '../widgets/profile_header.dart';
 import '../widgets/settings_group.dart';
+import '../utils/file_error.dart';
 
 class ProfileEditScreen extends StatefulWidget {
   const ProfileEditScreen({super.key, required this.appState});
@@ -301,7 +302,10 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
           fit: StackFit.expand,
           children: [
             if (local != null)
-              Image.file(File(local), fit: BoxFit.cover, cacheWidth: 1200)
+              Image.file(File(local),
+                  fit: BoxFit.cover,
+                  cacheWidth: 1200,
+                  errorBuilder: (_, __, ___) => child)
             else
               child,
             ColoredBox(
@@ -402,7 +406,7 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
     });
     final file = _firstImage(details.files);
     if (file == null) {
-      setState(() => _error = context.l10n.profileErrUpload('image'));
+      setState(() => _error = context.l10n.fileErrUnsupported);
       return;
     }
     await _uploadImage(File(file.path), kind);
@@ -441,9 +445,13 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
       await _uploadImage(File(file.path), kind);
     } catch (e) {
       if (!mounted) return;
-      setState(() => _error = context.l10n.profileErrUpload(e.toString()));
+      setState(() => _error = _uploadError(e));
     }
   }
+
+  String _uploadError(Object error) =>
+      fileErrorText(context, error) ??
+      context.l10n.profileErrUpload(error.toString());
 
   Future<void> _uploadImage(File file, _MediaKind kind) async {
     if (!widget.appState.isRunning) {
@@ -469,6 +477,7 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
         CoreApi(config: _cfg),
         bytes: bytes,
         filename: name.isEmpty ? 'upload.bin' : name,
+        picture: true,
       );
       final url = (resp['url'] as String?)?.trim() ?? '';
       final mediaType = (resp['mediaType'] as String?)?.trim() ??
@@ -493,7 +502,7 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
         } else {
           _bannerPreviewPath = null;
         }
-        _error = context.l10n.profileErrUpload(e.toString());
+        _error = _uploadError(e);
       });
     } finally {
       if (mounted) setState(() => _uploadingKind = null);

@@ -23,6 +23,20 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get fileErrUnsupported =>
+      'This file cannot be used: its format is not supported, or it is damaged.';
+
+  @override
+  String get fileErrUnreadable =>
+      'This file could not be read. If it is on a cloud drive, check the connection or download it to this device first.';
+
+  @override
+  String get fileErrTooLarge => 'This file is too large.';
+
+  @override
+  String get fileReading => 'Opening the file…';
+
+  @override
   String get visualFileTooLarge =>
       'The file exceeds the 20 MiB limit. Select a shorter or compressed video.';
 

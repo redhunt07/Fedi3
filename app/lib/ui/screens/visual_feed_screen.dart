@@ -22,6 +22,7 @@ import '../../state/app_state.dart';
 import '../../utils/mfm_codec.dart';
 import '../widgets/fedi_media_player.dart';
 import '../widgets/video_progress.dart';
+import '../utils/file_error.dart';
 
 /// Where the app has a camera of its own.
 bool get canCapture =>
@@ -322,7 +323,9 @@ class _VisualComposerState extends State<VisualComposer>
       if (file == null || !mounted) return;
       _useCapture(file, own: false);
     } catch (e) {
-      if (mounted) setState(() => _error = e.toString());
+      if (mounted) {
+        setState(() => _error = fileErrorText(context, e) ?? e.toString());
+      }
     }
   }
 
@@ -336,7 +339,7 @@ class _VisualComposerState extends State<VisualComposer>
             .delete()
             .then<void>((_) {}, onError: (Object _) {}));
       }
-      setState(() => _error = context.l10n.composeErrInvalidMediaType(mime));
+      setState(() => _error = context.l10n.fileErrUnsupported);
       return;
     }
     _deleteOwnFile();
@@ -381,7 +384,7 @@ class _VisualComposerState extends State<VisualComposer>
       if (mounted) {
         setState(() {
           _busy = false;
-          _error = e.toString();
+          _error = fileErrorText(context, e) ?? e.toString();
         });
       }
     }
@@ -398,7 +401,6 @@ class _VisualComposerState extends State<VisualComposer>
         !widget.appState.isRunning) {
       return;
     }
-    final fileTooLarge = context.l10n.visualFileTooLarge;
     FocusScope.of(context).unfocus();
     setState(() {
       _busy = true;
@@ -425,10 +427,10 @@ class _VisualComposerState extends State<VisualComposer>
         setState(() => _busy = false);
         Navigator.of(context).pop(true);
       }
-    } on MediaTooLargeException {
-      if (mounted) setState(() => _error = fileTooLarge);
     } catch (e) {
-      if (mounted) setState(() => _error = e.toString());
+      if (mounted) {
+        setState(() => _error = fileErrorText(context, e) ?? e.toString());
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -633,7 +635,16 @@ class _VisualComposerState extends State<VisualComposer>
             child: ClipRRect(
               borderRadius: BorderRadius.circular(18),
               child: image
-                  ? Image.file(File(file.path), fit: fit)
+                  ? Image.file(File(file.path),
+                      fit: fit,
+                      errorBuilder: (context, _, __) => Center(
+                            child: Padding(
+                              padding: const EdgeInsets.all(24),
+                              child: Text(context.l10n.fileErrUnsupported,
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(color: Colors.white)),
+                            ),
+                          ))
                   : FediMediaPlayer(
                       url: file.path,
                       autoplay: true,
