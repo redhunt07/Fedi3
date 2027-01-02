@@ -1259,6 +1259,8 @@ pub fn start_chat_spool_worker(
             relay_base,
             relay_token,
             account_seen: None,
+            // Android started this core to tell the user what is waiting.
+            await_listener: !crate::power::is_foreground(),
         };
         // The first poll does not wait: a client that just came online sees
         // pending envelopes at once.
@@ -1367,6 +1369,26 @@ struct SpoolPoller {
     relay_token: String,
     /// Newest account record announced so far; the relay answers when it moves on.
     account_seen: Option<i64>,
+    /// Nobody may be following the events of the core yet.
+    await_listener: bool,
+}
+
+/// How long the first envelopes wait for somebody to tell about them.
+const LISTENER_WAIT: Duration = Duration::from_secs(5);
+
+/// Completes when somebody follows the events, or after `limit`. An event without a
+/// listener is lost, and with it the notification of a message.
+async fn listened(
+    events: &tokio::sync::broadcast::Sender<crate::ui_events::UiEvent>,
+    limit: Duration,
+) -> bool {
+    tokio::time::timeout(limit, async {
+        while events.receiver_count() == 0 {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .is_ok()
 }
 
 impl SpoolPoller {
@@ -1426,6 +1448,9 @@ impl SpoolPoller {
 
         let rescan_until = self.meta(HYBRID_RESCAN_META);
         let received = page.items.len();
+        if received > 0 && std::mem::take(&mut self.await_listener) {
+            listened(&self.state.ui_events, LISTENER_WAIT).await;
+        }
         let full = received >= CHAT_SPOOL_PAGE;
         let sent_at = |item: Option<&ChatSpoolItem>| {
             item.and_then(|item| item.envelope["created_at_ms"].as_i64())
@@ -2024,6 +2049,21 @@ fn now_ms() -> i64 {
 #[cfg(test)]
 mod route_tests {
     use super::*;
+
+    #[tokio::test]
+    async fn the_first_envelopes_wait_for_a_listener_but_not_for_ever() {
+        let (events, rx) = tokio::sync::broadcast::channel(8);
+        drop(rx);
+        assert!(!listened(&events, Duration::from_millis(120)).await);
+        let waiting = tokio::spawn({
+            let events = events.clone();
+            async move { listened(&events, LISTENER_WAIT).await }
+        });
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert!(!waiting.is_finished());
+        let _rx = events.subscribe();
+        assert!(waiting.await.unwrap());
+    }
 
     #[test]
     fn message_emoji_round_trip_and_optional() {
