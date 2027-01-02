@@ -1733,6 +1733,9 @@ class AppLocalizationsIt extends AppLocalizations {
   String get profileFollowed => 'Segui già';
 
   @override
+  String get profileFollowsYou => 'Ti segue';
+
+  @override
   String get profileRequested => 'Richiesta inviata';
 
   @override

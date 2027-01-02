@@ -766,6 +766,7 @@
   "profileFollowing": "Following",
   "profileTabReplies": "Replies",
   "profileFollowed": "Following",
+  "profileFollowsYou": "Follows you",
   "profileRequested": "Requested",
   "profileMessage": "Message",
   "profileUnfollowTitle": "Stop following {name}?",

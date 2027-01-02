@@ -992,6 +992,14 @@ async fn h44_approve_adds_follower_and_sends_accept() {
         StatusCode::ACCEPTED
     );
 
+    let status_path = format!(
+        "/_fedi3/social/status?actor={}",
+        urlencoding::encode(&mock.actor_url)
+    );
+    let status = core.get(&status_path).await.text().await.unwrap();
+    let status: Value = serde_json::from_str(&status).unwrap();
+    assert_eq!(status["follows_you"], false);
+
     let path = format!(
         "/_fedi3/follow_requests/{}/approve",
         urlencoding::encode(&mock.actor_url)
@@ -1028,6 +1036,11 @@ async fn h44_approve_adds_follower_and_sends_accept() {
         ),
         1
     );
+
+    let status = core.get(&status_path).await.text().await.unwrap();
+    let status: Value = serde_json::from_str(&status).unwrap();
+    assert_eq!(status["follows_you"], true);
+    assert_eq!(status["status"], "none");
 }
 
 #[tokio::test]

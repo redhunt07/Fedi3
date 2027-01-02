@@ -69,6 +69,36 @@ void main() {
     expect(find.text('https://fedi3.test/users/alice'), findsNothing);
     expect(find.text('Alice'), findsWidgets);
   });
+
+  for (final followsYou in [true, false]) {
+    testWidgets('profile says who follows you: $followsYou', (tester) async {
+      await setUpPumpEnv(tester);
+      final client =
+          FakeHttpClient(defaultResponse: FakeHttpResponse(body: '{}'))
+            ..json('GET', '/users/alice', _actorDoc())
+            ..json('GET', '/_fedi3/social/status',
+                {'status': 'none', 'follows_you': followsYou})
+            ..route(
+                'GET',
+                '/_fedi3/stream',
+                FakeHttpResponse(
+                    headers: const {'content-type': 'text/event-stream'},
+                    body: ''));
+      CoreHttp.useTestClient(client);
+      addTearDown(CoreHttp.reset);
+      final app = await _runningApp();
+      await pumpScreen(
+        tester,
+        ProfileScreen(
+            appState: app, actorUrl: 'https://fedi3.test/users/alice'),
+      );
+      await tester.pumpAndSettle();
+      expect(
+          find.text('Follows you'), followsYou ? findsOneWidget : findsNothing);
+      expect(find.text('Follow'), findsOneWidget);
+    });
+  }
+
   testWidgets('a page built before the core answers loads once it runs',
       (tester) async {
     await setUpPumpEnv(tester);

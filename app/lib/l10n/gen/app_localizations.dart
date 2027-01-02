@@ -3065,6 +3065,12 @@ abstract class AppLocalizations {
   /// **'Following'**
   String get profileFollowed;
 
+  /// No description provided for @profileFollowsYou.
+  ///
+  /// In en, this message translates to:
+  /// **'Follows you'**
+  String get profileFollowsYou;
+
   /// No description provided for @profileRequested.
   ///
   /// In en, this message translates to:

@@ -460,10 +460,11 @@ pub(super) async fn social_follow_status_get(
         Ok(Some(FollowingStatus::Accepted)) => "accepted",
         _ => "none",
     };
+    let follows_you = state.social.is_follower(actor).unwrap_or(false);
     (
         StatusCode::OK,
         [("Content-Type", "application/json; charset=utf-8")],
-        serde_json::json!({ "status": status }).to_string(),
+        serde_json::json!({ "status": status, "follows_you": follows_you }).to_string(),
     )
         .into_response()
 }

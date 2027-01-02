@@ -17,6 +17,7 @@ import '../theme/ui_tokens.dart';
 import '../utils/html_links.dart';
 import '../utils/open_url.dart';
 import '../utils/post_layout.dart';
+import 'fedi3_ui.dart';
 import 'status_avatar.dart';
 import 'network_picture.dart';
 
@@ -204,6 +205,7 @@ class ProfileInfo extends StatelessWidget {
   const ProfileInfo({
     super.key,
     required this.profile,
+    required this.followsYou,
     required this.followers,
     required this.following,
     required this.onFollowers,
@@ -211,6 +213,9 @@ class ProfileInfo extends StatelessWidget {
   });
 
   final ActorProfile profile;
+
+  /// The person of the profile follows the account in use.
+  final bool followsYou;
   final int? followers;
   final int? following;
   final VoidCallback? onFollowers;
@@ -256,6 +261,13 @@ class ProfileInfo extends StatelessWidget {
               ),
             ),
           ),
+          if (followsYou)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: PillTag(
+                  label: context.l10n.profileFollowsYou,
+                  icon: Icons.person_rounded),
+            ),
           if (profile.summary.isNotEmpty) ...[
             const SizedBox(height: 10),
             HtmlWidget(

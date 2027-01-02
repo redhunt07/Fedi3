@@ -1972,7 +1972,13 @@ class CoreApi {
       _postModeration('/_fedi3/report',
           {'actor': actor, 'objects': objects, 'comment': comment});
 
-  Future<String> fetchFollowingStatus(String actorUrl) async {
+  Future<String> fetchFollowingStatus(String actorUrl) async =>
+      (await fetchRelation(actorUrl)).following;
+
+  /// Whether this account follows [actorUrl] (`none`, `pending`, `accepted`),
+  /// and whether [actorUrl] follows this account.
+  Future<({String following, bool followsYou})> fetchRelation(
+      String actorUrl) async {
     final actor =
         (await _resolveActorInput(actorUrl)).replaceAll(RegExp(r'/+$'), '');
     final uri = _internal('/_fedi3/social/status', {'actor': actor});
@@ -1980,12 +1986,16 @@ class CoreApi {
         await _request(method: 'GET', uri: uri, headers: _internalHeaders);
     try {
       final json = jsonDecode(resp.body);
-      if (json is! Map) return 'none';
+      if (json is! Map) return (following: 'none', followsYou: false);
       final s = (json['status'] as String?)?.trim().toLowerCase() ?? '';
-      if (s == 'pending' || s == 'accepted') return s;
-      if (s == 'requested') return 'pending';
-      if (s == 'following' || s == 'approved') return 'accepted';
-      return 'none';
+      return (
+        following: switch (s) {
+          'pending' || 'requested' => 'pending',
+          'accepted' || 'following' || 'approved' => 'accepted',
+          _ => 'none',
+        },
+        followsYou: json['follows_you'] == true,
+      );
     } on FormatException catch (e) {
       throw CoreApiException(
           CoreApiErrorKind.decode, 'follow status returned invalid JSON',

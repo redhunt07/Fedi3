@@ -2417,7 +2417,7 @@ paths:
       security: [{internalToken: []}, {clientToken: []}]
       x-fedi3-client-scope: read
       tags: [core]
-      summary: Stato follow verso un attore
+      summary: Stato follow verso un attore e se l'attore segue l'account
       parameters:
         - $ref: '#/components/parameters/ActorQuery'
       responses:
@@ -2427,6 +2427,12 @@ paths:
             application/json:
               schema:
                 type: object
+                properties:
+                  status:
+                    type: string
+                    enum: [none, pending, accepted]
+                  follows_you:
+                    type: boolean
                 additionalProperties: true
   /_fedi3/object:
     get:
