@@ -777,8 +777,8 @@ const download = {
   lang: 'en',
   slug: 'download/',
   title: 'Download Fedi3 for Linux, Windows and Android',
-  description: 'Fedi3 0.12.14 packages for Linux AppImage and Debian/Ubuntu, Windows x64 and Android. SHA256 checksums, AGPL-3.0-only licence, a three-step install.',
-  keywords: ['download fedi3', 'fedi3 linux', 'fedi3 windows', 'fedi3 android', 'fedi3 appimage', 'fedi3 apk', 'fediverse client', 'fedi3 0.12.14'],
+  description: 'Fedi3 packages for Linux AppImage and Debian/Ubuntu, Windows x64 and Android. SHA256 checksums, AGPL-3.0-only licence, a three-step install.',
+  keywords: ['download fedi3', 'fedi3 linux', 'fedi3 windows', 'fedi3 android', 'fedi3 appimage', 'fedi3 apk', 'fediverse client'],
   subject: 'Downloading and installing Fedi3',
   ogImage: 'assets/og/fedi3-download-en.png',
   ogAlt: 'Download Fedi3 for Linux, Windows and Android',
@@ -855,7 +855,8 @@ const download = {
 <p>Every release publishes SHA256 checksums: verify the file before running it. The project also publishes verification gates and release readiness reports in the repository.</p>`) + `<pre><code># verify the Linux package
 sha256sum Fedi3-linux-x86_64.AppImage
 
-# compare the hash with the one on the release page</code></pre>`,
+# compare the hash with the one on the release page</code></pre>` + prose(`<h3>Code signing policy</h3>
+<p>Free code signing provided by <a href="https://about.signpath.io">SignPath.io</a>, certificate by <a href="https://signpath.org">SignPath Foundation</a>. The application is in progress: the Windows files are not signed yet, and Windows may warn or, with Smart App Control on, block them. Committer, reviewer and approver: <a href="https://github.com/redhunt07">RedHunt07</a>. Read the full <a href="${REPO}/blob/main/docs/code_signing_policy.md">code signing policy</a> and the <a href="${REPO}/blob/main/docs/privacy.md">privacy policy</a>.</p>`),
     },
     {
       id: 'faq',

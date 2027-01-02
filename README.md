@@ -180,7 +180,7 @@ sudo bash scripts/install_server.sh
 
 ## Security
 
-- Private keys stay in the core's data directory and never reach a relay.
+- Private keys stay in the core's data directory. A relay keeps only an encrypted copy, which opens with your recovery key.
 - Every federated request needs a valid HTTP signature that belongs to the declared author.
 - The core listens on loopback by default and requires an internal token.
 - Outbound requests block private addresses and limit redirects and response sizes.
@@ -190,6 +190,14 @@ posts are not end-to-end encrypted, and the host of a live can access its audio 
 [Post-quantum encryption](docs/post_quantum.md) lists exactly what is protected.
 
 Report vulnerabilities privately, as described in [SECURITY.md](SECURITY.md).
+
+### Code signing policy
+
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by
+[SignPath Foundation](https://signpath.org). The application is in progress: Windows files are not signed
+yet. Roles, what is signed and how to check it are in the
+[code signing policy](docs/code_signing_policy.md); what leaves your device is in
+[Privacy](docs/privacy.md).
 
 ## Develop
 

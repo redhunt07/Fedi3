@@ -35,8 +35,8 @@ ne conserva solo l'hash SHA-256. Il token non viene mai scritto nei log.
 
 ## Dove sono salvate le chiavi private?
 
-Nella directory dati del core, e non vengono mai inviate al relay: la firma
-avviene in locale.
+Nella directory dati del core: la firma avviene in locale. Il relay ne conserva solo una copia cifrata,
+che si apre con la tua chiave di recupero, per recuperare l'account su un nuovo dispositivo.
 
 Su Windows, Linux e macOS la chiave dell'account e la coppia di chiavi P2P sono
 cifrate (AES-256-GCM) con una chiave del dispositivo che Fedi3 custodisce nel

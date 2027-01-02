@@ -181,7 +181,7 @@ sudo bash scripts/install_server.sh
 
 ## Sicurezza
 
-- Le chiavi private restano nella cartella dati del core e non arrivano mai a un relay.
+- Le chiavi private restano nella cartella dati del core. Un relay ne conserva solo una copia cifrata, che si apre con la tua chiave di recupero.
 - Ogni richiesta federata deve avere una firma HTTP valida dell'autore dichiarato.
 - Il core ascolta su loopback per impostazione predefinita e richiede un token interno.
 - Le richieste in uscita bloccano gli indirizzi privati e limitano redirect e dimensioni.
@@ -191,6 +191,14 @@ post non sono cifrati end-to-end e chi ospita una diretta può accedere ad audio
 [Crittografia post-quantum](docs/it/post_quantum.md) elenca con precisione che cosa è protetto.
 
 Segnala le vulnerabilità in privato, come descritto in [SECURITY.md](SECURITY.md).
+
+### Politica di firma del codice (Code signing policy)
+
+Firma del codice gratuita fornita da [SignPath.io](https://about.signpath.io), certificato di
+[SignPath Foundation](https://signpath.org). La richiesta è in corso: i file per Windows non sono ancora
+firmati. Ruoli, che cosa viene firmato e come controllarlo sono nella
+[politica di firma del codice](docs/it/code_signing_policy.md); che cosa esce dal dispositivo è in
+[Privacy](docs/it/privacy.md).
 
 ## Sviluppo
 
