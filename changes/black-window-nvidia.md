@@ -1,0 +1,1 @@
+- Linux: with some NVIDIA cards, mostly older ones, the whole window no longer turns black when small pictures are on the screen, for example after opening the emoji.
