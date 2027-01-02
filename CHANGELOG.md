@@ -5,6 +5,36 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.0.5] - 2027-01-02
+
+- Android: phones that wait for news without Google or UnifiedPush, such as those with GrapheneOS, use less battery. The direct connection wakes the phone about half as often with an updated relay, no longer starts the whole app for what you wrote on another device, and slows down instead of insisting when something fails.
+- Opening the app again after a while downloads less: it stops at the posts it already has, and reads everything again only every six hours.
+- Android: notifications arrive again after an update installed with the phone locked. The app believed it was on the screen and only played a sound until it was opened.
+- Android: a message that woke the phone could be stored without a notification when it arrived before the app was ready to show it.
+- Android: with the notifications of Fedi3 turned off in the system, the app no longer stays active in the background to look for news it could not show. Accounts without a relay go on as before.
+- Changing account no longer leaves the followed hashtags, the lists and the news of the previous account on screen until the new ones arrive, and the news of the new account are refreshed at once.
+- Linux: the app no longer needs WebKitGTK, about 120 MB of system libraries that it loaded without using them.
+- Profiles and Discover open faster, and every received post costs less work: they no longer read all the stored posts.
+- The app opens sooner: the first page no longer waits for the video library, the
+  notifications of the system and the diagnostics.
+- A new message or notification updates only its badge, not every page that is
+  open: less work for the processor at each message.
+- Pictures of people, stories and emoji take less memory: they are decoded at
+  the size they are shown.
+- Linux: the AppImage and the deb are about a third smaller. They no longer carry
+  a Java virtual machine that nothing used.
+- Android: choosing a file from a cloud drive such as Nextcloud, for a profile picture, a post or a chat, no longer closes the app. The file is downloaded in the background, with a notice while you wait.
+- A file that cannot be used now says why, in plain words: format not supported or damaged, not readable, or too large. A profile picture or a cover only accepts images.
+- Same look everywhere: texts, rounded corners and the colours of presence, likes
+  and calls now follow one scale instead of some twenty sizes chosen page by page.
+  Small texts that had to be read are a little larger.
+- An open chat shows at once what arrived while the app was reconnecting to its own engine, for example after coming back to it: before, new messages could take up to 15 seconds or until the chat was opened again.
+- Android: opening the app soon after a notification no longer stops its engine a little later. New messages and "is typing" went missing meanwhile, and a notification arrived for the chat already open.
+- The app no longer downloads again, at each start, the pictures it has already
+  shown: it keeps up to 200 MB of them on the device, asks their server again
+  only when they get old, and shows them without a connection too. Pictures of
+  encrypted chats are never kept there, and removing an account clears them.
+
 ## [1.0.4] - 2027-01-01
 
 - Chat: on phones a camera button takes normal photos and videos, up to three minutes on Android, and sends them with a caption. The + menu also opens the photos and videos already on the phone.

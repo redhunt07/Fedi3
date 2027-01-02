@@ -1,2 +1,0 @@
-- Android: notifications arrive again after an update installed with the phone locked. The app believed it was on the screen and only played a sound until it was opened.
-- Android: a message that woke the phone could be stored without a notification when it arrived before the app was ready to show it.
