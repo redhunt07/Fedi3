@@ -37,6 +37,20 @@ if (!(Test-Path (Join-Path $releaseDir "cnativeapi.dll"))) {
 }
 Copy-Item $coreDll $coreDest -Force
 
+# A Windows without the Visual C++ runtime cannot start fedi3.exe: carry it.
+$vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe"
+$vsPath = & $vswhere -latest -products * -property installationPath
+$crt = Get-ChildItem (Join-Path $vsPath "VC\Redist\MSVC\*\x64\Microsoft.VC*.CRT") -Directory |
+  Sort-Object FullName | Select-Object -Last 1
+if (!$crt) { throw "Visual C++ runtime not found in $vsPath" }
+foreach ($file in "msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll") {
+  Copy-Item (Join-Path $crt.FullName $file) $releaseDir -Force
+}
+# A debug build that comes with the video library and that nothing loads: it
+# needs a runtime that only developers have.
+$debugZlib = Join-Path $releaseDir "zlib.dll"
+if (Test-Path $debugZlib) { Remove-Item $debugZlib }
+
 $exePath = Join-Path $releaseDir "Fedi3.exe"
 if (!(Test-Path $exePath)) { throw "Fedi3.exe not found at $exePath" }
 
