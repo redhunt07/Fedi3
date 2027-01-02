@@ -107,7 +107,7 @@
   "chatNewTitle": "New chat",
   "chatNewTooltip": "Start a new chat",
   "chatNewFailed": "Failed to create chat.",
-  "chatMessageHint": "Write a message…",
+  "chatMessageHint": "Message…",
   "chatRefresh": "Refresh",
   "chatThreadsEmpty": "No chats yet",
   "chatE2eBadge": "End-to-end encrypted",

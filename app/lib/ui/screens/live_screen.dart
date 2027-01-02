@@ -1274,10 +1274,6 @@ class _LiveScreenState extends State<LiveScreen> with BusyScreen {
 
   Widget _composer(BuildContext context) {
     final l10n = context.l10n;
-    final border = OutlineInputBorder(
-      borderRadius: BorderRadius.circular(UiTokens.radiusCard),
-      borderSide: const BorderSide(color: Colors.white38),
-    );
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 0, 8, 8),
       child: Column(
@@ -1298,20 +1294,8 @@ class _LiveScreenState extends State<LiveScreen> with BusyScreen {
                   textCapitalization: TextCapitalization.sentences,
                   onSubmitted: (_) => _sendChat(),
                   style: const TextStyle(color: Colors.white),
-                  decoration: InputDecoration(
-                    counterText: '',
-                    isDense: true,
-                    hintText: l10n.liveChatHint,
-                    hintStyle: const TextStyle(color: Colors.white70),
-                    filled: true,
-                    fillColor: Colors.black.withAlpha(90),
-                    contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 18, vertical: 14),
-                    border: border,
-                    enabledBorder: border,
-                    focusedBorder: border.copyWith(
-                        borderSide: const BorderSide(color: Colors.white)),
-                  ),
+                  cursorColor: Colors.white,
+                  decoration: overMediaField(l10n.liveChatHint),
                 ),
               ),
               // The button appears when there is something to send.

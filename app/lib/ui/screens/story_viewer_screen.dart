@@ -1508,26 +1508,8 @@ class _StoryViewerScreenState extends State<StoryViewerScreen>
             onSubmitted: (_) => _sendReply(note),
             style: const TextStyle(color: Colors.white),
             cursorColor: Colors.white,
-            decoration: InputDecoration(
-              counterText: '',
-              isDense: true,
-              hintText: l.storyReplyTo(storyActorHandle(note.attributedTo)),
-              hintStyle: const TextStyle(color: Colors.white70),
-              contentPadding:
-                  const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(UiTokens.radiusCard),
-                borderSide: const BorderSide(color: Colors.white54),
-              ),
-              enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(UiTokens.radiusCard),
-                borderSide: const BorderSide(color: Colors.white54),
-              ),
-              focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(UiTokens.radiusCard),
-                borderSide: const BorderSide(color: Colors.white),
-              ),
-            ),
+            decoration: overMediaField(
+                l.storyReplyTo(storyActorHandle(note.attributedTo))),
           ),
         ),
         if (_typing)

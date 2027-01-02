@@ -307,7 +307,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get chatNewFailed => 'Creazione chat non riuscita.';
 
   @override
-  String get chatMessageHint => 'Scrivi un messaggio…';
+  String get chatMessageHint => 'Messaggio…';
 
   @override
   String get chatRefresh => 'Aggiorna';

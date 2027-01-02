@@ -650,7 +650,7 @@ abstract class AppLocalizations {
   /// No description provided for @chatMessageHint.
   ///
   /// In en, this message translates to:
-  /// **'Write a message…'**
+  /// **'Message…'**
   String get chatMessageHint;
 
   /// No description provided for @chatRefresh.
