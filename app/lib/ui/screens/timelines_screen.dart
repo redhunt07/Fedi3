@@ -202,7 +202,7 @@ class _TimelinesScreenState extends State<TimelinesScreen> with ReselectAware {
             middle: Tooltip(
               message: l.feedBackToTop,
               child: InkWell(
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: BorderRadius.circular(UiTokens.radiusSm),
                 onTap: _scrollToTop,
                 child: Padding(
                   padding:
@@ -669,7 +669,7 @@ class _ExploreHeaderState extends State<_ExploreHeader> with VisiblePolling {
                     Text(
                       context.l10n.trendingHint,
                       style: TextStyle(
-                        fontSize: 11.5,
+                        fontSize: UiTokens.textCaption,
                         color: Theme.of(context).colorScheme.onSurfaceVariant,
                       ),
                     ),
@@ -686,7 +686,8 @@ class _ExploreHeaderState extends State<_ExploreHeader> with VisiblePolling {
                             if (name.isEmpty) return const SizedBox.shrink();
                             return ActionChip(
                               label: Text('#$name',
-                                  style: const TextStyle(fontSize: 12)),
+                                  style: const TextStyle(
+                                      fontSize: UiTokens.textCaption)),
                               onPressed: () => Navigator.of(context).push(
                                 MaterialPageRoute<void>(
                                   builder: (_) => SearchScreen(
@@ -727,7 +728,7 @@ class _ExploreHeaderState extends State<_ExploreHeader> with VisiblePolling {
                     Text(
                       context.l10n.suggestedHint,
                       style: TextStyle(
-                        fontSize: 11.5,
+                        fontSize: UiTokens.textCaption,
                         color: Theme.of(context).colorScheme.onSurfaceVariant,
                       ),
                     ),
@@ -749,7 +750,8 @@ class _ExploreHeaderState extends State<_ExploreHeader> with VisiblePolling {
                                   .colorScheme
                                   .surfaceContainerHighest
                                   .withAlpha(110),
-                              borderRadius: BorderRadius.circular(14),
+                              borderRadius:
+                                  BorderRadius.circular(UiTokens.radiusCardSm),
                               border: Border.all(
                                 color: Theme.of(context)
                                     .colorScheme
@@ -774,14 +776,14 @@ class _ExploreHeaderState extends State<_ExploreHeader> with VisiblePolling {
                                   overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(
                                       fontWeight: FontWeight.w700,
-                                      fontSize: 12.5),
+                                      fontSize: UiTokens.textCaption),
                                 ),
                                 Text(
                                   '@${profile.preferredUsername}',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
-                                    fontSize: 11,
+                                    fontSize: UiTokens.textBadge,
                                     color: Theme.of(context)
                                         .colorScheme
                                         .onSurfaceVariant,
@@ -803,7 +805,8 @@ class _ExploreHeaderState extends State<_ExploreHeader> with VisiblePolling {
                                       followed
                                           ? context.l10n.profileFollowing
                                           : context.l10n.settingsFollow,
-                                      style: const TextStyle(fontSize: 11.5),
+                                      style: const TextStyle(
+                                          fontSize: UiTokens.textCaption),
                                     ),
                                   ),
                                 ),

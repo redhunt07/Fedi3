@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../services/actor_repository.dart';
 import 'status_avatar.dart';
+import '../theme/ui_tokens.dart';
 
 class ActorHoverCard extends StatefulWidget {
   const ActorHoverCard({
@@ -165,7 +166,7 @@ class _HoverCard extends StatelessWidget {
                                 style: TextStyle(
                                     color: theme.colorScheme.onSurface
                                         .withAlpha(170),
-                                    fontSize: 12),
+                                    fontSize: UiTokens.textCaption),
                                 overflow: TextOverflow.ellipsis,
                               ),
                             ],
@@ -181,7 +182,7 @@ class _HoverCard extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                             color: theme.colorScheme.onSurface.withAlpha(200),
-                            fontSize: 12),
+                            fontSize: UiTokens.textCaption),
                       ),
                     ],
                     if (snap.connectionState == ConnectionState.waiting) ...[

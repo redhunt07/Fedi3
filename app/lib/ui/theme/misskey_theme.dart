@@ -83,7 +83,7 @@ class MisskeyTheme {
       onError: Colors.white,
       errorContainer: const Color(0xFFFFE4E8),
       onErrorContainer: const Color(0xFF5C0A1A),
-      inverseSurface: const Color(0xFF1C1F28),
+      inverseSurface: const Color(UiTokens.darkSurfaceAlt),
       onInverseSurface: const Color(UiTokens.darkText),
       shadow: const Color(0xFF0B0D12),
       scrim: Colors.black,
@@ -193,7 +193,7 @@ class MisskeyTheme {
           padding: const EdgeInsets.symmetric(
               horizontal: UiTokens.gapLg, vertical: 12),
           shape: pill,
-          textStyle: text.labelLarge?.copyWith(fontSize: 14),
+          textStyle: text.labelLarge?.copyWith(fontSize: UiTokens.textLabel),
         ),
       ),
       elevatedButtonTheme: ElevatedButtonThemeData(
@@ -203,7 +203,7 @@ class MisskeyTheme {
           elevation: 0,
           minimumSize: const Size(0, 46),
           shape: pill,
-          textStyle: text.labelLarge?.copyWith(fontSize: 14),
+          textStyle: text.labelLarge?.copyWith(fontSize: UiTokens.textLabel),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
@@ -214,7 +214,7 @@ class MisskeyTheme {
           padding: const EdgeInsets.symmetric(
               horizontal: UiTokens.gapLg, vertical: 12),
           shape: pill,
-          textStyle: text.labelLarge?.copyWith(fontSize: 14),
+          textStyle: text.labelLarge?.copyWith(fontSize: UiTokens.textLabel),
         ),
       ),
       textButtonTheme: TextButtonThemeData(
@@ -231,8 +231,10 @@ class MisskeyTheme {
         focusElevation: 4,
         hoverElevation: 6,
         highlightElevation: 2,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        extendedTextStyle: text.labelLarge?.copyWith(fontSize: 15),
+        shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(UiTokens.radiusCard)),
+        extendedTextStyle:
+            text.labelLarge?.copyWith(fontSize: UiTokens.textBody),
       ),
       chipTheme: ChipThemeData(
         backgroundColor: scheme.surfaceContainerHighest,
@@ -261,9 +263,9 @@ class MisskeyTheme {
       tabBarTheme: TabBarThemeData(
         labelColor: scheme.onSurface,
         unselectedLabelColor: scheme.onSurfaceVariant,
-        labelStyle: text.titleSmall?.copyWith(fontSize: 14),
-        unselectedLabelStyle: text.titleSmall
-            ?.copyWith(fontSize: 14, fontWeight: FontWeight.w500),
+        labelStyle: text.titleSmall?.copyWith(fontSize: UiTokens.textLabel),
+        unselectedLabelStyle: text.titleSmall?.copyWith(
+            fontSize: UiTokens.textLabel, fontWeight: FontWeight.w500),
         indicatorColor: scheme.primary,
         indicatorSize: TabBarIndicatorSize.label,
         indicator: UnderlineTabIndicator(
@@ -303,7 +305,7 @@ class MisskeyTheme {
             )),
         labelTextStyle: WidgetStateProperty.resolveWith(
             (states) => text.labelSmall?.copyWith(
-                  fontSize: 11.5,
+                  fontSize: UiTokens.textCaption,
                   color: states.contains(WidgetState.selected)
                       ? scheme.onSurface
                       : scheme.onSurfaceVariant,
@@ -317,7 +319,7 @@ class MisskeyTheme {
         textColor: Colors.white,
         textStyle: const TextStyle(
             fontFamily: UiTokens.fontFamily,
-            fontSize: 10,
+            fontSize: UiTokens.textBadge,
             fontWeight: FontWeight.w700,
             height: 1.1),
       ),
@@ -377,7 +379,7 @@ class MisskeyTheme {
       tooltipTheme: TooltipThemeData(
         decoration: BoxDecoration(
           color: scheme.inverseSurface,
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(UiTokens.radiusSm),
         ),
         textStyle: text.bodySmall?.copyWith(
             color: scheme.onInverseSurface, fontWeight: FontWeight.w500),
@@ -422,7 +424,7 @@ class MisskeyTheme {
       ),
       scrollbarTheme: ScrollbarThemeData(
         thickness: const WidgetStatePropertyAll(6),
-        radius: const Radius.circular(6),
+        radius: const Radius.circular(UiTokens.radiusSm),
         thumbColor:
             WidgetStatePropertyAll(scheme.onSurfaceVariant.withAlpha(90)),
       ),
@@ -450,25 +452,43 @@ class MisskeyTheme {
       displaySmall: t(base.displaySmall,
           size: 30, weight: FontWeight.w700, spacing: -0.9, height: 1.15),
       headlineLarge: t(base.headlineLarge,
-          size: 26, weight: FontWeight.w700, spacing: -0.6, height: 1.2),
+          size: 28, weight: FontWeight.w700, spacing: -0.6, height: 1.2),
       headlineMedium: t(base.headlineMedium,
-          size: 23, weight: FontWeight.w700, spacing: -0.5, height: 1.22),
+          size: UiTokens.textDisplay,
+          weight: FontWeight.w700,
+          spacing: -0.5,
+          height: 1.22),
       headlineSmall: t(base.headlineSmall,
-          size: 20, weight: FontWeight.w700, spacing: -0.4, height: 1.25),
+          size: UiTokens.textHeading,
+          weight: FontWeight.w700,
+          spacing: -0.4,
+          height: 1.25),
       titleLarge: t(base.titleLarge,
-          size: 18, weight: FontWeight.w700, spacing: -0.3, height: 1.3),
+          size: UiTokens.textSection,
+          weight: FontWeight.w700,
+          spacing: -0.3,
+          height: 1.3),
       titleMedium: t(base.titleMedium,
-          size: 15.5, weight: FontWeight.w600, spacing: -0.1, height: 1.35),
-      titleSmall:
-          t(base.titleSmall, size: 13.5, weight: FontWeight.w600, height: 1.35),
-      bodyLarge: t(base.bodyLarge, size: 16, height: 1.5, spacing: -0.1),
-      bodyMedium: t(base.bodyMedium, size: 14.5, height: 1.5, spacing: -0.05),
-      bodySmall: t(base.bodySmall, size: 12.5, height: 1.4).copyWith(
+          size: UiTokens.textTitle,
+          weight: FontWeight.w600,
+          spacing: -0.1,
+          height: 1.35),
+      titleSmall: t(base.titleSmall,
+          size: UiTokens.textLabel, weight: FontWeight.w600, height: 1.35),
+      bodyLarge: t(base.bodyLarge,
+          size: UiTokens.textTitle, height: 1.5, spacing: -0.1),
+      bodyMedium: t(base.bodyMedium,
+          size: UiTokens.textBody, height: 1.5, spacing: -0.05),
+      bodySmall:
+          t(base.bodySmall, size: UiTokens.textMeta, height: 1.4).copyWith(
         color: scheme.onSurfaceVariant,
       ),
-      labelLarge: t(base.labelLarge, size: 13.5, weight: FontWeight.w600),
-      labelMedium: t(base.labelMedium, size: 12.5, weight: FontWeight.w600),
-      labelSmall: t(base.labelSmall, size: 11, weight: FontWeight.w600),
+      labelLarge:
+          t(base.labelLarge, size: UiTokens.textLabel, weight: FontWeight.w600),
+      labelMedium: t(base.labelMedium,
+          size: UiTokens.textCaption, weight: FontWeight.w600),
+      labelSmall:
+          t(base.labelSmall, size: UiTokens.textBadge, weight: FontWeight.w600),
     );
   }
 }

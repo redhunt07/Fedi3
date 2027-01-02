@@ -400,7 +400,7 @@ class _NewsPage extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.only(top: 10),
             child: Text(l.newsByAuthor(article.author),
-                style: TextStyle(fontSize: 14, color: muted)),
+                style: TextStyle(fontSize: UiTokens.textLabel, color: muted)),
           ),
         const SizedBox(height: 18),
         if (images && article.imageUrl.isNotEmpty && !clean.opensWithLead)
@@ -582,7 +582,8 @@ class _OnlyTheStart extends StatelessWidget {
         children: [
           Expanded(
             child: Text(l.newsOnlyStart,
-                style: const TextStyle(fontSize: 14, height: 1.4)),
+                style:
+                    const TextStyle(fontSize: UiTokens.textLabel, height: 1.4)),
           ),
           const SizedBox(width: 10),
           FilledButton.tonalIcon(

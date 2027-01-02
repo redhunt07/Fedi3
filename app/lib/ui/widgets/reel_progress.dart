@@ -88,7 +88,7 @@ class _ReelProgressState extends State<ReelProgress> {
                       '${_clock(_length * value)} / ${_clock(_length)}',
                       style: const TextStyle(
                         color: Colors.white,
-                        fontSize: 20,
+                        fontSize: UiTokens.textHeading,
                         fontWeight: FontWeight.w700,
                         fontFeatures: [FontFeature.tabularFigures()],
                         shadows: [Shadow(blurRadius: 8)],

@@ -12,6 +12,7 @@ import '../../state/emoji_store.dart';
 import '../../model/ui_prefs.dart';
 import '../../l10n/l10n_ext.dart';
 import 'network_picture.dart';
+import '../theme/ui_tokens.dart';
 
 class ReactionPickerResult {
   const ReactionPickerResult(this.emoji);
@@ -165,14 +166,16 @@ class _ReactionPickerState extends State<ReactionPicker> {
                   for (final e in emojis)
                     InkWell(
                       onTap: () => _pick(e),
-                      borderRadius: BorderRadius.circular(12),
+                      borderRadius:
+                          BorderRadius.circular(UiTokens.radiusCardSm),
                       child: Container(
                         width: size,
                         height: size,
                         alignment: Alignment.center,
                         decoration: BoxDecoration(
                           color: theme.colorScheme.surfaceContainerHighest,
-                          borderRadius: BorderRadius.circular(12),
+                          borderRadius:
+                              BorderRadius.circular(UiTokens.radiusCardSm),
                         ),
                         child: Text(e, style: TextStyle(fontSize: font)),
                       ),
@@ -199,13 +202,14 @@ class _ReactionPickerState extends State<ReactionPicker> {
               for (final e in emojis)
                 InkWell(
                   onTap: () => _pick(e.key),
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(UiTokens.radiusCardSm),
                   child: Container(
                     padding: const EdgeInsets.symmetric(
                         horizontal: 12, vertical: 10),
                     decoration: BoxDecoration(
                       color: theme.colorScheme.surfaceContainerHighest,
-                      borderRadius: BorderRadius.circular(12),
+                      borderRadius:
+                          BorderRadius.circular(UiTokens.radiusCardSm),
                     ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
@@ -252,7 +256,8 @@ class _ReactionPickerState extends State<ReactionPicker> {
               Expanded(
                   child: Text(context.l10n.reactionPickerTitle,
                       style: const TextStyle(
-                          fontWeight: FontWeight.w900, fontSize: 16))),
+                          fontWeight: FontWeight.w900,
+                          fontSize: UiTokens.textTitle))),
               IconButton(
                 tooltip: context.l10n.reactionPickerClose,
                 onPressed: () => Navigator.of(context).pop(),

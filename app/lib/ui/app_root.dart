@@ -38,6 +38,7 @@ import 'widgets/auto_start_core.dart';
 import 'widgets/call/call_bar.dart';
 import 'widgets/call/call_layer.dart';
 import 'widgets/file_reading_bar.dart';
+import 'theme/ui_tokens.dart';
 
 class AppRoot extends StatefulWidget {
   const AppRoot({super.key, required this.appState});
@@ -345,7 +346,7 @@ class _SwitchingAccount extends StatelessWidget {
           child: Material(
             color: scheme.surfaceContainerHigh,
             elevation: 6,
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(UiTokens.radiusCardSm),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 18),
               child: Row(

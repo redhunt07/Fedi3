@@ -10,6 +10,7 @@ import '../../state/app_state.dart';
 import '../screens/profile_screen.dart';
 import 'actor_hover_card.dart';
 import 'status_avatar.dart';
+import '../theme/ui_tokens.dart';
 
 class MentionPill extends StatefulWidget {
   const MentionPill({
@@ -74,7 +75,7 @@ class _MentionPillState extends State<MentionPill> {
               .colorScheme
               .surfaceContainerHighest
               .withAlpha(140),
-          borderRadius: BorderRadius.circular(999),
+          borderRadius: BorderRadius.circular(UiTokens.radiusPill),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -88,7 +89,8 @@ class _MentionPillState extends State<MentionPill> {
             const SizedBox(width: 6),
             Text(
               label.isNotEmpty ? label : widget.actorUrl,
-              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+              style: const TextStyle(
+                  fontSize: UiTokens.textCaption, fontWeight: FontWeight.w600),
             ),
           ],
         ),

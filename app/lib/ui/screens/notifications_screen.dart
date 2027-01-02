@@ -418,7 +418,8 @@ class _NotificationsScreenState extends State<NotificationsScreen>
           padding: const EdgeInsets.fromLTRB(16, 18, 16, 6),
           child: Text(
             bucket,
-            style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+            style: const TextStyle(
+                fontSize: UiTokens.textSection, fontWeight: FontWeight.w700),
           ),
         ));
         last = bucket;
@@ -662,14 +663,17 @@ int _ts(Map<String, dynamic> item) => item['ts'] is num
 (IconData, Color) _typeLook(String type) => switch (type) {
       'Follow' || 'Accept' => (
           Icons.person_add_alt_1_rounded,
-          const Color(0xFF7C6CF6)
+          const Color(UiTokens.brandViolet)
         ),
-      'Reject' => (Icons.person_remove_rounded, const Color(0xFF8B93A5)),
-      'Like' => (Icons.favorite_rounded, const Color(0xFFF43F5E)),
-      'EmojiReact' => (Icons.emoji_emotions_rounded, const Color(0xFFF59E0B)),
-      'Announce' => (Icons.repeat_rounded, const Color(0xFF10B981)),
+      'Reject' => (Icons.person_remove_rounded, const Color(UiTokens.offline)),
+      'Like' => (Icons.favorite_rounded, const Color(UiTokens.like)),
+      'EmojiReact' => (
+          Icons.emoji_emotions_rounded,
+          const Color(UiTokens.warning)
+        ),
+      'Announce' => (Icons.repeat_rounded, const Color(UiTokens.boost)),
       'Create' => (Icons.alternate_email_rounded, const Color(0xFF3B82F6)),
-      _ => (Icons.notifications_rounded, const Color(0xFF8B93A5)),
+      _ => (Icons.notifications_rounded, const Color(UiTokens.offline)),
     };
 
 /// One line of the list, from edge to edge.
@@ -772,7 +776,8 @@ class _NotificationTitle extends StatelessWidget {
             name,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
+            style: const TextStyle(
+                fontWeight: FontWeight.w700, fontSize: UiTokens.textBody),
           ),
         ),
         if (count != null) ...[
@@ -781,12 +786,12 @@ class _NotificationTitle extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
             decoration: BoxDecoration(
               color: scheme.primary.withAlpha(30),
-              borderRadius: BorderRadius.circular(9),
+              borderRadius: BorderRadius.circular(UiTokens.radiusSm),
             ),
             child: Text(
               '×$count',
               style: TextStyle(
-                fontSize: 12,
+                fontSize: UiTokens.textCaption,
                 fontWeight: FontWeight.w700,
                 color: scheme.primary,
               ),
@@ -797,7 +802,8 @@ class _NotificationTitle extends StatelessWidget {
           const SizedBox(width: 8),
           Text(
             formatTimeShort(context, DateTime.fromMillisecondsSinceEpoch(ts)),
-            style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant),
+            style: TextStyle(
+                fontSize: UiTokens.textMeta, color: scheme.onSurfaceVariant),
           ),
         ],
       ],
@@ -830,7 +836,7 @@ class _PostThumb extends StatelessWidget {
     final url = urlOf(post);
     if (url == null) return const SizedBox.shrink();
     return ClipRRect(
-      borderRadius: BorderRadius.circular(8),
+      borderRadius: BorderRadius.circular(UiTokens.radiusSm),
       child: networkPicture(
         resolveLocalMediaUrl(appState.config, url),
         width: 48,
@@ -1111,7 +1117,8 @@ class _NotificationItemState extends State<_NotificationItem> {
               const SizedBox(width: 5),
             ],
             Expanded(
-              child: Text(label, style: TextStyle(color: muted, fontSize: 14)),
+              child: Text(label,
+                  style: TextStyle(color: muted, fontSize: UiTokens.textLabel)),
             ),
           ],
         ),
@@ -1122,7 +1129,7 @@ class _NotificationItemState extends State<_NotificationItem> {
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
-              fontSize: 14.5,
+              fontSize: UiTokens.textBody,
               height: 1.35,
               // The words of others stand out, one's own post is a reminder.
               color: type == 'Create' ? null : muted,
@@ -1287,7 +1294,8 @@ class _NotificationClusterState extends State<_NotificationCluster> {
           count: widget.items.length,
         ),
         const SizedBox(height: 2),
-        Text(_label, style: TextStyle(color: muted, fontSize: 14)),
+        Text(_label,
+            style: TextStyle(color: muted, fontSize: UiTokens.textLabel)),
         if (_expanded) ...[
           const SizedBox(height: 6),
           for (final item in widget.items) _inside(context, item, muted),
@@ -1318,7 +1326,7 @@ class _NotificationClusterState extends State<_NotificationCluster> {
                 excerpt.isEmpty ? context.l10n.notificationsGeneric : excerpt,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 14),
+                style: const TextStyle(fontSize: UiTokens.textLabel),
               ),
             ),
             if (ts > 0) ...[
@@ -1326,7 +1334,7 @@ class _NotificationClusterState extends State<_NotificationCluster> {
               Text(
                 formatTimeShort(
                     context, DateTime.fromMillisecondsSinceEpoch(ts)),
-                style: TextStyle(fontSize: 12, color: muted),
+                style: TextStyle(fontSize: UiTokens.textCaption, color: muted),
               ),
             ],
           ],
@@ -1351,7 +1359,7 @@ class _ReactionEmoji extends StatelessWidget {
       child: Text(emoji,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: const TextStyle(fontSize: 14)),
+          style: const TextStyle(fontSize: UiTokens.textLabel)),
     );
     final name = emoji.replaceAll(':', '');
     for (final custom in NoteEmoji.parseList(tags)) {

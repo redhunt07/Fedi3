@@ -49,6 +49,7 @@ import 'widgets/fedi3_ui.dart';
 import 'widgets/right_sidebar.dart';
 import 'utils/reselect.dart';
 import 'theme/ui_tokens.dart';
+import 'theme/presence_color.dart';
 
 class Shell extends StatefulWidget {
   const Shell({super.key, required this.appState});
@@ -1114,7 +1115,7 @@ class _FediRail extends StatelessWidget {
             child: Tooltip(
               message: context.l10n.announcementsTitle,
               child: InkWell(
-                borderRadius: BorderRadius.circular(14),
+                borderRadius: BorderRadius.circular(UiTokens.radiusCardSm),
                 onTap: onBrandTap,
                 child: Row(
                   mainAxisAlignment: expanded
@@ -1166,7 +1167,8 @@ class _FediRail extends StatelessWidget {
                     onPressed: onCompose,
                     style: FilledButton.styleFrom(
                       minimumSize: const Size.fromHeight(50),
-                      textStyle: text.labelLarge?.copyWith(fontSize: 15),
+                      textStyle: text.labelLarge
+                          ?.copyWith(fontSize: UiTokens.textBody),
                     ),
                     icon: const Icon(Icons.edit_rounded, size: 20),
                     label: Text(context.l10n.composeExpand),
@@ -1179,7 +1181,8 @@ class _FediRail extends StatelessWidget {
                         minimumSize: const Size(56, 52),
                         padding: EdgeInsets.zero,
                         shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(18),
+                          borderRadius:
+                              BorderRadius.circular(UiTokens.radiusCard),
                         ),
                       ),
                       child: const Icon(Icons.edit_rounded, size: 22),
@@ -1244,7 +1247,7 @@ class _PresenceButton extends StatelessWidget {
                 : context.l10n.coreOffline;
         // Nobody can reach an account that its relay refuses.
         final shown = refused ? PresenceStatus.offline : presence;
-        final dot = refused ? scheme.error : _presenceColor(presence);
+        final dot = refused ? scheme.error : presenceColor(presence);
         return PopupMenuButton<PresenceStatus>(
           tooltip: context.l10n.presenceChangeTooltip,
           position: PopupMenuPosition.over,
@@ -1262,7 +1265,7 @@ class _PresenceButton extends StatelessWidget {
                 height: 42,
                 child: Row(
                   children: [
-                    StatusDot(color: _presenceColor(status), size: 9),
+                    StatusDot(color: presenceColor(status), size: 9),
                     const SizedBox(width: 12),
                     Expanded(
                       child: Text(
@@ -1333,7 +1336,8 @@ class _PresenceButton extends StatelessWidget {
                         textAlign: TextAlign.center,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: text.labelSmall?.copyWith(fontSize: 10.5),
+                        style: text.labelSmall
+                            ?.copyWith(fontSize: UiTokens.textBadge),
                       ),
                     ],
                   ),
@@ -1350,15 +1354,6 @@ String _presenceLabel(BuildContext context, PresenceStatus status) {
     PresenceStatus.busy => context.l10n.presenceBusy,
     PresenceStatus.afk => context.l10n.presenceAfk,
     PresenceStatus.offline => context.l10n.presenceOffline,
-  };
-}
-
-Color _presenceColor(PresenceStatus status) {
-  return switch (status) {
-    PresenceStatus.online => const Color(0xFF3DDC97),
-    PresenceStatus.busy => const Color(0xFFFF5A6E),
-    PresenceStatus.afk => const Color(0xFFF2A33A),
-    PresenceStatus.offline => const Color(0xFF8B93A5),
   };
 }
 
@@ -1428,7 +1423,7 @@ class _RailButtonState extends State<_RailButton> {
               padding: EdgeInsets.symmetric(horizontal: expanded ? 14 : 0),
               decoration: BoxDecoration(
                 color: bg,
-                borderRadius: BorderRadius.circular(14),
+                borderRadius: BorderRadius.circular(UiTokens.radiusCardSm),
                 border: Border.all(
                   color: _focused && !active
                       ? scheme.primary.withAlpha(150)
@@ -1461,7 +1456,8 @@ class _RailButtonState extends State<_RailButton> {
                                 horizontal: 7, vertical: 2),
                             decoration: BoxDecoration(
                               color: scheme.primary,
-                              borderRadius: BorderRadius.circular(99),
+                              borderRadius:
+                                  BorderRadius.circular(UiTokens.radiusPill),
                             ),
                             child: Text(
                               badgeText,

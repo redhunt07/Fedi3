@@ -245,13 +245,13 @@ class _RichComposerState extends State<RichComposer> {
       return Tooltip(
         message: tooltip,
         child: InkWell(
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(UiTokens.radiusSm),
           onTap: widget.enabled ? onTap : null,
           child: Container(
             width: 34,
             height: 34,
             decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(8),
+              borderRadius: BorderRadius.circular(UiTokens.radiusSm),
               color: active ? scheme.primary.withAlpha(40) : null,
             ),
             child: Icon(icon, size: 18, color: scheme.onSurface),
@@ -473,7 +473,7 @@ class _RichComposerState extends State<RichComposer> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(UiTokens.radiusSm),
         border: Border.all(color: scheme.outlineVariant),
       ),
       child: Row(
@@ -639,11 +639,12 @@ class _PreviewPane extends StatelessWidget {
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: Theme.of(context).colorScheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(UiTokens.radiusSm),
       ),
       child: Text(
         code,
-        style: const TextStyle(fontFamily: 'monospace', fontSize: 13),
+        style: const TextStyle(
+            fontFamily: 'monospace', fontSize: UiTokens.textMeta),
       ),
     );
   }

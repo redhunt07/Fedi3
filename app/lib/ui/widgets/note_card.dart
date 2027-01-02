@@ -408,7 +408,7 @@ class _NoteCardState extends State<_NoteCardBody> {
                   style: TextStyle(
                       color: scheme.onSurfaceVariant,
                       fontWeight: FontWeight.w600,
-                      fontSize: 12.5),
+                      fontSize: UiTokens.textCaption),
                 ),
               ),
             ],
@@ -577,7 +577,7 @@ class _NoteCardState extends State<_NoteCardBody> {
                       child: Text(
                         summary,
                         style: TextStyle(
-                          fontSize: 12,
+                          fontSize: UiTokens.textCaption,
                           color: Theme.of(context)
                               .colorScheme
                               .onSurface
@@ -625,7 +625,7 @@ class _NoteCardState extends State<_NoteCardBody> {
                   .colorScheme
                   .surfaceContainerHighest
                   .withAlpha(140),
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(UiTokens.radiusCardSm),
               border: Border.all(
                   color: Theme.of(context)
                       .colorScheme
@@ -644,12 +644,13 @@ class _NoteCardState extends State<_NoteCardBody> {
                             .colorScheme
                             .onSurface
                             .withAlpha(160),
-                        fontSize: 12),
+                        fontSize: UiTokens.textCaption),
                   ),
                 if (_translationSource != null &&
                     _translationSource!.isNotEmpty)
                   const SizedBox(height: 6),
-                Text(_translatedText!, style: const TextStyle(fontSize: 14)),
+                Text(_translatedText!,
+                    style: const TextStyle(fontSize: UiTokens.textLabel)),
                 const SizedBox(height: 6),
                 Align(
                   alignment: Alignment.centerRight,
@@ -668,7 +669,8 @@ class _NoteCardState extends State<_NoteCardBody> {
           Text(
             _translationError!,
             style: TextStyle(
-                color: Theme.of(context).colorScheme.error, fontSize: 12),
+                color: Theme.of(context).colorScheme.error,
+                fontSize: UiTokens.textCaption),
           ),
           // What is missing is set in one page: lead there.
           if (_translationSetup)
@@ -848,7 +850,7 @@ class _NoteCardState extends State<_NoteCardBody> {
                   .colorScheme
                   .surfaceContainerHighest
                   .withAlpha(120),
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(UiTokens.radiusCardSm),
             ),
             child: Row(
               children: [
@@ -888,7 +890,7 @@ class _NoteCardState extends State<_NoteCardBody> {
               const JsonEncoder.withIndent('  ').convert(widget.rawActivity),
               style: TextStyle(
                 fontFamily: 'monospace',
-                fontSize: 12,
+                fontSize: UiTokens.textCaption,
                 color: Theme.of(context).colorScheme.onSurface.withAlpha(204),
               ),
             ),
@@ -915,7 +917,7 @@ class _NoteCardState extends State<_NoteCardBody> {
         emojis: _noteActor?.emojis ?? const {},
         style: TextStyle(
             fontWeight: FontWeight.w700,
-            fontSize: compact ? 14.5 : 15.5,
+            fontSize: compact ? UiTokens.textLabel : UiTokens.textBody,
             letterSpacing: -0.2),
         maxLines: 1,
         overflow: TextOverflow.ellipsis,

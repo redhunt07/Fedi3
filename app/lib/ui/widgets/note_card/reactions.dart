@@ -298,7 +298,7 @@ class _AuthorTag extends StatelessWidget {
       child: Text(text,
           style: TextStyle(
               color: color,
-              fontSize: 11,
+              fontSize: UiTokens.textBadge,
               height: 1.2,
               fontWeight: FontWeight.w700)),
     );

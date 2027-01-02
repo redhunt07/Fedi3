@@ -7,6 +7,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import '../theme/ui_tokens.dart';
 
 /// Hearts that rise where the user taps twice.
 ///
@@ -133,7 +134,7 @@ class _HeartBurst extends StatelessWidget {
         child: Icon(
           Icons.favorite_rounded,
           size: size,
-          color: const Color(0xFFFF3040),
+          color: const Color(UiTokens.like),
           shadows: const [Shadow(blurRadius: 24, color: Color(0x66000000))],
         ),
       );

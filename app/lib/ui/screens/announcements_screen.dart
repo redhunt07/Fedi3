@@ -153,7 +153,7 @@ class _AnnouncementCard extends StatelessWidget {
                   padding:
                       const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                   decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(99),
+                    borderRadius: BorderRadius.circular(UiTokens.radiusPill),
                     color: scheme.primary.withAlpha(30),
                     border: Border.all(color: scheme.primary.withAlpha(80)),
                   ),

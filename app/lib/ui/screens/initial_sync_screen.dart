@@ -160,7 +160,7 @@ class _InitialSyncScreenState extends State<InitialSyncScreen> {
                   ),
                   const SizedBox(height: 10),
                   ClipRRect(
-                    borderRadius: BorderRadius.circular(6),
+                    borderRadius: BorderRadius.circular(UiTokens.radiusSm),
                     child: TweenAnimationBuilder<double>(
                       tween: Tween(begin: 0, end: _percent / 100),
                       duration: const Duration(milliseconds: 500),
@@ -218,7 +218,7 @@ class _StepRow extends StatelessWidget {
             dimension: 22,
             child: step.done
                 ? const Icon(Icons.check_circle_rounded,
-                    size: 22, color: Color(0xFF3DDC97))
+                    size: 22, color: Color(UiTokens.online))
                 : const Padding(
                     padding: EdgeInsets.all(3),
                     child: CircularProgressIndicator(strokeWidth: 2),

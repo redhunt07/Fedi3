@@ -1145,7 +1145,7 @@ class _MediaTile extends StatelessWidget {
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
                             color: Colors.white,
-                            fontSize: 13,
+                            fontSize: UiTokens.textMeta,
                             fontWeight: FontWeight.w700,
                           ),
                         ),

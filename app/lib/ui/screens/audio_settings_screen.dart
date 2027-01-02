@@ -17,6 +17,7 @@ import '../../services/audio_devices.dart';
 import '../../state/app_state.dart';
 import '../widgets/settings_group.dart';
 import '../widgets/skeleton.dart';
+import '../theme/ui_tokens.dart';
 
 /// Desktop audio routing for calls.
 ///
@@ -369,7 +370,9 @@ class _AudioSettingsScreenState extends State<AudioSettingsScreen> {
               padding: const EdgeInsets.symmetric(horizontal: 4),
               child: Text(
                 l10n.audioAppliedHint,
-                style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 13),
+                style: TextStyle(
+                    color: scheme.onSurfaceVariant,
+                    fontSize: UiTokens.textMeta),
               ),
             ),
           ],

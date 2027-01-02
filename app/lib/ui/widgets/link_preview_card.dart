@@ -12,6 +12,7 @@ import '../../services/web_video_service.dart';
 import '../utils/open_url.dart';
 import 'fedi_media_player.dart';
 import 'network_picture.dart';
+import '../theme/ui_tokens.dart';
 
 class LinkPreviewCard extends StatelessWidget {
   const LinkPreviewCard({super.key, required this.url});
@@ -44,14 +45,14 @@ class LinkPreviewCard extends StatelessWidget {
 
         return Card(
           child: InkWell(
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(UiTokens.radiusCardSm),
             onTap: () => openUrlExternal(openTarget),
             child: Row(
               children: [
                 if (img.isNotEmpty)
                   ClipRRect(
                     borderRadius: const BorderRadius.horizontal(
-                        left: Radius.circular(14)),
+                        left: Radius.circular(UiTokens.radiusCardSm)),
                     child: networkPicture(
                       img,
                       cacheWidth: 288,
@@ -84,7 +85,7 @@ class LinkPreviewCard extends StatelessWidget {
                                     .colorScheme
                                     .onSurface
                                     .withAlpha(179),
-                                fontSize: 12),
+                                fontSize: UiTokens.textCaption),
                           ),
                         ],
                         const SizedBox(height: 8),
@@ -97,7 +98,7 @@ class LinkPreviewCard extends StatelessWidget {
                                   .colorScheme
                                   .onSurface
                                   .withAlpha(128),
-                              fontSize: 12),
+                              fontSize: UiTokens.textCaption),
                         ),
                       ],
                     ),
@@ -144,7 +145,7 @@ class LinkPreviewCard extends StatelessWidget {
                     .colorScheme
                     .surfaceContainerHighest
                     .withAlpha(120),
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(UiTokens.radiusCardSm),
               ),
             ),
             const SizedBox(width: 12),
@@ -334,7 +335,7 @@ class _VideoPreviewCardState extends State<_VideoPreviewCard> {
                                   overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(
                                     color: Colors.white70,
-                                    fontSize: 12,
+                                    fontSize: UiTokens.textCaption,
                                   ),
                                 ),
                             ],

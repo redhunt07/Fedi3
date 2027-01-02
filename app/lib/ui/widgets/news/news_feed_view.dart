@@ -546,7 +546,7 @@ class _Source extends StatelessWidget {
                           textScaler: TextScaler.noScaling,
                           style: TextStyle(
                             color: scheme.onPrimary,
-                            fontSize: 11,
+                            fontSize: UiTokens.textCaption,
                             fontWeight: FontWeight.w700,
                             height: 1,
                           ),
@@ -894,7 +894,7 @@ class NewsArticleCard extends StatelessWidget {
       maxLines: 3,
       overflow: TextOverflow.ellipsis,
       style: TextStyle(
-        fontSize: edge ? 16.5 : 18,
+        fontSize: edge ? UiTokens.textTitle : UiTokens.textSection,
         height: 1.3,
         letterSpacing: -0.2,
         fontWeight: article.read ? FontWeight.w600 : FontWeight.w700,
@@ -910,7 +910,9 @@ class NewsArticleCard extends StatelessWidget {
               maxLines: lead ? 3 : 2,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                  fontSize: edge ? 14 : 14.5, height: 1.5, color: muted),
+                  fontSize: edge ? UiTokens.textLabel : UiTokens.textBody,
+                  height: 1.5,
+                  color: muted),
             ),
           );
     final text = Column(

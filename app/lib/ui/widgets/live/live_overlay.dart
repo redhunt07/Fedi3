@@ -12,6 +12,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/scheduler.dart' show Ticker;
 
 import '../../../l10n/l10n_ext.dart';
+import '../../theme/ui_tokens.dart';
 
 /// Emoji offered in the live reaction bar.
 const liveReactionEmoji = ['❤️', '🔥', '😂', '😮', '👏', '🎉'];
@@ -249,7 +250,7 @@ class _ChatBubble extends StatelessWidget {
       constraints: const BoxConstraints(maxWidth: 320),
       decoration: BoxDecoration(
         color: Colors.black.withAlpha(110),
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(UiTokens.radiusCardSm),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -260,11 +261,13 @@ class _ChatBubble extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
                   color: Colors.white70,
-                  fontSize: 12.5,
+                  fontSize: UiTokens.textCaption,
                   fontWeight: FontWeight.w600)),
           Text(line.text,
               style: const TextStyle(
-                  color: Colors.white, fontSize: 15, height: 1.25)),
+                  color: Colors.white,
+                  fontSize: UiTokens.textBody,
+                  height: 1.25)),
         ],
       ),
     );

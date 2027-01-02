@@ -10,6 +10,7 @@ import 'settings_group.dart';
 import '../../services/android_push.dart';
 import '../../services/background_service.dart';
 import '../../services/limits_notice.dart';
+import '../theme/ui_tokens.dart';
 
 /// Android-only toggle for the foreground keep-alive service that keeps
 /// notifications flowing while the app is in the background.
@@ -172,7 +173,7 @@ class _BackgroundServiceSettingsState extends State<BackgroundServiceSettings> {
                     ? context.l10n.backgroundServiceRunning
                     : context.l10n.backgroundServiceIdle,
                 style: TextStyle(
-                  fontSize: 12,
+                  fontSize: UiTokens.textCaption,
                   color: _running ? scheme.primary : scheme.onSurfaceVariant,
                 ),
               ),

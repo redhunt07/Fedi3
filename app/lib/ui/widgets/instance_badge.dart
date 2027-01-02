@@ -134,7 +134,7 @@ class _InstanceBadgeState extends State<InstanceBadge> {
         info.name.toLowerCase() == style.label.toLowerCase();
     final name = generic ? info.host : info.name;
     final scheme = Theme.of(context).colorScheme;
-    const text = TextStyle(fontSize: 11, height: 1.2);
+    const text = TextStyle(fontSize: UiTokens.textBadge, height: 1.2);
     const padding = EdgeInsets.symmetric(horizontal: 7, vertical: 3);
 
     return Tooltip(
@@ -147,10 +147,10 @@ class _InstanceBadgeState extends State<InstanceBadge> {
         clipBehavior: Clip.antiAlias,
         decoration: BoxDecoration(
           color: Color.alphaBlend(style.color.withAlpha(36), scheme.surface),
-          borderRadius: BorderRadius.circular(6),
+          borderRadius: BorderRadius.circular(UiTokens.radiusSm),
         ),
         foregroundDecoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(6),
+          borderRadius: BorderRadius.circular(UiTokens.radiusSm),
           border: Border.all(color: style.color.withAlpha(150)),
         ),
         child: Row(

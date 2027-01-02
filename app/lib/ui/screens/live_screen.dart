@@ -29,6 +29,7 @@ import '../widgets/live/live_overlay.dart';
 import '../widgets/live/media_stats.dart';
 import '../widgets/over_media.dart';
 import 'profile_screen.dart';
+import '../theme/ui_tokens.dart';
 
 /// Asks for the title and the audience, then opens the broadcast.
 Future<void> showGoLiveSheet(BuildContext context, AppState appState) async {
@@ -875,7 +876,8 @@ class _LiveScreenState extends State<LiveScreen> with BusyScreen {
                       const SizedBox(height: 24),
                       Text(l10n.liveConnecting,
                           style: const TextStyle(
-                              color: Colors.white, fontSize: 16)),
+                              color: Colors.white,
+                              fontSize: UiTokens.textTitle)),
                     ],
                   ),
                 ),
@@ -1019,7 +1021,7 @@ class _LiveScreenState extends State<LiveScreen> with BusyScreen {
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                         color: Colors.white,
-                        fontSize: 15,
+                        fontSize: UiTokens.textBody,
                         fontWeight: FontWeight.w700),
                   ),
                   if (title.isNotEmpty)
@@ -1027,7 +1029,8 @@ class _LiveScreenState extends State<LiveScreen> with BusyScreen {
                       title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(color: Colors.white, fontSize: 13),
+                      style: const TextStyle(
+                          color: Colors.white, fontSize: UiTokens.textMeta),
                     ),
                 ],
               ),
@@ -1037,12 +1040,12 @@ class _LiveScreenState extends State<LiveScreen> with BusyScreen {
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
               decoration: BoxDecoration(
                 color: liveRed,
-                borderRadius: BorderRadius.circular(6),
+                borderRadius: BorderRadius.circular(UiTokens.radiusSm),
               ),
               child: Text(l10n.liveBadge,
                   style: const TextStyle(
                       color: Colors.white,
-                      fontSize: 12,
+                      fontSize: UiTokens.textCaption,
                       height: 1.1,
                       fontWeight: FontWeight.w800,
                       shadows: [],
@@ -1128,7 +1131,8 @@ class _LiveScreenState extends State<LiveScreen> with BusyScreen {
           const SizedBox(height: 10),
           Text(l10n.liveReplaySaved,
               textAlign: TextAlign.center,
-              style: const TextStyle(color: Colors.white, fontSize: 16)),
+              style: const TextStyle(
+                  color: Colors.white, fontSize: UiTokens.textTitle)),
           const SizedBox(height: 16),
           FilledButton(
             style: FilledButton.styleFrom(
@@ -1148,7 +1152,8 @@ class _LiveScreenState extends State<LiveScreen> with BusyScreen {
         children: [
           Text(l10n.liveReplayUploading(_publishDone, _publishTotal),
               textAlign: TextAlign.center,
-              style: const TextStyle(color: Colors.white, fontSize: 15)),
+              style: const TextStyle(
+                  color: Colors.white, fontSize: UiTokens.textBody)),
           const SizedBox(height: 14),
           ClipRRect(
             borderRadius: BorderRadius.circular(4),
@@ -1191,8 +1196,8 @@ class _LiveScreenState extends State<LiveScreen> with BusyScreen {
               const SizedBox(height: 6),
               Text(l10n.liveReplayLimit(LiveReplayService.maxLength.inMinutes),
                   textAlign: TextAlign.center,
-                  style:
-                      const TextStyle(color: Colors.white54, fontSize: 12.5)),
+                  style: const TextStyle(
+                      color: Colors.white54, fontSize: UiTokens.textCaption)),
             ],
           ],
           if (_replayError != null) ...[
@@ -1231,7 +1236,7 @@ class _LiveScreenState extends State<LiveScreen> with BusyScreen {
         padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
         decoration: BoxDecoration(
           color: const Color(0xE6121212),
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(UiTokens.radiusCard),
           border: Border.all(color: Colors.white12),
         ),
         child: Column(
@@ -1242,7 +1247,7 @@ class _LiveScreenState extends State<LiveScreen> with BusyScreen {
                 textAlign: TextAlign.center,
                 style: const TextStyle(
                     color: Colors.white,
-                    fontSize: 19,
+                    fontSize: UiTokens.textHeading,
                     fontWeight: FontWeight.w700)),
             const SizedBox(height: 12),
             body,
@@ -1258,18 +1263,19 @@ class _LiveScreenState extends State<LiveScreen> with BusyScreen {
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
             color: Colors.black.withAlpha(170),
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(UiTokens.radiusCardSm),
           ),
           child: Text(text,
               textAlign: TextAlign.center,
-              style: const TextStyle(color: Colors.white, fontSize: 15)),
+              style: const TextStyle(
+                  color: Colors.white, fontSize: UiTokens.textBody)),
         ),
       );
 
   Widget _composer(BuildContext context) {
     final l10n = context.l10n;
     final border = OutlineInputBorder(
-      borderRadius: BorderRadius.circular(24),
+      borderRadius: BorderRadius.circular(UiTokens.radiusCard),
       borderSide: const BorderSide(color: Colors.white38),
     );
     return Padding(
@@ -1371,7 +1377,8 @@ class _LivePipBubbleState extends State<LivePipBubble> {
         height: side,
         decoration: BoxDecoration(
           shape: round ? BoxShape.circle : BoxShape.rectangle,
-          borderRadius: round ? null : BorderRadius.circular(16),
+          borderRadius:
+              round ? null : BorderRadius.circular(UiTokens.radiusCardSm),
           border: Border.all(color: Colors.white, width: 2),
           boxShadow: const [
             BoxShadow(color: Color(0x66000000), blurRadius: 12),
@@ -1379,7 +1386,9 @@ class _LivePipBubbleState extends State<LivePipBubble> {
         ),
         child: round
             ? ClipOval(child: video)
-            : ClipRRect(borderRadius: BorderRadius.circular(14), child: video),
+            : ClipRRect(
+                borderRadius: BorderRadius.circular(UiTokens.radiusCardSm),
+                child: video),
       );
       final onMoved = widget.onMoved;
       return Stack(children: [

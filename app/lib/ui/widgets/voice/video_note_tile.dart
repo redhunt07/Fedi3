@@ -13,6 +13,7 @@ import '../../utils/media_url.dart';
 import '../call/call_labels.dart';
 import '../fedi_media_player.dart';
 import '../network_picture.dart';
+import '../../theme/ui_tokens.dart';
 
 /// A video message in a chat: a circle that plays where it is.
 class VideoNoteTile extends StatefulWidget {
@@ -135,7 +136,7 @@ class _VideoNoteTileState extends State<VideoNoteTile> {
   Widget _clock(Duration length) => DecoratedBox(
         decoration: BoxDecoration(
           color: Colors.black.withAlpha(140),
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(UiTokens.radiusSm),
         ),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
@@ -143,7 +144,7 @@ class _VideoNoteTileState extends State<VideoNoteTile> {
             callClock(_open ? _position : length),
             style: const TextStyle(
               color: Colors.white,
-              fontSize: 11,
+              fontSize: UiTokens.textBadge,
               fontFeatures: [FontFeature.tabularFigures()],
             ),
           ),

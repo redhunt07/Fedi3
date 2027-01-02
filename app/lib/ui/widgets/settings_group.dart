@@ -110,7 +110,9 @@ class SettingsRow extends StatelessWidget {
       leading: icon == null ? null : Icon(icon, color: color ?? muted),
       title: Text(title,
           style: TextStyle(
-              fontSize: 16, fontWeight: FontWeight.w500, color: color)),
+              fontSize: UiTokens.textTitle,
+              fontWeight: FontWeight.w500,
+              color: color)),
       subtitle: subtitle == null || subtitle!.isEmpty
           ? null
           : Text(subtitle!,
@@ -129,7 +131,8 @@ class SettingsRow extends StatelessWidget {
                           value!,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: 14, color: muted),
+                          style: TextStyle(
+                              fontSize: UiTokens.textLabel, color: muted),
                         ),
                       ),
                     if (onTap != null && !danger)
@@ -165,7 +168,8 @@ class SettingsSwitch extends StatelessWidget {
       contentPadding: const EdgeInsets.symmetric(horizontal: 16),
       secondary: icon == null ? null : Icon(icon, color: muted),
       title: Text(title,
-          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w500)),
+          style: const TextStyle(
+              fontSize: UiTokens.textTitle, fontWeight: FontWeight.w500)),
       subtitle: subtitle == null
           ? null
           : Text(subtitle!,
@@ -278,7 +282,8 @@ class SettingsBody extends StatelessWidget {
             if (title != null) ...[
               Text(title!,
                   style: const TextStyle(
-                      fontSize: 16, fontWeight: FontWeight.w500)),
+                      fontSize: UiTokens.textTitle,
+                      fontWeight: FontWeight.w500)),
               const SizedBox(height: 10),
             ],
             child,
@@ -318,11 +323,12 @@ class SettingsSlider extends StatelessWidget {
                 Expanded(
                   child: Text(title,
                       style: const TextStyle(
-                          fontSize: 16, fontWeight: FontWeight.w500)),
+                          fontSize: UiTokens.textTitle,
+                          fontWeight: FontWeight.w500)),
                 ),
                 Text(label,
                     style: TextStyle(
-                        fontSize: 14,
+                        fontSize: UiTokens.textLabel,
                         color: Theme.of(context).colorScheme.onSurfaceVariant)),
               ],
             ),
@@ -382,7 +388,8 @@ class SettingsNotice extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(text,
-                      style: const TextStyle(fontSize: 14, height: 1.35)),
+                      style: const TextStyle(
+                          fontSize: UiTokens.textLabel, height: 1.35)),
                   if (detail != null && detail!.trim().isNotEmpty) ...[
                     const SizedBox(height: 4),
                     Text(

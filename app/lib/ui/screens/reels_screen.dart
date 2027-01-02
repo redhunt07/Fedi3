@@ -555,7 +555,7 @@ class _ReelsScreenState extends State<ReelsScreen>
               child: AspectRatio(
                 aspectRatio: 9 / 16,
                 child: ClipRRect(
-                  borderRadius: BorderRadius.circular(14),
+                  borderRadius: BorderRadius.circular(UiTokens.radiusCardSm),
                   child: MediaQuery.removePadding(
                     context: context,
                     removeTop: true,
@@ -759,7 +759,7 @@ class _ReelsScreenState extends State<ReelsScreen>
                             l.reelsTitle,
                             style: const TextStyle(
                               color: Colors.white,
-                              fontSize: 22,
+                              fontSize: UiTokens.textDisplay,
                               fontWeight: FontWeight.w800,
                               letterSpacing: -0.3,
                             ),
@@ -877,7 +877,7 @@ class _EmptyReels extends StatelessWidget {
               textAlign: TextAlign.center,
               style: const TextStyle(
                   color: Colors.white,
-                  fontSize: 18,
+                  fontSize: UiTokens.textSection,
                   fontWeight: FontWeight.w700),
             ),
             if (error == null) ...[
@@ -1391,7 +1391,7 @@ class _ReelInfoState extends State<_ReelInfo> {
                   style: const TextStyle(
                     color: Colors.white,
                     fontWeight: FontWeight.w700,
-                    fontSize: 15,
+                    fontSize: UiTokens.textBody,
                   ),
                 ),
               ),
@@ -1406,7 +1406,7 @@ class _ReelInfoState extends State<_ReelInfo> {
                   padding: const EdgeInsets.symmetric(horizontal: 12),
                   visualDensity: VisualDensity.compact,
                   shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(8)),
+                      borderRadius: BorderRadius.circular(UiTokens.radiusSm)),
                 ),
                 onPressed: _following ? null : _followNow,
                 child: Text(context.l10n.reelsFollow,
@@ -1440,7 +1440,7 @@ class _ReelInfoState extends State<_ReelInfo> {
                         : TextOverflow.ellipsis,
                     style: const TextStyle(
                       color: Colors.white,
-                      fontSize: 14,
+                      fontSize: UiTokens.textLabel,
                       height: 1.3,
                     ),
                   ),
@@ -1465,7 +1465,7 @@ class _ReelInfoState extends State<_ReelInfo> {
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
                     color: Colors.white,
-                    fontSize: 13,
+                    fontSize: UiTokens.textMeta,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
@@ -1525,7 +1525,7 @@ class _ReelActions extends StatelessWidget {
             child: Icon(
               liked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
               key: ValueKey(liked),
-              color: liked ? const Color(0xFFFF3040) : Colors.white,
+              color: liked ? const Color(UiTokens.like) : Colors.white,
               size: 30,
             ),
           ),
@@ -1597,7 +1597,7 @@ class _ActionButton extends StatelessWidget {
                   label,
                   style: const TextStyle(
                     color: Colors.white,
-                    fontSize: 12,
+                    fontSize: UiTokens.textCaption,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
