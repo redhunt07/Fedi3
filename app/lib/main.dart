@@ -176,6 +176,8 @@ Future<void> backgroundMain() async {
   Timer? finish;
   var coreUp = false;
   var starting = false;
+  // Waiting for news that may not be shown would only use the battery.
+  final silent = !await NotificationService.allowed();
 
   late final void Function() armQuiet;
   late final void Function() armHardStop;
@@ -261,7 +263,7 @@ Future<void> backgroundMain() async {
           await appState.probeCoreHealth()) {
         return armFinish();
       }
-      await BackgroundWake.finish();
+      await BackgroundWake.finish(silent: silent);
     });
   };
 
@@ -393,12 +395,16 @@ Future<void> backgroundMain() async {
     },
   );
   if (poller.enabled) {
-    BackgroundWake.onAskAgain(() {
-      armFinish();
-      poller.askAgain();
-    });
-    await poller.start();
-    debugPrint('[bg] push-only spool poller started');
+    if (silent) {
+      debugPrint('[bg] notifications are off, nothing to wait for');
+    } else {
+      BackgroundWake.onAskAgain(() {
+        armFinish();
+        poller.askAgain();
+      });
+      await poller.start();
+      debugPrint('[bg] push-only spool poller started');
+    }
     // Adopt a core left running by a previous engine, a call hold or a race
     // with the UI's stop: the quiet timer drains it and stops it. Without this
     // the orphan core would keep the P2P swarm and the relay tunnel alive.

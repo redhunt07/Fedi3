@@ -152,7 +152,8 @@ aperte le richieste viene interrogato ogni 15 secondi. Dove una richiesta di 90
 secondi non sopravvive, dietro un proxy che si arrende dopo 60, le successive ne
 durano 50. Dopo un errore la pausa raddoppia ogni volta, da 15 secondi a cinque
 minuti. Le copie di ciò che l'utente ha scritto su un altro dispositivo non avviano
-il core. La richiesta viene rifatta
+il core. Se le notifiche di Fedi3 sono
+disattivate in Android il servizio non aspetta: si chiude da solo. La richiesta viene rifatta
 quando il telefono cambia rete. Quando arrivano nuovi elementi il servizio tiene
 acceso il processore per 30 secondi al massimo, poi avvia il core on-demand, lo adotta,
 svuota lo spool, mostra le notifiche di chat, chiamate e timeline, e ferma di

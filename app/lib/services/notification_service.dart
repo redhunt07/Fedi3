@@ -68,6 +68,21 @@ class NotificationService {
     }
   }
 
+  /// Whether Android shows the notifications of the app. True when it does not
+  /// say.
+  static Future<bool> allowed() async {
+    if (!Platform.isAndroid) return true;
+    try {
+      return await _plugin
+              .resolvePlatformSpecificImplementation<
+                  AndroidFlutterLocalNotificationsPlugin>()
+              ?.areNotificationsEnabled() ??
+          true;
+    } catch (_) {
+      return true;
+    }
+  }
+
   /// Asks Android to show notifications. True when it does.
   static Future<bool> requestPermission() async {
     if (!Platform.isAndroid) return true;

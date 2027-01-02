@@ -68,9 +68,11 @@ class KeepAliveService : Service() {
                     result.success(null)
                 }
                 // Asked when there is nothing left to do: with push the phone is
-                // woken up again, without it the service has to stay.
+                // woken up again, without it the service has to stay. It is of no use
+                // to a user who turned the notifications off.
                 "finish" -> {
-                    val stops = PushWake.works(this)
+                    val stops = call.argument<Boolean>("silent") == true ||
+                        PushWake.works(this)
                     if (stops) stopSelf()
                     result.success(stops)
                 }
