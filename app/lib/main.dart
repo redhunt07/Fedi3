@@ -179,7 +179,9 @@ Future<void> backgroundMain() async {
 
   late final void Function() armQuiet;
   late final void Function() armHardStop;
+  late final RelaySpoolPoller poller;
   late final Future<void> Function({bool force}) stopBackgroundCore;
+  late final Future<bool> Function() leaveCoreToUi;
   late final void Function() armFinish;
 
   armQuiet = () {
@@ -215,6 +217,7 @@ Future<void> backgroundMain() async {
       if (force) armHardStop();
       return;
     }
+    if (await leaveCoreToUi()) return;
     // A cancelled SSE subscription can take a while to unwind; the core must
     // not wait for it forever.
     try {
@@ -247,6 +250,29 @@ Future<void> backgroundMain() async {
   // core then.
   Future<bool> uiOwnsCore() async =>
       (await BackgroundPresence.probe())?.foreground ?? false;
+
+  // The user opened the app, perhaps from our own notification, and it took up
+  // the core that runs here. Stopping it would leave an open chat without its
+  // messages until the app started another one.
+  leaveCoreToUi = () async {
+    if (!poller.enabled || !coreUp || !await uiOwnsCore()) return false;
+    quiet?.cancel();
+    quiet = null;
+    hardStop?.cancel();
+    hardStop = null;
+    calls?.stop();
+    calls = null;
+    unawaited(events?.cancel());
+    events = null;
+    coreUp = false;
+    appState.leaveCore();
+    // The app said so when it opened, perhaps before the core was ready here.
+    appState.setPowerMode(CorePowerMode.foreground);
+    debugPrint('[bg] core left to the app');
+    armFinish();
+    await BackgroundWake.release();
+    return true;
+  };
 
   // With push there is nothing to wait for: the service ends once the core is
   // down, and the next wakeup starts it. Without push it stays, and asks again
@@ -282,8 +308,9 @@ Future<void> backgroundMain() async {
       if (!await appState.ensureCoreRunning()) {
         throw StateError(appState.lastError ?? "Background core did not start");
       }
-      appState.setPowerMode(CorePowerMode.background);
       coreUp = true;
+      if (await leaveCoreToUi()) return;
+      appState.setPowerMode(CorePowerMode.background);
       calls ??= IncomingCallNotifications(
         api: CoreApi(config: cfg),
         selfActor:
@@ -299,7 +326,9 @@ Future<void> backgroundMain() async {
       events ??= CoreEventStream(config: cfg)
           .stream(background: true, reconnect: true)
           .listen((ev) async {
-        if (pushOnly) armQuiet();
+        // The app in view shows it by itself.
+        if (await leaveCoreToUi()) return;
+        if (pushOnly && coreUp) armQuiet();
         if (ev.kind == 'notification') {
           try {
             await showPendingActivityAlerts();
@@ -367,7 +396,7 @@ Future<void> backgroundMain() async {
     }
   }
 
-  final poller = RelaySpoolPoller(
+  poller = RelaySpoolPoller(
     config: cfg,
     directory: support,
     presence: BackgroundPresence.ask,

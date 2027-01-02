@@ -102,6 +102,9 @@ class ChatThreadScreen extends StatefulWidget {
 
 class _ChatThreadScreenState extends State<ChatThreadScreen> {
   bool _loading = false;
+
+  /// The core answered once: what is shown is true, even when it is nothing.
+  bool _loaded = false;
   String? _error;
   String? _next;
   List<ChatMessageItem> _messages = const [];
@@ -335,7 +338,12 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
     if (identical(_streamConfig, cfg) && _streamSub != null) return;
     _streamConfig = cfg;
     _streamSub?.cancel();
-    _streamSub = CoreEventStream(config: cfg).stream(kind: 'chat').listen((ev) {
+    _streamSub = CoreEventStream(config: cfg)
+        .stream(
+            kind: 'chat',
+            // What came while nothing was connected is not told again.
+            onOpen: () => _loadMessages(reset: true))
+        .listen((ev) {
       if (!mounted) return;
       if (ev.kind != 'chat') return;
       if (ev.activityType == 'contact_key') {
@@ -801,7 +809,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
     final cfg = widget.appState.config;
     if (cfg == null || !widget.appState.isRunning) return;
     // A refresh of a chat that is already shown has nothing to draw.
-    final quiet = reset && _messages.isNotEmpty && _error == null;
+    final quiet = reset && _loaded && _error == null;
     _loading = true;
     if (!quiet) setState(() => _error = null);
     // This answer holds what the core has already accepted.
@@ -843,6 +851,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
       final unchanged =
           reset && snapshot == _lastSnapshot && titleFromSystem == null;
       _lastSnapshot = snapshot;
+      _loaded = true;
       if (mounted && !unchanged) {
         setState(() {
           if (reset && items.length == 60 && _messages.isNotEmpty) {
@@ -2071,7 +2080,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
         for (final m in _outgoing()) m.item: m,
     };
     final nothing = _messages.isEmpty && outgoing.isEmpty;
-    if (_loading && nothing) return const ConversationSkeleton();
+    if (_loading && nothing && !_loaded) return const ConversationSkeleton();
     if (_error != null && nothing) {
       return Padding(
         padding: const EdgeInsets.all(16),

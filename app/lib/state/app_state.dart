@@ -157,6 +157,15 @@ class AppState extends ChangeNotifier {
     return isRunning && await probeCoreHealth();
   }
 
+  /// Leaves the running core to another owner in the same process: the app and
+  /// the Android service share it. The next start takes it up again.
+  void leaveCore() {
+    _stopWatchdog();
+    _coreHandle = null;
+    _activeConfig = null;
+    notifyListeners();
+  }
+
   /// Waits for the core to answer, without starting it: on a phone it stops
   /// while another app, such as the file picker, is in front, and the app
   /// starts it again on return.
