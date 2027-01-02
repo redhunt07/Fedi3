@@ -194,8 +194,9 @@ Report vulnerabilities privately, as described in [SECURITY.md](SECURITY.md).
 ### Code signing policy
 
 The Windows files of Fedi3 are not signed with a certificate yet: Windows may warn or, with Smart App
-Control on, block them. Every release has a checksum list signed by the project. Roles and how to check
-a file are in the [code signing policy](docs/code_signing_policy.md); what leaves your device is in
+Control on, block them. Since 0.12.14 every release has a checksum list signed by the project. Roles and
+how to check a file are in the [code signing policy](docs/code_signing_policy.md); what leaves your
+device is in
 [Privacy](docs/privacy.md).
 
 ## Develop

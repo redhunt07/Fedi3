@@ -6,15 +6,15 @@
 
 ## Che cosa viene firmato
 
-- Ogni release ha un elenco di checksum, `checksums.txt`, firmato con la chiave di rilascio del
-  progetto. L'app controlla quella firma prima di installare un aggiornamento.
+- Dalla 0.12.14 ogni release ha un elenco di checksum, `checksums.txt`, firmato con la chiave di
+  rilascio del progetto. L'app controlla quella firma prima di installare un aggiornamento.
 - I pacchetti Android sono firmati con la chiave del progetto.
 - I programmi per Windows compilati da questo repository, `fedi3.exe` e `fedi3_core.dll`, non sono
   ancora firmati. Le librerie di altri progetti nel pacchetto mantengono la firma dei loro autori, dove
   c'è.
-- Sono pubblicati solo file compilati da [GitHub Actions](https://github.com/redhunt07/Fedi3/actions)
-  a partire da un commit pubblico. Un file compilato sul computer di qualcuno non viene mai pubblicato.
-- Ogni release è approvata e firmata a mano, una alla volta.
+- Le nuove release contengono solo file compilati da [GitHub Actions](https://github.com/redhunt07/Fedi3/actions)
+  a partire da un commit pubblico, mai sul computer di qualcuno.
+- Ogni nuova release è approvata e firmata a mano, una alla volta.
 
 ## Ruoli
 

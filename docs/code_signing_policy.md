@@ -6,14 +6,14 @@
 
 ## What is signed
 
-- Every release has a list of checksums, `checksums.txt`, signed with the release key of the project.
-  The app checks that signature before it installs an update.
+- Since 0.12.14 every release has a list of checksums, `checksums.txt`, signed with the release key of
+  the project. The app checks that signature before it installs an update.
 - The Android packages are signed with the key of the project.
 - The Windows programs built from this repository, `fedi3.exe` and `fedi3_core.dll`, are not signed yet.
   Libraries of other projects in the package keep the signature of their authors, where there is one.
-- Only files built by [GitHub Actions](https://github.com/redhunt07/Fedi3/actions) from a public
-  commit are published. A file built on someone's computer is never published.
-- Every release is approved and signed by hand, one at a time.
+- New releases only contain files built by [GitHub Actions](https://github.com/redhunt07/Fedi3/actions) from a public
+  commit, never on someone's computer.
+- Every new release is approved and signed by hand, one at a time.
 
 ## Roles
 
