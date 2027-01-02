@@ -857,23 +857,21 @@ pub(super) async fn process_inbox_activity_inner(
 
             // Basic reaction storage to support interactions.
             let actor = activity.get("actor").and_then(|v| v.as_str()).unwrap_or("");
-            if ty == "Announce" || ty == "Like" || ty == "EmojiReact" {
-                if !actor.is_empty() {
-                    if let Some(obj_id) = extract_object_id(activity) {
-                        let act_id = activity.get("id").and_then(|v| v.as_str()).unwrap_or("");
-                        if !act_id.is_empty() {
-                            let content = activity
-                                .get("content")
-                                .and_then(|v| v.as_str())
-                                .map(str::trim)
-                                .filter(|s| !s.is_empty());
-                            let _ = state
-                                .social
-                                .upsert_reaction_with_content(act_id, ty, actor, &obj_id, content);
-                        }
-                        // Ensure we have the object locally.
-                        let _ = fetch_and_store_object(state, &obj_id).await;
+            if (ty == "Announce" || ty == "Like" || ty == "EmojiReact") && !actor.is_empty() {
+                if let Some(obj_id) = extract_object_id(activity) {
+                    let act_id = activity.get("id").and_then(|v| v.as_str()).unwrap_or("");
+                    if !act_id.is_empty() {
+                        let content = activity
+                            .get("content")
+                            .and_then(|v| v.as_str())
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty());
+                        let _ = state
+                            .social
+                            .upsert_reaction_with_content(act_id, ty, actor, &obj_id, content);
                     }
+                    // Ensure we have the object locally.
+                    let _ = fetch_and_store_object(state, &obj_id).await;
                 }
             }
 

@@ -111,7 +111,7 @@ impl ObjectFetchWorker {
 
         match res {
             Ok(Some((id, json_bytes, is_tombstone))) => {
-                let _ = tokio::task::spawn_blocking({
+                tokio::task::spawn_blocking({
                     let db = db.clone();
                     let url = job.object_url.clone();
                     let actor_id = extract_actor_id_from_object_json(&json_bytes);

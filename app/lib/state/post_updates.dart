@@ -153,6 +153,6 @@ class PostUpdates {
     }
   }
 
-  @visibleForTesting
+  /// Another account opens on this device.
   static void clear() => _updates.clear();
 }

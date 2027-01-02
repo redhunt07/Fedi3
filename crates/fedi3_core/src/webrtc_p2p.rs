@@ -103,19 +103,14 @@ struct ManagerCfg {
     ice_credential: Option<String>,
 }
 
-#[allow(dead_code)]
 struct Session {
-    session_id: String,
     remote_actor: String,
-    remote_peer_id: String,
-    remote_relay_base: String,
     pc: Arc<RTCPeerConnection>,
     last_used_ms: i64,
     /// Candidates are only accepted once the remote description is in place.
     remote_ready: bool,
     // For offerer flow:
     pending_resp: Option<oneshot::Sender<Result<RelayHttpResponse>>>,
-    pending_req_id: Option<String>,
 }
 
 type Sessions = Arc<tokio::sync::Mutex<HashMap<String, Session>>>;
@@ -134,11 +129,12 @@ const PENDING_CANDIDATE_TTL_MS: i64 = 60_000;
 /// travel as separate signals, so candidates often overtake the offer or answer.
 /// They are kept by sender: only the other side of a session adds candidates to it.
 #[derive(Default)]
-struct PendingCandidates(
-    std::sync::Mutex<HashMap<(String, String), (i64, Vec<RTCIceCandidateInit>)>>,
-);
+struct PendingCandidates(std::sync::Mutex<HashMap<PendingKey, (i64, Vec<RTCIceCandidateInit>)>>);
 
-fn pending_key(actor: &str, session_id: &str) -> (String, String) {
+/// The actor that sent a candidate and its session.
+type PendingKey = (String, String);
+
+fn pending_key(actor: &str, session_id: &str) -> PendingKey {
     (
         actor.trim_end_matches('/').to_string(),
         session_id.to_string(),
@@ -187,7 +183,12 @@ impl Session {
 async fn accepts_session(sessions: &Sessions, cfg: &ManagerCfg, actor: &str) -> bool {
     let ours = format!("{}-", cfg.self_peer_id);
     let guard = sessions.lock().await;
-    let incoming = || guard.values().filter(|s| !s.session_id.starts_with(&ours));
+    let incoming = || {
+        guard
+            .iter()
+            .filter(|(id, _)| !id.starts_with(&ours))
+            .map(|(_, session)| session)
+    };
     incoming().count() < MAX_INCOMING_SESSIONS
         && incoming().filter(|s| s.is_with(actor)).count() < MAX_INCOMING_PER_ACTOR
 }
@@ -540,7 +541,6 @@ fn build_ice_servers(cfg: &ManagerCfg) -> Vec<RTCIceServer> {
         urls: cfg.ice_urls.clone(),
         username: cfg.ice_username.clone().unwrap_or_default(),
         credential: cfg.ice_credential.clone().unwrap_or_default(),
-        ..Default::default()
     }]
 }
 
@@ -598,7 +598,7 @@ async fn send_request(
     if resp_tx.is_closed() {
         return; // The caller gave up while the request was queued.
     }
-    let session_id = format!("{}-{}", &cfg.self_peer_id, random_id());
+    let session_id = format!("{}-{}", cfg.self_peer_id, random_id());
     let pc = match new_peer_connection(cfg).await {
         Ok(v) => v,
         Err(e) => {
@@ -684,19 +684,16 @@ async fn send_request(
                 let Ok(w) = serde_json::from_slice::<WireMsg>(&payload) else {
                     return;
                 };
-                match w {
-                    WireMsg::Resp { id: _, resp } => {
-                        let waiting = sessions2
-                            .lock()
-                            .await
-                            .get_mut(&session_id2)
-                            .and_then(|s| s.pending_resp.take());
-                        if let Some(tx) = waiting {
-                            let _ = tx.send(Ok(resp));
-                        }
-                        end_session(&sessions2, &metrics2, &session_id2, "done").await;
+                if let WireMsg::Resp { id: _, resp } = w {
+                    let waiting = sessions2
+                        .lock()
+                        .await
+                        .get_mut(&session_id2)
+                        .and_then(|s| s.pending_resp.take());
+                    if let Some(tx) = waiting {
+                        let _ = tx.send(Ok(resp));
                     }
-                    _ => {}
+                    end_session(&sessions2, &metrics2, &session_id2, "done").await;
                 }
             })
         }));
@@ -721,15 +718,11 @@ async fn send_request(
         guard.insert(
             session_id.clone(),
             Session {
-                session_id: session_id.clone(),
                 remote_actor: peer_actor_url.clone(),
-                remote_peer_id: peer_id.clone(),
-                remote_relay_base: remote_relay_base.clone(),
                 pc: pc.clone(),
                 last_used_ms: now_ms(),
                 remote_ready: false,
                 pending_resp: Some(resp_tx),
-                pending_req_id: Some(req.id.clone()),
             },
         );
         metrics.webrtc_sessions_set(guard.len() as u64);
@@ -806,6 +799,7 @@ async fn handle_incoming_wire_message<H>(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn start_webrtc<H>(
     p2p_cfg: P2pConfig,
     self_peer_id: String,
@@ -842,17 +836,12 @@ where
         opener: RequestOpener::new(private_key_pem.clone(), social),
         private_key_pem,
         key_id,
-        poll_secs: p2p_cfg.webrtc_poll_secs.unwrap_or(2).max(1).min(30),
+        poll_secs: p2p_cfg.webrtc_poll_secs.unwrap_or(2).clamp(1, 30),
         connect_timeout_secs: p2p_cfg
             .webrtc_connect_timeout_secs
             .unwrap_or(20)
-            .max(5)
-            .min(120),
-        idle_ttl_secs: p2p_cfg
-            .webrtc_idle_ttl_secs
-            .unwrap_or(300)
-            .max(30)
-            .min(3600),
+            .clamp(5, 120),
+        idle_ttl_secs: p2p_cfg.webrtc_idle_ttl_secs.unwrap_or(300).clamp(30, 3600),
         ice_urls,
         ice_username: p2p_cfg
             .webrtc_ice_username
@@ -1122,15 +1111,11 @@ where
                         guard.insert(
                             session_id.clone(),
                             Session {
-                                session_id: session_id.clone(),
                                 remote_actor: m.from_actor.clone(),
-                                remote_peer_id,
-                                remote_relay_base,
                                 pc,
                                 last_used_ms: now_ms(),
                                 remote_ready: true,
                                 pending_resp: None,
-                                pending_req_id: None,
                             },
                         );
                         metrics.webrtc_sessions_set(guard.len() as u64);

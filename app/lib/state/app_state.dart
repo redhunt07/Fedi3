@@ -1,4 +1,3 @@
-import '../model/profile_content.dart';
 /*
  * SPDX-FileCopyrightText: 2026 RedHunt07 - FEDI3 Project
  * SPDX-License-Identifier: AGPL-3.0-only
@@ -13,6 +12,7 @@ import '../core/core_api.dart';
 import '../core/core_http.dart';
 import '../core/fedi3_core.dart';
 import '../model/core_config.dart';
+import '../model/profile_content.dart';
 import '../services/actor_repository.dart';
 import '../model/ui_prefs.dart';
 import '../services/app_lock.dart';
@@ -28,6 +28,7 @@ import 'news_store.dart';
 import 'moderation_store.dart';
 import 'story_seen_store.dart';
 import 'peer_presence_store.dart';
+import 'post_updates.dart';
 import 'prefs_store.dart';
 import '../services/media_upload_service.dart';
 
@@ -361,6 +362,9 @@ class AppState extends ChangeNotifier {
       _otherAccounts = others;
       // Nothing in memory may outlive its account.
       ModerationStore.instance.clear();
+      FollowedFeeds.instance.clear();
+      NewsStore.instance.clear();
+      PostUpdates.clear();
       StorySeenStore.clear();
       PeerPresenceStore.instance.stop();
       ChatStatusStore.reset();
@@ -452,21 +456,6 @@ class AppState extends ChangeNotifier {
     _prefsWrites =
         operation.then<void>((_) {}, onError: (Object _, StackTrace __) {});
     return operation;
-  }
-
-  Future<void> clearConfig() async {
-    _config = null;
-    ModerationStore.instance.clear();
-    FollowedFeeds.instance.clear();
-    NewsStore.instance.clear();
-    StorySeenStore.clear();
-    ConfigStore.clear();
-    AppLock.instance.clear();
-    PeerPresenceStore.instance.stop();
-    notifyListeners();
-    if (_prefs.deviceSyncPending) {
-      await updatePrefs((p) => p.copyWith(deviceSyncPending: false));
-    }
   }
 
   // ---------------------------------------------------------------------------

@@ -20,9 +20,6 @@ mixin VisiblePolling<T extends StatefulWidget> on State<T> {
   bool _onScreen = true;
   bool _missedWhileHidden = false;
 
-  /// Whether the screen is currently visible (tickers enabled).
-  bool get isOnScreen => _onScreen;
-
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();

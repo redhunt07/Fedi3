@@ -58,14 +58,6 @@ install_packages() {
     libnotify-dev \
     libmpv-dev libmpv2 \
     ca-certificates
-
-  if apt-cache show libwebkit2gtk-4.1-dev >/dev/null 2>&1; then
-    sudo_cmd apt-get install -y libwebkit2gtk-4.1-dev
-  elif apt-cache show libwebkit2gtk-4.0-dev >/dev/null 2>&1; then
-    sudo_cmd apt-get install -y libwebkit2gtk-4.0-dev
-  else
-    echo "Warning: libwebkit2gtk dev package not found; webview build may fail."
-  fi
 }
 
 install_rust() {

@@ -6,13 +6,18 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:fedi3/core/core_api.dart';
+import 'package:fedi3/core/core_http.dart';
 import 'package:fedi3/model/ui_prefs.dart';
 import 'package:fedi3/state/account_store.dart';
 import 'package:fedi3/state/app_state.dart';
 import 'package:fedi3/state/config_store.dart';
+import 'package:fedi3/state/followed_feeds.dart';
+import 'package:fedi3/state/news_store.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/fake_core.dart';
+import '../support/fake_http.dart';
 import '../support/test_config.dart';
 
 void main() {
@@ -122,6 +127,38 @@ void main() {
     expect(app.isRunning, isFalse);
     await app.startCore();
     expect(startedAs(), 'alice');
+    app.dispose();
+  });
+
+  test('hashtags, lists and news of an account are not shown to the next one',
+      () async {
+    final app = await aliceThenBob();
+    final client = FakeHttpClient();
+    client.json('GET', '/_fedi3/feeds', {
+      'tags': ['bob'],
+      'lists': [
+        {'id': '1', 'title': 'Friends'}
+      ],
+    });
+    client.json('GET', '/_fedi3/news', {
+      'feeds': [
+        {'url': 'https://bob.test/rss', 'title': 'Bob'}
+      ],
+      'saved': 3,
+    });
+    CoreHttp.useTestClient(client);
+    addTearDown(CoreHttp.reset);
+    final api = CoreApi(config: bob);
+    await FollowedFeeds.instance.load(api);
+    await NewsStore.instance.load(api);
+    expect(FollowedFeeds.instance.isEmpty, isFalse);
+    expect(NewsStore.instance.isEmpty, isFalse);
+
+    await app.switchAccount(app.otherAccounts.single.id);
+
+    expect(FollowedFeeds.instance.isEmpty, isTrue);
+    expect(NewsStore.instance.isEmpty, isTrue);
+    expect(NewsStore.instance.saved, 0);
     app.dispose();
   });
 

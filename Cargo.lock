@@ -1657,7 +1657,6 @@ name = "fedi3_p2p_infra"
 version = "1.0.4"
 dependencies = [
  "anyhow",
- "async-trait",
  "base64 0.23.1",
  "fedi3_protocol",
  "futures-util",

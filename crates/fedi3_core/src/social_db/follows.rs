@@ -269,7 +269,7 @@ impl SocialDb {
     /// be polled even though the home timeline waits for acceptance.
     pub fn list_following_ids(&self, limit: u32) -> Result<Vec<String>> {
         let conn = self.connect()?;
-        let limit = limit.max(1).min(10_000) as i64;
+        let limit = limit.clamp(1, 10_000) as i64;
         let mut stmt =
             conn.prepare("SELECT actor_id FROM following ORDER BY created_at_ms DESC LIMIT ?1")?;
         let rows = stmt
@@ -280,7 +280,7 @@ impl SocialDb {
 
     pub fn list_following_accepted_ids(&self, limit: u32) -> Result<Vec<String>> {
         let conn = self.connect()?;
-        let limit = limit.max(1).min(10_000) as i64;
+        let limit = limit.clamp(1, 10_000) as i64;
         let mut stmt = conn.prepare(
             "SELECT actor_id FROM following WHERE status=?1 ORDER BY created_at_ms DESC LIMIT ?2",
         )?;

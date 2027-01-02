@@ -10,7 +10,6 @@ use super::*;
 pub(super) struct PeerHello {
     pub(super) username: String,
     pub(super) actor: String,
-    #[allow(dead_code)]
     pub(super) core_version: String,
     pub(super) p2p: Option<PeerHelloP2p>,
 }
@@ -18,8 +17,6 @@ pub(super) struct PeerHello {
 #[derive(Debug, Clone, serde::Deserialize)]
 pub(super) struct PeerHelloP2p {
     pub(super) peer_id: Option<String>,
-    #[allow(dead_code)]
-    pub(super) addrs: Option<Vec<String>>,
 }
 
 #[derive(Clone)]

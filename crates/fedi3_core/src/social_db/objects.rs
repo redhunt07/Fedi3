@@ -186,27 +186,39 @@ pub(super) fn replace_object_in_activity(
     }
 }
 
+/// The object that an activity of a feed creates, or NULL. SQLite uses the index on it only
+/// for a query with the same expression.
+const CREATED_OBJECT: &str = "CASE WHEN json_valid(CAST(activity_json AS TEXT))
+      AND json_extract(CAST(activity_json AS TEXT), '$.type') = 'Create'
+    THEN COALESCE(
+      json_extract(CAST(activity_json AS TEXT), '$.object.id'),
+      json_extract(CAST(activity_json AS TEXT), '$.object.object.id')
+    ) END";
+
+/// Every post received looks for an earlier copy in the feeds.
+pub(super) fn create_indexes(conn: &Connection) -> Result<()> {
+    conn.execute_batch(&format!(
+        "CREATE INDEX IF NOT EXISTS idx_global_feed_created_object
+           ON global_feed({CREATED_OBJECT});
+         CREATE INDEX IF NOT EXISTS idx_federated_feed_created_object
+           ON federated_feed({CREATED_OBJECT});"
+    ))?;
+    Ok(())
+}
+
+pub(crate) fn created_object_query() -> String {
+    format!(
+        "SELECT 1 FROM federated_feed WHERE {CREATED_OBJECT}=?1
+         UNION ALL
+         SELECT 1 FROM global_feed WHERE {CREATED_OBJECT}=?1
+         LIMIT 1"
+    )
+}
+
 pub(super) fn feed_has_create_for_object_conn(conn: &Connection, object_id: &str) -> Result<bool> {
-    let exists: Option<i64> = conn
-        .query_row(
-            r#"
-            SELECT 1 FROM (
-              SELECT activity_json FROM federated_feed WHERE instr(CAST(activity_json AS TEXT), ?1) > 0
-              UNION ALL
-              SELECT activity_json FROM global_feed WHERE instr(CAST(activity_json AS TEXT), ?1) > 0
-            )
-            WHERE json_extract(CAST(activity_json AS TEXT), '$.type') = 'Create'
-              AND COALESCE(
-                json_extract(CAST(activity_json AS TEXT), '$.object.id'),
-                json_extract(CAST(activity_json AS TEXT), '$.object.object.id')
-              ) = ?1
-            LIMIT 1
-            "#,
-            params![object_id],
-            |r| r.get(0),
-        )
-        .optional()?;
-    Ok(exists.is_some())
+    Ok(conn
+        .prepare_cached(&created_object_query())?
+        .exists(params![object_id])?)
 }
 
 impl SocialDb {
@@ -800,15 +812,6 @@ impl SocialDb {
             )?;
         }
         tx.commit()?;
-        Ok(())
-    }
-
-    pub fn touch_object(&self, object_id: &str) -> Result<()> {
-        let conn = self.connect()?;
-        let _ = conn.execute(
-            "UPDATE objects SET last_access_ms=?2 WHERE object_id=?1",
-            params![object_id, now_ms()],
-        )?;
         Ok(())
     }
 

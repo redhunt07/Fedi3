@@ -47,19 +47,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get visualStories => 'Storie';
 
   @override
-  String get visualReels => 'Reel';
-
-  @override
-  String get visualEmpty => 'Nessun contenuto visivo disponibile';
-
-  @override
-  String get visualMore => 'Carica altro';
-
-  @override
   String get visualDiscussion => 'Apri discussione';
-
-  @override
-  String get visualExpired => 'Questa storia è scaduta';
 
   @override
   String get visualNewReel => 'Nuovo reel';
@@ -77,12 +65,6 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get visualRecordVideo => 'Registra video';
-
-  @override
-  String get visualPickStoryHint => 'Scegli una foto o un video';
-
-  @override
-  String get visualPickReelHint => 'Scegli un video';
 
   @override
   String get visualCaption => 'Didascalia (facoltativa)';
@@ -131,9 +113,6 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get navTimeline => 'Home';
-
-  @override
-  String get navCompose => 'Componi';
 
   @override
   String get navNotifications => 'Notifiche';
@@ -319,38 +298,16 @@ class AppLocalizationsIt extends AppLocalizations {
   String get chatTitle => 'Chat';
 
   @override
-  String get chatThreadTitle => 'Conversazione';
-
-  @override
   String get chatNewTitle => 'Nuova chat';
 
   @override
   String get chatNewTooltip => 'Avvia una nuova chat';
 
   @override
-  String get chatNewMissingFields => 'Aggiungi destinatari e un messaggio.';
-
-  @override
   String get chatNewFailed => 'Creazione chat non riuscita.';
 
   @override
-  String get chatRecipients => 'Destinatari';
-
-  @override
-  String get chatRecipientsHint =>
-      'es. @alice@example.com, https://server/users/bob';
-
-  @override
-  String get chatMessage => 'Messaggio';
-
-  @override
   String get chatMessageHint => 'Scrivi un messaggio…';
-
-  @override
-  String get chatCreate => 'Crea';
-
-  @override
-  String get chatSend => 'Invia';
 
   @override
   String get chatRefresh => 'Aggiorna';
@@ -390,9 +347,6 @@ class AppLocalizationsIt extends AppLocalizations {
   String announcementsLastSync(String when) {
     return 'Ultimo controllo: $when';
   }
-
-  @override
-  String get announcementsMarkRead => 'Segna come letti';
 
   @override
   String get chatSelectThreadHint =>
@@ -821,9 +775,6 @@ class AppLocalizationsIt extends AppLocalizations {
   String get coreStart => 'Avvia core';
 
   @override
-  String get coreStop => 'Ferma core';
-
-  @override
   String get timelineEmptyHint =>
       'Segui persone o esplora il Fediverso per riempire questa timeline.';
 
@@ -871,9 +822,6 @@ class AppLocalizationsIt extends AppLocalizations {
   String get activityReact => 'Reazione';
 
   @override
-  String get activityReplyTitle => 'Rispondi';
-
-  @override
   String get activityReplyHint => 'Scrivi una risposta…';
 
   @override
@@ -901,12 +849,6 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get noteThreadTitle => 'Conversazione';
-
-  @override
-  String get noteLoadingThread => 'Caricamento…';
-
-  @override
-  String get noteShowReplies => 'Mostra risposte';
 
   @override
   String get noteHideReplies => 'Nascondi risposte';
@@ -1157,10 +1099,6 @@ class AppLocalizationsIt extends AppLocalizations {
   String get inviteTitle => 'Invita qualcuno';
 
   @override
-  String get inviteTileHint =>
-      'Un link e un QR per portare gli amici su Fedi3.';
-
-  @override
   String get inviteHint =>
       'Chi apre questo link può installare Fedi3, creare un account sul tuo relay e seguirti.';
 
@@ -1264,9 +1202,6 @@ class AppLocalizationsIt extends AppLocalizations {
   String get firstRunRelayPreviewTitle => 'Anteprima rete relay';
 
   @override
-  String get firstRunRelayPreviewRelays => 'Relay';
-
-  @override
   String get firstRunRelayPreviewPeers => 'Peer';
 
   @override
@@ -1275,9 +1210,6 @@ class AppLocalizationsIt extends AppLocalizations {
   @override
   String get firstRunRelayPreviewError =>
       'Impossibile caricare l\'anteprima relay.';
-
-  @override
-  String get relayDirectoryTitle => 'Directory relay';
 
   @override
   String get relayDirectoryHint =>
@@ -1301,23 +1233,9 @@ class AppLocalizationsIt extends AppLocalizations {
   String get relayDirectoryAddYours => 'Aggiungi il tuo relay';
 
   @override
-  String get relayDirectoryUse => 'Usa';
-
-  @override
-  String relayDirectoryRank(int rank) {
-    return '#$rank';
-  }
-
-  @override
-  String get relayDirectoryTapHint => 'Tocca un relay per usarlo.';
-
-  @override
   String relayLatencyMs(int ms) {
     return '$ms ms';
   }
-
-  @override
-  String get relayLatencyOffline => 'non raggiungibile';
 
   @override
   String get relayLatencyTlsMismatch => 'host TLS non corrispondente';
@@ -1364,10 +1282,6 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get onboardingRelayDiscovering => 'Ricerca…';
-
-  @override
-  String get onboardingRelayListHint =>
-      'Scegli un relay dalla lista condivisa o inseriscilo manualmente.';
 
   @override
   String get onboardingRelayPick => 'Seleziona un relay';
@@ -1435,23 +1349,12 @@ class AppLocalizationsIt extends AppLocalizations {
   String get composeTitle => 'Componi';
 
   @override
-  String composeCharCount(int used, int max) {
-    return '$used/$max';
-  }
-
-  @override
   String composeCoreNotRunning(String settings, String start) {
     return 'Core non avviato: vai in $settings e premi $start.';
   }
 
   @override
   String get composeWhatsHappening => 'Scrivi cosa pensi.';
-
-  @override
-  String get composePublic => 'Pubblico';
-
-  @override
-  String get composePublicHint => 'Se off: solo follower';
 
   @override
   String get backgroundServiceTitle => 'Notifiche in background';
@@ -1596,16 +1499,10 @@ class AppLocalizationsIt extends AppLocalizations {
   String get composeChooseFiles => 'Scegli file';
 
   @override
-  String get composeAddMediaPath => 'Aggiungi media (path)';
-
-  @override
   String get replyRemoveAttachment => 'Rimuovi allegato';
 
   @override
   String get composeAddMedia => 'Allega media';
-
-  @override
-  String get composeDropHere => 'Trascina qui i file per allegare';
 
   @override
   String get composeClearDraft => 'Svuota bozza';
@@ -1626,13 +1523,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get composeDraftDeleteTooltip => 'Elimina bozza';
 
   @override
-  String get composeQuickHint => 'Cosa succede nel Fediverso?';
-
-  @override
   String get translationTitle => 'Traduzione';
-
-  @override
-  String get translationHint => 'Impostazioni DeepL o DeepLX';
 
   @override
   String get translationProviderLabel => 'Provider';
@@ -1711,9 +1602,6 @@ class AppLocalizationsIt extends AppLocalizations {
   String get noteTranslate => 'Traduci';
 
   @override
-  String get noteShowTranslation => 'Mostra traduzione';
-
-  @override
   String get noteShowOriginal => 'Mostra originale';
 
   @override
@@ -1733,22 +1621,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get composeAttachments => 'Allegati';
 
   @override
-  String composeMediaId(String id) {
-    return 'mediaId=$id';
-  }
-
-  @override
   String get composeFileFallback => 'file';
-
-  @override
-  String get composeMediaFilePathLabel => 'Percorso file media (desktop/dev)';
-
-  @override
-  String get composeMediaFilePathHint =>
-      'C:\\\\path\\\\img.png oppure /home/user/img.png';
-
-  @override
-  String get composeNotUploaded => 'Non caricato';
 
   @override
   String get composeQueuedOk => 'OK: in coda per la consegna';
@@ -1759,11 +1632,6 @@ class AppLocalizationsIt extends AppLocalizations {
   @override
   String composeErrUnableReadFile(String error) {
     return 'ERR: impossibile leggere il file: $error';
-  }
-
-  @override
-  String composeErrUnablePickFile(String error) {
-    return 'ERR: selezione file fallita: $error';
   }
 
   @override
@@ -1807,17 +1675,6 @@ class AppLocalizationsIt extends AppLocalizations {
   String get settingsTitle => 'Impostazioni';
 
   @override
-  String get settingsCore => 'Core';
-
-  @override
-  String settingsCoreRunning(int handle) {
-    return 'In esecuzione (handle=$handle)';
-  }
-
-  @override
-  String get settingsCoreStopped => 'Fermo';
-
-  @override
   String get savedTitle => 'Salvati';
 
   @override
@@ -1835,12 +1692,6 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get settingsAccount => 'Account';
-
-  @override
-  String get settingsFollowSection => 'Follow / Unfollow';
-
-  @override
-  String get settingsActorUrlLabel => 'Actor URL (https://...)';
 
   @override
   String get settingsFollow => 'Segui';
@@ -1862,9 +1713,6 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get profileLoadMore => 'Carica altri';
-
-  @override
-  String get profileEditHint => 'Profilo pubblico, avatar, banner, campi';
 
   @override
   String get profileDisplayName => 'Nome visualizzato';
@@ -1921,12 +1769,6 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get profileBanner => 'Banner';
-
-  @override
-  String get profileFilePathHint => 'Percorso file (desktop)';
-
-  @override
-  String get profileUpload => 'Carica';
 
   @override
   String get profileSave => 'Salva';
@@ -2237,42 +2079,6 @@ class AppLocalizationsIt extends AppLocalizations {
   }
 
   @override
-  String get statusRelay => 'Relay';
-
-  @override
-  String get statusP2p => 'P2P';
-
-  @override
-  String get statusMailbox => 'Mailbox';
-
-  @override
-  String get statusWebrtc => 'WebRTC';
-
-  @override
-  String get statusRelayRtt => 'R';
-
-  @override
-  String get statusP2pRtt => 'P';
-
-  @override
-  String get statusMailboxRtt => 'M';
-
-  @override
-  String get statusRelayTraffic => 'R ↑/↓';
-
-  @override
-  String get statusP2pTraffic => 'P ↑/↓';
-
-  @override
-  String get statusMailboxTraffic => 'M ↑/↓';
-
-  @override
-  String get statusWebrtcTraffic => 'W ↑/↓';
-
-  @override
-  String get statusCoreStoppedShort => 'core off';
-
-  @override
   String get statusUnknownShort => '?';
 
   @override
@@ -2308,15 +2114,6 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get presenceOffline => 'Offline';
-
-  @override
-  String get statusConnectedShort => 'on';
-
-  @override
-  String get statusDisconnectedShort => 'off';
-
-  @override
-  String get statusNoPeersShort => '0/0';
 
   @override
   String get settingsOk => 'OK';
@@ -2362,11 +2159,6 @@ class AppLocalizationsIt extends AppLocalizations {
   }
 
   @override
-  String relaysLastSeen(String ms) {
-    return 'last_seen=$ms';
-  }
-
-  @override
   String get relaysPeersTitle => 'Peer conosciuti';
 
   @override
@@ -2406,13 +2198,6 @@ class AppLocalizationsIt extends AppLocalizations {
   String relaysCoverageLast(String ms) {
     return 'Ultima indicizzazione: $ms';
   }
-
-  @override
-  String get onboardingTitle => 'Setup Fedi3';
-
-  @override
-  String get onboardingIntro =>
-      'Crea la tua istanza locale e collegala a un relay (per compatibilità con le istanze legacy).';
 
   @override
   String get onboardingUsername => 'Username';
@@ -2469,9 +2254,6 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get devCoreStart => 'Avvia';
-
-  @override
-  String get devCoreStop => 'Ferma';
 
   @override
   String get devCoreFetchMigration => 'Leggi status migrazione';
@@ -2542,9 +2324,6 @@ class AppLocalizationsIt extends AppLocalizations {
   String get uiSettingsTitle => 'Aspetto e lingua';
 
   @override
-  String get uiSettingsHint => 'Tema, lingua, densità, dimensione testo';
-
-  @override
   String get uiLanguage => 'Lingua';
 
   @override
@@ -2587,17 +2366,8 @@ class AppLocalizationsIt extends AppLocalizations {
   String get gifSettingsHint => 'API key Giphy';
 
   @override
-  String get gifProviderLabel => 'Provider';
-
-  @override
   String get gifProviderHint =>
       'Usa una API key personale per abilitare la ricerca.';
-
-  @override
-  String get gifProviderTenor => 'Tenor';
-
-  @override
-  String get gifProviderGiphy => 'Giphy';
 
   @override
   String get gifApiKeyLabel => 'API key';
@@ -2616,23 +2386,13 @@ class AppLocalizationsIt extends AppLocalizations {
   String get composeContentWarningTitle => 'Avviso sul contenuto';
 
   @override
-  String get composeContentWarningHint =>
-      'Nascondi il contenuto dietro un avviso';
-
-  @override
   String get composeContentWarningTextLabel => 'Testo avviso';
 
   @override
   String get composeSensitiveMediaTitle => 'Media sensibili';
 
   @override
-  String get composeSensitiveMediaHint => 'Segna i media come sensibili';
-
-  @override
   String get composeEmojiButton => 'Emoji';
-
-  @override
-  String get composeMfmCheatsheet => 'MFM cheatsheet';
 
   @override
   String get composerBlockStyle => 'Stile blocco';
@@ -2743,13 +2503,6 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get composerInsert => 'Inserisci';
-
-  @override
-  String get composeMfmCheatsheetTitle => 'MFM cheatsheet';
-
-  @override
-  String get composeMfmCheatsheetBody =>
-      '**grassetto** -> grassetto\n*corsivo* -> corsivo\n~~barrato~~ -> barrato\n`codice` -> codice in linea\n#tag -> hashtag\n:emoji: -> emoji personalizzata\nA capo: nuova linea';
 
   @override
   String get close => 'Chiudi';
@@ -3004,9 +2757,6 @@ class AppLocalizationsIt extends AppLocalizations {
       'Scrivi il primo: lo leggeranno solo i membri.';
 
   @override
-  String get composeFormat => 'Formato del testo';
-
-  @override
   String get composeMoveUp => 'Sposta su';
 
   @override
@@ -3026,9 +2776,6 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get composeExpand => 'Scrivi un post';
-
-  @override
-  String get composeExpandTitle => 'Editor';
 
   @override
   String get uiEmojiPaletteTitle => 'Palette emoji';
@@ -3397,20 +3144,7 @@ class AppLocalizationsIt extends AppLocalizations {
       'Un multiindirizzo libp2p per riga. Le modifiche riavviano il core locale.';
 
   @override
-  String get profileImagesTitle => 'Immagini profilo';
-
-  @override
-  String get profileImageDropHint =>
-      'Trascina qui un\'immagine o clicca per sceglierla';
-
-  @override
-  String get profilePasteImage => 'Incolla immagine';
-
-  @override
   String get profileRemoveImage => 'Rimuovi immagine';
-
-  @override
-  String get profileDetailsTitle => 'Dettagli profilo';
 
   @override
   String get backupScopeWarning =>
@@ -3511,20 +3245,10 @@ class AppLocalizationsIt extends AppLocalizations {
   String get audioSettingsTitle => 'Audio';
 
   @override
-  String get audioSettingsHint =>
-      'Scegli il microfono e l’uscita audio usati dalle chiamate su questo PC, poi provali.';
-
-  @override
   String get audioInputTitle => 'Microfono';
 
   @override
-  String get audioInputHint => 'Sorgente audio per le chiamate.';
-
-  @override
   String get audioOutputTitle => 'Uscita audio';
-
-  @override
-  String get audioOutputHint => 'Cuffie o altoparlanti per le chiamate.';
 
   @override
   String get audioSystemDefault => 'Predefinito di sistema';
@@ -3843,11 +3567,6 @@ class AppLocalizationsIt extends AppLocalizations {
   }
 
   @override
-  String liveIsLive(String name) {
-    return '$name è in diretta';
-  }
-
-  @override
   String get liveSend => 'Invia';
 
   @override
@@ -3940,9 +3659,6 @@ class AppLocalizationsIt extends AppLocalizations {
   @override
   String get createMobileOnly =>
       'Storie e reel si pubblicano dall\'app per telefono.';
-
-  @override
-  String get storyReplyHint => 'Invia un messaggio…';
 
   @override
   String get storyReplySent => 'Messaggio inviato';
@@ -6187,9 +5903,6 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get groupCanPin => 'Fissare messaggi';
-
-  @override
-  String get groupInvite => 'Link di invito';
 
   @override
   String get groupInviteHint =>

@@ -44,7 +44,6 @@ preflight_linux_deps() {
 
   # Flutter Linux desktop + plugins used by this app.
   require_pkgconf gtk+-3.0
-  require_pkgconf webkit2gtk-4.1
   require_pkgconf libsecret-1
   require_pkgconf mpv
 

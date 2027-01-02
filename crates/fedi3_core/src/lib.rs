@@ -3,35 +3,6 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-// Clippy allows for pre-existing stylistic lints across the crate (kept to avoid a broad
-// cosmetic refactor; correctness lints remain enabled).
-#![allow(
-    clippy::manual_clamp,
-    clippy::result_large_err,
-    clippy::single_match,
-    clippy::not_unsafe_ptr_arg_deref,
-    clippy::collapsible_if,
-    clippy::collapsible_match,
-    clippy::type_complexity,
-    clippy::clone_on_copy,
-    clippy::too_many_arguments,
-    clippy::redundant_closure,
-    clippy::needless_as_bytes,
-    clippy::needless_question_mark,
-    clippy::new_without_default,
-    clippy::identity_op,
-    clippy::let_and_return,
-    clippy::let_unit_value,
-    clippy::if_same_then_else,
-    clippy::double_must_use,
-    clippy::needless_update,
-    clippy::useless_borrows_in_formatting,
-    clippy::redundant_pattern_matching,
-    clippy::should_implement_trait,
-    clippy::manual_dangling_ptr,
-    clippy::manual_ignore_case_cmp
-)]
-
 use std::ffi::{c_char, CString};
 
 mod account_changes;
@@ -137,8 +108,12 @@ pub extern "C" fn fedi3_core_version() -> *mut c_char {
     .unwrap_or(std::ptr::null_mut())
 }
 
+/// Frees the string of [`fedi3_core_version`].
+///
+/// # Safety
+/// `ptr` is null or comes from this library and was not freed before.
 #[no_mangle]
-pub extern "C" fn fedi3_core_string_free(ptr: *mut c_char) {
+pub unsafe extern "C" fn fedi3_core_string_free(ptr: *mut c_char) {
     if ptr.is_null() {
         return;
     }

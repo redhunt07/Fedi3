@@ -2478,7 +2478,7 @@ CREATE INDEX IF NOT EXISTS forward_receipts_created ON forward_receipts(created_
         Ok(())
     }
 
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub(super) fn list_relay_user_directory(
         &self,
         q: &str,

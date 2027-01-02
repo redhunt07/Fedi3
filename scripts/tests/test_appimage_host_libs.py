@@ -27,7 +27,7 @@ class HostLibraries(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertTrue(uses_host(name))
         for name in ['libfedi3_core.so', 'libflutter_linux_gtk.so',
-                     'libmpv.so.1', 'libwebkit2gtk-4.1.so.0', 'libpcre.so.3']:
+                     'libmpv.so.1', 'libpcre.so.3']:
             with self.subTest(name=name):
                 self.assertFalse(uses_host(name))
 

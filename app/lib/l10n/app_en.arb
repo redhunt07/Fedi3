@@ -12,18 +12,12 @@
   "visualFileTooLarge": "The file exceeds the 20 MiB limit. Select a shorter or compressed video.",
   "visualTitle": "Stories & Reels",
   "visualStories": "Stories",
-  "visualReels": "Reels",
-  "visualEmpty": "No visual posts yet",
-  "visualMore": "Load more",
   "visualDiscussion": "Open discussion",
-  "visualExpired": "This story has expired",
   "visualNewReel": "New reel",
   "visualStoryPublicHint": "Public photo or video. The story disappears from Fedi3 feeds after 24 hours.",
   "visualReelPublicHint": "Public video. Reels stay available until deleted.",
   "visualPickGallery": "Gallery",
   "visualRecordVideo": "Record video",
-  "visualPickStoryHint": "Choose a photo or video",
-  "visualPickReelHint": "Choose a video",
   "visualCaption": "Caption (optional)",
   "visualCameraDenied": "Allow camera and microphone access in the system settings to shoot here.",
   "visualCameraUnavailable": "Camera not available. You can still pick from the gallery.",
@@ -39,7 +33,6 @@
   "visualTakePhoto": "Take photo",
   "appTitle": "Fedi3",
   "navTimeline": "Home",
-  "navCompose": "Compose",
   "navNotifications": "Notifications",
   "navSearch": "Search",
   "navChat": "Chat",
@@ -111,17 +104,10 @@
     }
   },
   "chatTitle": "Chat",
-  "chatThreadTitle": "Conversation",
   "chatNewTitle": "New chat",
   "chatNewTooltip": "Start a new chat",
-  "chatNewMissingFields": "Add recipients and a message.",
   "chatNewFailed": "Failed to create chat.",
-  "chatRecipients": "Recipients",
-  "chatRecipientsHint": "e.g. @alice@example.com, https://server/users/bob",
-  "chatMessage": "Message",
   "chatMessageHint": "Write a message…",
-  "chatCreate": "Create",
-  "chatSend": "Send",
   "chatRefresh": "Refresh",
   "chatThreadsEmpty": "No chats yet",
   "chatE2eBadge": "End-to-end encrypted",
@@ -141,7 +127,6 @@
       }
     }
   },
-  "announcementsMarkRead": "Mark as read",
   "chatSelectThreadHint": "Select a conversation to read it here.",
   "chatEmptyHint": "End-to-end encrypted conversations will appear here.",
   "chatEmpty": "No messages yet",
@@ -326,7 +311,6 @@
     }
   },
   "coreStart": "Start core",
-  "coreStop": "Stop core",
   "timelineEmptyHint": "Follow people or explore the Fediverse to fill this timeline.",
   "timelineEmptyFilterHint": "No post matches the filters in use.",
   "listNoItems": "No items",
@@ -346,7 +330,6 @@
   "activityReply": "Reply",
   "activityLike": "Like",
   "activityReact": "React",
-  "activityReplyTitle": "Reply",
   "activityReplyHint": "Write a reply.",
   "activityCancel": "Cancel",
   "activitySend": "Send",
@@ -363,8 +346,6 @@
     }
   },
   "noteThreadTitle": "Conversation",
-  "noteLoadingThread": "Loading…",
-  "noteShowReplies": "Show replies",
   "noteHideReplies": "Hide replies",
   "noteLoadingReplies": "Loading replies…",
   "noteRepliesShow": "{count, plural, =1{Show 1 reply} other{Show {count} replies}}",
@@ -482,7 +463,6 @@
   "firstRunCreateTitle": "Create new account",
   "firstRunCreateHint": "Set up your identity in a few seconds, we'll guide you step by step.",
   "inviteTitle": "Invite someone",
-  "inviteTileHint": "A link and a QR code to bring friends to Fedi3.",
   "inviteHint": "Whoever opens this link can install Fedi3, create an account on your relay and follow you.",
   "inviteUnavailable": "Your account has no public relay address, so there is no link to share.",
   "inviteRelayOutdated": "Your relay does not have the invitation page yet: it must be updated before you share the link.",
@@ -544,11 +524,9 @@
   "onboardingErrClosedRelay": "This relay is invite-only. Choose another one, or paste the code its operator gave you above.",
   "onboardingErrUserTaken": "This username is already in use on this relay. Choose another one.",
   "firstRunRelayPreviewTitle": "Relay network preview",
-  "firstRunRelayPreviewRelays": "Relays",
   "firstRunRelayPreviewPeers": "Peers",
   "firstRunRelayPreviewEmpty": "No data yet",
   "firstRunRelayPreviewError": "Failed to load relay preview.",
-  "relayDirectoryTitle": "Relay directory",
   "relayDirectoryHint": "Relays published in relays/relays.json, ranked by the latency measured from this device.",
   "relayDirectoryRefresh": "Refresh",
   "relayDirectoryMeasuring": "Measuring relay latency…",
@@ -562,16 +540,6 @@
     }
   },
   "relayDirectoryAddYours": "Add your relay",
-  "relayDirectoryUse": "Use",
-  "relayDirectoryRank": "#{rank}",
-  "@relayDirectoryRank": {
-    "placeholders": {
-      "rank": {
-        "type": "int"
-      }
-    }
-  },
-  "relayDirectoryTapHint": "Tap a relay to use it.",
   "relayLatencyMs": "{ms} ms",
   "@relayLatencyMs": {
     "placeholders": {
@@ -580,7 +548,6 @@
       }
     }
   },
-  "relayLatencyOffline": "unreachable",
   "relayLatencyTlsMismatch": "TLS host mismatch",
   "relayLatencyTlsCertificate": "invalid TLS certificate",
   "relayLatencyTimeout": "timeout",
@@ -602,7 +569,6 @@
   "onboardingRelaySelect": "Relay selection",
   "onboardingRelayDiscover": "Discover",
   "onboardingRelayDiscovering": "Discovering…",
-  "onboardingRelayListHint": "Pick a relay from the shared list or enter one manually.",
   "onboardingRelayPick": "Select a relay",
   "onboardingRelayCustom": "Use custom relay settings",
   "onboardingAdvanced": "Advanced settings",
@@ -623,17 +589,6 @@
   "onboardingRecoveryHint": "Keep this key somewhere safe: you need it to get into your account from another device or after a restore. Anyone who knows it can get in as you.",
   "onboardingCopy": "Copy",
   "composeTitle": "Compose",
-  "composeCharCount": "{used}/{max}",
-  "@composeCharCount": {
-    "placeholders": {
-      "used": {
-        "type": "int"
-      },
-      "max": {
-        "type": "int"
-      }
-    }
-  },
   "composeCoreNotRunning": "Core not running: go to {settings} and press {start}.",
   "@composeCoreNotRunning": {
     "placeholders": {
@@ -646,8 +601,6 @@
     }
   },
   "composeWhatsHappening": "Write what you think.",
-  "composePublic": "Public",
-  "composePublicHint": "If off: followers-only",
   "backgroundServiceTitle": "Background notifications",
   "backgroundServiceHint": "Messages, calls and notifications arrive while the app is closed.",
   "backgroundServiceRunning": "Service active",
@@ -695,19 +648,15 @@
   "composeDropMediaTitle": "Drop your media here",
   "composeDropMediaHint": "Images, videos or audio — or choose files",
   "composeChooseFiles": "Choose files",
-  "composeAddMediaPath": "Add media (path)",
   "replyRemoveAttachment": "Remove attachment",
   "composeAddMedia": "Attach media",
-  "composeDropHere": "Drop files to attach",
   "composeClearDraft": "Clear draft",
   "composeDraftSaved": "Draft saved",
   "composeDraftRestored": "Draft restored",
   "composeDraftCleared": "Draft cleared",
   "composeDraftResumeTooltip": "Resume draft",
   "composeDraftDeleteTooltip": "Delete draft",
-  "composeQuickHint": "What's happening in the Fediverse?",
   "translationTitle": "Translation",
-  "translationHint": "DeepL or DeepLX settings",
   "translationProviderLabel": "Provider",
   "translationProviderDeepL": "DeepL",
   "translationProviderDeepLX": "DeepLX",
@@ -742,7 +691,6 @@
     }
   },
   "noteTranslate": "Translate",
-  "noteShowTranslation": "Show translation",
   "noteShowOriginal": "Show original",
   "noteTranslatedFrom": "Translated from {lang}",
   "@noteTranslatedFrom": {
@@ -762,30 +710,11 @@
   },
   "composePost": "Post",
   "composeAttachments": "Attachments",
-  "composeMediaId": "mediaId={id}",
-  "@composeMediaId": {
-    "placeholders": {
-      "id": {
-        "type": "String"
-      }
-    }
-  },
   "composeFileFallback": "file",
-  "composeMediaFilePathLabel": "Media file path (desktop/dev)",
-  "composeMediaFilePathHint": "C:\\\\path\\\\img.png or /home/user/img.png",
-  "composeNotUploaded": "Not uploaded",
   "composeQueuedOk": "OK: queued for delivery",
   "composeErrEmptyContent": "ERR: empty content",
   "composeErrUnableReadFile": "ERR: unable to read file: {error}",
   "@composeErrUnableReadFile": {
-    "placeholders": {
-      "error": {
-        "type": "String"
-      }
-    }
-  },
-  "composeErrUnablePickFile": "ERR: file picker failed: {error}",
-  "@composeErrUnablePickFile": {
     "placeholders": {
       "error": {
         "type": "String"
@@ -818,24 +747,12 @@
   "uiEmojiPickerHint": "Size, columns and style",
   "settingsSaved": "Settings saved",
   "settingsTitle": "Settings",
-  "settingsCore": "Core",
-  "settingsCoreRunning": "Running (handle={handle})",
-  "@settingsCoreRunning": {
-    "placeholders": {
-      "handle": {
-        "type": "int"
-      }
-    }
-  },
-  "settingsCoreStopped": "Stopped",
   "savedTitle": "Saved",
   "savedHint": "Available offline",
   "savedEmptyTitle": "No saved posts",
   "savedEmptyHint": "Tap the bookmark on a post to find it here.",
   "savedRefresh": "Refresh saved",
   "settingsAccount": "Account",
-  "settingsFollowSection": "Follow / Unfollow",
-  "settingsActorUrlLabel": "Actor URL (https://...)",
   "settingsFollow": "Follow",
   "settingsUnfollow": "Unfollow",
   "settingsAdvancedDev": "Advanced (dev)",
@@ -843,7 +760,6 @@
   "profileEditTitle": "Profile",
   "profileEditAction": "Edit profile",
   "profileLoadMore": "Load more",
-  "profileEditHint": "Public profile, avatar, banner, fields",
   "profileDisplayName": "Display name",
   "profileBio": "Bio",
   "profileFollowers": "Followers",
@@ -869,8 +785,6 @@
   "profileChoosePhoto": "Choose a photo",
   "profileAvatar": "Avatar",
   "profileBanner": "Banner",
-  "profileFilePathHint": "File path (desktop)",
-  "profileUpload": "Upload",
   "profileSave": "Save",
   "profileSavedOk": "Profile saved",
   "profileErrSave": "Save failed: {error}",
@@ -1020,18 +934,6 @@
       }
     }
   },
-  "statusRelay": "Relay",
-  "statusP2p": "P2P",
-  "statusMailbox": "Mailbox",
-  "statusWebrtc": "WebRTC",
-  "statusRelayRtt": "R",
-  "statusP2pRtt": "P",
-  "statusMailboxRtt": "M",
-  "statusRelayTraffic": "R ↑/↓",
-  "statusP2pTraffic": "P ↑/↓",
-  "statusMailboxTraffic": "M ↑/↓",
-  "statusWebrtcTraffic": "W ↑/↓",
-  "statusCoreStoppedShort": "core off",
   "statusUnknownShort": "?",
   "presenceChangeTooltip": "Change status",
   "suggestedTitle": "Suggested accounts",
@@ -1044,9 +946,6 @@
   "presenceBusy": "Busy",
   "presenceAfk": "AFK",
   "presenceOffline": "Offline",
-  "statusConnectedShort": "on",
-  "statusDisconnectedShort": "off",
-  "statusNoPeersShort": "0/0",
   "settingsOk": "OK",
   "settingsErr": "Error: {error}",
   "@settingsErr": {
@@ -1071,14 +970,6 @@
     "description": "Relative time of the last contact with a relay",
     "placeholders": {
       "time": {
-        "type": "String"
-      }
-    }
-  },
-  "relaysLastSeen": "last_seen={ms}",
-  "@relaysLastSeen": {
-    "placeholders": {
-      "ms": {
         "type": "String"
       }
     }
@@ -1123,8 +1014,6 @@
       }
     }
   },
-  "onboardingTitle": "Fedi3 setup",
-  "onboardingIntro": "Create your local instance and connect it to a relay (for legacy compatibility).",
   "onboardingUsername": "Username",
   "onboardingDomain": "Domain (handle: user@domain)",
   "onboardingRelayPublicUrl": "Relay public URL (https://relay... or http://127.0.0.1:8787)",
@@ -1142,7 +1031,6 @@
   "devCoreTitle": "Dev core controls",
   "devCoreConfigSaved": "Config (saved)",
   "devCoreStart": "Start",
-  "devCoreStop": "Stop",
   "devCoreFetchMigration": "Fetch migration status",
   "devCoreVersion": "Core version: {version}",
   "@devCoreVersion": {
@@ -1178,7 +1066,6 @@
   "notificationsPostNoText": "Post without text",
   "notificationsPostUnavailable": "This post is no longer available",
   "uiSettingsTitle": "Appearance & language",
-  "uiSettingsHint": "Theme, language, density, font size",
   "uiLanguage": "Language",
   "uiLanguageSystem": "System default",
   "uiTheme": "Theme",
@@ -1193,21 +1080,15 @@
   "uiFontSizeHint": "Affects the whole app",
   "gifSettingsTitle": "GIFs",
   "gifSettingsHint": "Giphy API key",
-  "gifProviderLabel": "Provider",
   "gifProviderHint": "Use your own API key to enable GIF search.",
-  "gifProviderTenor": "Tenor",
-  "gifProviderGiphy": "Giphy",
   "gifApiKeyLabel": "API key",
   "gifApiKeyHint": "Paste your Giphy API key",
   "gifSettingsDefaultHint": "You can use the default Giphy key for now.",
   "gifSettingsUseDefault": "Use default key",
   "composeContentWarningTitle": "Content warning",
-  "composeContentWarningHint": "Hide content behind a warning",
   "composeContentWarningTextLabel": "Warning text",
   "composeSensitiveMediaTitle": "Sensitive media",
-  "composeSensitiveMediaHint": "Mark media as sensitive",
   "composeEmojiButton": "Emoji",
-  "composeMfmCheatsheet": "MFM cheatsheet",
   "composerBlockStyle": "Block style",
   "composerParagraph": "Paragraph",
   "composerH1": "Heading 1",
@@ -1257,8 +1138,6 @@
   "composerInsertLink": "Insert link",
   "composerLinkUrl": "URL",
   "composerInsert": "Insert",
-  "composeMfmCheatsheetTitle": "MFM cheatsheet",
-  "composeMfmCheatsheetBody": "**bold** -> bold\n*italic* -> italic\n~~strike~~ -> strike\n`code` -> inline code\n#tag -> hashtag\n:emoji: -> custom emoji\nLine breaks: new line",
   "close": "Close",
   "trayShow": "Open Fedi3",
   "trayQuit": "Quit Fedi3",
@@ -1337,7 +1216,6 @@
   "privateCommunityDeleteHint": "The community and its posts go away for all members.",
   "privateCommunityNoPosts": "No posts yet",
   "privateCommunityNoPostsHint": "Write the first one: only the members will read it.",
-  "composeFormat": "Text formatting",
   "composeMoveUp": "Move up",
   "composeMoveDown": "Move down",
   "composeRemoveMedia": "Remove attachment",
@@ -1345,7 +1223,6 @@
   "composeVisibilityDirectHint": "@user@host or actor URL",
   "composeVisibilityDirectMissing": "Direct recipient is required",
   "composeExpand": "Write a post",
-  "composeExpandTitle": "Composer",
   "uiEmojiPaletteTitle": "Emoji palette",
   "uiEmojiPaletteHint": "Edit quick emojis",
   "emojiPaletteAddLabel": "Add emoji",
@@ -1494,11 +1371,7 @@
   "networkingPeerExchangeHint": "Reconnect known peers and help the Fedi3 network grow. Public contact announcements expose network addresses.",
   "networkingBootstrapLabel": "Independent Fedi3 bootstrap nodes",
   "networkingBootstrapHint": "One libp2p multiaddress per line. Changes restart the local core.",
-  "profileImagesTitle": "Profile images",
-  "profileImageDropHint": "Drop an image here or click to choose one",
-  "profilePasteImage": "Paste image",
   "profileRemoveImage": "Remove image",
-  "profileDetailsTitle": "Profile details",
   "backupScopeWarning": "The file opens your account on another device: it holds your settings and the keys of your account, encrypted with a passphrase. Whoever has both the file and the passphrase can use your account, so keep them apart. Messages and media are not included: they arrive from your other devices.",
   "backupPassphrase": "Passphrase (at least 12 characters)",
   "configRecoveryTitle": "Configuration unavailable",
@@ -1548,11 +1421,8 @@
     }
   },
   "audioSettingsTitle": "Audio",
-  "audioSettingsHint": "Choose the microphone and audio output used by calls on this PC, then test them.",
   "audioInputTitle": "Microphone",
-  "audioInputHint": "Audio source for calls.",
   "audioOutputTitle": "Audio output",
-  "audioOutputHint": "Headphones or speakers for calls.",
   "audioSystemDefault": "System default",
   "audioDeviceMissing": "Device unavailable (the default will be used)",
   "audioNoDevices": "No devices detected.",
@@ -1687,14 +1557,6 @@
       }
     }
   },
-  "liveIsLive": "{name} is live",
-  "@liveIsLive": {
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
   "liveSend": "Send",
   "liveWatchFailed": "Could not open the live: {error}",
   "@liveWatchFailed": {
@@ -1732,7 +1594,6 @@
   "createLive": "Live",
   "createLiveHint": "Broadcast now to your followers",
   "createMobileOnly": "Stories and reels are published from the phone app.",
-  "storyReplyHint": "Send a message…",
   "storyReplySent": "Message sent",
   "storyLike": "Like",
   "storySeenBy": "{count,plural,=0{No views yet}other{Seen by {views}}}",
@@ -2614,7 +2475,6 @@
   "groupCanAdd": "Add people",
   "groupCanEdit": "Change name, photo and description",
   "groupCanPin": "Pin messages",
-  "groupInvite": "Invite link",
   "groupInviteHint": "Whoever has the link can join the group. They enter when your device or the owner's is online.",
   "groupInviteCopy": "Copy invite link",
   "groupInviteReset": "Create a new link",

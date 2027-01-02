@@ -917,7 +917,6 @@ pub(crate) fn register_forward_codecs(media_engine: &mut MediaEngine) -> Result<
             rtc::rtp_transceiver::rtp_sender::RTCRtpCodecParameters {
                 rtp_codec: forward_codec(kind),
                 payload_type: forward_payload_type(kind),
-                ..Default::default()
             },
             kind,
         )?;

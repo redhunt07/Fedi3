@@ -72,6 +72,8 @@ impl Source {
 pub(crate) fn create_indexes(conn: &Connection) -> Result<()> {
     conn.execute_batch(
         "CREATE INDEX IF NOT EXISTS idx_inbox_actor ON inbox_items(actor_id);
+         CREATE INDEX IF NOT EXISTS idx_global_feed_actor ON global_feed(actor_id);
+         CREATE INDEX IF NOT EXISTS idx_federated_feed_actor ON federated_feed(actor_id);
          CREATE INDEX IF NOT EXISTS idx_global_feed_visual ON global_feed(created_at_ms)
            WHERE instr(activity_json, X'66656469334D656469614B696E64') > 0;
          CREATE INDEX IF NOT EXISTS idx_federated_feed_visual ON federated_feed(created_at_ms)
@@ -402,5 +404,72 @@ mod tests {
             b"fedi3MediaKind",
             b"\x66\x65\x64\x69\x33\x4D\x65\x64\x69\x61\x4B\x69\x6E\x64"
         );
+    }
+
+    /// Same guard for the lookup made for every received post and for a profile.
+    #[test]
+    fn single_posts_and_profiles_are_found_through_indexes() {
+        let dir = TempDir::new("feeds-lookup");
+        let db = filled(&dir);
+        let conn = db.connect().unwrap();
+        let plan = |sql: &str| -> String {
+            conn.prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
+                .unwrap()
+                .query_map(["https://a.test/o1"], |r| r.get::<_, String>(3))
+                .unwrap()
+                .map(Result::unwrap)
+                .collect::<Vec<_>>()
+                .join("; ")
+        };
+        let created = plan(&crate::social_db::created_object_query());
+        assert!(
+            created.contains("idx_global_feed_created_object"),
+            "{created}"
+        );
+        assert!(
+            created.contains("idx_federated_feed_created_object"),
+            "{created}"
+        );
+        for table in ["global_feed", "federated_feed", "inbox_items"] {
+            let posts = plan(&format!(
+                "SELECT activity_json FROM {table} WHERE actor_id IN (?1, ?1 || '/')"
+            ));
+            assert!(posts.contains("SEARCH"), "{posts}");
+        }
+    }
+
+    #[test]
+    fn a_post_in_both_public_feeds_is_discovered_once_with_its_newest_copy() {
+        let dir = TempDir::new("feeds-discover");
+        let db = SocialDb::open(dir.path().join("social.db")).unwrap();
+        let conn = db.connect().unwrap();
+        for (table, id, at, body) in [
+            ("global_feed", "a", 10, "old"),
+            ("federated_feed", "a", 30, "new"),
+            ("global_feed", "b", 20, "global"),
+            ("federated_feed", "b", 20, "federated"),
+            ("federated_feed", "c", 20, "only"),
+            ("global_feed", "d", 5, "last"),
+        ] {
+            conn.execute(
+                &format!(
+                    "INSERT INTO {table}(activity_id,created_at_ms,size_bytes,last_access_ms,activity_json)
+                     VALUES (?1,?2,1,1,?3)"
+                ),
+                rusqlite::params![id, at, body.as_bytes()],
+            )
+            .unwrap();
+        }
+        let bodies = |page: &CollectionPage<GlobalFeedItem>| -> Vec<String> {
+            page.items
+                .iter()
+                .map(|item| String::from_utf8(item.activity_json.clone()).unwrap())
+                .collect()
+        };
+        let first = db.list_discover_feed(2, None).unwrap();
+        assert_eq!(first.total, 4);
+        assert_eq!(bodies(&first), ["new", "only"]);
+        let second = db.list_discover_feed(2, Some((20, "c"))).unwrap();
+        assert_eq!(bodies(&second), ["global", "last"]);
     }
 }

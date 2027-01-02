@@ -62,7 +62,7 @@ pub enum PostDeliveryMode {
 }
 
 impl PostDeliveryMode {
-    pub fn from_str(input: &str) -> Option<Self> {
+    pub fn parse(input: &str) -> Option<Self> {
         match input.trim().to_ascii_lowercase().as_str() {
             "p2p_only" | "p2ponly" | "p2p-only" => Some(Self::P2pOnly),
             "p2p_relay" | "p2prelay" | "p2p-relay" | "p2p_first" | "p2p-first" => {
@@ -382,7 +382,7 @@ impl DeliveryQueue {
                 let now = now_ms();
                 let mut stmt = conn.prepare(
                     r#"
-                    SELECT id, attempt, target, activity_json, key_id, activity_id, status
+                    SELECT id, attempt, target, activity_json, key_id, status
                     FROM delivery_jobs
                     WHERE status IN (0, 3) AND next_attempt_at_ms <= ?1
                     ORDER BY next_attempt_at_ms ASC, created_at_ms ASC, rowid ASC
@@ -398,8 +398,7 @@ impl DeliveryQueue {
                         target: row.get(2)?,
                         activity_json: row.get(3)?,
                         key_id: row.get(4)?,
-                        activity_id: row.get(5)?,
-                        status: row.get(6)?,
+                        status: row.get(5)?,
                     });
                 }
                 Ok(out)
@@ -816,8 +815,6 @@ struct Job {
     target: String,
     activity_json: Vec<u8>,
     key_id: Option<String>,
-    #[allow(dead_code)]
-    activity_id: Option<String>,
     status: i64,
 }
 

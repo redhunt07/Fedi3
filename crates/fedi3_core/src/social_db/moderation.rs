@@ -128,7 +128,7 @@ impl SocialDb {
 
     pub fn list_blocked_actors(&self, limit: u32, offset: u32) -> Result<Vec<String>> {
         let conn = self.connect()?;
-        let limit = limit.max(1).min(10_000) as i64;
+        let limit = limit.clamp(1, 10_000) as i64;
         let offset = offset.min(100_000) as i64;
         let mut stmt = conn.prepare(
             "SELECT actor_id FROM blocked_actors ORDER BY created_at_ms DESC LIMIT ?1 OFFSET ?2",
@@ -139,6 +139,7 @@ impl SocialDb {
         Ok(rows)
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn insert_audit_event(
         &self,
         kind: &str,
@@ -167,7 +168,7 @@ impl SocialDb {
     }
 
     pub fn list_audit_events(&self, limit: u32) -> Result<Vec<AuditEvent>> {
-        let limit = limit.max(1).min(500);
+        let limit = limit.clamp(1, 500);
         let conn = self.connect()?;
         let mut stmt = conn.prepare(
             r#"

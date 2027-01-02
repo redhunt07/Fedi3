@@ -56,6 +56,9 @@ pub use relays::*;
 pub(crate) use search::*;
 pub use views::*;
 
+/// The JSON of an activity and the time it was stored.
+type TimedActivity = (Vec<u8>, i64);
+
 #[derive(Clone)]
 pub struct SocialDb {
     path: PathBuf,
@@ -556,6 +559,7 @@ impl SocialDb {
             &[("hidden", "INTEGER NOT NULL DEFAULT 0")],
         )?;
         crate::feeds::create_indexes(&conn)?;
+        objects::create_indexes(&conn)?;
         create_followed_schema(&conn)?;
         create_news_schema(&conn)?;
         // H-39 migration: databases created before visibility support have no column. NULL is

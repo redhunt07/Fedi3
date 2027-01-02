@@ -39,8 +39,15 @@ where
     }
 }
 
+/// Starts a core with the JSON configuration and writes its handle. Returns 0 on
+/// success; otherwise `out_err` receives a message to free with
+/// [`fedi3_core_free_cstring`].
+///
+/// # Safety
+/// `config_json` is null or a NUL-terminated string; `out_handle` and `out_err` are
+/// null or valid for writes.
 #[no_mangle]
-pub extern "C" fn fedi3_core_start(
+pub unsafe extern "C" fn fedi3_core_start(
     config_json: *const c_char,
     out_handle: *mut u64,
     out_err: *mut *mut c_char,
@@ -75,8 +82,13 @@ pub extern "C" fn fedi3_core_start(
     })
 }
 
+/// Stops the core of `handle`. Returns 0 on success; otherwise `out_err` receives a
+/// message to free with [`fedi3_core_free_cstring`].
+///
+/// # Safety
+/// `out_err` is null or valid for writes.
 #[no_mangle]
-pub extern "C" fn fedi3_core_stop(handle: u64, out_err: *mut *mut c_char) -> c_int {
+pub unsafe extern "C" fn fedi3_core_stop(handle: u64, out_err: *mut *mut c_char) -> c_int {
     run_guarded(out_err, "fedi3_core_stop", || match runtime::stop(handle) {
         Ok(()) => 0,
         Err(e) => {
@@ -106,8 +118,12 @@ pub extern "C" fn fedi3_core_set_power_mode(handle: u64, mode: u32) -> c_int {
     })
 }
 
+/// Frees a string returned by this library.
+///
+/// # Safety
+/// `ptr` is null or comes from this library and was not freed before.
 #[no_mangle]
-pub extern "C" fn fedi3_core_free_cstring(ptr: *mut c_char) {
+pub unsafe extern "C" fn fedi3_core_free_cstring(ptr: *mut c_char) {
     let _ = catch_unwind(AssertUnwindSafe(|| {
         if ptr.is_null() {
             return;
@@ -137,7 +153,7 @@ mod tests {
 
     #[test]
     fn output_error_pointer_is_cleared() {
-        let mut err: *mut c_char = 1 as *mut c_char;
+        let mut err: *mut c_char = std::ptr::dangling_mut();
         let code = run_guarded(&mut err, "test", || 0);
         assert_eq!(code, 0);
         assert!(err.is_null());

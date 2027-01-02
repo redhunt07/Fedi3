@@ -314,10 +314,6 @@ class MeshTransport extends CallTransport {
       ..sealed = false;
   }
 
-  /// Whether audio and video to [actor] are encrypted a second time, with a key
-  /// that came through the chat.
-  bool sealedWith(String actor) => _peers[actor]?.sealed ?? false;
-
   Future<void> _addEarly(_Peer peer) async {
     peer.ready = true;
     final queued = [...peer.early];

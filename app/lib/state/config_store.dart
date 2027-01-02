@@ -44,7 +44,6 @@ class ConfigLoadResult {
       status == ConfigLoadStatus.recoveredFromBackup;
   bool get isUnavailable => status == ConfigLoadStatus.credentialsUnavailable;
   bool get isCorrupt => status == ConfigLoadStatus.corrupt;
-  bool get isAbsent => status == ConfigLoadStatus.absent;
 }
 
 class ConfigStore {
@@ -411,9 +410,6 @@ class ConfigStore {
       error: 'config.json is not valid JSON and no valid .bak exists',
     );
   }
-
-  /// Backwards-compatible accessor: returns null for absent/corrupt.
-  static Map<String, dynamic>? readConfig() => load().data;
 
   /// Writes the config atomically: temp file + flush + rename, keeping the
   /// previous content in `config.json.bak`, and restricting permissions to 600

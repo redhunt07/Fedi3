@@ -217,12 +217,6 @@ class ActorRepository {
     }
   }
 
-  Future<List<Map<String, dynamic>>> fetchOutbox(String outboxUrl,
-      {int limit = 20}) async {
-    final page = await fetchOutboxPage(outboxUrl, limit: limit);
-    return page.items;
-  }
-
   /// Fetches one outbox page and returns the next page URL when present.
   /// Pass [pageUrl] to fetch a subsequent page.
   Future<OutboxPage> fetchOutboxPage(String outboxUrl,

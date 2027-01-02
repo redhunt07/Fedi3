@@ -572,7 +572,7 @@ fn init_tracing(data_dir: Option<&std::path::Path>) {
             }
             options.open(path).ok()
         })
-        .map(|file| Arc::new(file));
+        .map(Arc::new);
     let builder = tracing_subscriber::fmt().with_env_filter(filter);
     match file_writer {
         Some(file) => {
@@ -908,12 +908,13 @@ fn run_core(
                     .map(str::trim)
                     .filter(|v| !v.is_empty())
                     .map(|v| v.trim_end_matches('/').to_string());
-                if legacy_followers > 0 && !allow {
-                    if prev_cfg.as_deref() != Some(prev.trim_end_matches('/')) {
-                        anyhow::bail!(
-                            "relay change detected ({prev} -> {public_base_url_norm}) with {legacy_followers} legacy follower(s): set previous_public_base_url={prev} to run migration (Move + alsoKnownAs), or set allow_relay_switch_without_migration=true"
-                        );
-                    }
+                if legacy_followers > 0
+                    && !allow
+                    && prev_cfg.as_deref() != Some(prev.trim_end_matches('/'))
+                {
+                    anyhow::bail!(
+                        "relay change detected ({prev} -> {public_base_url_norm}) with {legacy_followers} legacy follower(s): set previous_public_base_url={prev} to run migration (Move + alsoKnownAs), or set allow_relay_switch_without_migration=true"
+                    );
                 }
             }
         }
@@ -1177,7 +1178,7 @@ fn run_core(
 
         let mut queue_settings = QueueSettings::default();
         if let Some(mode) = cfg.post_delivery_mode.as_deref() {
-            if let Some(parsed) = PostDeliveryMode::from_str(mode) {
+            if let Some(parsed) = PostDeliveryMode::parse(mode) {
                 queue_settings.post_delivery_mode = parsed;
             }
         }
@@ -1189,7 +1190,7 @@ fn run_core(
         let max_body_bytes = cfg
             .max_body_bytes
             .unwrap_or(20 * 1024 * 1024)
-            .clamp(1 * 1024 * 1024, 100 * 1024 * 1024);
+            .clamp(1024 * 1024, 100 * 1024 * 1024);
         let conference_p2p_cfg = cfg.p2p.clone().unwrap_or_default();
         let conference_ice = if conference_p2p_cfg
             .webrtc_ice_urls
@@ -1206,7 +1207,6 @@ fn run_core(
                     .webrtc_ice_credential
                     .clone()
                     .unwrap_or_default(),
-                ..Default::default()
             }]
         } else {
             // Same servers as the app: without them a host behind a NAT only

@@ -6,6 +6,10 @@
 //! Reactions to posts.
 use super::*;
 
+/// Type and content of a reaction, the people who gave it and how many are the
+/// account itself.
+type ReactionCount = (String, Option<String>, u64, u64);
+
 impl SocialDb {
     pub fn upsert_reaction(
         &self,
@@ -70,7 +74,7 @@ impl SocialDb {
         object_id: &str,
         me: &str,
         since_ms: i64,
-    ) -> Result<Vec<(String, Option<String>, u64, u64)>> {
+    ) -> Result<Vec<ReactionCount>> {
         let conn = self.connect()?;
         let mut stmt = conn.prepare_cached(
             "SELECT type, content, COUNT(DISTINCT RTRIM(actor_id,'/')),

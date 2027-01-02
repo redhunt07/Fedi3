@@ -1936,7 +1936,7 @@ fn sign_bundle(state: &ApState, bundle: &ChatBundle) -> Result<Vec<u8>> {
     let mut clone = bundle.clone();
     clone.signature_b64 = None;
     let bytes = serde_json::to_vec(&clone)?;
-    Ok(sign_bytes_rsa_sha256(&state.private_key_pem, &bytes)?)
+    sign_bytes_rsa_sha256(&state.private_key_pem, &bytes)
 }
 
 /// Signs with the RSA key of the account and with its ML-DSA-65 key: a recipient
