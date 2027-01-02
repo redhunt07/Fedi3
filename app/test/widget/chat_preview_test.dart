@@ -120,8 +120,11 @@ void main() {
     expect(
       find.byWidgetPredicate((w) =>
           w is Image &&
-          w.image is NetworkImage &&
-          (w.image as NetworkImage).url == 'https://example.test/cat.png'),
+          switch (w.image) {
+            ResizeImage(imageProvider: NetworkImage(:final url)) =>
+              url == 'https://example.test/cat.png',
+            _ => false,
+          }),
       findsOneWidget,
     );
   });

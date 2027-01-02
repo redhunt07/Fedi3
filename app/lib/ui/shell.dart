@@ -800,10 +800,6 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
   Widget build(BuildContext context) {
     final isWide =
         MediaQuery.of(context).size.width >= UiTokens.desktopBreakpoint;
-    final unread = widget.appState.unreadNotifications;
-    final unreadChats = widget.appState.unreadChats;
-    final items = _navItems(context, unread, unreadChats);
-
     if (!isWide) {
       return _wrapWithShortcuts(
         Scaffold(
@@ -816,7 +812,7 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
               children: _shellPages(),
             ),
           ),
-          bottomNavigationBar: Builder(builder: (context) {
+          bottomNavigationBar: _withNavItems((context, items) {
             // Home, search, reels, chat and the profile; notifications sit
             // behind the heart on the home bar.
             final sections = <int>[
@@ -903,22 +899,24 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
       Scaffold(
         body: Row(
           children: [
-            _FediRail(
-              appState: widget.appState,
-              items: items,
-              order: [
-                0,
-                _newsIndex,
-                _reelsIndex,
-                for (var i = 1; i < _pages.length; i++)
-                  if (i != _reelsIndex && i != _newsIndex) i,
-              ],
-              index: _index,
-              onSelect: _selectSection,
-              onBrandTap: _openAnnouncements,
-              onCompose: _openComposer,
-              hasBrandNews: _announcementsUnread,
-              expanded: width >= UiTokens.sidebarExpandBreakpoint,
+            _withNavItems(
+              (context, items) => _FediRail(
+                appState: widget.appState,
+                items: items,
+                order: [
+                  0,
+                  _newsIndex,
+                  _reelsIndex,
+                  for (var i = 1; i < _pages.length; i++)
+                    if (i != _reelsIndex && i != _newsIndex) i,
+                ],
+                index: _index,
+                onSelect: _selectSection,
+                onBrandTap: _openAnnouncements,
+                onCompose: _openComposer,
+                hasBrandNews: _announcementsUnread,
+                expanded: width >= UiTokens.sidebarExpandBreakpoint,
+              ),
             ),
             Expanded(
               child: Column(
@@ -957,7 +955,15 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
     );
   }
 
-  List<_RailItem> _navItems(BuildContext context, int unread, int unreadChats) {
+  /// The sections with their badges: a new message builds only the bar again.
+  Widget _withNavItems(
+          Widget Function(BuildContext context, List<_RailItem> items) build) =>
+      ListenableBuilder(
+        listenable: widget.appState.unreadChanges,
+        builder: (context, _) => build(context, _navItems(context)),
+      );
+
+  List<_RailItem> _navItems(BuildContext context) {
     final items = <_RailItem>[
       _RailItem(
           icon: Icons.home_outlined,
@@ -974,13 +980,13 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
           activeIcon: Icons.chat_bubble_rounded,
           label: context.l10n.navChat,
           shortcut: 'Ctrl+3',
-          badge: unreadChats),
+          badge: widget.appState.unreadChats),
       _RailItem(
           icon: Icons.notifications_none_rounded,
           activeIcon: Icons.notifications_rounded,
           label: context.l10n.navNotifications,
           shortcut: 'Ctrl+4',
-          badge: unread),
+          badge: widget.appState.unreadNotifications),
       _RailItem(
           icon: Icons.hub_outlined,
           activeIcon: Icons.hub_rounded,

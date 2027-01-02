@@ -826,12 +826,11 @@ class _StoryViewerScreenState extends State<StoryViewerScreen>
 
   ImageProvider _photo(Note note) {
     final width = MediaQuery.sizeOf(context).width.clamp(320, 1080);
-    return ResizeImage.resizeIfNeeded(
-      (width * MediaQuery.devicePixelRatioOf(context)).round(),
-      null,
-      NetworkImage(resolveLocalMediaUrl(
-          widget.appState.config, note.attachments.first.url)),
-    );
+    return networkPicture(
+        context,
+        resolveLocalMediaUrl(
+            widget.appState.config, note.attachments.first.url),
+        width.toDouble());
   }
 
   /// Downloads what a tap shows next, for a video only its first frame.
@@ -1213,6 +1212,9 @@ class _StoryViewerScreenState extends State<StoryViewerScreen>
       child: Image.network(
         thumbUrl(url),
         fit: BoxFit.contain,
+        cacheWidth: (MediaQuery.sizeOf(context).width.clamp(320, 1080) *
+                MediaQuery.devicePixelRatioOf(context))
+            .round(),
         errorBuilder: (_, __, ___) => const SizedBox.shrink(),
       ),
     );
@@ -1568,7 +1570,8 @@ class _StoryAvatar extends StatelessWidget {
         return CircleAvatar(
           radius: 15,
           backgroundColor: Colors.white24,
-          backgroundImage: icon.isEmpty ? null : NetworkImage(icon),
+          backgroundImage:
+              icon.isEmpty ? null : networkPicture(context, icon, 30),
           child: icon.isEmpty
               ? const Icon(Icons.person_rounded, size: 18, color: Colors.white)
               : null,

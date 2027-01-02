@@ -185,7 +185,6 @@ class _TimelinesScreenState extends State<TimelinesScreen> with ReselectAware {
   Widget _header(BuildContext context, CoreApi api,
       {required bool isWide, required FeedTab tab}) {
     final l = context.l10n;
-    final unread = widget.appState.unreadNotifications;
     return Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: UiTokens.contentMaxWidth),
@@ -282,9 +281,16 @@ class _TimelinesScreenState extends State<TimelinesScreen> with ReselectAware {
                   IconButton(
                     tooltip: l.navNotifications,
                     onPressed: widget.onOpenNotifications,
-                    icon: Badge(
-                      isLabelVisible: unread > 0,
-                      label: Text(unread > 99 ? '99+' : '$unread'),
+                    icon: ListenableBuilder(
+                      listenable: widget.appState.unreadChanges,
+                      builder: (context, child) {
+                        final unread = widget.appState.unreadNotifications;
+                        return Badge(
+                          isLabelVisible: unread > 0,
+                          label: Text(unread > 99 ? '99+' : '$unread'),
+                          child: child,
+                        );
+                      },
                       child:
                           const Icon(Icons.favorite_border_rounded, size: 28),
                     ),

@@ -175,7 +175,7 @@ class _RightSidebarState extends State<RightSidebar> with VisiblePolling {
   @override
   Widget build(BuildContext context) {
     return AnimatedBuilder(
-      animation: widget.appState,
+      animation: widget.appState.unreadChanges,
       builder: (context, _) {
         final cfg = widget.appState.config;
         final lastSeen = widget.appState.prefs.lastNotificationsSeenMs;

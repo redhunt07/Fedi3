@@ -30,8 +30,19 @@ class NotificationService {
     _taps.add(thread);
   }
 
-  static Future<void> init() async {
-    if (_ready) return;
+  static Future<void>? _starting;
+
+  /// Connects to the notifications of the system. The interface does not wait
+  /// for it: on Linux a desktop without them answers only after seconds. A
+  /// notification that comes meanwhile waits and is then shown.
+  static Future<void> init() => _starting ??= _init();
+
+  static Future<bool> _isReady() async {
+    await _starting;
+    return _ready;
+  }
+
+  static Future<void> _init() async {
     const android = AndroidInitializationSettings('@drawable/ic_notification');
     const darwin = DarwinInitializationSettings();
     const linux = LinuxInitializationSettings(defaultActionName: 'Open');
@@ -100,7 +111,7 @@ class NotificationService {
 
   static Future<void> showActivityNotification(
       {required String title, required String body}) async {
-    if (!_ready) return;
+    if (!await _isReady()) return;
     const details = NotificationDetails(
       android: AndroidNotificationDetails(
         'fedi3_activity_v3',
@@ -129,7 +140,7 @@ class NotificationService {
 
   static Future<void> showChatNotification(
       {required String title, required String body, String? threadId}) async {
-    if (!_ready) return;
+    if (!await _isReady()) return;
     const details = NotificationDetails(
       android: AndroidNotificationDetails(
         'fedi3_chat_v3',
@@ -169,7 +180,7 @@ class NotificationService {
       {required String title,
       required String body,
       required String callId}) async {
-    if (!_ready) return;
+    if (!await _isReady()) return;
     final again = await RungCall.again(callId);
     final details = NotificationDetails(
       android: AndroidNotificationDetails(
@@ -206,7 +217,7 @@ class NotificationService {
 
   /// Tells of a call that nobody answered. The tap opens its chat.
   static Future<void> showMissedCall(IncomingCall call) async {
-    if (!_ready) return;
+    if (!await _isReady()) return;
     final l10n = systemLocalizations();
     final details = NotificationDetails(
       android: AndroidNotificationDetails(
@@ -238,7 +249,7 @@ class NotificationService {
   }
 
   static Future<void> cancelCallNotification() async {
-    if (!_ready) return;
+    if (!await _isReady()) return;
     try {
       await _plugin.cancel(id: 1004);
     } catch (_) {}

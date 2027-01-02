@@ -83,11 +83,11 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     final originalPicker = FileSelectorPlatform.instance;
     FileSelectorPlatform.instance = FakeFilePicker([
-      XFile.fromData(Uint8List.fromList([1, 2, 3]), path: '/clip.mp4'),
+      XFile.fromData(Uint8List.fromList([1, 2, 3]), path: '/clip.mp3'),
     ]);
     addTearDown(() => FileSelectorPlatform.instance = originalPicker);
     final client = FakeHttpClient(defaultResponse: FakeHttpResponse());
-    client.json('POST', '/users/alice/media', {'id': 'video'});
+    client.json('POST', '/users/alice/media', {'id': 'audio'});
     CoreHttp.useTestClient(client);
     addTearDown(CoreHttp.reset);
     var sent = false;
@@ -106,7 +106,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Remove attachment'));
     await tester.pumpAndSettle();
-    expect(find.text('clip.mp4'), findsNothing);
+    expect(find.text('clip.mp3'), findsNothing);
     await tester.tap(find.text('Send'));
     await tester.pumpAndSettle();
     expect(client.requests, isEmpty);
@@ -116,7 +116,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(sent, isTrue);
     expect((jsonDecode(client.lastBody)['object'] as Map)['attachment'],
-        ['video']);
+        ['audio']);
     expect(tester.takeException(), isNull);
     // Android would first convert the clip with real files.
   }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));

@@ -519,7 +519,8 @@ void main() {
     expect(line, findsOneWidget);
     final image = tester
         .widget<Image>(find.descendant(of: line, matching: find.byType(Image)));
-    expect((image.image as NetworkImage).url, 'https://other.test/fox.png');
+    final picture = (image.image as ResizeImage).imageProvider;
+    expect((picture as NetworkImage).url, 'https://other.test/fox.png');
     await tester.pumpWidget(const SizedBox());
   });
 }

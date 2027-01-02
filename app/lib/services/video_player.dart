@@ -15,6 +15,7 @@ import 'package:media_kit_video/media_kit_video.dart';
 // ignore: implementation_imports
 import 'package:media_kit_video/src/video_controller/android_video_controller/real.dart';
 
+import 'libmpv.dart';
 import 'user_activity.dart';
 
 /// Creates the player of every video shown by the app.
@@ -27,6 +28,9 @@ import 'user_activity.dart';
 Player createVideoPlayer({
   PlayerConfiguration configuration = const PlayerConfiguration(),
 }) {
+  // Loading the video library takes time and memory: the first player does it,
+  // not the start of the app.
+  MediaKit.ensureInitialized(libmpv: loadedLibmpv());
   final player = Player(configuration: configuration);
   final native = player.platform;
   // Watching counts as using the app.

@@ -1358,6 +1358,7 @@ class _ReactionEmoji extends StatelessWidget {
       return Image.network(custom.iconUrl,
           width: 18,
           height: 18,
+          cacheHeight: (18 * MediaQuery.devicePixelRatioOf(context)).round(),
           semanticLabel: emoji,
           errorBuilder: (_, __, ___) => text);
     }

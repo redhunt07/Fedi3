@@ -58,6 +58,10 @@ if [[ ! -s "$bundle_dir/lib/libcnativeapi.so" ]]; then
   echo "Missing desktop native assets: $bundle_dir/lib/libcnativeapi.so" >&2
   exit 1
 fi
+if [[ -e "$bundle_dir/lib/libdartjni.so" ]]; then
+  echo "The bundle has libdartjni.so, which brings a Java virtual machine: see app/linux/CMakeLists.txt" >&2
+  exit 1
+fi
 cp -a "$bundle_dir/." "$appdir/usr/"
 
 mkdir -p "$appdir/usr/lib"
@@ -199,11 +203,13 @@ done
 chmod -R a+rX "$appdir/usr/lib"
 chmod a+rx "$appdir/usr/fedi3"
 
-appimagetool_bin="${APPIMAGETOOL:-$repo_root/.cache/appimagetool-x86_64.AppImage}"
+# The version is in the name, so an older copy in the cache is not used again.
+appimagetool_version=1.9.1
+appimagetool_bin="${APPIMAGETOOL:-$repo_root/.cache/appimagetool-$appimagetool_version-x86_64.AppImage}"
 if [[ ! -x "$appimagetool_bin" ]] || head -n 1 "$appimagetool_bin" | grep -qi "not found"; then
   mkdir -p "$repo_root/.cache"
-  curl -L -o "$appimagetool_bin" \
-    https://github.com/AppImage/AppImageKit/releases/download/continuous/appimagetool-x86_64.AppImage
+  curl -fL --retry 3 -o "$appimagetool_bin" \
+    "https://github.com/AppImage/appimagetool/releases/download/$appimagetool_version/appimagetool-x86_64.AppImage"
   chmod +x "$appimagetool_bin"
 fi
 
@@ -211,6 +217,9 @@ mkdir -p "$repo_root/dist"
 # Replace atomically: the previous AppImage may still be running.
 appimage_tmp="${appimage_out}.tmp.$$"
 trap 'rm -f "$appimage_tmp"' EXIT
-APPIMAGE_EXTRACT_AND_RUN=1 "$appimagetool_bin" "$appdir" "$appimage_tmp"
+# zstd makes a smaller file than gzip and unpacks faster when the app starts.
+APPIMAGE_EXTRACT_AND_RUN=1 ARCH=x86_64 "$appimagetool_bin" \
+  --comp zstd --mksquashfs-opt -Xcompression-level --mksquashfs-opt 19 \
+  "$appdir" "$appimage_tmp"
 mv -f "$appimage_tmp" "$appimage_out"
 echo "AppImage created: $appimage_out"

@@ -37,7 +37,7 @@ class DesktopBadge {
     if (!DesktopTray.supported) return;
     if (_appState != null) return;
     _appState = appState;
-    appState.addListener(() => unawaited(_update()));
+    appState.unreadChanges.addListener(() => unawaited(_update()));
     unawaited(_update());
   }
 
