@@ -104,6 +104,8 @@ class _BrandMarkState extends State<BrandMark>
                 child: Image.asset(
                   'assets/branding/fedi3_logo.png',
                   fit: BoxFit.contain,
+                  cacheWidth:
+                      (size * MediaQuery.devicePixelRatioOf(context)).round(),
                   filterQuality: FilterQuality.high,
                 ),
               ),

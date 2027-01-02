@@ -4,6 +4,7 @@
  */
 
 import '../../utils/app_sheet.dart';
+import '../../utils/media_url.dart';
 import 'dart:async';
 import 'dart:math';
 
@@ -341,7 +342,7 @@ Future<void> showLiveViewers(BuildContext context, List<LiveViewer> viewers) {
                     leading: CircleAvatar(
                       foregroundImage: (v.avatarUrl ?? '').isEmpty
                           ? null
-                          : NetworkImage(v.avatarUrl!),
+                          : networkPicture(context, v.avatarUrl!, 40),
                       child: Text(v.name.isEmpty
                           ? '?'
                           : v.name.characters.first.toUpperCase()),

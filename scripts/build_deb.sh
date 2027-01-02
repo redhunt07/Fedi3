@@ -31,4 +31,4 @@ Description: ActivityPub client with a local Rust core and peer synchronization
  User identities and data are preserved during upgrades and package removal.
 CONTROL
 mkdir -p "$root/dist"
-dpkg-deb --root-owner-group --build "$pkg" "$root/dist/fedi3_${version}-1_amd64.deb"
+dpkg-deb -Zxz --root-owner-group --build "$pkg" "$root/dist/fedi3_${version}-1_amd64.deb"

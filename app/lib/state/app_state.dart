@@ -122,6 +122,14 @@ class AppState extends ChangeNotifier {
   int get unreadNotifications => _unreadNotifications;
   int get unreadChats => _unreadChats;
 
+  final _unreadChanges = _Signal();
+
+  /// Tells when the unread counters or the read positions change. They change
+  /// at every message, so they do not notify the listeners of the whole state,
+  /// which would build every visible page again. What does notify those
+  /// listeners is told here as well.
+  Listenable get unreadChanges => _unreadChanges;
+
   CoreRuntime get _runtime => _core ?? Fedi3Core.instance;
 
   /// Tells the native core whether the client is visible. Background workers
@@ -183,7 +191,9 @@ class AppState extends ChangeNotifier {
 
   @override
   void notifyListeners() {
-    if (!_disposed) super.notifyListeners();
+    if (_disposed) return;
+    super.notifyListeners();
+    _unreadChanges.notify();
   }
 
   void markCoreDead([String? error]) {
@@ -219,33 +229,37 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  void _notifyUnread() {
+    if (!_disposed) _unreadChanges.notify();
+  }
+
   void incrementUnreadNotifications([int delta = 1]) {
     _unreadNotifications = (_unreadNotifications + delta).clamp(0, 1 << 30);
-    notifyListeners();
+    _notifyUnread();
   }
 
   void clearUnreadNotifications() {
     if (_unreadNotifications == 0) return;
     _unreadNotifications = 0;
-    notifyListeners();
+    _notifyUnread();
   }
 
   void incrementUnreadChats([int delta = 1]) {
     _unreadChats = (_unreadChats + delta).clamp(0, 1 << 30);
-    notifyListeners();
+    _notifyUnread();
   }
 
   void setUnreadChats(int value) {
     final next = value.clamp(0, 1 << 30);
     if (_unreadChats == next) return;
     _unreadChats = next;
-    notifyListeners();
+    _notifyUnread();
   }
 
   void clearUnreadChats() {
     if (_unreadChats == 0) return;
     _unreadChats = 0;
-    notifyListeners();
+    _notifyUnread();
   }
 
   static Future<AppState> load({
@@ -447,7 +461,11 @@ class AppState extends ChangeNotifier {
       _prefs = next;
       MediaUploadService.quality = next.mediaQuality;
       _prefsCorrupt = false;
-      notifyListeners();
+      if (next.differsOnlyInReadPositions(prev)) {
+        _notifyUnread();
+      } else {
+        notifyListeners();
+      }
       if ((prev.telemetryEnabled || prev.clientMonitoringEnabled) &&
           !(next.telemetryEnabled || next.clientMonitoringEnabled)) {
         await TelemetryService.clear();
@@ -885,6 +903,11 @@ class AppState extends ChangeNotifier {
     }
     _disposed = true;
     _stopWatchdog();
+    _unreadChanges.dispose();
     super.dispose();
   }
+}
+
+class _Signal extends ChangeNotifier {
+  void notify() => notifyListeners();
 }

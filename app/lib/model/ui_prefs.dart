@@ -3,6 +3,8 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import 'dart:convert';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'interaction.dart';
@@ -321,6 +323,19 @@ class UiPrefs {
   Map<String, dynamic> accountJson() {
     final all = toJson();
     return {for (final key in accountKeys) key: all[key]};
+  }
+
+  /// What was read up to a moment, and nothing else, makes these preferences
+  /// different from [other].
+  bool differsOnlyInReadPositions(UiPrefs other) {
+    const positions = {
+      'lastNotificationsSeenMs',
+      'lastChatSeenMs',
+      'chatThreadSeenMs',
+    };
+    String rest(UiPrefs prefs) => jsonEncode(
+        prefs.toJson()..removeWhere((key, _) => positions.contains(key)));
+    return rest(this) == rest(other);
   }
 
   /// These preferences with the account part replaced by [account]; what it

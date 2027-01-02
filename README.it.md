@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="app/assets/branding/fedi3_logo.png" width="132" alt="Logo di Fedi3">
+<img src="docs/assets/branding/fedi3_logo.png" width="132" alt="Logo di Fedi3">
 
 # Fedi3
 

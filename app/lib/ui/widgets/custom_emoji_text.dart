@@ -70,6 +70,8 @@ class CustomEmojiText extends StatelessWidget {
             url,
             height: size,
             width: size,
+            cacheHeight:
+                (size * MediaQuery.devicePixelRatioOf(context)).round(),
             fit: BoxFit.contain,
             errorBuilder: (_, __, ___) => Text(m.group(0)!, style: style),
           ),

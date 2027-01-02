@@ -13,7 +13,6 @@ import 'package:path_provider/path_provider.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
-import 'package:media_kit/media_kit.dart';
 
 import 'state/app_state.dart';
 import 'state/prefs_store.dart';
@@ -33,7 +32,6 @@ import 'services/call_activity_marker.dart';
 import 'services/desktop_badge.dart';
 import 'services/desktop_tray.dart';
 import 'services/incoming_call_notifications.dart';
-import 'services/libmpv.dart';
 import 'services/notification_service.dart';
 import 'services/background_presence.dart';
 import 'services/background_wake.dart';
@@ -60,16 +58,7 @@ Future<void> main(List<String> args) async {
     });
     if (kDebugMode) debugPrint('[startup] binding ready');
     if (Platform.isAndroid) FileSelectorPlatform.instance = AndroidFilePicker();
-    // D6/H-55: media_kit ships libmpv on Linux too, so it must always be
-    // initialized. A failure here must not prevent the app from starting.
-    try {
-      MediaKit.ensureInitialized(libmpv: loadedLibmpv());
-    } catch (_) {
-      // Media playback will degrade gracefully; the rest of the app works.
-    }
-    if (kDebugMode) debugPrint('[startup] media_kit done');
-    await NotificationService.init();
-    if (kDebugMode) debugPrint('[startup] notifications done');
+    unawaited(NotificationService.init());
     // Android exposes no HOME directory, so both the config store and the Rust
     // core must be pointed at the app support directory explicitly.
     String? coreDataDirBase;
@@ -87,8 +76,7 @@ Future<void> main(List<String> args) async {
     } catch (_) {}
     AndroidPush.instance.start(appState);
     if (kDebugMode) debugPrint('[startup] push service done');
-    await TelemetryService.init(() => appState.prefs);
-    if (kDebugMode) debugPrint('[startup] telemetry done, runApp');
+    unawaited(TelemetryService.init(() => appState.prefs));
 
     FlutterError.onError = (details) {
       FlutterError.presentError(details);

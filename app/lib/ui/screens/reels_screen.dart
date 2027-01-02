@@ -1365,7 +1365,8 @@ class _ReelInfoState extends State<_ReelInfo> {
                 child: CircleAvatar(
                   radius: 16,
                   backgroundColor: Colors.grey.shade800,
-                  backgroundImage: icon.isEmpty ? null : NetworkImage(icon),
+                  backgroundImage:
+                      icon.isEmpty ? null : networkPicture(context, icon, 32),
                   child: icon.isEmpty
                       ? Text(
                           handle.isEmpty
