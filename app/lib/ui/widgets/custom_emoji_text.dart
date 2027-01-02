@@ -54,6 +54,25 @@ class CustomEmojiText extends StatelessWidget {
     if (!has(text, emojis)) {
       return Text(text, style: style, maxLines: maxLines, overflow: overflow);
     }
+    return Text.rich(
+      TextSpan(
+          style: style,
+          children: spans(context, text,
+              emojis: emojis, style: style, emojiSize: emojiSize)),
+      maxLines: maxLines,
+      overflow: overflow,
+    );
+  }
+
+  /// The pieces of [text], to put in a longer one.
+  static List<InlineSpan> spans(
+    BuildContext context,
+    String text, {
+    required Map<String, String> emojis,
+    TextStyle? style,
+    double? emojiSize,
+  }) {
+    if (!has(text, emojis)) return [TextSpan(text: text)];
     final size = emojiSize ?? ((style?.fontSize ?? 15.5) * 1.3);
     final spans = <InlineSpan>[];
     var last = 0;
@@ -83,10 +102,6 @@ class CustomEmojiText extends StatelessWidget {
     if (last < text.length) {
       spans.add(TextSpan(text: text.substring(last)));
     }
-    return Text.rich(
-      TextSpan(style: style, children: spans),
-      maxLines: maxLines,
-      overflow: overflow,
-    );
+    return spans;
   }
 }

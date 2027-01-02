@@ -1057,6 +1057,7 @@ async fn chat_call_signal_post(state: &ApState, req: Request<Body>) -> Response<
         title: None,
         reaction: None,
         emojis: None,
+        link_preview: None,
     };
     let envelope_id = format!("urn:fedi3:chat:msg:{}", chat::random_id());
     // On its own: the app stops waiting after some seconds, and the signal of a phone whose
@@ -1451,6 +1452,7 @@ async fn send_conference_queue(state: &ApState, queue: Vec<crate::conference::Ou
             title: None,
             reaction: None,
             emojis: None,
+            link_preview: None,
         };
         let envelope_id = format!("urn:fedi3:chat:msg:{}", chat::random_id());
         let outcome =
@@ -1734,6 +1736,7 @@ pub async fn send_live_signals(state: &ApState, outbound: Vec<crate::live::LiveO
             title: None,
             reaction: None,
             emojis: None,
+            link_preview: None,
         };
         let mut sent = send_ephemeral_chat_payload(state, &thread_id, &signal, &payload).await;
         // The end of a live is said once: a lost signal would leave the viewer

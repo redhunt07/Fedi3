@@ -218,6 +218,7 @@ pub async fn announce(state: &ApState, activity: &DeviceActivity) {
         title: None,
         reaction: None,
         emojis: None,
+        link_preview: None,
     };
     let envelope_id = format!("urn:fedi3:chat:device:{}", crate::chat::random_id());
     crate::chat::self_sync_chat_payload(state, &thread_id, &payload, &envelope_id).await;

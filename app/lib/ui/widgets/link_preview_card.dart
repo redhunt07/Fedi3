@@ -15,15 +15,19 @@ import 'network_picture.dart';
 import '../theme/ui_tokens.dart';
 
 class LinkPreviewCard extends StatelessWidget {
-  const LinkPreviewCard({super.key, required this.url});
+  const LinkPreviewCard({super.key, required this.url, this.preview});
 
   final String url;
+
+  /// Already known, as in a chat: nothing is asked to the site.
+  final LinkPreview? preview;
 
   @override
   Widget build(BuildContext context) {
     final u = url.trim();
     if (u.isEmpty) return const SizedBox.shrink();
     final host = Uri.tryParse(u)?.host ?? '';
+    if (preview case final known?) return _card(context, known, host, u);
 
     return FutureBuilder<LinkPreview?>(
       future: LinkPreviewRepository.instance.get(u),
@@ -33,87 +37,104 @@ class LinkPreviewCard extends StatelessWidget {
           return _skeleton(context, host: host, url: u);
         }
         if (p == null) return _fallback(host: host, url: u);
-        if (p.webVideo != null || (p.videoUrl ?? '').trim().isNotEmpty) {
-          // The key drops the video of the old link when a post is edited.
-          return _VideoPreviewCard(key: ValueKey(u), preview: p);
-        }
-
-        final title = p.title.isNotEmpty ? p.title : host;
-        final desc = p.description;
-        final img = p.imageUrl.trim();
-        final openTarget = u;
-
-        return Card(
-          child: InkWell(
-            borderRadius: BorderRadius.circular(UiTokens.radiusCardSm),
-            onTap: () => openUrlExternal(openTarget),
-            child: Row(
-              children: [
-                if (img.isNotEmpty)
-                  ClipRRect(
-                    borderRadius: const BorderRadius.horizontal(
-                        left: Radius.circular(UiTokens.radiusCardSm)),
-                    child: networkPicture(
-                      img,
-                      cacheWidth: 288,
-                      width: 96,
-                      height: 96,
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, __, ___) =>
-                          const SizedBox(width: 96, height: 96),
-                    ),
-                  ),
-                Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(title,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style:
-                                const TextStyle(fontWeight: FontWeight.w800)),
-                        if (desc.isNotEmpty) ...[
-                          const SizedBox(height: 6),
-                          Text(
-                            desc,
-                            maxLines: 3,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                                color: Theme.of(context)
-                                    .colorScheme
-                                    .onSurface
-                                    .withAlpha(179),
-                                fontSize: UiTokens.textCaption),
-                          ),
-                        ],
-                        const SizedBox(height: 8),
-                        Text(
-                          host.isNotEmpty ? host : u,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                              color: Theme.of(context)
-                                  .colorScheme
-                                  .onSurface
-                                  .withAlpha(128),
-                              fontSize: UiTokens.textCaption),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Padding(
-                  padding: const EdgeInsets.only(right: 12),
-                  child: _CopyLinkButton(url: u),
-                ),
-              ],
-            ),
-          ),
-        );
+        return _card(context, p, host, u);
       },
+    );
+  }
+
+  Widget _card(BuildContext context, LinkPreview p, String host, String u) {
+    if (p.webVideo != null || (p.videoUrl ?? '').trim().isNotEmpty) {
+      // The key drops the video of the old link when a post is edited.
+      return _VideoPreviewCard(key: ValueKey(u), preview: p);
+    }
+
+    final title = p.title.isNotEmpty ? p.title : host;
+    final desc = p.description;
+    final img = p.imageUrl.trim();
+    final openTarget = u;
+
+    return Card(
+      child: InkWell(
+        borderRadius: BorderRadius.circular(UiTokens.radiusCardSm),
+        onTap: () => openUrlExternal(openTarget),
+        child: IntrinsicHeight(
+            child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (img.isNotEmpty)
+              // As tall as the words, however many they are.
+              SizedBox(
+                width: 96,
+                child: Stack(
+                  children: [
+                    Positioned.fill(
+                      child: ClipRRect(
+                        borderRadius: const BorderRadius.horizontal(
+                            left: Radius.circular(UiTokens.radiusCardSm)),
+                        child: networkPicture(
+                          img,
+                          cacheWidth: 288,
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, __, ___) => const SizedBox(),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 96),
+                  ],
+                ),
+              ),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontWeight: FontWeight.w800)),
+                    if (desc.isNotEmpty) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        desc,
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                            color: Theme.of(context)
+                                .colorScheme
+                                .onSurface
+                                .withAlpha(179),
+                            fontSize: UiTokens.textCaption),
+                      ),
+                    ],
+                    const SizedBox(height: 8),
+                    Text(
+                      host.isNotEmpty ? host : u,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                          color: Theme.of(context)
+                              .colorScheme
+                              .onSurface
+                              .withAlpha(128),
+                          fontSize: UiTokens.textCaption),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            // In a chat the menu of the message copies it.
+            if (preview == null) ...[
+              const SizedBox(width: 8),
+              Padding(
+                padding: const EdgeInsets.only(right: 12),
+                child: Center(child: _CopyLinkButton(url: u)),
+              ),
+            ],
+          ],
+        )),
+      ),
     );
   }
 

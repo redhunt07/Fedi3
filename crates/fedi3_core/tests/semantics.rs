@@ -63,6 +63,7 @@ fn message_payload(text: &str) -> ChatPayload {
         title: None,
         reaction: None,
         emojis: None,
+        link_preview: None,
     }
 }
 
