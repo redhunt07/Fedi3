@@ -21,6 +21,7 @@ import '../../utils/time_ago.dart';
 import 'news_actions.dart';
 import 'news_feed_icon.dart';
 import 'news_feed_view.dart';
+import '../network_picture.dart';
 
 /// Sizes of the text of an article, from the smallest.
 const List<double> newsTextScales = [0.9, 1, 1.15, 1.3];
@@ -522,7 +523,7 @@ Widget? _articleImage(BuildContext context, dynamic element, String seed) {
   }
   final colors = newsFeedColors(seed);
   final dpr = MediaQuery.devicePixelRatioOf(context);
-  Widget image = Image.network(
+  Widget image = networkPicture(
     src,
     fit: BoxFit.contain,
     cacheWidth: (UiTokens.contentMaxWidth * dpr).round(),

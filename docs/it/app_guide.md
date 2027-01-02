@@ -390,6 +390,8 @@ recupero.
 | Media non visibili | backend media del relay non configurato | controlla `FEDI3_RELAY_MEDIA_BACKEND` |
 | Messaggio di chat fermo sull'orologio | peer irraggiungibile sia via P2P sia via relay | controlla il tunnel del peer e `fedi3.log` nella directory dati del core |
 
+Le immagini degli altri server restano nella cartella `pictures` della cache di sistema (`lib/services/picture_cache.dart`), fino a 200 MB: le prime a uscire sono quelle che non si vedono da più tempo. Una copia vale da 1 a 30 giorni, come dice il suo server, poi viene ricontrollata. Ciò che serve il core locale, come le immagini delle chat cifrate, non viene mai copiato lì. Togliere un account svuota la cartella.
+
 La diagnostica nativa del core viene aggiunta a `fedi3.log` nella directory dati del core (accanto a `fedi3.db`); su Android è l'unico posto dove i log del core sono visibili.
 
 Per il relay vedi [deploy_relay.md](deploy_relay.md) e [troubleshooting.md](troubleshooting.md). Per compilare l'app da sorgente vedi [build_linux.md](build_linux.md).

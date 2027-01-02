@@ -38,6 +38,7 @@ import '../utils/reselect.dart';
 import 'note_detail_screen.dart';
 import 'profile_screen.dart';
 import 'visual_feed_screen.dart';
+import '../widgets/network_picture.dart';
 
 bool get _canPublishReels => Platform.isAndroid || Platform.isIOS;
 
@@ -1118,7 +1119,7 @@ class _ReelPageState extends State<_ReelPage>
               controls: NoVideoControls,
             ),
           if (!_hasFrame || _blocked)
-            Image.network(
+            networkPicture(
               poster,
               fit: BoxFit.cover,
               cacheWidth: 720,
@@ -1365,8 +1366,9 @@ class _ReelInfoState extends State<_ReelInfo> {
                 child: CircleAvatar(
                   radius: 16,
                   backgroundColor: Colors.grey.shade800,
-                  backgroundImage:
-                      icon.isEmpty ? null : networkPicture(context, icon, 32),
+                  backgroundImage: icon.isEmpty
+                      ? null
+                      : sizedNetworkImage(context, icon, 32),
                   child: icon.isEmpty
                       ? Text(
                           handle.isEmpty

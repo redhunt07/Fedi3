@@ -22,6 +22,7 @@ import '../feed_tabs_bar.dart';
 import '../network_error_card.dart';
 import 'news_actions.dart';
 import 'news_feed_icon.dart';
+import '../../../services/picture_cache.dart';
 
 /// The articles of the followed feeds, the latest first, under the row of the
 /// feeds and the filters. It is the body of the news section on a computer
@@ -670,7 +671,7 @@ const int _wideEnough = 400;
 final Map<String, bool> _thumbnails = {};
 
 ImageProvider _pictureProvider(String url, int? cacheWidth) {
-  final image = NetworkImage(url);
+  final image = networkImage(url);
   if (cacheWidth == null) return image;
   // Made smaller when it is larger than what is shown, never larger.
   return ResizeImage(image, width: cacheWidth, policy: ResizeImagePolicy.fit);

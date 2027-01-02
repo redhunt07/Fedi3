@@ -56,6 +56,7 @@ import '../../state/emoji_store.dart';
 import '../../state/note_flags_store.dart';
 import '../../state/saved_notes_store.dart';
 import 'fedi3_ui.dart';
+import 'network_picture.dart';
 
 part 'note_card/content.dart';
 part 'note_card/frame.dart';

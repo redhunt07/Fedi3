@@ -18,6 +18,7 @@ import '../utils/html_links.dart';
 import '../utils/open_url.dart';
 import '../utils/post_layout.dart';
 import 'status_avatar.dart';
+import 'network_picture.dart';
 
 /// Cover of a profile with the picture across its edge.
 class ProfileCover extends StatelessWidget {
@@ -424,7 +425,7 @@ class CoverImage extends StatelessWidget {
     );
     if (url.trim().isEmpty) return fallback;
     return LayoutBuilder(
-      builder: (context, constraints) => Image.network(
+      builder: (context, constraints) => networkPicture(
         url,
         width: double.infinity,
         height: double.infinity,

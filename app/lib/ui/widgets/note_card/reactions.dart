@@ -268,7 +268,7 @@ class _EmojiOrImage extends StatelessWidget {
     return ConstrainedBox(
       // Some are wide: a word, not a face.
       constraints: BoxConstraints(maxWidth: size * 4),
-      child: Image.network(
+      child: networkPicture(
         url,
         semanticLabel: code,
         cacheHeight: (size * MediaQuery.devicePixelRatioOf(context)).round(),

@@ -34,6 +34,8 @@ import '../widgets/create_sheet.dart';
 import '../widgets/story_viewers.dart';
 import 'live_screen.dart';
 import 'visual_feed_screen.dart';
+import '../widgets/network_picture.dart';
+import '../../services/picture_cache.dart';
 
 /// Stories of one author, oldest first, as the big apps play them.
 class StoryGroup {
@@ -483,7 +485,7 @@ class _AuthorBubble extends StatelessWidget {
         );
         Widget image(String url, Widget fallback) => url.isEmpty
             ? fallback
-            : Image.network(
+            : networkPicture(
                 url,
                 fit: BoxFit.cover,
                 cacheWidth: (_StoryBubble.diameter *
@@ -826,7 +828,7 @@ class _StoryViewerScreenState extends State<StoryViewerScreen>
 
   ImageProvider _photo(Note note) {
     final width = MediaQuery.sizeOf(context).width.clamp(320, 1080);
-    return networkPicture(
+    return sizedNetworkImage(
         context,
         resolveLocalMediaUrl(
             widget.appState.config, note.attachments.first.url),
@@ -846,7 +848,7 @@ class _StoryViewerScreenState extends State<StoryViewerScreen>
           resolveLocalMediaUrl(widget.appState.config, media.url));
       if (poster != null) {
         unawaited(
-            precacheImage(NetworkImage(poster), context, onError: (_, __) {}));
+            precacheImage(networkImage(poster), context, onError: (_, __) {}));
       }
     }
 
@@ -1209,7 +1211,7 @@ class _StoryViewerScreenState extends State<StoryViewerScreen>
         widget.appState.config, note.attachments.first.url);
     return ColoredBox(
       color: Colors.black,
-      child: Image.network(
+      child: networkPicture(
         thumbUrl(url),
         fit: BoxFit.contain,
         cacheWidth: (MediaQuery.sizeOf(context).width.clamp(320, 1080) *
@@ -1571,7 +1573,7 @@ class _StoryAvatar extends StatelessWidget {
           radius: 15,
           backgroundColor: Colors.white24,
           backgroundImage:
-              icon.isEmpty ? null : networkPicture(context, icon, 30),
+              icon.isEmpty ? null : sizedNetworkImage(context, icon, 30),
           child: icon.isEmpty
               ? const Icon(Icons.person_rounded, size: 18, color: Colors.white)
               : null,

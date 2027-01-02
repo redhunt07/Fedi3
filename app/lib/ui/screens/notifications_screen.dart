@@ -26,6 +26,7 @@ import '../utils/media_url.dart';
 import '../utils/reselect.dart';
 import '../utils/time_ago.dart';
 import '../theme/ui_tokens.dart';
+import '../widgets/network_picture.dart';
 
 class NotificationsScreen extends StatefulWidget {
   const NotificationsScreen(
@@ -830,7 +831,7 @@ class _PostThumb extends StatelessWidget {
     if (url == null) return const SizedBox.shrink();
     return ClipRRect(
       borderRadius: BorderRadius.circular(8),
-      child: Image.network(
+      child: networkPicture(
         resolveLocalMediaUrl(appState.config, url),
         width: 48,
         height: 48,
@@ -1355,7 +1356,7 @@ class _ReactionEmoji extends StatelessWidget {
     final name = emoji.replaceAll(':', '');
     for (final custom in NoteEmoji.parseList(tags)) {
       if (custom.name.replaceAll(':', '') != name) continue;
-      return Image.network(custom.iconUrl,
+      return networkPicture(custom.iconUrl,
           width: 18,
           height: 18,
           cacheHeight: (18 * MediaQuery.devicePixelRatioOf(context)).round(),

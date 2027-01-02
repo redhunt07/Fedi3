@@ -11,6 +11,7 @@ import '../../services/link_preview_repository.dart';
 import '../../services/web_video_service.dart';
 import '../utils/open_url.dart';
 import 'fedi_media_player.dart';
+import 'network_picture.dart';
 
 class LinkPreviewCard extends StatelessWidget {
   const LinkPreviewCard({super.key, required this.url});
@@ -51,7 +52,7 @@ class LinkPreviewCard extends StatelessWidget {
                   ClipRRect(
                     borderRadius: const BorderRadius.horizontal(
                         left: Radius.circular(14)),
-                    child: Image.network(
+                    child: networkPicture(
                       img,
                       cacheWidth: 288,
                       width: 96,
@@ -268,7 +269,7 @@ class _VideoPreviewCardState extends State<_VideoPreviewCard> {
                     fit: StackFit.expand,
                     children: [
                       if (poster.isNotEmpty)
-                        Image.network(
+                        networkPicture(
                           poster,
                           cacheWidth: 960,
                           fit: BoxFit.cover,

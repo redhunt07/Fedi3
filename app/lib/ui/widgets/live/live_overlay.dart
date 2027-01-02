@@ -342,7 +342,7 @@ Future<void> showLiveViewers(BuildContext context, List<LiveViewer> viewers) {
                     leading: CircleAvatar(
                       foregroundImage: (v.avatarUrl ?? '').isEmpty
                           ? null
-                          : networkPicture(context, v.avatarUrl!, 40),
+                          : sizedNetworkImage(context, v.avatarUrl!, 40),
                       child: Text(v.name.isEmpty
                           ? '?'
                           : v.name.characters.first.toUpperCase()),

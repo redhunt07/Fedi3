@@ -23,6 +23,7 @@ import '../screens/search_screen.dart';
 import '../theme/ui_tokens.dart';
 import 'fedi3_ui.dart';
 import '../utils/time_ago.dart';
+import 'network_picture.dart';
 
 class RightSidebar extends StatefulWidget {
   const RightSidebar({super.key, required this.appState});
@@ -723,7 +724,7 @@ class _ComposeAvatar extends StatelessWidget {
     );
     if (iconUrl.trim().isEmpty) return fallback;
     return ClipOval(
-      child: Image.network(
+      child: networkPicture(
         iconUrl,
         cacheWidth: (size * 3).round(),
         width: size,

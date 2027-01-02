@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/l10n_ext.dart';
 import '../../state/peer_presence_store.dart';
+import 'network_picture.dart';
 
 class StatusAvatar extends StatelessWidget {
   const StatusAvatar({
@@ -61,7 +62,7 @@ class StatusAvatar extends StatelessWidget {
     final cacheW = (size * dpr).round();
     return ClipRRect(
       borderRadius: BorderRadius.circular(size / 2),
-      child: Image.network(
+      child: networkPicture(
         u,
         semanticLabel: context.l10n.semanticsAvatar,
         width: size,

@@ -11,6 +11,7 @@ import '../../state/emoji_recent_store.dart';
 import '../../state/emoji_store.dart';
 import '../../model/ui_prefs.dart';
 import '../../l10n/l10n_ext.dart';
+import 'network_picture.dart';
 
 class EmojiPickerResult {
   const EmojiPickerResult(this.emoji);
@@ -201,7 +202,7 @@ class _EmojiPickerState extends State<EmojiPicker> {
                         if (widget.style == EmojiPickerStyle.text)
                           Text(e.key, style: const TextStyle(fontSize: 16))
                         else
-                          Image.network(
+                          networkPicture(
                             e.value,
                             cacheWidth: 66,
                             width: 22,

@@ -70,6 +70,7 @@ import '../widgets/voice/voice_tile.dart';
 import '../widgets/fedi3_ui.dart';
 import '../widgets/mention_suggestions.dart';
 import '../utils/file_error.dart';
+import '../widgets/network_picture.dart';
 
 class ChatThreadScreen extends StatefulWidget {
   const ChatThreadScreen({
@@ -3644,7 +3645,7 @@ class _GifPickerState extends State<_GifPicker> {
                               onTap: () => widget.onPick(gif),
                               child: ClipRRect(
                                 borderRadius: BorderRadius.circular(10),
-                                child: Image.network(
+                                child: networkPicture(
                                   gif.previewUrl,
                                   cacheWidth: 320,
                                   fit: BoxFit.cover,

@@ -12,6 +12,7 @@ import '../../../services/voice/voice_player.dart';
 import '../../utils/media_url.dart';
 import '../call/call_labels.dart';
 import '../fedi_media_player.dart';
+import '../network_picture.dart';
 
 /// A video message in a chat: a circle that plays where it is.
 class VideoNoteTile extends StatefulWidget {
@@ -123,7 +124,7 @@ class _VideoNoteTileState extends State<VideoNoteTile> {
         onCompleted: _onCompleted,
       );
 
-  Widget _poster(ColorScheme scheme) => Image.network(
+  Widget _poster(ColorScheme scheme) => networkPicture(
         thumbUrl(widget.url),
         fit: BoxFit.cover,
         cacheWidth: 480,
