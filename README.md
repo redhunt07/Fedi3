@@ -193,10 +193,9 @@ Report vulnerabilities privately, as described in [SECURITY.md](SECURITY.md).
 
 ### Code signing policy
 
-Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by
-[SignPath Foundation](https://signpath.org). The application is in progress: Windows files are not signed
-yet. Roles, what is signed and how to check it are in the
-[code signing policy](docs/code_signing_policy.md); what leaves your device is in
+The Windows files of Fedi3 are not signed with a certificate yet: Windows may warn or, with Smart App
+Control on, block them. Every release has a checksum list signed by the project. Roles and how to check
+a file are in the [code signing policy](docs/code_signing_policy.md); what leaves your device is in
 [Privacy](docs/privacy.md).
 
 ## Develop

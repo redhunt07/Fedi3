@@ -12,7 +12,7 @@ Guides for people who use Fedi3, run a relay or work on the code. Every guide ha
 | [App guide](app_guide.md) | Every screen of the client, with screenshots |
 | [FAQ](faq.md) | Short answers about privacy, platforms and compatibility |
 | [Privacy](privacy.md) | What leaves the device, towards whom and when |
-| [Code signing policy](code_signing_policy.md) | What is signed on Windows, by whom, and how to check it |
+| [Code signing policy](code_signing_policy.md) | What is signed, by whom, and how to check a file |
 | [Client updates](updates.md) | How updates are checked, verified and installed |
 | [Older Android phones](android_legacy.md) | 32-bit ARM devices and older Android versions |
 | [Troubleshooting](troubleshooting.md) | Known problems and how to fix them |

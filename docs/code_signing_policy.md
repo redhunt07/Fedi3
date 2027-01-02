@@ -1,21 +1,19 @@
 # Code signing policy
 
-Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by
-[SignPath Foundation](https://signpath.org).
-
-> **Status, 2 January 2027:** the project is applying to SignPath Foundation. Until the
-> application is accepted the Windows files of Fedi3 are **not** signed, and the release notes
-> will say from which version they are. Windows may warn about an unsigned file or, with Smart App
-> Control on, block it.
+> **Status, 2 January 2027:** the Windows files of Fedi3 are **not** signed with a certificate. Windows
+> may warn about an unsigned file or, with Smart App Control on, block it. The release notes will say
+> from which version this changes.
 
 ## What is signed
 
-- Only the programs built from this repository: `fedi3.exe` and `fedi3_core.dll`. Libraries of
-  other projects in the package (Flutter, libmpv, WebRTC and the plugins) keep the signature of
-  their authors, where there is one.
+- Every release has a list of checksums, `checksums.txt`, signed with the release key of the project.
+  The app checks that signature before it installs an update.
+- The Android packages are signed with the key of the project.
+- The Windows programs built from this repository, `fedi3.exe` and `fedi3_core.dll`, are not signed yet.
+  Libraries of other projects in the package keep the signature of their authors, where there is one.
 - Only files built by [GitHub Actions](https://github.com/redhunt07/Fedi3/actions) from a public
-  commit of `main`. A file built on someone's computer is never signed.
-- Every signing request is approved by hand, one release at a time.
+  commit are published. A file built on someone's computer is never published.
+- Every release is approved and signed by hand, one at a time.
 
 ## Roles
 
@@ -35,8 +33,6 @@ See [Privacy](privacy.md): what leaves the device, towards whom, and when.
 
 ## Check a file
 
-- On Windows: right click on `fedi3.exe`, **Properties**, **Digital Signatures**. A signed version
-  shows `SignPath Foundation`.
 - On every system: compare the SHA256 with `checksums.txt` of the
   [release](https://github.com/redhunt07/Fedi3/releases/latest). That list has a signature of the
   project, which the app checks before it installs an update: see [Client updates](updates.md).
@@ -51,5 +47,5 @@ opens nothing without those folders.
 
 ## Report a problem
 
-A signed file that does something it should not is a security problem: report it as described in
+A published file that does something it should not is a security problem: report it as described in
 [SECURITY.md](../SECURITY.md).

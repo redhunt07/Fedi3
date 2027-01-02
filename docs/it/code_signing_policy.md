@@ -1,21 +1,20 @@
 # Politica di firma del codice (Code signing policy)
 
-Firma del codice gratuita fornita da [SignPath.io](https://about.signpath.io), certificato di
-[SignPath Foundation](https://signpath.org).
-
-> **Stato al 2 gennaio 2027:** il progetto sta facendo richiesta a SignPath Foundation. Finché la
-> richiesta non è accettata i file di Fedi3 per Windows **non** sono firmati; le note di rilascio
-> diranno da quale versione lo sono. Windows può avvisare che un file non è firmato oppure, con
-> Controllo intelligente delle app attivo, bloccarlo.
+> **Stato al 2 gennaio 2027:** i file di Fedi3 per Windows **non** sono firmati con un certificato.
+> Windows può avvisare che un file non è firmato oppure, con Controllo intelligente delle app attivo,
+> bloccarlo. Le note di rilascio diranno da quale versione cambia.
 
 ## Che cosa viene firmato
 
-- Solo i programmi compilati da questo repository: `fedi3.exe` e `fedi3_core.dll`. Le librerie di
-  altri progetti presenti nel pacchetto (Flutter, libmpv, WebRTC e i plugin) mantengono la firma dei
-  loro autori, dove c'è.
-- Solo file compilati da [GitHub Actions](https://github.com/redhunt07/Fedi3/actions) a partire da
-  un commit pubblico di `main`. Un file compilato sul computer di qualcuno non viene mai firmato.
-- Ogni richiesta di firma è approvata a mano, una release alla volta.
+- Ogni release ha un elenco di checksum, `checksums.txt`, firmato con la chiave di rilascio del
+  progetto. L'app controlla quella firma prima di installare un aggiornamento.
+- I pacchetti Android sono firmati con la chiave del progetto.
+- I programmi per Windows compilati da questo repository, `fedi3.exe` e `fedi3_core.dll`, non sono
+  ancora firmati. Le librerie di altri progetti nel pacchetto mantengono la firma dei loro autori, dove
+  c'è.
+- Sono pubblicati solo file compilati da [GitHub Actions](https://github.com/redhunt07/Fedi3/actions)
+  a partire da un commit pubblico. Un file compilato sul computer di qualcuno non viene mai pubblicato.
+- Ogni release è approvata e firmata a mano, una alla volta.
 
 ## Ruoli
 
@@ -35,8 +34,6 @@ Vedi [Privacy](privacy.md): che cosa esce dal dispositivo, verso chi e quando.
 
 ## Controllare un file
 
-- Su Windows: tasto destro su `fedi3.exe`, **Proprietà**, **Firme digitali**. Una versione firmata
-  mostra `SignPath Foundation`.
 - Su ogni sistema: confronta lo SHA256 con `checksums.txt` della
   [release](https://github.com/redhunt07/Fedi3/releases/latest). Quell'elenco ha una firma del
   progetto, che l'app controlla prima di installare un aggiornamento: vedi
@@ -53,5 +50,5 @@ quelle cartelle.
 
 ## Segnalare un problema
 
-Un file firmato che fa qualcosa che non dovrebbe è un problema di sicurezza: segnalalo come descritto
+Un file pubblicato che fa qualcosa che non dovrebbe è un problema di sicurezza: segnalalo come descritto
 in [SECURITY.md](../../SECURITY.md).

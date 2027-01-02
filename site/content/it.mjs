@@ -841,7 +841,7 @@ const download = {
 sha256sum Fedi3-linux-x86_64.AppImage
 
 # confronta l'hash con quello nella pagina della release</code></pre>` + prose(`<h3>Politica di firma del codice (Code signing policy)</h3>
-<p>Firma del codice gratuita fornita da <a href="https://about.signpath.io">SignPath.io</a>, certificato di <a href="https://signpath.org">SignPath Foundation</a>. La richiesta è in corso: i file per Windows non sono ancora firmati, e Windows può avvisare o, con Controllo intelligente delle app attivo, bloccarli. Committer, revisore e approvatore: <a href="https://github.com/redhunt07">RedHunt07</a>. Leggi la <a href="${REPO}/blob/main/docs/it/code_signing_policy.md">politica di firma</a> completa e la <a href="${REPO}/blob/main/docs/it/privacy.md">privacy</a>.</p>`),
+<p>I file per Windows non sono ancora firmati con un certificato: Windows può avvisare o, con Controllo intelligente delle app attivo, bloccarli. Ogni release ha un elenco di checksum firmato dal progetto. Committer, revisore e approvatore: <a href="https://github.com/redhunt07">RedHunt07</a>. Leggi la <a href="${REPO}/blob/main/docs/it/code_signing_policy.md">politica di firma</a> completa e la <a href="${REPO}/blob/main/docs/it/privacy.md">privacy</a>.</p>`),
     },
     {
       id: 'faq',

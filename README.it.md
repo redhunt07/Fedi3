@@ -194,9 +194,9 @@ Segnala le vulnerabilità in privato, come descritto in [SECURITY.md](SECURITY.m
 
 ### Politica di firma del codice (Code signing policy)
 
-Firma del codice gratuita fornita da [SignPath.io](https://about.signpath.io), certificato di
-[SignPath Foundation](https://signpath.org). La richiesta è in corso: i file per Windows non sono ancora
-firmati. Ruoli, che cosa viene firmato e come controllarlo sono nella
+I file di Fedi3 per Windows non sono ancora firmati con un certificato: Windows può avvisare o, con
+Controllo intelligente delle app attivo, bloccarli. Ogni release ha un elenco di checksum firmato dal
+progetto. Ruoli e come controllare un file sono nella
 [politica di firma del codice](docs/it/code_signing_policy.md); che cosa esce dal dispositivo è in
 [Privacy](docs/it/privacy.md).
 
