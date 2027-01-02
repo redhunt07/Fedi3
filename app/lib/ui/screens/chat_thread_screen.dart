@@ -3,7 +3,12 @@ import '../utils/chat_preview.dart';
 import '../utils/app_sheet.dart';
 import '../../services/user_activity.dart';
 import '../../services/app_activity.dart';
+import '../../services/chat_link_previewer.dart';
 import '../../services/chat_outbox.dart';
+import '../../services/link_preview_repository.dart';
+import '../../services/web_video_service.dart';
+import '../../utils/chat_text.dart';
+import '../../utils/page_video.dart';
 import '../../services/media_upload_service.dart';
 /*
  * SPDX-FileCopyrightText: 2026 RedHunt07 - FEDI3 Project
@@ -39,10 +44,12 @@ import '../utils/media_url.dart';
 import '../utils/save_media.dart';
 import '../widgets/chat/chat_avatar.dart';
 import '../widgets/chat/message_parts.dart';
+import '../widgets/chat/message_text.dart';
 import '../widgets/chat/message_readers.dart';
 import '../widgets/chat/swipe_action.dart';
 import '../widgets/chat/typing_line.dart';
 import '../widgets/custom_emoji_text.dart';
+import '../widgets/link_preview_card.dart';
 import '../widgets/network_error_card.dart';
 import '../widgets/inline_media_tile.dart';
 import '../screens/media_viewer_screen.dart';
@@ -1550,6 +1557,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
         recipients: const [],
         text: text,
         attachments: attachments,
+        linkPreview: payload?.linkPreview?.toJson(),
       );
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -1591,10 +1599,17 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
     ctrl.dispose();
     if (result == null || result.trim().isEmpty) return;
     try {
-      await CoreApi(config: cfg).editChatMessage(
+      final api = CoreApi(config: cfg);
+      final text = result.trim();
+      final old = payload?.linkPreview;
+      final card = old != null && old.url == chatPreviewAddress(text)
+          ? old
+          : await ChatLinkPreviewer.of(api, text);
+      await api.editChatMessage(
           messageId: message.messageId,
-          text: result.trim(),
-          emojis: _emojiFor(result.trim()));
+          text: text,
+          emojis: _emojiFor(text),
+          linkPreview: card?.toJson());
     } on CoreApiException catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context)
@@ -2287,6 +2302,14 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
       if (attachments.isNotEmpty)
         _buildAttachments(attachments, isSelf: isSelf),
       for (final file in files) _buildLeavingFile(file),
+      if (_linkPreview(message, outgoing) case final preview?)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 6),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 360),
+            child: LinkPreviewCard(url: preview.url, preview: preview),
+          ),
+        ),
       Padding(
         padding: media
             ? const EdgeInsets.fromLTRB(8, 5, 8, 2)
@@ -2299,23 +2322,31 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
           runSpacing: 2,
           children: [
             if (text.isNotEmpty)
-              CustomEmojiText(
-                text,
-                emojis: msgEmojis,
-                emojiSize: bigEmoji ? 40 : null,
-                style: bigEmoji
-                    ? const TextStyle(fontSize: 42, height: 1.2)
-                    : TextStyle(
-                        color: message.deleted
-                            ? quietColor
-                            : isSelf
-                                ? Colors.white
-                                : scheme.onSurface,
-                        fontStyle: message.deleted ? FontStyle.italic : null,
-                        fontSize: UiTokens.textBody,
-                        height: 1.32,
-                      ),
-              ),
+              if (bigEmoji)
+                CustomEmojiText(
+                  text,
+                  emojis: msgEmojis,
+                  emojiSize: 40,
+                  style: const TextStyle(fontSize: 42, height: 1.2),
+                )
+              else
+                ChatMessageText(
+                  text,
+                  appState: widget.appState,
+                  emojis: msgEmojis,
+                  people: _profiles.values,
+                  onDark: isSelf,
+                  style: TextStyle(
+                    color: message.deleted
+                        ? quietColor
+                        : isSelf
+                            ? Colors.white
+                            : scheme.onSurface,
+                    fontStyle: message.deleted ? FontStyle.italic : null,
+                    fontSize: UiTokens.textBody,
+                    height: 1.32,
+                  ),
+                ),
             _buildMessageInfo(message, quietColor,
                 isSelf: isSelf, allSeen: allSeen),
           ],
@@ -2433,6 +2464,30 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
           ],
         ),
       ),
+    );
+  }
+
+  /// The card that the sender made for a link of the message. Only an address
+  /// that is in the text counts: a card must not lead somewhere else.
+  LinkPreview? _linkPreview(
+      ChatMessageItem message, OutgoingMessage? outgoing) {
+    final cfg = widget.appState.config;
+    final card = outgoing?.linkPreview ?? message.payload?.linkPreview;
+    if (cfg == null || card == null || message.deleted) return null;
+    final text = outgoing?.text ?? message.payload?.text ?? '';
+    final uri = Uri.tryParse(card.url);
+    if (uri == null || chatPreviewAddress(text) != card.url) return null;
+    final image = card.image;
+    return LinkPreview(
+      url: card.url,
+      title: card.title,
+      description: card.description,
+      siteName: card.site,
+      imageUrl: image != null && isEncryptedMediaReference(image.url)
+          ? encryptedMediaUrl(cfg, image, mediaType: 'image/jpeg')
+          : '',
+      webVideo: WebVideo.of(uri),
+      videoUrl: looksLikeVideoFile(uri.path) ? card.url : null,
     );
   }
 
@@ -3041,7 +3096,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
     final payload = message.payload;
     if (payload == null) return message.bodyJson;
     final text = payload.text?.trim();
-    if (text != null && text.isNotEmpty) return text;
+    if (text != null && text.isNotEmpty) return shortMentions(text);
     return chatAttachmentsLabel(
             context.l10n, payload.attachments ?? const <ChatAttachment>[]) ??
         context.l10n.chatMessageEmpty;

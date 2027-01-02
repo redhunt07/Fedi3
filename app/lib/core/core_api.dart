@@ -1419,6 +1419,7 @@ class CoreApi {
     String? title,
     List<Map<String, dynamic>>? attachments,
     List<Map<String, dynamic>>? emojis,
+    Map<String, dynamic>? linkPreview,
   }) async {
     final uri = _internal('/_fedi3/chat/send');
     final body = jsonEncode({
@@ -1433,6 +1434,7 @@ class CoreApi {
       if (attachments != null && attachments.isNotEmpty)
         'attachments': attachments,
       if (emojis != null && emojis.isNotEmpty) 'emojis': emojis,
+      if (linkPreview != null) 'link_preview': linkPreview,
       // Stored is enough: the ticks follow the delivery.
       'wait': false,
     });
@@ -1559,7 +1561,8 @@ class CoreApi {
   Future<void> editChatMessage(
       {required String messageId,
       required String text,
-      List<Map<String, dynamic>>? emojis}) async {
+      List<Map<String, dynamic>>? emojis,
+      Map<String, dynamic>? linkPreview}) async {
     final uri = _internal('/_fedi3/chat/edit');
     await _request(
       method: 'POST',
@@ -1569,6 +1572,7 @@ class CoreApi {
         'message_id': messageId,
         'text': text,
         if (emojis != null && emojis.isNotEmpty) 'emojis': emojis,
+        if (linkPreview != null) 'link_preview': linkPreview,
       }),
       anySuccess: true,
     );

@@ -219,6 +219,25 @@ class MfmCodec {
     unicode: true,
   );
 
+  /// A web address found in a text, and the punctuation after it that belongs to
+  /// the sentence.
+  static (String, String) splitAddress(String token) {
+    var url = token;
+    final tail = RegExp(r'[.,;:!?]+$').firstMatch(url);
+    var trailing = '';
+    if (tail != null) {
+      trailing = url.substring(tail.start);
+      url = url.substring(0, tail.start);
+    }
+    // A closing bracket is part of the address only when it opened inside it.
+    while ((url.endsWith(')') && !url.contains('(')) ||
+        (url.endsWith(']') && !url.contains('['))) {
+      trailing = '${url.substring(url.length - 1)}$trailing';
+      url = url.substring(0, url.length - 1);
+    }
+    return (url, trailing);
+  }
+
   static String _linkText(String text) {
     return text.replaceAllMapped(_autolinkToken, (m) {
       final token = m[0]!;
@@ -228,19 +247,7 @@ class MfmCodec {
         return '<a href="#$tag" class="hashtag">#$tag</a>';
       }
       // A plain web address; the final sentence punctuation stays outside it.
-      var url = token;
-      final tail = RegExp(r'[.,;:!?]+$').firstMatch(url);
-      var trailing = '';
-      if (tail != null) {
-        trailing = url.substring(tail.start);
-        url = url.substring(0, tail.start);
-      }
-      // A closing bracket is part of the address only when it opened inside it.
-      while ((url.endsWith(')') && !url.contains('(')) ||
-          (url.endsWith(']') && !url.contains('['))) {
-        trailing = '${url.substring(url.length - 1)}$trailing';
-        url = url.substring(0, url.length - 1);
-      }
+      final (url, trailing) = splitAddress(token);
       return '<a href="$url">$url</a>$trailing';
     });
   }

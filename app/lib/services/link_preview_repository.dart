@@ -5,6 +5,7 @@
 
 import 'dart:collection';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:html/parser.dart' show parse;
 import 'package:http/http.dart' as http;
@@ -134,13 +135,41 @@ class LinkPreviewRepository {
     );
   }
 
+  /// The picture of a page, for the card that travels with a chat message.
+  Future<Uint8List?> picture(String url) async {
+    final uri = Uri.tryParse(url);
+    if (uri == null) return null;
+    final found = await _download(uri,
+        accept: 'image/jpeg,image/png,image/webp,image/gif',
+        wanted: (type) => type.startsWith('image/'),
+        maxBytes: _maxPictureBytes + 1);
+    if (found == null || found.$1.length > _maxPictureBytes) return null;
+    return Uint8List.fromList(found.$1);
+  }
+
+  static const int _maxPictureBytes = 5 * 1024 * 1024;
   static const int _maxPageBytes = 256 * 1024;
   static const int _maxRedirects = 5;
 
-  /// The start of the page at [uri] and the address it was read from. Each
-  /// redirect is checked before it is followed, because the link was written by
-  /// somebody else.
+  /// The start of the page at [uri] and the address it was read from.
   Future<(String, Uri)?> _downloadPage(Uri uri) async {
+    final found = await _download(uri,
+        accept: 'text/html,application/xhtml+xml',
+        wanted: (type) =>
+            type.contains('text/html') ||
+            type.contains('application/xhtml+xml'),
+        maxBytes: _maxPageBytes);
+    return found == null ? null : (_decodeBestEffort(found.$1), found.$2);
+  }
+
+  /// At most [maxBytes] of what is at [uri]. Each redirect is checked before it
+  /// is followed, because the link was written by somebody else.
+  Future<(List<int>, Uri)?> _download(
+    Uri uri, {
+    required String accept,
+    required bool Function(String type) wanted,
+    required int maxBytes,
+  }) async {
     final clock = Stopwatch()..start();
     Duration left() => CoreHttp.totalTimeout - clock.elapsed;
     var current = uri;
@@ -149,8 +178,8 @@ class LinkPreviewRepository {
         if (!isPublicWebAddress(current)) return null;
         final request = http.Request('GET', current)
           ..followRedirects = false
-          ..headers.addAll(const {
-            'Accept': 'text/html,application/xhtml+xml',
+          ..headers.addAll({
+            'Accept': accept,
             'User-Agent': 'Fedi3/0.1 (+https://fedi3)',
           });
         final resp = await _client.send(request).timeout(left());
@@ -158,11 +187,9 @@ class LinkPreviewRepository {
         final redirected =
             const {301, 302, 303, 307, 308}.contains(resp.statusCode);
         final type = (resp.headers['content-type'] ?? '').toLowerCase();
-        final isPage = resp.statusCode >= 200 &&
-            resp.statusCode < 300 &&
-            (type.contains('text/html') ||
-                type.contains('application/xhtml+xml'));
-        if (!isPage) {
+        final found =
+            resp.statusCode >= 200 && resp.statusCode < 300 && wanted(type);
+        if (!found) {
           // Nothing of this answer is needed: let the connection go.
           await resp.stream.listen(null).cancel();
           if (!redirected || location == null) return null;
@@ -172,13 +199,13 @@ class LinkPreviewRepository {
         final bytes = <int>[];
         await for (final chunk in resp.stream.timeout(left())) {
           bytes.addAll(chunk);
-          if (bytes.length >= _maxPageBytes) break;
+          if (bytes.length >= maxBytes) break;
           if (left().isNegative) return null;
         }
-        final clipped = bytes.length > _maxPageBytes
-            ? bytes.sublist(0, _maxPageBytes)
-            : bytes;
-        return (_decodeBestEffort(clipped), current);
+        return (
+          bytes.length > maxBytes ? bytes.sublist(0, maxBytes) : bytes,
+          current
+        );
       }
     } catch (_) {
       return null;

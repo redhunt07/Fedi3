@@ -145,6 +145,14 @@ video Fedi3 federati senza poster, ricadono su un player in pausa che decodifica
 il primo frame. Per i media non Fedi3 il client evita `?thumb=1` perché quei
 server trasmetterebbero l'intero video; il poster arriva dal player in pausa.
 
+### Anteprime dei link nelle chat
+
+L'app di chi scrive legge la prima pagina collegata in un messaggio e ne manda
+titolo, testo e immagine dentro il messaggio cifrato (`link_preview`). L'immagine
+è cifrata come ogni file delle chat. L'app di chi legge non contatta mai da sola
+il sito collegato, e ignora un'anteprima il cui indirizzo non è nel testo. Il
+messaggio aspetta l'anteprima al massimo quattro secondi, poi parte senza.
+
 ### Video web incorporati
 
 Le anteprime dei link riproducono i video web dentro Fedi3 con il player del

@@ -138,6 +138,14 @@ whose poster was not uploaded, fall back to a paused player that decodes the
 first frame. For non-Fedi3 media the client skips `?thumb=1` because those
 servers would stream the whole video; the paused player provides the poster.
 
+### Link previews in chats
+
+The sender's app reads the first page linked in a message and sends its title,
+text and picture inside the encrypted message (`link_preview`). The picture is
+encrypted like every chat file. The reader's app never contacts the linked site
+by itself, and ignores a preview whose address is not in the text. The message
+waits for the preview four seconds at most, then leaves without it.
+
 ### Embedded web videos
 
 Link previews play web videos inside Fedi3 with the project player instead of

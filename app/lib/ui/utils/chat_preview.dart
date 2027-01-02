@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/gen/app_localizations.dart';
 import '../../model/chat_models.dart';
+import '../../utils/chat_text.dart';
 import 'chat_notice.dart';
 
 enum _Kind { gif, photo, video, audio, voice, videoNote, file }
@@ -59,7 +60,7 @@ String? chatThreadPreview(AppLocalizations l10n, ChatThreadItem thread) {
   final notice = chatSystemNotice(l10n, thread.lastMessageAction);
   if (notice != null) return notice;
   final text = thread.lastMessagePreview?.trim() ?? '';
-  if (text.isNotEmpty) return text;
+  if (text.isNotEmpty) return shortMentions(text);
   return chatAttachmentsLabel(l10n, thread.lastMessageAttachments) ??
       (thread.lastMessageMs == null ? null : l10n.chatMessageEmpty);
 }
