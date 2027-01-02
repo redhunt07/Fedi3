@@ -10,16 +10,17 @@ jobs:
     defaults: {run: {shell: pwsh}}
     steps:
       - uses: actions/checkout@v7
-      - name: Package from the public 1.0.5
+      - uses: dtolnay/rust-toolchain@stable
+        with: {toolchain: '1.100.1'}
+      - uses: Swatinem/rust-cache@v2
+      - uses: subosito/flutter-action@v2
+        with: {channel: stable, flutter-version: '3.50.4', cache: true}
+      - name: Build
         run: |
-          curl.exe -sSL -o r.zip https://github.com/redhunt07/Fedi3/releases/download/v1.0.5/Fedi3-windows-x64.zip
-          Expand-Archive r.zip app-dir
-          Remove-Item app-dir\zlib.dll
-          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath
-          $crt = Get-ChildItem "$vs\VC\Redist\MSVC\*\x64\Microsoft.VC*.CRT" -Directory | Sort-Object FullName | Select-Object -Last 1
-          "crt $($crt.FullName)"
-          'msvcp140.dll','vcruntime140.dll','vcruntime140_1.dll' | % { Copy-Item "$($crt.FullName)\$_" app-dir }
-          ./scripts/build_msix.ps1 -Source (Resolve-Path app-dir).Path
+          ./scripts/build_core.ps1 -Profile release
+          ./scripts/release_build_windows.ps1
+          ./scripts/build_msix.ps1
+          Get-ChildItem app/build/windows/x64/runner/Release/*.dll | % Name
       - uses: actions/upload-artifact@v7
         with: {name: msix, path: dist/*.msix}
       - name: Sign for this runner only and install
