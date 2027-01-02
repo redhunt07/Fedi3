@@ -35,10 +35,8 @@ class _AutoStartCoreState extends State<AutoStartCore> {
     widget.appState.addListener(_onStateChanged);
     _wasRunning = widget.appState.isRunning;
     _kick();
-    _accountTimer = Timer.periodic(const Duration(seconds: 5), (_) {
-      if (AppActivity.foreground) {
-        unawaited(widget.appState.refreshAccountProfile());
-      }
+    _accountTimer = AppActivity.periodic(const Duration(seconds: 5), (_) {
+      unawaited(widget.appState.refreshAccountProfile());
     });
   }
 

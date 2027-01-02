@@ -143,7 +143,8 @@ is off and Android has stopped the timers of the app. A relay that does not hold
 requests is asked every 15 seconds. Where a request of 90 seconds does not survive,
 behind a proxy that gives up after 60, the next ones last 50. After a failure the
 pause doubles each time, from 15 seconds to five minutes. Copies of what the user
-wrote on another device do not start the core. The request is renewed when the phone changes
+wrote on another device do not start the core. With the notifications of Fedi3
+turned off in Android the service does not wait: it ends by itself. The request is renewed when the phone changes
 network. When it returns new items the service keeps the processor on for up to
 30 seconds, then starts the core on demand, adopts it, drains the
 spool, shows chat, call and timeline notifications, and stops the core again

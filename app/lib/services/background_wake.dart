@@ -18,10 +18,12 @@ class BackgroundWake {
   static Future<void> release() => _call('release');
 
   /// Nothing is left to do. True when the service stops, because push starts it
-  /// again; false when it has to stay and wait for news.
-  static Future<bool> finish() async {
+  /// again; false when it has to stay and wait for news. With [silent] it always
+  /// stops, because it may not show what it would find.
+  static Future<bool> finish({bool silent = false}) async {
     try {
-      return await channel.invokeMethod<bool>('finish') ?? false;
+      return await channel.invokeMethod<bool>('finish', {'silent': silent}) ??
+          false;
     } catch (_) {
       return false;
     }
