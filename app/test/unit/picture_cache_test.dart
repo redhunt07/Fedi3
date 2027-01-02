@@ -3,6 +3,8 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:fedi3/services/picture_cache.dart';
@@ -99,6 +101,32 @@ void main() {
     await open().load(url);
     (folder.listSync().single as File).writeAsBytesSync([0, 1]);
     expect(await open().load(url), [1, 2, 3]);
+  });
+
+  test('an answer that is not a picture is asked again', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    HttpOverrides.global = null;
+    PictureCache.instance = PictureCache(folder,
+        client: () => HttpClient()
+          ..connectionFactory =
+              (_, __, ___) => Socket.startConnect(server.address, server.port));
+    addTearDown(() => PictureCache.instance = null);
+    Future<Object?> show() {
+      final done = Completer<Object?>();
+      networkImage('http://pictures.example/a.png')
+          .resolve(ImageConfiguration.empty)
+          .addListener(ImageStreamListener((_, __) => done.complete(),
+              onError: (error, _) => done.complete(error)));
+      return done.future;
+    }
+
+    expect(await show(), isNotNull);
+    expect(folder.listSync(), isEmpty);
+    answer = (request) => request.response.add(base64Decode(
+        'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'));
+    expect(await show(), isNull);
+    expect(asked, hasLength(2));
+    expect(folder.listSync(), hasLength(1));
   });
 
   test('the pictures not seen for the longest time make room', () async {
