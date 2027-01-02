@@ -161,40 +161,50 @@ class _AppRootState extends State<AppRoot> with WidgetsBindingObserver {
       _onInvite();
       unawaited(_onGroupInvite());
     });
-    _lifecycle = AppLifecycleListener(onStateChange: (state) {
-      AppActivity.update(state);
-      debugPrint('[app] $state');
-      MobilePushService.instance.setForeground(AppActivity.foreground);
-      AndroidPush.instance.setForeground(AppActivity.foreground);
-      // The native core polls the network on a foreground cadence. Once the
-      // UI is no longer visible, stretch it: on a phone the radio is the
-      // single largest battery consumer of a backgrounded client.
-      appState.setPowerMode(
-        AppActivity.foreground
-            ? CorePowerMode.foreground
-            : CorePowerMode.background,
-      );
-      // The push-only keep-alive service owns the background: it starts the
-      // core on demand and stops it when idle. Leave an active call alone.
-      if (AppActivity.foreground) {
-        unawaited(appState.ensureCoreRunning().then((running) {
-          debugPrint('[core] running=$running');
-          if (running) unawaited(PeerPresenceStore.instance.publish());
-        }));
-      } else if (AppActivity.shouldStopCore(
-          platform: defaultTargetPlatform, coreHeld: appState.coreHeld)) {
-        unawaited(_leaveAndStopCore());
-      }
-    }, onExitRequested: () async {
-      try {
-        await CallSession.current.value
-            ?.hangUp()
-            .timeout(const Duration(seconds: 3));
-        await PeerPresenceStore.instance.leave(PresenceStatus.offline);
-        await appState.stopCore().timeout(const Duration(seconds: 20));
-      } catch (_) {}
-      return AppExitResponse.exit;
-    });
+    _lifecycle = AppLifecycleListener(
+        onStateChange: _onLifecycle,
+        onExitRequested: () async {
+          try {
+            await CallSession.current.value
+                ?.hangUp()
+                .timeout(const Duration(seconds: 3));
+            await PeerPresenceStore.instance.leave(PresenceStatus.offline);
+            await appState.stopCore().timeout(const Duration(seconds: 20));
+          } catch (_) {}
+          return AppExitResponse.exit;
+        });
+    // Android can open the app with the phone locked, for example after an
+    // update, and hide it before this point: nothing would say it again.
+    final now = WidgetsBinding.instance.lifecycleState;
+    if (now == AppLifecycleState.hidden || now == AppLifecycleState.paused) {
+      _onLifecycle(now!);
+    }
+  }
+
+  void _onLifecycle(AppLifecycleState state) {
+    AppActivity.update(state);
+    debugPrint('[app] $state');
+    MobilePushService.instance.setForeground(AppActivity.foreground);
+    AndroidPush.instance.setForeground(AppActivity.foreground);
+    // The native core polls the network on a foreground cadence. Once the
+    // UI is no longer visible, stretch it: on a phone the radio is the
+    // single largest battery consumer of a backgrounded client.
+    appState.setPowerMode(
+      AppActivity.foreground
+          ? CorePowerMode.foreground
+          : CorePowerMode.background,
+    );
+    // The push-only keep-alive service owns the background: it starts the
+    // core on demand and stops it when idle. Leave an active call alone.
+    if (AppActivity.foreground) {
+      unawaited(appState.ensureCoreRunning().then((running) {
+        debugPrint('[core] running=$running');
+        if (running) unawaited(PeerPresenceStore.instance.publish());
+      }));
+    } else if (AppActivity.shouldStopCore(
+        platform: defaultTargetPlatform, coreHeld: appState.coreHeld)) {
+      unawaited(_leaveAndStopCore());
+    }
   }
 
   /// The contacts learn that the user is away before the core stops.
