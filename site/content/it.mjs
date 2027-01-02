@@ -762,8 +762,8 @@ const download = {
   lang: 'it',
   slug: 'it/download/',
   title: 'Scarica Fedi3 per Linux, Windows e Android',
-  description: 'Pacchetti Fedi3 0.12.14 per Linux AppImage e Debian/Ubuntu, Windows x64 e Android. Checksum SHA256, licenza AGPL-3.0-only, installazione in tre passi.',
-  keywords: ['scaricare fedi3', 'fedi3 download', 'fedi3 linux', 'fedi3 windows', 'fedi3 android', 'appimage fedi3', 'apk fedi3', 'client fediverso', 'fedi3 0.12.14'],
+  description: 'Pacchetti Fedi3 per Linux AppImage e Debian/Ubuntu, Windows x64 e Android. Checksum SHA256, licenza AGPL-3.0-only, installazione in tre passi.',
+  keywords: ['scaricare fedi3', 'fedi3 download', 'fedi3 linux', 'fedi3 windows', 'fedi3 android', 'appimage fedi3', 'apk fedi3', 'client fediverso'],
   subject: 'Download e installazione di Fedi3',
   ogImage: 'assets/og/fedi3-download-it.png',
   ogAlt: 'Scarica Fedi3 per Linux, Windows e Android',
@@ -840,7 +840,8 @@ const download = {
 <p>Ogni release pubblica i checksum SHA256: verifica il file prima di eseguirlo. Il progetto pubblica anche i gate di verifica e i report di release readiness nel repository.</p>`) + `<pre><code># verifica del pacchetto Linux
 sha256sum Fedi3-linux-x86_64.AppImage
 
-# confronta l'hash con quello nella pagina della release</code></pre>`,
+# confronta l'hash con quello nella pagina della release</code></pre>` + prose(`<h3>Politica di firma del codice (Code signing policy)</h3>
+<p>Firma del codice gratuita fornita da <a href="https://about.signpath.io">SignPath.io</a>, certificato di <a href="https://signpath.org">SignPath Foundation</a>. La richiesta è in corso: i file per Windows non sono ancora firmati, e Windows può avvisare o, con Controllo intelligente delle app attivo, bloccarli. Committer, revisore e approvatore: <a href="https://github.com/redhunt07">RedHunt07</a>. Leggi la <a href="${REPO}/blob/main/docs/it/code_signing_policy.md">politica di firma</a> completa e la <a href="${REPO}/blob/main/docs/it/privacy.md">privacy</a>.</p>`),
     },
     {
       id: 'faq',

@@ -191,6 +191,14 @@ posts are not end-to-end encrypted, and the host of a live can access its audio 
 
 Report vulnerabilities privately, as described in [SECURITY.md](SECURITY.md).
 
+### Code signing policy
+
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by
+[SignPath Foundation](https://signpath.org). The application is in progress: Windows files are not signed
+yet. Roles, what is signed and how to check it are in the
+[code signing policy](docs/code_signing_policy.md); what leaves your device is in
+[Privacy](docs/privacy.md).
+
 ## Develop
 
 You need Rust stable, Flutter 3.47 or newer (releases use 3.50.4) and the
