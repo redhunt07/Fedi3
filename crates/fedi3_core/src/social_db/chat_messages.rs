@@ -89,7 +89,7 @@ impl SocialDb {
             |r| r.get(0),
         )?;
         let total = total as u64;
-        let limit = limit.min(200).max(1);
+        let limit = limit.clamp(1, 200);
         let (sql, params_vec): (String, Vec<rusqlite::types::Value>) = if let Some(c) = cursor {
             (
                 "SELECT message_id, thread_id, sender_actor, sender_device, created_at_ms, edited_at_ms, deleted, body_json FROM chat_messages WHERE thread_id=?1 AND hidden=0 AND created_at_ms < ?2 ORDER BY created_at_ms DESC LIMIT ?3".to_string(),
@@ -316,7 +316,7 @@ impl SocialDb {
         let params_vec = message_ids
             .iter()
             .cloned()
-            .map(|v| rusqlite::types::Value::from(v))
+            .map(rusqlite::types::Value::from)
             .collect::<Vec<_>>();
         let mut stmt = conn.prepare(&sql)?;
         let rows = stmt.query_map(rusqlite::params_from_iter(params_vec), |r| {

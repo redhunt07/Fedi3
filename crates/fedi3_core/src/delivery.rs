@@ -244,6 +244,7 @@ impl Delivery {
         Err(anyhow::Error::new(RemoteDeliveryStatus(resp.status)))
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub async fn deliver_json_webrtc(
         &self,
         peer_actor_url: &str,
@@ -376,6 +377,12 @@ impl Delivery {
         )
         .await
         .map_err(|_| anyhow!("p2p request timeout"))?
+    }
+}
+
+impl Default for Delivery {
+    fn default() -> Self {
+        Self::new()
     }
 }
 

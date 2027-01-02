@@ -316,10 +316,8 @@ pub(super) async fn search_hashtags(state: &ApState, req: Request<Body>) -> Resp
     }
     let mut relay_ready = true;
     if source != "local" {
-        if consistency == "full" {
-            if require_relay_search_coverage(state).await.is_err() {
-                relay_ready = false;
-            }
+        if consistency == "full" && require_relay_search_coverage(state).await.is_err() {
+            relay_ready = false;
         }
         if relay_ready {
             if let Ok(Some(rows)) = relay_search_hashtags(state, &q, limit).await {

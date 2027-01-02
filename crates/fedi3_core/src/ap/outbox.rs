@@ -277,101 +277,97 @@ pub(crate) async fn publish_activity(
     let public = is_public_activity(&activity);
     // If posting a Create(Note/Article) with embedded object, ensure the object has a stable local dereferenceable id.
     if activity_type == "Create" {
-        if let Some(obj) = activity.get_mut("object") {
-            if let serde_json::Value::Object(obj_map) = obj {
-                let obj_id = obj_map
-                    .get("id")
-                    .and_then(|v| v.as_str())
-                    .map(|s| s.to_string())
-                    .filter(|s| s.contains(&format!("/users/{}/objects/", state.cfg.username)));
-                let object_id = obj_id.unwrap_or_else(|| {
-                    let base = state.cfg.public_base_url.trim_end_matches('/');
-                    let suffix = short_hash(&activity_id);
-                    format!("{base}/users/{}/objects/{suffix}", state.cfg.username)
-                });
-                obj_map.insert(
-                    "id".to_string(),
-                    serde_json::Value::String(object_id.clone()),
-                );
-                match obj_map.get("attributedTo").and_then(|v| v.as_str()) {
-                    Some(v) if v == relay_actor => {
-                        obj_map.insert(
-                            "attributedTo".to_string(),
-                            serde_json::Value::String(expected_actor.clone()),
-                        );
-                    }
-                    Some(_) => {}
-                    None => {
-                        obj_map.insert(
-                            "attributedTo".to_string(),
-                            serde_json::Value::String(expected_actor.clone()),
-                        );
-                    }
-                }
-
-                // Legacy servers frequently dereference the object id later; propagate audience to the object
-                // so visibility remains correct even out-of-context of the Create activity.
-                if !obj_map.contains_key("to") {
-                    if let Some(v) = activity_to.as_ref() {
-                        obj_map.insert("to".to_string(), v.clone());
-                    }
-                }
-                if !obj_map.contains_key("cc") {
-                    if let Some(v) = activity_cc.as_ref() {
-                        obj_map.insert("cc".to_string(), v.clone());
-                    }
-                }
-                if !obj_map.contains_key("published") {
-                    if let Some(p) = ms_to_rfc3339(now_ms()) {
-                        obj_map.insert("published".to_string(), serde_json::Value::String(p));
-                    }
-                }
-
-                normalize_note_for_compat(
-                    &state.cfg,
-                    obj_map,
-                    activity_to.as_ref(),
-                    activity_cc.as_ref(),
-                );
-
-                // If the UI references uploaded media by id, expand to ActivityStreams attachments.
-                expand_media_attachments(state, obj_map);
-
-                if let Err((status, message)) = prepare_own_post(state, obj_map, public) {
-                    return simple(status, message);
-                }
-
-                // The announcement of a live that is not running here could
-                // never be retracted.
-                if obj_map.get("fedi3MediaKind").and_then(|v| v.as_str()) == Some("live") {
-                    let live_id = obj_map.get("fedi3LiveId").and_then(|v| v.as_str());
-                    if let Some(live_id) = live_id.map(str::to_string) {
-                        if !state.live.is_hosting(&live_id).await {
-                            return simple(StatusCode::CONFLICT, "the live is not running");
-                        }
-                    }
-                }
-
-                if let Err((status, message)) = prepare_visual_post(
-                    obj_map,
-                    now_ms(),
-                    cfg!(any(target_os = "android", target_os = "ios")),
-                ) {
-                    return simple(status, message);
-                }
-                if let Err(message) = crate::polls::prepare(obj_map, now_ms()) {
-                    return simple(StatusCode::BAD_REQUEST, message);
-                }
-
-                if let Ok(obj_bytes) =
-                    serde_json::to_vec(&serde_json::Value::Object(obj_map.clone()))
-                {
-                    let _ = state.social.upsert_object_with_actor(
-                        &object_id,
-                        Some(&expected_actor),
-                        obj_bytes,
+        if let Some(serde_json::Value::Object(obj_map)) = activity.get_mut("object") {
+            let obj_id = obj_map
+                .get("id")
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string())
+                .filter(|s| s.contains(&format!("/users/{}/objects/", state.cfg.username)));
+            let object_id = obj_id.unwrap_or_else(|| {
+                let base = state.cfg.public_base_url.trim_end_matches('/');
+                let suffix = short_hash(&activity_id);
+                format!("{base}/users/{}/objects/{suffix}", state.cfg.username)
+            });
+            obj_map.insert(
+                "id".to_string(),
+                serde_json::Value::String(object_id.clone()),
+            );
+            match obj_map.get("attributedTo").and_then(|v| v.as_str()) {
+                Some(v) if v == relay_actor => {
+                    obj_map.insert(
+                        "attributedTo".to_string(),
+                        serde_json::Value::String(expected_actor.clone()),
                     );
                 }
+                Some(_) => {}
+                None => {
+                    obj_map.insert(
+                        "attributedTo".to_string(),
+                        serde_json::Value::String(expected_actor.clone()),
+                    );
+                }
+            }
+
+            // Legacy servers frequently dereference the object id later; propagate audience to the object
+            // so visibility remains correct even out-of-context of the Create activity.
+            if !obj_map.contains_key("to") {
+                if let Some(v) = activity_to.as_ref() {
+                    obj_map.insert("to".to_string(), v.clone());
+                }
+            }
+            if !obj_map.contains_key("cc") {
+                if let Some(v) = activity_cc.as_ref() {
+                    obj_map.insert("cc".to_string(), v.clone());
+                }
+            }
+            if !obj_map.contains_key("published") {
+                if let Some(p) = ms_to_rfc3339(now_ms()) {
+                    obj_map.insert("published".to_string(), serde_json::Value::String(p));
+                }
+            }
+
+            normalize_note_for_compat(
+                &state.cfg,
+                obj_map,
+                activity_to.as_ref(),
+                activity_cc.as_ref(),
+            );
+
+            // If the UI references uploaded media by id, expand to ActivityStreams attachments.
+            expand_media_attachments(state, obj_map);
+
+            if let Err((status, message)) = prepare_own_post(state, obj_map, public) {
+                return simple(status, message);
+            }
+
+            // The announcement of a live that is not running here could
+            // never be retracted.
+            if obj_map.get("fedi3MediaKind").and_then(|v| v.as_str()) == Some("live") {
+                let live_id = obj_map.get("fedi3LiveId").and_then(|v| v.as_str());
+                if let Some(live_id) = live_id.map(str::to_string) {
+                    if !state.live.is_hosting(&live_id).await {
+                        return simple(StatusCode::CONFLICT, "the live is not running");
+                    }
+                }
+            }
+
+            if let Err((status, message)) = prepare_visual_post(
+                obj_map,
+                now_ms(),
+                cfg!(any(target_os = "android", target_os = "ios")),
+            ) {
+                return simple(status, message);
+            }
+            if let Err(message) = crate::polls::prepare(obj_map, now_ms()) {
+                return simple(StatusCode::BAD_REQUEST, message);
+            }
+
+            if let Ok(obj_bytes) = serde_json::to_vec(&serde_json::Value::Object(obj_map.clone())) {
+                let _ = state.social.upsert_object_with_actor(
+                    &object_id,
+                    Some(&expected_actor),
+                    obj_bytes,
+                );
             }
         }
     } else if activity_type == "Update" {

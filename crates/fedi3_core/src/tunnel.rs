@@ -132,6 +132,7 @@ where
     .await
 }
 
+#[allow(clippy::too_many_arguments)]
 pub async fn run_tunnel_with_options_identity<C>(
     user: &str,
     relay_ws_url: &str,
@@ -475,7 +476,7 @@ where
                     tungstenite::Message::Close(_) => break,
                     _ => continue,
                 };
-                metrics.relay_rx_add(text.as_bytes().len() as u64);
+                metrics.relay_rx_add(text.len() as u64);
                 let req: RelayHttpRequest = match serde_json::from_str(&text) {
                     Ok(v) => v,
                     Err(e) => {
@@ -511,7 +512,7 @@ where
                     };
                     match serde_json::to_string(&response) {
                         Ok(json) => {
-                            metrics_task.relay_tx_add(json.as_bytes().len() as u64);
+                            metrics_task.relay_tx_add(json.len() as u64);
                             let _ = out.send(TunnelOut::Text(json)).await;
                         }
                         Err(e) => error!("encode tunnel response: {e}"),

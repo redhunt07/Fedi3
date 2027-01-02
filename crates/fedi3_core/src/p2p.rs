@@ -558,6 +558,9 @@ fn random_id() -> String {
     b.iter().map(|v| format!("{v:02x}")).collect()
 }
 
+/// A request that waits for its peer to connect, and where its answer goes.
+type WaitingRequest = (RelayHttpRequest, oneshot::Sender<Result<RelayHttpResponse>>);
+
 #[derive(Debug)]
 #[allow(dead_code)]
 enum BehaviourEvent {
@@ -706,6 +709,7 @@ enum InboundResult {
     Gossip,
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn run_p2p_with_shutdown<S>(
     cfg: P2pConfig,
     keypair: identity::Keypair,
@@ -1038,7 +1042,7 @@ where
     discovery_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
 
     // Mailbox targets: infra peers that provide store-and-forward.
-    let mailbox_poll_secs = cfg.mailbox_poll_secs.unwrap_or(15).max(5).min(300);
+    let mailbox_poll_secs = cfg.mailbox_poll_secs.unwrap_or(15).clamp(5, 300);
     // Store-and-forward can wait while the client is backgrounded: the relay
     // holds the mailbox, and each poll is a full request/response round-trip.
     let mailbox_background_secs = mailbox_poll_secs.saturating_mul(8).min(1200);
@@ -1058,10 +1062,7 @@ where
     > = HashMap::new();
     // Only one dial per peer while disconnected. request_response treats any
     // concurrent dial failure as failure of every pending request for that peer.
-    let mut connecting: HashMap<
-        PeerId,
-        Vec<(RelayHttpRequest, oneshot::Sender<Result<RelayHttpResponse>>)>,
-    > = HashMap::new();
+    let mut connecting: HashMap<PeerId, Vec<WaitingRequest>> = HashMap::new();
     let mut lookups = Lookups::default();
     let mut kad_bootstrapped = false;
     let mut self_republished = false;
@@ -1741,19 +1742,16 @@ where
                         if force_relay_only || !auto_force_relay_only || relay_peers.is_empty() {
                             continue;
                         }
-                        match ev {
-                            autonat::Event::StatusChanged { new, .. } => {
-                                let want_relay = !matches!(new, autonat::NatStatus::Public(_));
-                                if want_relay != dynamic_relay_only {
-                                    dynamic_relay_only = want_relay;
-                                    prefer_relay_addrs = prefer_relay_addrs_cfg || dynamic_relay_only;
-                                    if dynamic_relay_only {
-                                        observed_addrs.clear();
-                                    }
-                                    info!(%peer_id, dynamic_relay_only, "p2p auto relay-only toggled");
+                        if let autonat::Event::StatusChanged { new, .. } = ev {
+                            let want_relay = !matches!(new, autonat::NatStatus::Public(_));
+                            if want_relay != dynamic_relay_only {
+                                dynamic_relay_only = want_relay;
+                                prefer_relay_addrs = prefer_relay_addrs_cfg || dynamic_relay_only;
+                                if dynamic_relay_only {
+                                    observed_addrs.clear();
                                 }
+                                info!(%peer_id, dynamic_relay_only, "p2p auto relay-only toggled");
                             }
-                            _ => {}
                         }
                     }
                     SwarmEvent::Behaviour(BehaviourEvent::Upnp(ev)) => match ev {
@@ -1846,6 +1844,7 @@ fn find_own_devices(swarm: &mut Swarm<Behaviour>, lookups: &mut Lookups, did: &s
     lookups.insert(id, Lookup::OwnDevices { known: None });
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn start_p2p<S>(
     cfg: P2pConfig,
     keypair: identity::Keypair,
@@ -1890,6 +1889,7 @@ where
 /// while a mobile device is still bringing its network up. The channel lets
 /// the runtime keep retrying that discovery and hand new addresses to the
 /// running swarm instead of requiring an app restart.
+#[allow(clippy::too_many_arguments)]
 pub fn start_p2p_with_relay_updates<S>(
     mut cfg: P2pConfig,
     keypair: identity::Keypair,

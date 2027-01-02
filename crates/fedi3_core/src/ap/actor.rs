@@ -207,7 +207,7 @@ pub(super) fn build_local_actor(cfg: &ApConfig) -> Actor {
             .or_else(|| Some(cfg.username.clone())),
         url: Some(id.clone()),
         summary: cfg.summary.clone().or_else(|| Some(String::new())),
-        published: cfg.published_ms.and_then(|ms| ms_to_rfc3339(ms)),
+        published: cfg.published_ms.and_then(ms_to_rfc3339),
         manually_approves_followers: Some(cfg.manually_approves_followers),
         attachment: cfg
             .profile_fields

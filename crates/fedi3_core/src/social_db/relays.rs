@@ -44,7 +44,7 @@ impl SocialDb {
 
     pub fn list_relay_entries(&self, limit: u32) -> Result<Vec<RelayEntry>> {
         let conn = self.connect()?;
-        let limit = limit.max(1).min(1000) as i64;
+        let limit = limit.clamp(1, 1000) as i64;
         let mut stmt = conn.prepare(
             "SELECT relay_base_url, relay_ws_url, last_seen_ms, source FROM relay_registry ORDER BY last_seen_ms DESC LIMIT ?1",
         )?;

@@ -30,12 +30,15 @@ const PEER_TTL: Duration = Duration::from_secs(10 * 60);
 const NO_PEER_TTL: Duration = Duration::from_secs(3600);
 const MAX_FAILURE_PAUSE: Duration = Duration::from_secs(10 * 60);
 
+/// Peer ID and address hints of an actor.
+type PeerHint = (String, Vec<String>);
+
 /// What is known about a followed actor between two rounds. Without it every
 /// round would download the actor document of every followed account.
 #[derive(Default)]
 struct Followed {
-    /// Peer ID and address hints, with the time to look them up again.
-    peer: Option<(Option<(String, Vec<String>)>, Instant)>,
+    /// The peer, when there is one, with the time to look it up again.
+    peer: Option<(Option<PeerHint>, Instant)>,
     failures: u32,
     not_before: Option<Instant>,
 }
@@ -69,13 +72,13 @@ pub fn start_p2p_sync_worker(
     if !cfg.enable || !cfg.sync_enable.unwrap_or(true) {
         return None;
     }
-    let interval_secs = cfg.sync_poll_secs.unwrap_or(30).max(5).min(3600);
+    let interval_secs = cfg.sync_poll_secs.unwrap_or(30).clamp(5, 3600);
     // Outbox pulls are a network round-trip per followed peer. A backgrounded
     // client can let them wait without losing anything: the next foreground
     // sync catches up.
     let background_secs = interval_secs.saturating_mul(4).min(1800);
     let doze_secs = interval_secs.saturating_mul(10).min(3600);
-    let batch_limit = cfg.sync_batch_limit.unwrap_or(50).max(1).min(200);
+    let batch_limit = cfg.sync_batch_limit.unwrap_or(50).clamp(1, 200);
 
     Some(tokio::spawn(async move {
         let mut known = HashMap::new();

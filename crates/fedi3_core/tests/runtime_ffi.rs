@@ -33,12 +33,12 @@ fn call_start(cfg: &CoreStartConfig) -> (i32, u64, Option<String>) {
     let c_json = CString::new(json).expect("cstring");
     let mut handle: u64 = 0;
     let mut err: *mut c_char = std::ptr::null_mut();
-    let code = fedi3_core::ffi::fedi3_core_start(c_json.as_ptr(), &mut handle, &mut err);
+    let code = unsafe { fedi3_core::ffi::fedi3_core_start(c_json.as_ptr(), &mut handle, &mut err) };
     let msg = if err.is_null() {
         None
     } else {
         let s = unsafe { CStr::from_ptr(err) }.to_string_lossy().to_string();
-        fedi3_core::ffi::fedi3_core_free_cstring(err);
+        unsafe { fedi3_core::ffi::fedi3_core_free_cstring(err) };
         Some(s)
     };
     (code, handle, msg)
@@ -46,12 +46,12 @@ fn call_start(cfg: &CoreStartConfig) -> (i32, u64, Option<String>) {
 
 fn call_stop(handle: u64) -> (i32, Option<String>) {
     let mut err: *mut c_char = std::ptr::null_mut();
-    let code = fedi3_core::ffi::fedi3_core_stop(handle, &mut err);
+    let code = unsafe { fedi3_core::ffi::fedi3_core_stop(handle, &mut err) };
     let msg = if err.is_null() {
         None
     } else {
         let s = unsafe { CStr::from_ptr(err) }.to_string_lossy().to_string();
-        fedi3_core::ffi::fedi3_core_free_cstring(err);
+        unsafe { fedi3_core::ffi::fedi3_core_free_cstring(err) };
         Some(s)
     };
     (code, msg)
@@ -63,7 +63,7 @@ fn r01_version_is_non_empty_and_freeable() {
     assert!(!p.is_null());
     let v = unsafe { CStr::from_ptr(p) }.to_string_lossy().to_string();
     assert!(!v.is_empty());
-    fedi3_core::fedi3_core_string_free(p);
+    unsafe { fedi3_core::fedi3_core_string_free(p) };
 }
 
 #[test]
@@ -71,12 +71,12 @@ fn r02_invalid_json_returns_code_2() {
     let c = CString::new("{not json").unwrap();
     let mut handle: u64 = 0;
     let mut err: *mut c_char = std::ptr::null_mut();
-    let code = fedi3_core::ffi::fedi3_core_start(c.as_ptr(), &mut handle, &mut err);
+    let code = unsafe { fedi3_core::ffi::fedi3_core_start(c.as_ptr(), &mut handle, &mut err) };
     assert_eq!(code, 2);
     assert!(!err.is_null());
     let msg = unsafe { CStr::from_ptr(err) }.to_string_lossy().to_string();
     assert!(msg.contains("invalid config json"));
-    fedi3_core::ffi::fedi3_core_free_cstring(err);
+    unsafe { fedi3_core::ffi::fedi3_core_free_cstring(err) };
     assert_eq!(handle, 0);
 }
 
@@ -84,9 +84,10 @@ fn r02_invalid_json_returns_code_2() {
 fn r02b_null_arguments_return_code_1() {
     let mut handle: u64 = 0;
     let mut err: *mut c_char = std::ptr::null_mut();
-    let code = fedi3_core::ffi::fedi3_core_start(std::ptr::null(), &mut handle, &mut err);
+    let code =
+        unsafe { fedi3_core::ffi::fedi3_core_start(std::ptr::null(), &mut handle, &mut err) };
     assert_eq!(code, 1);
-    fedi3_core::ffi::fedi3_core_free_cstring(err);
+    unsafe { fedi3_core::ffi::fedi3_core_free_cstring(err) };
 }
 
 #[tokio::test]

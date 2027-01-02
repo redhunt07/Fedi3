@@ -10,6 +10,9 @@ pub(super) const DEFERRED_ENVELOPE_BASE_MS: i64 = 10_000;
 
 pub(super) const DEFERRED_ENVELOPE_LIFETIME_MS: i64 = 7 * 24 * 3600 * 1000;
 
+/// Chat, sender, recipient, call, action, data and time of a signal.
+type ChatCallSignalSnapshot = (String, String, Option<String>, String, String, String, i64);
+
 impl SocialDb {
     pub fn list_chat_threads_snapshot(&self) -> Result<Vec<ChatThread>> {
         let conn = self.connect()?;
@@ -37,25 +40,6 @@ impl SocialDb {
             .map_err(Into::into)
     }
 
-    /// Insert a thread from a snapshot only when it is absent locally.
-    pub fn insert_chat_thread_snapshot(
-        &self,
-        thread_id: &str,
-        kind: &str,
-        title: Option<&str>,
-        created_at_ms: i64,
-        updated_at_ms: i64,
-    ) -> Result<()> {
-        let conn = self.connect()?;
-        conn.execute(
-            "INSERT OR IGNORE INTO chat_threads
-               (thread_id, kind, title, created_at_ms, updated_at_ms)
-             VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![thread_id, kind, title, created_at_ms, updated_at_ms],
-        )?;
-        Ok(())
-    }
-
     pub fn list_all_chat_members(&self) -> Result<Vec<(String, String, String, i64)>> {
         let conn = self.connect()?;
         let mut stmt = conn.prepare(
@@ -72,26 +56,6 @@ impl SocialDb {
         })?;
         rows.collect::<rusqlite::Result<Vec<_>>>()
             .map_err(Into::into)
-    }
-
-    pub fn upsert_chat_member_snapshot(
-        &self,
-        thread_id: &str,
-        actor_id: &str,
-        role: &str,
-        added_at_ms: i64,
-    ) -> Result<()> {
-        let conn = self.connect()?;
-        conn.execute(
-            r#"
-            INSERT INTO chat_members (thread_id, actor_id, role, added_at_ms)
-            VALUES (?1, ?2, ?3, ?4)
-            ON CONFLICT(thread_id, actor_id)
-            DO UPDATE SET role=excluded.role
-            "#,
-            params![thread_id, actor_id, role, added_at_ms],
-        )?;
-        Ok(())
     }
 
     /// Newest messages across all threads, used for the bounded snapshot export.
@@ -155,23 +119,6 @@ impl SocialDb {
             .map_err(Into::into)
     }
 
-    pub fn upsert_chat_reaction_snapshot(
-        &self,
-        message_id: &str,
-        actor_id: &str,
-        reaction: &str,
-        created_at_ms: i64,
-    ) -> Result<()> {
-        let conn = self.connect()?;
-        conn.execute(
-            "INSERT OR REPLACE INTO chat_message_reactions
-               (message_id, actor_id, reaction, created_at_ms)
-             VALUES (?1, ?2, ?3, ?4)",
-            params![message_id, actor_id, reaction, created_at_ms],
-        )?;
-        Ok(())
-    }
-
     pub fn list_all_chat_pins(&self) -> Result<Vec<(String, String, String, i64)>> {
         let conn = self.connect()?;
         let mut stmt = conn.prepare(
@@ -190,26 +137,7 @@ impl SocialDb {
             .map_err(Into::into)
     }
 
-    pub fn upsert_chat_pin_snapshot(
-        &self,
-        thread_id: &str,
-        message_id: &str,
-        pinned_by: &str,
-        pinned_at_ms: i64,
-    ) -> Result<()> {
-        let conn = self.connect()?;
-        conn.execute(
-            "INSERT OR REPLACE INTO chat_pins
-               (thread_id, message_id, pinned_by, pinned_at_ms)
-             VALUES (?1, ?2, ?3, ?4)",
-            params![thread_id, message_id, pinned_by, pinned_at_ms],
-        )?;
-        Ok(())
-    }
-
-    pub fn list_all_chat_call_signals(
-        &self,
-    ) -> Result<Vec<(String, String, Option<String>, String, String, String, i64)>> {
+    pub fn list_all_chat_call_signals(&self) -> Result<Vec<ChatCallSignalSnapshot>> {
         let conn = self.connect()?;
         let mut stmt = conn.prepare(
             "SELECT thread_id, from_actor, to_actor, call_id, action, data_json, created_at_ms
@@ -228,37 +156,6 @@ impl SocialDb {
         })?;
         rows.collect::<rusqlite::Result<Vec<_>>>()
             .map_err(Into::into)
-    }
-
-    /// Insert a call signal from a snapshot, skipping an exact duplicate.
-    pub fn insert_chat_call_signal_snapshot(
-        &self,
-        thread_id: &str,
-        from_actor: &str,
-        to_actor: Option<&str>,
-        call_id: &str,
-        action: &str,
-        data_json: &str,
-        created_at_ms: i64,
-    ) -> Result<()> {
-        let conn = self.connect()?;
-        conn.execute(
-            "INSERT INTO chat_call_signals
-               (thread_id, from_actor, to_actor, call_id, action, data_json, created_at_ms)
-             SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7
-             WHERE NOT EXISTS (SELECT 1 FROM chat_call_signals WHERE thread_id=?1 AND from_actor=?2
-               AND to_actor IS ?3 AND call_id=?4 AND action=?5 AND data_json=?6)",
-            params![
-                thread_id,
-                from_actor,
-                to_actor,
-                call_id,
-                action,
-                data_json,
-                created_at_ms
-            ],
-        )?;
-        Ok(())
     }
 
     /// Import a whole chat snapshot inside one SQLite transaction.

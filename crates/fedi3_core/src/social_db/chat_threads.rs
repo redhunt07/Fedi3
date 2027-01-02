@@ -186,15 +186,6 @@ impl SocialDb {
             .map_err(Into::into)
     }
 
-    pub fn update_chat_thread_title(&self, thread_id: &str, title: Option<&str>) -> Result<()> {
-        let conn = self.connect()?;
-        conn.execute(
-            "UPDATE chat_threads SET title=?2, updated_at_ms=?3 WHERE thread_id=?1",
-            params![thread_id, title, now_ms()],
-        )?;
-        Ok(())
-    }
-
     /// The chats, without the threads that hold private posts.
     pub fn list_chat_threads(
         &self,
@@ -230,7 +221,7 @@ impl SocialDb {
             |r| r.get(0),
         )?;
         let total = total as u64;
-        let limit = limit.min(200).max(1);
+        let limit = limit.clamp(1, 200);
         // The date of the last message, not of the last change made here: it is the same on
         // every device of the account. A date in the future does not hold the first place.
         let mut stmt = conn.prepare(

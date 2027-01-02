@@ -461,13 +461,13 @@ impl SocialDb {
         let mut stmt = conn.prepare(
             "SELECT activity_json FROM (
                 SELECT activity_id, created_at_ms, activity_json FROM inbox_items
-                WHERE rtrim(actor_id, '/') = rtrim(?1, '/')
+                WHERE actor_id IN (rtrim(?1, '/'), rtrim(?1, '/') || '/')
                 UNION
                 SELECT activity_id, created_at_ms, activity_json FROM federated_feed
-                WHERE rtrim(actor_id, '/') = rtrim(?1, '/')
+                WHERE actor_id IN (rtrim(?1, '/'), rtrim(?1, '/') || '/')
                 UNION
                 SELECT activity_id, created_at_ms, activity_json FROM global_feed
-                WHERE rtrim(actor_id, '/') = rtrim(?1, '/')
+                WHERE actor_id IN (rtrim(?1, '/'), rtrim(?1, '/') || '/')
                 UNION
                 SELECT id AS activity_id, created_at_ms, activity_json FROM outbox_items
                 WHERE ?2
@@ -481,7 +481,7 @@ impl SocialDb {
 
     pub fn list_suggested_actor_ids(&self, exclude: &[String], limit: u32) -> Result<Vec<String>> {
         let conn = self.connect()?;
-        let limit = limit.min(20).max(1) as i64;
+        let limit = limit.clamp(1, 20) as i64;
         let mut sql = String::from(
             "SELECT actor_id, COUNT(*) AS c FROM federated_feed \
              WHERE actor_id IS NOT NULL AND actor_id != '' \
@@ -516,7 +516,7 @@ impl SocialDb {
     /// The hashtags of the public posts stored here, most used first.
     pub fn list_trending_hashtags(&self, limit: u32) -> Result<Vec<(String, u64)>> {
         let conn = self.connect()?;
-        let limit = limit.min(50).max(1) as i64;
+        let limit = limit.clamp(1, 50) as i64;
         let mut stmt = conn.prepare(
             r#"
             SELECT t.name, COUNT(*)
@@ -543,7 +543,7 @@ impl SocialDb {
     pub fn search_hashtags(&self, q: &str, limit: u32) -> Result<Vec<(String, u64)>> {
         let q = q.trim().trim_start_matches('#').to_lowercase();
         let conn = self.connect()?;
-        let limit = limit.min(200).max(1) as i64;
+        let limit = limit.clamp(1, 200) as i64;
         let q_like = if q.is_empty() {
             "%".to_string()
         } else {

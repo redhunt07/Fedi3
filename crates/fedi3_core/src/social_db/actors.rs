@@ -161,7 +161,7 @@ impl SocialDb {
 
     pub fn list_actor_meta_fedi3(&self, limit: u32) -> Result<Vec<String>> {
         let conn = self.connect()?;
-        let limit = limit.max(1).min(1000) as i64;
+        let limit = limit.clamp(1, 1000) as i64;
         let mut stmt = conn.prepare(
             "SELECT actor_id FROM actor_meta WHERE is_fedi3=1 ORDER BY last_seen_ms DESC LIMIT ?1",
         )?;

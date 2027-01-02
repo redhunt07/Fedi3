@@ -671,10 +671,8 @@ fn parse_xml(bytes: &[u8], base: Option<&Url>) -> Result<ParsedFeed> {
                                     parse_date(&text).or(draft.item.published_ms);
                             }
                             (_, "updated") => draft.updated_ms = parse_date(&text),
-                            (_, "creator" | "name" | "author") => {
-                                if draft.item.author.is_empty() {
-                                    draft.item.author = text;
-                                }
+                            (_, "creator" | "name" | "author") if draft.item.author.is_empty() => {
+                                draft.item.author = text;
                             }
                             _ => {}
                         },

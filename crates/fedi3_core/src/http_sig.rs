@@ -234,11 +234,6 @@ impl KeyResolver {
             .is_some_and(|known| known.expires_at > std::time::Instant::now())
     }
 
-    pub async fn resolve_public_key_pem(&self, key_id: &str) -> Result<String> {
-        let summary = self.resolve_actor_summary_for_key_id(key_id).await?;
-        Ok(summary.public_key_pem)
-    }
-
     async fn get_cached(&self, actor_url: &str) -> Option<CachedActor> {
         let mut cache = self.cache.write().await;
         let now = std::time::Instant::now();
@@ -596,10 +591,6 @@ pub fn verify_digest(headers: &HeaderMap, body: &[u8], required: bool) -> Result
         return Err(anyhow!("digest mismatch"));
     }
     Ok(())
-}
-
-pub fn verify_digest_if_present(headers: &HeaderMap, body: &[u8]) -> Result<()> {
-    verify_digest(headers, body, false)
 }
 
 pub fn verify_date(headers: &HeaderMap, max_skew: Duration) -> Result<()> {

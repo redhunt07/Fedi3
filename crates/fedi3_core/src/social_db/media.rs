@@ -22,6 +22,7 @@ pub struct MediaItem {
 }
 
 impl SocialDb {
+    #[allow(clippy::too_many_arguments)]
     pub fn upsert_media(
         &self,
         id: &str,

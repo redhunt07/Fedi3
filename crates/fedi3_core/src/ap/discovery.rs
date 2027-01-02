@@ -177,9 +177,7 @@ pub(super) fn webfinger(cfg: &ApConfig, req: Request<Body>) -> Response<Body> {
     // Respond only for our local user; tolerate `acct:` with different domain in dev,
     // but always require matching username.
     let mut ok = false;
-    if resource == expected_acct {
-        ok = true;
-    } else if resource == actor_url {
+    if resource == expected_acct || resource == actor_url {
         ok = true;
     } else if let Some(rest) = resource.strip_prefix("acct:") {
         if let Some((user, _domain)) = rest.split_once('@') {

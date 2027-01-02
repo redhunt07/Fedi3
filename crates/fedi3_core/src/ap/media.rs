@@ -875,7 +875,7 @@ pub(super) async fn request_media_from_peer(
     }
     let mut mime = item.media_type.clone();
     for (k, v) in resp.headers {
-        if k.to_ascii_lowercase() == "content-type" && !v.trim().is_empty() {
+        if k.eq_ignore_ascii_case("content-type") && !v.trim().is_empty() {
             mime = v;
             break;
         }

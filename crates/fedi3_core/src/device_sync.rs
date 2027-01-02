@@ -53,12 +53,12 @@ pub fn start_device_sync_worker(
     // Foreground cadence is configurable (linked clients want prompt chat
     // replication); background and doze devices poll much more slowly so a
     // phone does not keep the radio awake for a sync that can wait.
-    let interval_secs = cfg.device_sync_poll_secs.unwrap_or(5).max(2).min(300);
+    let interval_secs = cfg.device_sync_poll_secs.unwrap_or(5).clamp(2, 300);
     // Chat already replicates through the spool poll; device sync can wait a
     // minute in the background without losing anything.
     let background_secs = (interval_secs * 12).clamp(60, 1200);
     let doze_secs = (interval_secs * 24).clamp(120, 3600);
-    let batch_limit = cfg.sync_batch_limit.unwrap_or(50).max(1).min(200);
+    let batch_limit = cfg.sync_batch_limit.unwrap_or(50).clamp(1, 200);
 
     let did = state
         .cfg

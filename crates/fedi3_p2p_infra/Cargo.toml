@@ -6,7 +6,6 @@ license = "AGPL-3.0-only"
 
 [dependencies]
 anyhow = "1"
-async-trait = "0.1"
 base64 = "0.23"
 fedi3_protocol = { path = "../fedi3_protocol" }
 futures-util = "0.3"

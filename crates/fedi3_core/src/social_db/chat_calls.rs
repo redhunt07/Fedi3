@@ -6,6 +6,9 @@
 //! Signals of calls.
 use super::*;
 
+/// Id, sender, recipient, call, action, data and time of a signal.
+type ChatCallSignalRow = (i64, String, Option<String>, String, String, String, i64);
+
 impl SocialDb {
     pub fn insert_chat_call_signal(
         &self,
@@ -96,7 +99,7 @@ impl SocialDb {
         self_actor: &str,
         after_ms: i64,
         limit: u32,
-    ) -> Result<Vec<(i64, String, Option<String>, String, String, String, i64)>> {
+    ) -> Result<Vec<ChatCallSignalRow>> {
         self.list_chat_call_signals_after(thread_id, self_actor, 0, after_ms, limit)
     }
 
@@ -107,7 +110,7 @@ impl SocialDb {
         after_id: i64,
         after_ms: i64,
         limit: u32,
-    ) -> Result<Vec<(i64, String, Option<String>, String, String, String, i64)>> {
+    ) -> Result<Vec<ChatCallSignalRow>> {
         let conn = self.connect()?;
         let limit = limit.clamp(1, 200);
         let mut stmt = conn.prepare(

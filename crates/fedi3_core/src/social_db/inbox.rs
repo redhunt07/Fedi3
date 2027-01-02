@@ -152,9 +152,9 @@ impl SocialDb {
         &self,
         since_ms: i64,
         limit: u32,
-    ) -> Result<(Vec<(Vec<u8>, i64)>, i64)> {
+    ) -> Result<(Vec<TimedActivity>, i64)> {
         let conn = self.connect()?;
-        let limit = limit.max(1).min(500) as i64;
+        let limit = limit.clamp(1, 500) as i64;
         let mut stmt = conn.prepare(
             "SELECT activity_json, created_at_ms FROM inbox_items WHERE created_at_ms > ?1 ORDER BY created_at_ms ASC LIMIT ?2",
         )?;

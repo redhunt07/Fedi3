@@ -135,15 +135,6 @@ fn sanitized_ext(filename: &str) -> String {
 /// codec crate so the core and the relay apply the same limits.
 pub use fedi3_media::image_codec::{decode_image_limited, MAX_IMAGE_ALLOC_BYTES, MAX_IMAGE_DIM};
 
-/// H-05: validate image magic bytes before handing the buffer to the decoder.
-pub fn is_supported_image(bytes: &[u8]) -> bool {
-    fedi3_media::sniff(bytes, None).kind == fedi3_media::MediaKind::Image
-}
-
-pub fn probe_image_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
-    fedi3_media::image_dimensions(bytes)
-}
-
 pub struct LocalFsMediaBackend {
     data_dir: PathBuf,
 }
