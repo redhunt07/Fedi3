@@ -3443,6 +3443,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get statsPeers => 'Peers';
 
   @override
+  String get statsFromPeers => 'From peers';
+
+  @override
   String get statsWaiting => 'Waiting for data…';
 
   @override
@@ -4998,6 +5001,16 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get notificationsQuote => 'Quoted your post';
+
+  @override
+  String get privacyVideosTitle => 'Videos';
+
+  @override
+  String get privacyPeerVideo => 'Share PeerTube videos while watching';
+
+  @override
+  String get privacyPeerVideoHint =>
+      'Parts of a PeerTube video come from the people watching it with you, and you pass yours on: the server has less work. They can see your IP address, as on the PeerTube site. On a metered mobile connection you only receive.';
 
   @override
   String get privacyNewPostsTitle => 'New posts';

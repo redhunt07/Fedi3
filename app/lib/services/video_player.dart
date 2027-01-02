@@ -99,6 +99,13 @@ Stream<void> playbackFailures(Player player) =>
         (entry.level == 'error' &&
             const {'cplayer', 'stream', 'file'}.contains(entry.prefix)));
 
+/// Lets a server take its time before [player] gives up. A shared video keeps
+/// it waiting for what comes much later in the video.
+Future<void> waitLonger(Player player) async {
+  final native = player.platform;
+  if (native is NativePlayer) await native.setProperty('network-timeout', '60');
+}
+
 /// Gives the picture its size before a segmented video opens, on Android.
 ///
 /// Otherwise the surface takes it when the first frame is there, and the player

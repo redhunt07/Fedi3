@@ -6149,6 +6149,12 @@ abstract class AppLocalizations {
   /// **'Peers'**
   String get statsPeers;
 
+  /// No description provided for @statsFromPeers.
+  ///
+  /// In en, this message translates to:
+  /// **'From peers'**
+  String get statsFromPeers;
+
   /// No description provided for @statsWaiting.
   ///
   /// In en, this message translates to:
@@ -8614,6 +8620,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Quoted your post'**
   String get notificationsQuote;
+
+  /// No description provided for @privacyVideosTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Videos'**
+  String get privacyVideosTitle;
+
+  /// No description provided for @privacyPeerVideo.
+  ///
+  /// In en, this message translates to:
+  /// **'Share PeerTube videos while watching'**
+  String get privacyPeerVideo;
+
+  /// No description provided for @privacyPeerVideoHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Parts of a PeerTube video come from the people watching it with you, and you pass yours on: the server has less work. They can see your IP address, as on the PeerTube site. On a metered mobile connection you only receive.'**
+  String get privacyPeerVideoHint;
 
   /// No description provided for @privacyNewPostsTitle.
   ///

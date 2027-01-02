@@ -79,6 +79,19 @@ class _PrivacySettingsScreenState extends State<PrivacySettingsScreen> {
             ],
           ),
           SettingsGroup(
+            title: context.l10n.privacyVideosTitle,
+            children: [
+              SettingsSwitch(
+                icon: Icons.hub_outlined,
+                title: context.l10n.privacyPeerVideo,
+                subtitle: context.l10n.privacyPeerVideoHint,
+                value: prefs.peerVideo,
+                onChanged: (v) =>
+                    _update((current) => current.copyWith(peerVideo: v)),
+              ),
+            ],
+          ),
+          SettingsGroup(
             title: context.l10n.telemetrySectionTitle,
             children: [
               SettingsSwitch(

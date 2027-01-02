@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart';
 
 import '../../../l10n/l10n_ext.dart';
+import '../../../services/peertube/peertube_stream.dart';
 import '../../theme/ui_tokens.dart';
 
 /// One reading of the stream's health, shown by [MediaStatsPanel].
@@ -29,6 +30,7 @@ class MediaStatsSnapshot {
     this.bufferSeconds,
     this.route,
     this.peers,
+    this.peerPercent,
   });
 
   final String? codec;
@@ -47,6 +49,9 @@ class MediaStatsSnapshot {
   /// Connected peers (viewers for a broadcaster).
   final int? peers;
 
+  /// How much of a shared video came from who is watching it.
+  final double? peerPercent;
+
   bool get isEmpty =>
       codec == null &&
       width == null &&
@@ -63,8 +68,9 @@ String formatBitrate(double bps) {
   return '${bps.round()} bps';
 }
 
-/// Reads the selected video track of a media_kit player.
-MediaStatsSnapshot playerStats(Player player) {
+/// Reads the selected video track of a media_kit player, and who sends it when
+/// it plays [shared].
+MediaStatsSnapshot playerStats(Player player, {PeerTubeStream? shared}) {
   final state = player.state;
   VideoTrack? track;
   for (final t in state.tracks.video) {
@@ -85,6 +91,10 @@ MediaStatsSnapshot playerStats(Player player) {
     fps: track?.fps,
     bitrateBps: bitrate == null || bitrate <= 0 ? null : bitrate.toDouble(),
     bufferSeconds: buffered.isNegative ? 0 : buffered.inMilliseconds / 1000.0,
+    peers: shared?.peers,
+    peerPercent: shared == null || shared.peerBytes == 0
+        ? null
+        : shared.peerBytes * 100 / (shared.peerBytes + shared.httpBytes),
   );
 }
 
@@ -263,6 +273,8 @@ class _MediaStatsPanelState extends State<MediaStatsPanel> {
         (l.statsLoss, '${s.lossPercent!.toStringAsFixed(1)} %'),
       if (s.route != null) (l.statsRoute, _route(context, s.route!)),
       if (s.peers != null) (widget.peersLabel ?? l.statsPeers, '${s.peers}'),
+      if (s.peerPercent != null)
+        (l.statsFromPeers, '${s.peerPercent!.round()} %'),
     ];
     // The label column and the box grow with the text scale so enlarged
     // system fonts still fit, and a long value (a wide resolution, another

@@ -140,17 +140,25 @@ servers would stream the whole video; the paused player provides the poster.
 
 ### Embedded web videos
 
-Link previews play web videos inside Fedi3 with the project player instead of
-opening a browser or a third-party embed. The resolver reverse-scrapes:
+Link previews play web videos inside Fedi3 instead of opening a browser. All but
+those of YouTube use the project player:
 
-- YouTube: the InnerTube `player` answer. A file with picture and sound is
-  preferred, then the live playlist, then an H.264 and an AAC track joined in an
-  `edl://` address. Each file is asked once before it is used: YouTube refuses
-  many of them to players that are not its own.
+- YouTube on Android, Windows, iOS and macOS: its own embedded player, the one it
+  offers to other apps, in the web view of the system (`EmbeddedPage`; WebView2 on
+  Windows). YouTube answers most other players with a check that the viewer is
+  not a bot, which is not worked around. Its terms shape `YouTubePlayer`: nothing
+  covers the player, it is at least 200 points tall, and the `Referer` says which
+  app shows it (without it YouTube answers with the error 153). It is the
+  `youtube-nocookie.com` one and is loaded only after a tap. A link inside it
+  opens in the browser.
+- YouTube on Linux, which has no web view: the InnerTube `player` answer. A file
+  with picture and sound is preferred, then the live playlist, then an H.264 and
+  an AAC track joined in an `edl://` address. Each file is asked once before it is
+  used. When YouTube refuses, which is often, the card offers the browser.
 - PeerTube (pages with `og:platform`): the `/api/v1/videos/{id}` answer of the
   server. The best whole file with a picture, up to 1080p, is preferred to the
   HLS playlist. The files inside a playlist are in pieces, and a long video
-  would take minutes to open.
+  would take minutes to open. This is the fallback of the shared player below.
 - Vimeo: the public `player.vimeo.com/video/{id}/config` answer, except for
   encrypted videos.
 - Other pages: `og:video`/`twitter:player:stream`, `<video>`/`<source>` tags and
@@ -168,6 +176,39 @@ encrypted, or whose site asks for a sign-in or a check, is not worked around: th
 card says that it can only be watched on its site and offers to open it.
 Dailymotion refuses most requests for its playlists at random, so its links open in
 the browser.
+
+### PeerTube videos shared while watching
+
+The viewers of a PeerTube video pass its segments to each other, in the web page
+and in Fedi3 alike. `app/lib/services/peertube/` is a port of what the player of
+PeerTube does with p2p-media-loader, and speaks the same protocol:
+
+- `PeerTubeVideo` asks the server for the HLS playlist, the SHA-256 of every
+  segment, the tracker and the STUN servers. `SwarmNaming` builds the name that
+  the viewers of one size share; it changed in PeerTube 8.3 and after 9.0, and a
+  tracker shuts out who asks for a name it does not know.
+- `SwarmTracker` meets the other viewers through the WebTorrent tracker of the
+  server, `WebRtcDialer` connects to them with WebRTC data channels, and
+  `SegmentPeer` exchanges the segments.
+- `PeerTubeStream` is the playlist that the player opens, served by this device
+  to itself on `127.0.0.1` under a secret path. What is needed within 6 seconds
+  comes from the server, and so do the next 30 seconds if no viewer has them.
+  Later segments, up to 3 minutes ahead, come from the viewers. A segment of
+  another viewer is used only when its SHA-256 is the published one.
+- `IsolateFetcher` downloads from the servers in an isolate of its own: in the one
+  that draws the app, the first segment took more than three times as long.
+
+It works for posts of PeerTube and for links to it, from PeerTube 7.1 on. Live
+broadcasts, older servers, servers without a tracker and videos without a
+playlist play from the server alone, and so does everything when the shared
+stream fails to start. Linux also needs a sound server (PulseAudio or PipeWire),
+because the WebRTC library closes the app without one.
+
+The other viewers can see the IP address of the device, as on the PeerTube site.
+Nobody is contacted before the video plays. **Settings > Privacy > Videos** turns
+the exchange off, and on a metered mobile connection the device only receives.
+The statistics of the player show how many peers are connected and how much of
+the video came from them.
 
 ### Player controls
 

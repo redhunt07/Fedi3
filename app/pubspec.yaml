@@ -54,6 +54,10 @@ dependencies:
   camera: ^0.12.2
   local_auth: ^3.0.4
   local_auth_android: ^2.4.0
+  webview_flutter: ^4.14.1
+  webview_flutter_android: ^4.14.1
+  webview_all_windows: ^1.5.7
+  webview_platform_interface: ^1.5.7
 
 dependency_overrides:
   # 2.0.1 with fixes for videos closed while they are drawn, which crash the

@@ -16,6 +16,7 @@ import 'package:visibility_detector/visibility_detector.dart';
 import '../../l10n/gen/app_localizations.dart';
 import 'live/media_stats.dart';
 import '../../services/hls_seek.dart';
+import '../../services/peertube/peertube_stream.dart';
 import '../../services/video_player.dart';
 import '../utils/chat_media_url.dart';
 import '../utils/open_url.dart';
@@ -129,6 +130,11 @@ class _FediMediaPlayerState extends State<FediMediaPlayer> {
   int? _height;
   Future<HlsSeek?>? _hls;
   Directory? _hlsFolder;
+
+  /// Gives the video in part from who is watching it, null for most videos.
+  PeerTubeStream? _shared;
+  bool _alone = false;
+  Timer? _giveUp;
   BoxFit _fit = BoxFit.contain;
   List<VideoTrack> _videoTracks = const [];
   int? _videoWidth;
@@ -165,6 +171,7 @@ class _FediMediaPlayerState extends State<FediMediaPlayer> {
       if (!mounted || _seekingTo != null) return;
       final position = _offset + v;
       _position = position;
+      if (_playing) _shared?.watch(position);
       if (_failed && v > Duration.zero) setState(() => _failed = false);
       if (_controlsVisible &&
           (position - _shownPosition.value).abs() >= _shownStep) {
@@ -212,7 +219,22 @@ class _FediMediaPlayerState extends State<FediMediaPlayer> {
   /// Says that the media does not play, unless some of it already did.
   void _fail() {
     if (!mounted || _hasFrame || _position > Duration.zero) return;
+    if (_shared != null) {
+      // Some errors, as a missing sound card, do not stop the picture.
+      _giveUp ??= Timer(const Duration(seconds: 3), _openAlone);
+      return;
+    }
     setState(() => _failed = true);
+  }
+
+  /// The video may still play without the other viewers.
+  void _openAlone() {
+    _giveUp = null;
+    if (!mounted || _shared == null) return;
+    if (_hasFrame || _position > Duration.zero) return;
+    _alone = true;
+    _leaveShared();
+    _open(play: true);
   }
 
   void _retry() {
@@ -229,7 +251,8 @@ class _FediMediaPlayerState extends State<FediMediaPlayer> {
       _position = _shownPosition.value = Duration.zero;
       _seekDelay?.cancel();
       _seekingTo = null;
-      _hls = null;
+      _alone = false;
+      _leaveShared();
       _drop(_hlsFolder);
       _hlsFolder = null;
       _height = null;
@@ -261,6 +284,8 @@ class _FediMediaPlayerState extends State<FediMediaPlayer> {
           widget.loop ? PlaylistMode.single : PlaylistMode.none);
       await _player.setVolume(_volume);
       final startAt = widget.startAt ?? Duration.zero;
+      await _joinShared(u);
+      if (!mounted || u != widget.url.trim()) return;
       final hls = _segmented ? await _playable() : null;
       if (hls != null && hls.needed) {
         if (mounted && u == widget.url.trim()) {
@@ -271,7 +296,7 @@ class _FediMediaPlayerState extends State<FediMediaPlayer> {
       if (!mounted || u != widget.url.trim()) return;
       await _prepareSurface(hls);
       if (!mounted || u != widget.url.trim()) return;
-      final media = Media(u, start: widget.startAt);
+      final media = Media(_source, start: widget.startAt);
       await _player.open(media, play: autoplay);
       if (!autoplay) {
         // Decode the first frame and stop again so the widget can act as a
@@ -288,17 +313,50 @@ class _FediMediaPlayerState extends State<FediMediaPlayer> {
   }
 
   bool get _segmented =>
-      Uri.tryParse(widget.url.trim())?.path.endsWith('.m3u8') ?? false;
+      _shared != null ||
+      (Uri.tryParse(widget.url.trim())?.path.endsWith('.m3u8') ?? false);
+
+  /// [_height], or what a shared video plays by itself: a taller picture is
+  /// heavy for phones and for computers without a GPU.
+  int? get _lines =>
+      _height ??
+      _shared?.heightFor(Platform.isAndroid || Platform.isIOS ? 720 : 1080);
+
+  /// What the player opens: [FediMediaPlayer.url], or the same video from
+  /// [_shared].
+  String get _source => _shared?.address ?? widget.url.trim();
+
+  Future<void> _joinShared(String url) async {
+    if (_shared != null || _alone) return;
+    final shared = await PeerTubeStream.acquire(url, widget.pageUrl);
+    if (shared == null) return;
+    if (!mounted || _shared != null || url != widget.url.trim()) {
+      PeerTubeStream.release(shared);
+      return;
+    }
+    _shared = shared;
+    _hls = null;
+    await waitLonger(_player);
+  }
+
+  void _leaveShared() {
+    final shared = _shared;
+    _shared = null;
+    _giveUp?.cancel();
+    _giveUp = null;
+    _hls = null;
+    if (shared != null) PeerTubeStream.release(shared);
+  }
 
   Future<void> _prepareSurface(HlsSeek? hls) async {
-    final size = hls?.size(height: _height);
+    final size = hls?.size(height: _lines);
     if (size == null) return;
     await prepareSurface(_controller, width: size.width, height: size.height);
   }
 
   /// The playlists of a segmented video, null when they cannot be read.
   Future<HlsSeek?> _playable() => _hls ??= HlsSeek.load(
-        Uri.parse(widget.url.trim()),
+        Uri.parse(_source),
       ).then<HlsSeek?>((hls) => hls, onError: (_) => null);
 
   void _seek(Duration moment) {
@@ -313,6 +371,7 @@ class _FediMediaPlayerState extends State<FediMediaPlayer> {
       _player.seek(inFile);
       return;
     }
+    _shared?.watch(moment);
     setState(() {
       _seekingTo = moment;
       _position = _shownPosition.value = moment;
@@ -350,7 +409,7 @@ class _FediMediaPlayerState extends State<FediMediaPlayer> {
       final folder = await Directory.systemTemp.createTemp('fedi3_video');
       final ({String path, Duration start}) source;
       try {
-        source = await hls.write(folder, moment, height: _height);
+        source = await hls.write(folder, moment, height: _lines);
       } catch (_) {
         _drop(folder);
         rethrow;
@@ -508,6 +567,7 @@ class _FediMediaPlayerState extends State<FediMediaPlayer> {
     _completedSub?.cancel();
     _shownPosition.dispose();
     final folder = _hlsFolder;
+    _leaveShared();
     _player.dispose().whenComplete(() => _drop(folder));
     super.dispose();
   }
@@ -842,7 +902,8 @@ class _FediMediaPlayerState extends State<FediMediaPlayer> {
             left: 8,
             child: GestureDetector(
               onTap: () => setState(() => _statsVisible = false),
-              child: MediaStatsPanel(read: () async => playerStats(_player)),
+              child: MediaStatsPanel(
+                  read: () async => playerStats(_player, shared: _shared)),
             ),
           ),
         if (_failed)

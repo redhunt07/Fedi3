@@ -49,6 +49,7 @@ class UiPrefs {
     required this.feedOrder,
     required this.newsTextScale,
     required this.newsImages,
+    this.peerVideo = true,
     required this.feedSource,
     required this.reelsOrder,
     required this.emojiPickerScale,
@@ -104,6 +105,10 @@ class UiPrefs {
 
   /// Whether the news reader loads the pictures of the articles.
   final bool newsImages;
+
+  /// Whether the videos of PeerTube are shared with who is watching them, who
+  /// then sees the address of this device.
+  final bool peerVideo;
 
   /// Which posts the Home shows, by the name of the source; kept between starts
   /// and switches of account.
@@ -189,6 +194,7 @@ class UiPrefs {
     FeedOrder? feedOrder,
     double? newsTextScale,
     bool? newsImages,
+    bool? peerVideo,
     String? feedSource,
     FeedOrder? reelsOrder,
     double? emojiPickerScale,
@@ -231,6 +237,7 @@ class UiPrefs {
       feedOrder: feedOrder ?? this.feedOrder,
       newsTextScale: newsTextScale ?? this.newsTextScale,
       newsImages: newsImages ?? this.newsImages,
+      peerVideo: peerVideo ?? this.peerVideo,
       feedSource: feedSource ?? this.feedSource,
       reelsOrder: reelsOrder ?? this.reelsOrder,
       emojiPickerScale: emojiPickerScale ?? this.emojiPickerScale,
@@ -281,6 +288,7 @@ class UiPrefs {
         'feedOrder': feedOrder.name,
         'newsTextScale': newsTextScale,
         'newsImages': newsImages,
+        'peerVideo': peerVideo,
         'feedSource': feedSource,
         'reelsOrder': reelsOrder.name,
         'emojiPickerScale': emojiPickerScale,
@@ -463,6 +471,7 @@ class UiPrefs {
           ? (raw['newsTextScale'] as num).toDouble().clamp(0.85, 1.5)
           : 1,
       newsImages: raw['newsImages'] is bool ? raw['newsImages'] as bool : true,
+      peerVideo: raw['peerVideo'] != false,
       feedSource: raw['feedSource'] is String
           ? raw['feedSource'] as String
           : UiPrefs.defaults().feedSource,

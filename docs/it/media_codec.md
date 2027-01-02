@@ -147,18 +147,26 @@ server trasmetterebbero l'intero video; il poster arriva dal player in pausa.
 
 ### Video web incorporati
 
-Le anteprime dei link riproducono i video web dentro Fedi3 con il player del
-progetto, senza aprire un browser o un embed di terzi. Il resolver fa reverse
-scraping di:
+Le anteprime dei link riproducono i video web dentro Fedi3, senza aprire un
+browser. Tutti tranne quelli di YouTube usano il player del progetto:
 
-- YouTube: la risposta `player` di InnerTube. Si preferisce un file con immagini
-  e suono, poi la playlist delle dirette, poi una traccia H.264 e una AAC unite
-  in un indirizzo `edl://`. Ogni file viene chiesto una volta prima dell'uso:
-  YouTube ne rifiuta molti ai player che non sono il suo.
+- YouTube su Android, Windows, iOS e macOS: il suo player incorporato, quello che
+  offre alle altre app, nella web view del sistema (`EmbeddedPage`; WebView2 su
+  Windows). Agli altri player YouTube risponde quasi sempre con un controllo che
+  chi guarda non sia un bot, che non viene aggirato. Le sue condizioni danno forma
+  a `YouTubePlayer`: niente copre il player, è alto almeno 200 punti e il
+  `Referer` dice quale app lo mostra (senza, YouTube risponde con l'errore 153).
+  È quello di `youtube-nocookie.com` e si carica solo dopo un tocco. Un link al
+  suo interno si apre nel browser.
+- YouTube su Linux, che non ha una web view: la risposta `player` di InnerTube. Si
+  preferisce un file con immagini e suono, poi la playlist delle dirette, poi una
+  traccia H.264 e una AAC unite in un indirizzo `edl://`. Ogni file viene chiesto
+  una volta prima dell'uso. Quando YouTube rifiuta, e capita spesso, la scheda
+  propone il browser.
 - PeerTube (pagine con `og:platform`): la risposta `/api/v1/videos/{id}` del
   server. Il miglior file intero con immagini, fino a 1080p, è preferito alla
   playlist HLS. I file dentro una playlist sono a pezzi e un video lungo
-  impiegherebbe minuti ad aprirsi.
+  impiegherebbe minuti ad aprirsi. È il ripiego del player condiviso qui sotto.
 - Vimeo: la risposta pubblica `player.vimeo.com/video/{id}/config`, tranne per i
   video cifrati.
 - Altre pagine: `og:video`/`twitter:player:stream`, tag `<video>`/`<source>` e
@@ -176,6 +184,40 @@ Un video cifrato, o il cui sito chiede un accesso o una verifica, non viene
 aggirato: la card dice che si può guardare solo sul suo sito e propone di aprirlo.
 Dailymotion rifiuta a caso gran parte delle richieste delle sue playlist, quindi i
 suoi link si aprono nel browser.
+
+### Video di PeerTube condivisi mentre si guardano
+
+Chi guarda un video di PeerTube passa i suoi segmenti agli altri, nella pagina web
+come in Fedi3. `app/lib/services/peertube/` è il port di ciò che il player di
+PeerTube fa con p2p-media-loader, e parla lo stesso protocollo:
+
+- `PeerTubeVideo` chiede al server la playlist HLS, lo SHA-256 di ogni segmento,
+  il tracker e i server STUN. `SwarmNaming` costruisce il nome comune a chi guarda
+  la stessa dimensione: è cambiato in PeerTube 8.3 e dopo la 9.0, e un tracker
+  esclude chi chiede un nome che non conosce.
+- `SwarmTracker` trova gli altri spettatori con il tracker WebTorrent del server,
+  `WebRtcDialer` si collega a loro con i canali dati WebRTC e `SegmentPeer`
+  scambia i segmenti.
+- `PeerTubeStream` è la playlist che il player apre, servita dal dispositivo a sé
+  stesso su `127.0.0.1` sotto un percorso segreto. Ciò che serve entro 6 secondi
+  arriva dal server, e così i 30 secondi successivi se nessuno spettatore li ha.
+  I segmenti seguenti, fino a 3 minuti più avanti, arrivano dagli spettatori. Il
+  segmento di un altro spettatore si usa solo se il suo SHA-256 è quello
+  pubblicato.
+- `IsolateFetcher` scarica dai server in un isolate a parte: in quello che disegna
+  l'app, il primo segmento impiegava più di tre volte tanto.
+
+Funziona per i post di PeerTube e per i link ai suoi video, da PeerTube 7.1 in
+poi. Dirette, server più vecchi, server senza tracker e video senza playlist
+arrivano solo dal server, e così tutto quando il flusso condiviso non parte. Linux
+ha bisogno anche di un server audio (PulseAudio o PipeWire), perché senza la
+libreria WebRTC chiude l'app.
+
+Gli altri spettatori possono vedere l'indirizzo IP del dispositivo, come sul sito
+di PeerTube. Nessuno viene contattato prima che il video parta. **Impostazioni >
+Privacy > Video** disattiva lo scambio, e con una connessione mobile a consumo il
+dispositivo riceve soltanto. Le statistiche del player dicono quanti peer sono
+collegati e quanta parte del video è arrivata da loro.
 
 ### Controlli del player
 

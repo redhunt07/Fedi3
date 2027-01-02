@@ -32,6 +32,7 @@ import 'peer_presence_store.dart';
 import 'post_updates.dart';
 import 'prefs_store.dart';
 import '../services/media_upload_service.dart';
+import '../services/peertube/peertube_stream.dart';
 
 /// Probes `/_fedi3/health` (C12/H-51). Injectable for tests.
 typedef CoreHealthCheck = Future<bool> Function(CoreConfig config);
@@ -67,6 +68,7 @@ class AppState extends ChangeNotifier {
         _credentialsUnavailable = credentialsUnavailable,
         _prefsCorrupt = prefsCorrupt {
     MediaUploadService.quality = prefs.mediaQuality;
+    PeerTubeStream.enabled = prefs.peerVideo;
     ActorRepository.instance.core = () => isRunning ? _config : null;
   }
 
@@ -462,6 +464,7 @@ class AppState extends ChangeNotifier {
       await PrefsStore.write(next);
       _prefs = next;
       MediaUploadService.quality = next.mediaQuality;
+      PeerTubeStream.enabled = next.peerVideo;
       _prefsCorrupt = false;
       if (next.differsOnlyInReadPositions(prev)) {
         _notifyUnread();

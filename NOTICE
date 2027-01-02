@@ -13,3 +13,10 @@ GNU Affero General Public License for more details.
 
 The full license text is in the LICENSE file.
 Source files carry SPDX-FileCopyrightText / SPDX-License-Identifier headers.
+
+The exchange of PeerTube videos between viewers (app/lib/services/peertube/) is
+a port to Dart of parts of:
+- p2p-media-loader, Copyright Novage and contributors, Apache License 2.0
+  (https://github.com/Novage/p2p-media-loader)
+- the player of PeerTube, Copyright Framasoft and PeerTube contributors,
+  AGPL-3.0 (https://github.com/Chocobozzz/PeerTube)

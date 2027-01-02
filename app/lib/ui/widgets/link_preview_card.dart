@@ -12,6 +12,7 @@ import '../../services/web_video_service.dart';
 import '../utils/open_url.dart';
 import 'fedi_media_player.dart';
 import 'network_picture.dart';
+import 'youtube_player.dart';
 import '../theme/ui_tokens.dart';
 
 class LinkPreviewCard extends StatelessWidget {
@@ -220,8 +221,19 @@ class _VideoPreviewCardState extends State<_VideoPreviewCard> {
   bool _loading = false;
   bool _failed = false;
 
+  /// The video of YouTube being shown by its own player.
+  String? _youtube;
+
   Future<void> _start() async {
     if (_source != null || _loading) return;
+    final youtube = widget.preview.webVideo;
+    if (youtube?.host == WebVideoHost.youtube && YouTubePlayer.available) {
+      setState(() {
+        _youtube = youtube!.id;
+        _failed = false;
+      });
+      return;
+    }
     setState(() {
       _loading = true;
       _failed = false;
@@ -248,6 +260,35 @@ class _VideoPreviewCardState extends State<_VideoPreviewCard> {
     final provider = preview.siteName.isNotEmpty
         ? preview.siteName
         : (Uri.tryParse(preview.url)?.host ?? '');
+
+    if (_youtube case final id?) {
+      return Card(
+        clipBehavior: Clip.antiAlias,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            YouTubePlayer(
+              id: id,
+              onFailed: () => setState(() {
+                _youtube = null;
+                _failed = true;
+              }),
+            ),
+            // Nothing can cover that player: its title is under it.
+            ListTile(
+              dense: true,
+              title: Text(title, maxLines: 2, overflow: TextOverflow.ellipsis),
+              subtitle: provider.isEmpty ? null : Text(provider),
+              trailing: IconButton(
+                tooltip: context.l10n.mediaOpenInBrowser,
+                onPressed: () => openUrlExternal(preview.url),
+                icon: const Icon(Icons.open_in_new, size: 20),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
 
     return Card(
       clipBehavior: Clip.antiAlias,

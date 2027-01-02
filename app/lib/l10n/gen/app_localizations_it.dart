@@ -3464,6 +3464,9 @@ class AppLocalizationsIt extends AppLocalizations {
   String get statsPeers => 'Peer';
 
   @override
+  String get statsFromPeers => 'Dai peer';
+
+  @override
   String get statsWaiting => 'In attesa di dati…';
 
   @override
@@ -5024,6 +5027,17 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get notificationsQuote => 'Ha citato un tuo post';
+
+  @override
+  String get privacyVideosTitle => 'Video';
+
+  @override
+  String get privacyPeerVideo =>
+      'Condividi i video di PeerTube mentre li guardi';
+
+  @override
+  String get privacyPeerVideoHint =>
+      'Parti di un video di PeerTube arrivano da chi lo sta guardando insieme a te, e tu passi le tue: il server lavora meno. Gli altri possono vedere il tuo indirizzo IP, come sul sito di PeerTube. Con una connessione mobile a consumo ricevi soltanto.';
 
   @override
   String get privacyNewPostsTitle => 'Nuovi post';
