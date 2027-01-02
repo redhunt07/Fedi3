@@ -3176,6 +3176,10 @@ class AppLocalizationsIt extends AppLocalizations {
       'Controlla le release ufficiali. I download vengono verificati prima dell’installazione.';
 
   @override
+  String get clientUpdatesStore =>
+      'Questa versione di Fedi3 si aggiorna dal Microsoft Store.';
+
+  @override
   String get clientUpdatesCheck => 'Controlla aggiornamenti';
 
   @override
@@ -3820,6 +3824,13 @@ class AppLocalizationsIt extends AppLocalizations {
   @override
   String get accountMutedNotice =>
       'Hai silenziato questo account. I suoi post non compaiono nei tuoi feed.';
+
+  @override
+  String get contentRulesTitle => 'Regole sui contenuti';
+
+  @override
+  String get contentRulesHint =>
+      'Che cosa non si può pubblicare e come segnalarlo';
 
   @override
   String reportTitle(String name) {

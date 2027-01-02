@@ -1,0 +1,3 @@
+- Windows: the package now carries the Visual C++ runtime, so Fedi3 also starts where it is not installed.
+- Windows: Fedi3 can be packaged for the Microsoft Store; that version leaves its updates to the Store and keeps the account of the zip version.
+- Settings: the content rules say what may not be published and how to report it.

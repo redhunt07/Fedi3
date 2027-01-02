@@ -28,6 +28,7 @@ import '../services/announcements_service.dart';
 import '../services/busy_activity.dart';
 import '../services/notification_service.dart';
 import '../services/sound_service.dart';
+import '../services/store_install.dart';
 import 'screens/announcements_screen.dart';
 import 'screens/background_setup_screen.dart';
 import 'screens/compose_screen.dart';
@@ -255,6 +256,7 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
   }
 
   Future<void> _checkClientUpdates() async {
+    if (installedFromStore) return;
     if (_checkingUpdates || !AppActivity.foreground) return;
     _checkingUpdates = true;
     try {

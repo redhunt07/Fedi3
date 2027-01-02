@@ -29,6 +29,8 @@ primo aggiornamento manuale.
   nuova cartella), quindi riaprila. Sostituisci la DLL del core insieme alla UI.
   La release portabile non richiede privilegi amministrativi, compilazione
   locale o esecuzione di script PowerShell remoti.
+- **Windows dal Microsoft Store:** la aggiorna lo Store. Quella versione non controlla le release di GitHub
+  e non ne offre i file. Tiene l'account nelle stesse cartelle dello ZIP.
 - **Linux da sorgenti/pacchetti, macOS e mobile:** usa la pagina della release e
   la fonte di installazione, il gestore pacchetti o lo store di provenienza.
   Il client non sovrascrive file gestiti dal sistema né propone pacchetti x64

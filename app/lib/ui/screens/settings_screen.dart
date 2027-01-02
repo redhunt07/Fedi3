@@ -3,6 +3,8 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import 'dart:async';
+
 import 'package:flutter/foundation.dart'
     show defaultTargetPlatform, TargetPlatform;
 import 'package:material_ui/material_ui.dart';
@@ -12,6 +14,7 @@ import '../../l10n/gen/app_localizations.dart';
 import '../../l10n/l10n_ext.dart';
 import '../../model/core_config.dart';
 import '../../services/background_service.dart';
+import '../utils/open_url.dart';
 import '../../state/app_state.dart';
 import '../../state/peer_presence_store.dart';
 import '../utils/reselect.dart';
@@ -143,6 +146,11 @@ class _SettingsScreenState extends State<SettingsScreen> with ReselectAware {
           _Entry(Icons.block_rounded, l10n.moderationTitle,
               subtitle: l10n.moderationHintTitle,
               page: () => ModerationSettingsScreen(appState: app)),
+          _Entry(Icons.gavel_rounded, l10n.contentRulesTitle,
+              subtitle: l10n.contentRulesHint,
+              onTap: () => unawaited(openUrlExternal(
+                  'https://github.com/redhunt07/Fedi3/blob/main/docs/'
+                  '${l10n.localeName == 'it' ? 'it/' : ''}content_rules.md'))),
         ]
       ),
       (

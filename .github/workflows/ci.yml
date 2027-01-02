@@ -507,10 +507,17 @@ jobs:
         run: |
           ./scripts/build_core.ps1 -Profile release
           ./scripts/release_build_windows.ps1
+          ./scripts/build_msix.ps1
       - uses: actions/upload-artifact@v7
         with:
           name: Fedi3-Windows
           path: dist/Fedi3-windows-x64.zip
+          if-no-files-found: error
+      # Not part of the public release: it is not signed until the Store does it.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Fedi3-Windows-Store
+          path: dist/Fedi3-windows-store-x64.msix
           if-no-files-found: error
 
   linux-smoke:

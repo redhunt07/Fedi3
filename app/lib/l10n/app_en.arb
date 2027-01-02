@@ -1380,6 +1380,7 @@
   "corruptConfigHint": "The configuration and its backup could not be read. Restore a valid copy of the file, then Retry. Existing data is preserved.",
   "clientUpdatesTitle": "Client updates",
   "clientUpdatesHint": "Check official releases. Downloads are verified before installation.",
+  "clientUpdatesStore": "The Microsoft Store updates this version of Fedi3.",
   "clientUpdatesCheck": "Check for updates",
   "clientUpdatesAvailable": "Version {version} is available",
   "@clientUpdatesAvailable": {
@@ -1765,6 +1766,8 @@
   "accountUnmuteAction": "Unmute",
   "accountBlockedNotice": "You blocked this account.",
   "accountMutedNotice": "You muted this account. Its posts are hidden from your feeds.",
+  "contentRulesTitle": "Content rules",
+  "contentRulesHint": "What may not be published and how to report it",
   "reportTitle": "Report {name}",
   "@reportTitle": {
     "placeholders": {
