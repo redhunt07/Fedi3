@@ -217,6 +217,7 @@ void main() {
         }
       ],
       'image': 'https://a.test/banner.png',
+      'backgroundUrl': {'type': 'Image', 'url': 'https://a.test/sky.gif'},
       'outbox': {'id': 'https://a.test/bob/outbox'},
       'url': [
         {'type': 'Link', 'href': 'https://a.test/@bob'}
@@ -225,6 +226,7 @@ void main() {
     })!;
     expect(profile.iconUrl, 'https://a.test/icon.png');
     expect(profile.imageUrl, 'https://a.test/banner.png');
+    expect(profile.backgroundUrl, 'https://a.test/sky.gif');
     expect(profile.outbox, 'https://a.test/bob/outbox');
     expect(profile.url, 'https://a.test/@bob');
     expect(profile.fields.single.name, 'Site');

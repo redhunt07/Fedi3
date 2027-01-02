@@ -199,6 +199,14 @@ pub struct CoreStartConfig {
     pub image_url: Option<String>,
     #[serde(default)]
     pub image_media_type: Option<String>,
+    /// Picture behind the profile page.
+    #[serde(default)]
+    pub background_url: Option<String>,
+    #[serde(default)]
+    pub background_media_type: Option<String>,
+    /// How the app draws the profile: short names and values, see `account_sync::STYLE`.
+    #[serde(default)]
+    pub profile_style: Option<std::collections::BTreeMap<String, String>>,
     /// Optional profile fields shown on the actor (Mastodon/Misskey-style key/value pairs).
     #[serde(default)]
     pub profile_fields: Option<Vec<crate::ap::ProfileField>>,
@@ -280,6 +288,9 @@ impl Default for CoreStartConfig {
             icon_media_type: None,
             image_url: None,
             image_media_type: None,
+            background_url: None,
+            background_media_type: None,
+            profile_style: None,
             profile_fields: None,
             manually_approves_followers: None,
             ap_relays: None,
@@ -1069,6 +1080,9 @@ fn run_core(
             icon_media_type: cfg.icon_media_type.clone().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
             image_url: cfg.image_url.clone().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
             image_media_type: cfg.image_media_type.clone().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
+            background_url: cfg.background_url.clone().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
+            background_media_type: cfg.background_media_type.clone().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
+            profile_style: cfg.profile_style.clone().unwrap_or_default(),
             profile_fields: cfg.profile_fields.clone().unwrap_or_default(),
             manually_approves_followers: cfg.manually_approves_followers.unwrap_or(false),
             published_ms: Some(published_ms),

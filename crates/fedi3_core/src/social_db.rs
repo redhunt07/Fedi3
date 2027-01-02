@@ -29,6 +29,7 @@ mod people;
 mod pool;
 mod popularity;
 mod private_posts;
+mod profile_extras;
 mod prune;
 mod reactions;
 mod relays;
@@ -51,6 +52,7 @@ use outbox::*;
 pub(crate) use pool::*;
 pub use popularity::*;
 pub use private_posts::*;
+pub(crate) use profile_extras::*;
 pub use prune::*;
 pub use relays::*;
 pub(crate) use search::*;
@@ -562,6 +564,7 @@ impl SocialDb {
         objects::create_indexes(&conn)?;
         create_followed_schema(&conn)?;
         create_news_schema(&conn)?;
+        create_profile_extras_schema(&conn)?;
         // H-39 migration: databases created before visibility support have no column. NULL is
         // interpreted as "public" by the queries below, so old rows stay visible.
         ensure_columns(&conn, "outbox_items", &[("visibility", "TEXT NULL")])?;

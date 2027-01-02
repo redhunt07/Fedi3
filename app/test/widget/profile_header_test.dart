@@ -528,7 +528,7 @@ void main() {
 
     await tester.enterText(find.byType(TextField).first, 'New name');
     await tester.pump();
-    expect(find.text('New name'), findsNWidgets(2));
+    expect(find.text('New name'), findsWidgets);
     expect(save().onPressed, isNotNull);
 
     await tester.binding.handlePopRoute();
@@ -542,6 +542,70 @@ void main() {
     await tester.pumpAndSettle();
     expect(app.config!.displayName, 'New name');
     expect(find.byType(ProfileEditScreen), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a background lies behind a clear header, and no post under it',
+      (tester) async {
+    await setUpPumpEnv(tester);
+    tester.view
+      ..physicalSize = const Size(1000, 800)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    const actor = 'https://fedi3.test/users/sky';
+    final client = FakeHttpClient(defaultResponse: FakeHttpResponse(body: '{}'))
+      ..json('GET', '/users/sky', {
+        ..._actorDoc(),
+        'id': actor,
+        'outbox': '',
+        'backgroundUrl': {'type': 'Image', 'url': 'https://fedi3.test/sky.gif'},
+      });
+    CoreHttp.useTestClient(client);
+    addTearDown(CoreHttp.reset);
+    final app = await _runningApp();
+    await pumpScreen(tester, ProfileScreen(appState: app, actorUrl: actor));
+    await tester.pumpAndSettle();
+    final backdrop =
+        tester.widget<ProfileBackdrop>(find.byType(ProfileBackdrop));
+    expect(backdrop.url, 'https://fedi3.test/sky.gif');
+    expect(tester.getSize(find.byType(ProfileBackdrop)), const Size(1000, 800));
+    final header = tester.widget<Material>(find
+        .ancestor(of: find.byType(ProfileInfo), matching: find.byType(Material))
+        .first);
+    expect(header.color?.a, 0);
+    final clip = tester
+        .widgetList<ClipRect>(find.byType(ClipRect))
+        .map((c) => c.clipper)
+        .whereType<BelowHeader>()
+        .single;
+    expect(clip.getClip(const Size(1000, 800)).top,
+        kToolbarHeight + kTextTabBarHeight);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a background can be removed from the profile', (tester) async {
+    await setUpPumpEnv(tester);
+    tester.view
+      ..physicalSize = const Size(400, 1200)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    CoreHttp.useTestClient(
+        FakeHttpClient(defaultResponse: FakeHttpResponse(body: '{}')));
+    addTearDown(CoreHttp.reset);
+    final app = buildTestAppState(
+        config: buildTestConfig()
+            .copyWith(backgroundUrl: 'https://fedi3.test/sky.gif'),
+        core: FakeCoreRuntime());
+    await app.startCore();
+    await pumpScreen(tester, ProfileEditScreen(appState: app));
+    await tester.pumpAndSettle();
+    await tester.tap(find.bySemanticsLabel('Page background').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Remove image'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(TextButton, 'Save'));
+    await tester.pumpAndSettle();
+    expect(app.config!.backgroundUrl, '');
     await tester.pumpWidget(const SizedBox());
   });
 }

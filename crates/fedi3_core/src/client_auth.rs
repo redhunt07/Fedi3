@@ -298,6 +298,7 @@ fn client_api_path(rest: &str, read: bool) -> bool {
         "chat/thread/pin",
         "private/friends",
         "private/communities",
+        "profile/pinned",
     ];
     // Read-only prefixes (collections addressed by suffix).
     const READ_PREFIXES: &[&str] = &[

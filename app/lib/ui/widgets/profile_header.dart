@@ -17,7 +17,9 @@ import '../theme/ui_tokens.dart';
 import '../utils/html_links.dart';
 import '../utils/open_url.dart';
 import '../utils/post_layout.dart';
+import 'avatar_frame.dart';
 import 'fedi3_ui.dart';
+import 'profile_name.dart';
 import 'status_avatar.dart';
 import 'network_picture.dart';
 
@@ -60,6 +62,8 @@ class ProfileCover extends StatelessWidget {
           return SizedBox(
             height: height + strip,
             child: Stack(
+              // The frame of the picture can come out of it.
+              clipBehavior: Clip.none,
               children: [
                 Positioned(
                   left: 0,
@@ -238,8 +242,9 @@ class ProfileInfo extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
+          ProfileName(
             profile.displayName,
+            look: profile.style,
             style: text.headlineSmall
                 ?.copyWith(fontWeight: FontWeight.w800, letterSpacing: -0.3),
           ),
@@ -415,13 +420,80 @@ class ProfileAvatar extends StatelessWidget {
   @override
   Widget build(BuildContext context) => GestureDetector(
         onTap: profile.iconUrl.trim().isEmpty ? null : onTap,
-        child: StatusAvatar(
-          imageUrl: profile.iconUrl,
+        child: AvatarFrameView(
+          style: profile.style,
           size: ProfileCover.avatarSize,
-          showStatus: true,
-          statusKey: profile.statusKey,
+          animate: true,
+          child: StatusAvatar(
+            imageUrl: profile.iconUrl,
+            size: ProfileCover.avatarSize,
+            animate: true,
+            showStatus: true,
+            statusKey: profile.statusKey,
+          ),
         ),
       );
+}
+
+/// The picture that an account chose for its page. It stands still while the
+/// page scrolls over it, and is veiled where there is something to read.
+class ProfileBackdrop extends StatelessWidget {
+  const ProfileBackdrop({super.key, required this.url, required this.side});
+
+  final String url;
+
+  /// Space on both sides of the readable column of a wide window, where the
+  /// picture is shown as it is.
+  final double side;
+
+  /// Keeps the contrast of the text over any picture.
+  static const veil = 0.86;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+        builder: (context, box) => Stack(
+          fit: StackFit.expand,
+          children: [
+            // Alone in its layer: a new frame does not draw the page again.
+            RepaintBoundary(
+              child: networkPicture(
+                url,
+                fit: BoxFit.cover,
+                excludeFromSemantics: true,
+                gaplessPlayback: true,
+                cacheWidth: math.min(
+                    1600,
+                    (box.maxWidth * MediaQuery.devicePixelRatioOf(context))
+                        .round()),
+                errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+              ),
+            ),
+            Positioned(
+              left: side,
+              right: side,
+              top: 0,
+              bottom: 0,
+              child: ColoredBox(
+                  color: postBackground(context).withValues(alpha: veil)),
+            ),
+          ],
+        ),
+      );
+}
+
+/// Hides what scrolls under the part of the header that stays, [height] tall:
+/// over a [ProfileBackdrop] the header is clear.
+class BelowHeader extends CustomClipper<Rect> {
+  const BelowHeader(this.height);
+
+  final double height;
+
+  @override
+  Rect getClip(Size size) =>
+      Rect.fromLTRB(0, math.min(height, size.height), size.width, size.height);
+
+  @override
+  bool shouldReclip(BelowHeader oldClipper) => oldClipper.height != height;
 }
 
 /// The cover, or the colors of Fedi3 without one.

@@ -148,6 +148,11 @@ pub struct ApConfig {
     pub icon_media_type: Option<String>,
     pub image_url: Option<String>,
     pub image_media_type: Option<String>,
+    /// Picture behind the profile page (`account_sync::STYLE`).
+    pub background_url: Option<String>,
+    pub background_media_type: Option<String>,
+    /// How the app draws the profile: color, frame and name (`account_sync::STYLE`).
+    pub profile_style: std::collections::BTreeMap<String, String>,
     pub profile_fields: Vec<ProfileField>,
     pub manually_approves_followers: bool,
     pub published_ms: Option<i64>,
@@ -301,7 +306,7 @@ async fn route_request(state: &ApState, req: Request<Body>) -> Response<Body> {
             media_get(state, req).await
         }
         ("GET", p) if p == format!("/users/{}/collections/featured", state.cfg.username) => {
-            empty_collection_get(state, req, accept, "featured").await
+            featured_get(state, req, accept).await
         }
         ("GET", p) if p == format!("/users/{}/collections/featuredTags", state.cfg.username) => {
             empty_collection_get(state, req, accept, "featuredTags").await
@@ -332,6 +337,8 @@ async fn route_request(state: &ApState, req: Request<Body>) -> Response<Body> {
         ("POST", "/_fedi3/relays") => relays_update_post(state, req).await,
         ("POST", "/_fedi3/relays/refresh") => relays_refresh_post(state, req).await,
         ("POST", "/_fedi3/profile/refresh") => profile_refresh_post(state, req).await,
+        ("GET", "/_fedi3/profile/pinned") => profile_pinned_get(state, req).await,
+        ("POST", "/_fedi3/profile/pinned") => profile_pinned_post(state, req).await,
         ("GET", "/.fedi3/relays") => relays_public_get(state).await,
         // Migration helper (internal).
         ("GET", "/_fedi3/migration/status") => migration_status(state, req).await,
@@ -436,7 +443,7 @@ async fn route_request(state: &ApState, req: Request<Body>) -> Response<Body> {
                 .flatten()
                 .and_then(|s| s.parse::<i64>().ok())
                 .unwrap_or(0);
-            axum::Json(serde_json::json!({"profile":crate::account_sync::current_profile(&state.social).ok().flatten(),"cursor":cursor,"last_ok":state.social.get_local_meta("account_sync_last_ok").ok().flatten(),"error":state.social.get_local_meta("account_sync_error").ok().flatten()})).into_response()
+            axum::Json(serde_json::json!({"profile":crate::account_sync::shown_profile(state),"cursor":cursor,"last_ok":state.social.get_local_meta("account_sync_last_ok").ok().flatten(),"error":state.social.get_local_meta("account_sync_error").ok().flatten()})).into_response()
         }
         ("GET", "/_fedi3/identity/export") => identity_export_get(state, req).await,
         ("POST", "/_fedi3/identity/recovery") => identity_recovery_post(state, req).await,
@@ -1332,6 +1339,9 @@ mod anchor_tests {
             icon_media_type: None,
             image_url: None,
             image_media_type: None,
+            background_url: None,
+            background_media_type: None,
+            profile_style: Default::default(),
             profile_fields: vec![],
             manually_approves_followers: false,
             published_ms: None,

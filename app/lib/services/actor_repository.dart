@@ -9,6 +9,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import '../model/note_models.dart';
+import '../model/profile_style.dart';
 import '../core/core_http.dart';
 import '../model/core_config.dart';
 
@@ -27,6 +28,10 @@ class ActorProfile {
     required this.url,
     required this.fields,
     required this.fedi3PeerId,
+    this.backgroundUrl = '',
+    this.style = const ProfileStyle(),
+    this.pinned = const [],
+    this.featured = '',
     this.emojis = const {},
   });
 
@@ -44,8 +49,23 @@ class ActorProfile {
   final List<ProfileFieldKV> fields;
   final String fedi3PeerId;
 
+  /// Picture behind the page, also from the servers that have one (Sharkey,
+  /// Akkoma).
+  final String backgroundUrl;
+
+  /// Only the accounts of Fedi3 have one.
+  final ProfileStyle style;
+
+  /// Posts at the top of the page: their addresses, or the collection that has
+  /// them on the other servers.
+  final List<String> pinned;
+  final String featured;
+
   /// The custom emoji of the name and the bio: `:shortcode:` to image URL.
   final Map<String, String> emojis;
+
+  /// More than any server shows.
+  static const maxPinned = 10;
 
   String get displayName => name.isNotEmpty ? name : preferredUsername;
   bool get isFedi3 => fedi3PeerId.isNotEmpty;
@@ -97,6 +117,8 @@ class ActorProfile {
       fields.add(ProfileFieldKV(name: name, value: value));
     }
 
+    final own = json['fedi3Profile'];
+    final pinned = own is Map ? own['pinned'] : null;
     return ActorProfile(
       id: id,
       preferredUsername: _text(json['preferredUsername']),
@@ -104,6 +126,13 @@ class ActorProfile {
       summary: _text(json['summary']),
       iconUrl: _address(json['icon']),
       imageUrl: _address(json['image']),
+      backgroundUrl: _address(json['backgroundUrl']),
+      style: ProfileStyle.parse(own is Map ? own['style'] : null),
+      pinned: [
+        for (final id in _list(pinned).take(maxPinned))
+          if (_text(id) case final address when address.isNotEmpty) address,
+      ],
+      featured: _address(json['featured']),
       inbox: _address(json['inbox']),
       outbox: _address(json['outbox']),
       followers: _address(json['followers']),
@@ -297,6 +326,56 @@ class ActorRepository {
       if (href != null && href.isNotEmpty) next = href;
     }
     return OutboxPage(items: out, next: next);
+  }
+
+  /// The posts that [profile] keeps at the top of its page, as activities.
+  /// [known] gives the posts that this device already has.
+  Future<List<Map<String, dynamic>>> fetchPinned(ActorProfile profile,
+      {List<String>? ids,
+      required Future<Map<String, dynamic>?> Function(String id) known}) async {
+    List<Object?> items = ids ?? profile.pinned;
+    if (items.isEmpty && ids == null && !profile.isFedi3) {
+      if (profile.featured.isEmpty) return const [];
+      var page = await _fetchJson(profile.featured);
+      if (page?['first'] case final first?
+          when page?['orderedItems'] == null && page?['items'] == null) {
+        page = first is Map
+            ? first.cast<String, dynamic>()
+            : await _fetchJson(_address(first));
+      }
+      items = _list(page?['orderedItems'] ?? page?['items']);
+    }
+    final posts =
+        await Future.wait(items.take(ActorProfile.maxPinned).map((item) async {
+      if (item is Map) return item.cast<String, dynamic>();
+      final id = _text(item);
+      if (id.isEmpty) return null;
+      try {
+        final post = await known(id);
+        if (post != null) return post;
+      } catch (_) {
+        // Its server may have it.
+      }
+      try {
+        return await _fetchJson(id);
+      } catch (_) {
+        return null; // One that cannot be read does not hide the others.
+      }
+    }));
+    return [
+      for (final post in posts)
+        // A server can pin only what its account wrote.
+        if (post != null &&
+            isPostType(post['type']) &&
+            postAuthor(post['attributedTo']) == profile.id)
+          {
+            'id': post['id'],
+            'type': 'Create',
+            'actor': profile.id,
+            'published': post['published'],
+            'object': post,
+          },
+    ];
   }
 
   /// Best-effort local user search over the in-memory actor cache. The core

@@ -23,6 +23,25 @@ class MediaUploadService {
   /// Largest file the core accepts.
   static const int maxBytes = 20 * 1024 * 1024;
 
+  /// Largest animated picture of a profile: everybody who opens the page
+  /// downloads it.
+  static const int maxAnimationBytes = 10 * 1024 * 1024;
+
+  /// Throws [AnimationTooLargeException] for an animation over
+  /// [maxAnimationBytes]. A still picture is made smaller on upload instead.
+  static Future<void> checkAnimation(Uint8List bytes) async {
+    if (bytes.length <= maxAnimationBytes) return;
+    final ui.Codec codec;
+    try {
+      codec = await ui.instantiateImageCodec(bytes);
+    } catch (_) {
+      return; // Not readable here: the upload says why.
+    }
+    final animated = codec.frameCount > 1;
+    codec.dispose();
+    if (animated) throw const AnimationTooLargeException();
+  }
+
   /// The choice made in the settings; [AppState] keeps it up to date.
   static MediaQuality quality = MediaQuality.standard;
 
@@ -145,6 +164,14 @@ class MediaTooLargeException implements Exception {
 
   @override
   String toString() => 'File over 20 MiB';
+}
+
+/// The animated picture is over [MediaUploadService.maxAnimationBytes].
+class AnimationTooLargeException implements Exception {
+  const AnimationTooLargeException();
+
+  @override
+  String toString() => 'Animation over 10 MiB';
 }
 
 /// The format of the file is not supported, or its content is damaged.

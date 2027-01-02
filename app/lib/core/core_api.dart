@@ -943,6 +943,30 @@ class CoreApi {
     return _decodeMap(resp, 'net metrics');
   }
 
+  /// The own posts at the top of the profile, the last pinned first.
+  Future<List<String>> fetchPinnedPosts() async => _pinnedIds(await _request(
+      method: 'GET',
+      uri: _internal('/_fedi3/profile/pinned'),
+      headers: _internalHeaders));
+
+  /// Returns the pinned posts after the change, or null when there are already
+  /// as many as a profile can have.
+  Future<List<String>?> setPostPinned(String id, bool pinned) async {
+    final resp = await _request(
+      method: 'POST',
+      uri: _internal('/_fedi3/profile/pinned'),
+      headers: _jsonHeaders,
+      body: jsonEncode({'id': id, 'pinned': pinned}),
+      okStatus: const {200, 409},
+    );
+    return resp.statusCode == 409 ? null : _pinnedIds(resp);
+  }
+
+  List<String> _pinnedIds(http.Response resp) => [
+        for (final id in _decodeMap(resp, 'pinned posts')['ids'] as List? ?? [])
+          if (id is String) id,
+      ];
+
   Future<void> refreshProfile() async {
     final uri = _internal('/_fedi3/profile/refresh');
     await _request(
