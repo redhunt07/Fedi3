@@ -171,6 +171,7 @@ void main() {
         imageMediaType: 'image/jpeg',
         backgroundUrl: 'https://example.test/sky.gif',
         backgroundMediaType: 'image/gif',
+        profileStyle: const {'frame': 'neon', 'later': 'x'},
         profileFields: [ProfileFieldKV(name: 'site', value: 'https://bob')],
         manuallyApprovesFollowers: true,
         blockedDomains: const ['spam.example'],
@@ -189,6 +190,8 @@ void main() {
       expect(rebuilt.imageMediaType, 'image/jpeg');
       expect(rebuilt.backgroundUrl, 'https://example.test/sky.gif');
       expect(rebuilt.backgroundMediaType, 'image/gif');
+      // Also what only a newer version knows.
+      expect(rebuilt.profileStyle, {'frame': 'neon', 'later': 'x'});
       expect(rebuilt.profileFields.single.name, 'site');
       expect(rebuilt.profileFields.single.value, 'https://bob');
       expect(rebuilt.manuallyApprovesFollowers, isTrue);

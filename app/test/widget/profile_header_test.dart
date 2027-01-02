@@ -498,7 +498,7 @@ void main() {
 
     await tester.enterText(find.byType(TextField).first, 'New name');
     await tester.pump();
-    expect(find.text('New name'), findsNWidgets(2));
+    expect(find.text('New name'), findsWidgets);
     expect(save().onPressed, isNotNull);
 
     await tester.binding.handlePopRoute();

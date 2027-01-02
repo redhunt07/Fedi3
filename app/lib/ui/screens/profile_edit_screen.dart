@@ -7,6 +7,7 @@ import 'dart:io';
 
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:file_selector/file_selector.dart';
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mime/mime.dart';
 
@@ -14,13 +15,18 @@ import '../../core/core_api.dart';
 import '../../l10n/l10n_ext.dart';
 import '../../model/core_config.dart';
 import '../../model/profile_content.dart';
+import '../../model/profile_style.dart';
 import '../../services/actor_repository.dart';
 import '../../services/media_upload_service.dart';
 import '../../state/app_state.dart';
+import '../theme/accent.dart';
 import '../theme/ui_tokens.dart';
 import '../utils/app_sheet.dart';
 import '../utils/post_layout.dart';
+import '../widgets/accent_dot.dart';
+import '../widgets/avatar_frame.dart';
 import '../widgets/profile_header.dart';
+import '../widgets/profile_name.dart';
 import '../widgets/settings_group.dart';
 import '../utils/file_error.dart';
 import '../widgets/network_picture.dart';
@@ -71,6 +77,7 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
         (_cfg.iconUrl != saved.iconUrl ||
             _cfg.imageUrl != saved.imageUrl ||
             _cfg.backgroundUrl != saved.backgroundUrl ||
+            !mapEquals(_cfg.profileStyle, saved.profileStyle) ||
             !identical(_cfg.profileFields, saved.profileFields) ||
             _displayName.text.trim() != saved.displayName.trim() ||
             _summary.text != ProfileContent.toPlainText(saved.summary) ||
@@ -135,7 +142,7 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
                 MediaQuery.removeViewPadding(
                   context: context,
                   removeTop: true,
-                  child: _preview(context),
+                  child: AccentTheme(accent: _style.accent, builder: _preview),
                 ),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
@@ -165,8 +172,10 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
                   local: _bannerPreviewPath,
                   child: CoverImage(url: _cfg.imageUrl),
                 ),
-                avatar: SizedBox.square(
-                  dimension: ProfileCover.avatarSize,
+                avatar: AvatarFrameView(
+                  style: _style,
+                  size: ProfileCover.avatarSize,
+                  animate: true,
                   child: ClipOval(
                     child: _picture(
                       context,
@@ -182,10 +191,10 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
+                    ProfileName(
                       name.isEmpty ? _cfg.username : name,
+                      look: _style,
                       maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
                       style: Theme.of(context)
                           .textTheme
                           .headlineSmall
@@ -254,6 +263,10 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
             ),
           ],
         ),
+        AccentTheme(
+          accent: _style.accent,
+          builder: (context) => _look(context, busy: busy),
+        ),
         SettingsGroup(
           title: l.profileFieldsTitle,
           children: [
@@ -290,6 +303,175 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
         ),
       ],
     );
+  }
+
+  static const _accents = <int>[
+    0xFF7C6CF6,
+    0xFF3B82F6,
+    0xFF22D3EE,
+    0xFF00C2A8,
+    0xFF22C55E,
+    0xFFFFC542,
+    0xFFFF8A3D,
+    0xFFFF5C5C,
+    0xFFF471B5,
+    0xFFB45CF0,
+    0xFF94A3B8,
+  ];
+
+  ProfileStyle get _style => ProfileStyle.parse(_cfg.profileStyle);
+
+  void _setStyle(String key, String? value) => setState(() {
+        final style = {..._cfg.profileStyle};
+        value == null ? style.remove(key) : style[key] = value;
+        _cfg = _copyCfg(profileStyle: style);
+      });
+
+  /// Color, frame and name: each choice shows what it looks like.
+  Widget _look(BuildContext context, {required bool busy}) {
+    final l = context.l10n;
+    final style = _style;
+    final name = _displayName.text.trim();
+    final shown = name.isEmpty ? _cfg.username : name;
+    // The first value is the one without a choice.
+    void choose(String key, Enum value) =>
+        _setStyle(key, value.index == 0 ? null : value.name);
+    Widget names<T extends Enum>(
+            String title,
+            String key,
+            List<T> values,
+            T selected,
+            String Function(T) label,
+            ProfileStyle Function(T) look) =>
+        SettingsBody(
+          title: title,
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final value in values)
+                ChoiceChip(
+                  selected: value == selected,
+                  showCheckmark: false,
+                  tooltip: label(value),
+                  onSelected: busy ? null : (_) => choose(key, value),
+                  label: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 200),
+                    child: ProfileName(
+                      shown,
+                      look: look(value),
+                      maxLines: 1,
+                      style: TextStyle(
+                        fontSize: UiTokens.textTitle,
+                        fontWeight: FontWeight.w700,
+                        color: Theme.of(context).colorScheme.onSurface,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        );
+    return SettingsGroup(
+      title: l.profileStyleTitle,
+      hint: l.profileStyleHint,
+      children: [
+        SettingsBody(
+          title: l.profileColor,
+          child: Wrap(
+            spacing: 12,
+            runSpacing: 10,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              for (final (index, color) in _accents.indexed)
+                AccentDot(
+                  color: Color(color),
+                  label: '${l.profileColor} ${index + 1}',
+                  selected: color == style.accent,
+                  onTap: () {
+                    if (!busy) {
+                      _setStyle(
+                          ProfileStyle.accentKey, ProfileStyle.hex(color));
+                    }
+                  },
+                ),
+              if (style.accent != null)
+                TextButton(
+                  onPressed: busy
+                      ? null
+                      : () => _setStyle(ProfileStyle.accentKey, null),
+                  child: Text(l.profileColorNone),
+                ),
+            ],
+          ),
+        ),
+        SettingsBody(
+          title: l.profileFrame,
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final frame in AvatarFrame.values)
+                _FrameTile(
+                  style: ProfileStyle(accent: style.accent, frame: frame),
+                  label: _frameLabel(frame),
+                  selected: frame == style.frame,
+                  onTap:
+                      busy ? null : () => choose(ProfileStyle.frameKey, frame),
+                  child: ClipOval(
+                    child: _avatarPreviewPath == null
+                        ? _avatarImage(context)
+                        : Image.file(File(_avatarPreviewPath!),
+                            fit: BoxFit.cover, cacheWidth: 160),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        names(
+            l.profileNameFont,
+            ProfileStyle.fontKey,
+            NameFont.values,
+            style.font,
+            (font) => switch (font) {
+                  NameFont.plain => l.profileStylePlain,
+                  NameFont.serif => l.profileFontSerif,
+                  NameFont.script => l.profileFontScript,
+                  NameFont.display => l.profileFontDisplay,
+                  NameFont.mono => l.profileFontMono,
+                  NameFont.pixel => l.profileFontPixel,
+                },
+            (font) => ProfileStyle(font: font)),
+        names(
+            l.profileNameEffect,
+            ProfileStyle.effectKey,
+            NameEffect.values,
+            style.effect,
+            (effect) => switch (effect) {
+                  NameEffect.plain => l.profileStylePlain,
+                  NameEffect.accent => l.profileColor,
+                  NameEffect.gradient => l.profileEffectGradient,
+                  NameEffect.sunset => l.profileEffectSunset,
+                  NameEffect.aurora => l.profileAurora,
+                  NameEffect.rainbow => l.profileRainbow,
+                },
+            (effect) => ProfileStyle(accent: style.accent, effect: effect)),
+      ],
+    );
+  }
+
+  String _frameLabel(AvatarFrame frame) {
+    final l = context.l10n;
+    return switch (frame) {
+      AvatarFrame.none => l.profileFrameNone,
+      AvatarFrame.ring => l.profileFrameRing,
+      AvatarFrame.rainbow => l.profileRainbow,
+      AvatarFrame.aurora => l.profileAurora,
+      AvatarFrame.neon => l.profileFrameNeon,
+      AvatarFrame.orbit => l.profileFrameOrbit,
+      AvatarFrame.stars => l.profileFrameStars,
+      AvatarFrame.petals => l.profileFramePetals,
+    };
   }
 
   void _removeField(ProfileFieldKV entry) => setState(() {
@@ -632,6 +814,7 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
     String? imageMediaType,
     String? backgroundUrl,
     String? backgroundMediaType,
+    Map<String, String>? profileStyle,
     List<ProfileFieldKV>? profileFields,
   }) {
     final c = _cfg;
@@ -644,6 +827,7 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
       imageMediaType: imageMediaType ?? c.imageMediaType,
       backgroundUrl: backgroundUrl ?? c.backgroundUrl,
       backgroundMediaType: backgroundMediaType ?? c.backgroundMediaType,
+      profileStyle: profileStyle ?? c.profileStyle,
       profileFields: profileFields ?? c.profileFields,
       manuallyApprovesFollowers: _locked,
     );
@@ -681,6 +865,60 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
     } finally {
       if (mounted) setState(() => _saving = false);
     }
+  }
+}
+
+/// One of the frames, around the picture of the account.
+class _FrameTile extends StatelessWidget {
+  const _FrameTile({
+    required this.style,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+    required this.child,
+  });
+
+  final ProfileStyle style;
+  final String label;
+  final bool selected;
+  final VoidCallback? onTap;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(UiTokens.radiusCardSm),
+        onTap: onTap,
+        child: Container(
+          width: 88,
+          padding: const EdgeInsets.fromLTRB(4, 14, 4, 10),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(UiTokens.radiusCardSm),
+            color: selected ? scheme.primaryContainer : null,
+            border: Border.all(
+                color: selected ? scheme.primary : Colors.transparent,
+                width: 2),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              AvatarFrameView(style: style, size: 48, child: child),
+              const SizedBox(height: 10),
+              Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: UiTokens.textCaption),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }
 

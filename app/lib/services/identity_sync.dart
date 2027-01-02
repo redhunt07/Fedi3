@@ -12,6 +12,7 @@ import 'package:http/http.dart' as http;
 import '../core/core_api.dart';
 import '../core/core_http.dart';
 import '../model/core_config.dart';
+import '../model/profile_style.dart';
 
 /// A rejected pairing upload, without reflecting an untrusted relay body.
 class PairingUploadException implements Exception {
@@ -358,6 +359,7 @@ class IdentitySync {
         'imageMediaType': config.imageMediaType,
         'backgroundUrl': config.backgroundUrl,
         'backgroundMediaType': config.backgroundMediaType,
+        'profileStyle': config.profileStyle,
         'profileFields': config.profileFields.map((f) => f.toJson()).toList(),
         'manuallyApprovesFollowers': config.manuallyApprovesFollowers,
         'blockedDomains': config.blockedDomains,
@@ -421,6 +423,7 @@ class IdentitySync {
       imageMediaType: text(config['imageMediaType']),
       backgroundUrl: text(config['backgroundUrl']),
       backgroundMediaType: text(config['backgroundMediaType']),
+      profileStyle: ProfileStyle.entries(config['profileStyle']),
       profileFields: fields(config['profileFields']),
       manuallyApprovesFollowers: config['manuallyApprovesFollowers'] == true,
       blockedDomains: strings(config['blockedDomains']),
@@ -491,6 +494,9 @@ class IdentitySync {
       backgroundUrl: value(shared['backgroundUrl']) ?? config.backgroundUrl,
       backgroundMediaType:
           value(shared['backgroundMediaType']) ?? config.backgroundMediaType,
+      profileStyle: shared['profileStyle'] is Map
+          ? ProfileStyle.entries(shared['profileStyle'])
+          : config.profileStyle,
       profileFields: fields(shared['profileFields']) ?? config.profileFields,
       manuallyApprovesFollowers:
           approved is bool ? approved : config.manuallyApprovesFollowers,

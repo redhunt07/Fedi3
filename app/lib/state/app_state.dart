@@ -13,6 +13,7 @@ import '../core/core_http.dart';
 import '../core/fedi3_core.dart';
 import '../model/core_config.dart';
 import '../model/profile_content.dart';
+import '../model/profile_style.dart';
 import '../services/picture_cache.dart';
 import '../services/actor_repository.dart';
 import '../model/ui_prefs.dart';
@@ -25,6 +26,7 @@ import 'chat_status_store.dart';
 import 'config_store.dart';
 import 'device_key.dart';
 import 'followed_feeds.dart';
+import 'pinned_posts.dart';
 import 'news_store.dart';
 import 'moderation_store.dart';
 import 'story_seen_store.dart';
@@ -379,6 +381,7 @@ class AppState extends ChangeNotifier {
       // Nothing in memory may outlive its account.
       ModerationStore.instance.clear();
       FollowedFeeds.instance.clear();
+      PinnedPosts.instance.clear();
       NewsStore.instance.clear();
       PostUpdates.clear();
       StorySeenStore.clear();
@@ -674,6 +677,7 @@ class AppState extends ChangeNotifier {
           imageMediaType: p['image_media_type'] as String? ?? '',
           backgroundUrl: p['background_url'] as String? ?? '',
           backgroundMediaType: p['background_media_type'] as String? ?? '',
+          profileStyle: ProfileStyle.entries(p['profile_style']),
           profileFields: (p['profile_fields'] as List? ?? [])
               .whereType<Map>()
               .map((v) => ProfileFieldKV(

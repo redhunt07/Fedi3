@@ -378,7 +378,8 @@ device downloads them from the sites, so neither the relay nor the other devices
 carry them. Marks of read articles older than 45 days are dropped on every device.
 
 Profile fields added from now on travel as rows of `profile_extras`, the first being the
-picture behind the page (`background_url`, `background_media_type`). A device that was
+picture behind the page (`background_url`, `background_media_type`), then the
+pinned posts (`pinned`) and the look of the page (`style:accent`, `style:frame`, ...). A device that was
 not updated stops at a field of the `profile` family that it does not know, while it
 skips a whole family.
 

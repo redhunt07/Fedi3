@@ -17,6 +17,8 @@ import '../theme/ui_tokens.dart';
 import '../utils/html_links.dart';
 import '../utils/open_url.dart';
 import '../utils/post_layout.dart';
+import 'avatar_frame.dart';
+import 'profile_name.dart';
 import 'status_avatar.dart';
 import 'network_picture.dart';
 
@@ -59,6 +61,8 @@ class ProfileCover extends StatelessWidget {
           return SizedBox(
             height: height + strip,
             child: Stack(
+              // The frame of the picture can come out of it.
+              clipBehavior: Clip.none,
               children: [
                 Positioned(
                   left: 0,
@@ -233,8 +237,9 @@ class ProfileInfo extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
+          ProfileName(
             profile.displayName,
+            look: profile.style,
             style: text.headlineSmall
                 ?.copyWith(fontWeight: FontWeight.w800, letterSpacing: -0.3),
           ),
@@ -403,12 +408,17 @@ class ProfileAvatar extends StatelessWidget {
   @override
   Widget build(BuildContext context) => GestureDetector(
         onTap: profile.iconUrl.trim().isEmpty ? null : onTap,
-        child: StatusAvatar(
-          imageUrl: profile.iconUrl,
+        child: AvatarFrameView(
+          style: profile.style,
           size: ProfileCover.avatarSize,
           animate: true,
-          showStatus: true,
-          statusKey: profile.statusKey,
+          child: StatusAvatar(
+            imageUrl: profile.iconUrl,
+            size: ProfileCover.avatarSize,
+            animate: true,
+            showStatus: true,
+            statusKey: profile.statusKey,
+          ),
         ),
       );
 }

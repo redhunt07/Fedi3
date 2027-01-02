@@ -394,7 +394,8 @@ dispositivi li trasportano. I segni di lettura più vecchi di 45 giorni vengono
 tolti su ogni dispositivo.
 
 I campi del profilo aggiunti da ora in poi viaggiano come righe di `profile_extras`; il
-primo è l'immagine dietro la pagina (`background_url`, `background_media_type`). Un
+primo è l'immagine dietro la pagina (`background_url`, `background_media_type`), poi i
+post fissati (`pinned`) e lo stile della pagina (`style:accent`, `style:frame`, ...). Un
 dispositivo non aggiornato si ferma a un campo della famiglia `profile` che non conosce,
 mentre una famiglia intera la salta.
 
