@@ -18,6 +18,7 @@ dependencies:
   desktop_drop: ^0.8.4
   ffi: ^2.1.2
   file_selector: ^1.1.0
+  file_selector_platform_interface: ^2.7.0
   flutter_widget_from_html_core: ^0.18.0
   html: ^0.15.6
   http: ^1.2.2
@@ -63,7 +64,6 @@ dependency_overrides:
 
 dev_dependencies:
   camera_platform_interface: ^2.15.0
-  file_selector_platform_interface: ^2.7.0
   flutter_test:
     sdk: flutter
   flutter_lints: ^6.0.0

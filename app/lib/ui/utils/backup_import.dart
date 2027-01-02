@@ -12,6 +12,7 @@ import '../../l10n/l10n_ext.dart';
 import '../../services/account_backup.dart';
 import '../../services/backup_codec.dart';
 import '../../state/app_state.dart';
+import 'file_error.dart';
 
 /// The text of a backup file chosen by the user, or null.
 Future<String?> pickBackup(BuildContext context) async {
@@ -88,7 +89,8 @@ Future<bool> importBackup(
 String backupErrorText(BuildContext context, Object error) => switch (error) {
       BackupIdentityUnavailable() => context.l10n.backupKeysUnavailable,
       FormatException() => context.l10n.backupInvalidFile,
-      _ => context.l10n.backupErr(error.toString()),
+      _ => fileErrorText(context, error) ??
+          context.l10n.backupErr(error.toString()),
     };
 
 /// Asks for the passphrase of a backup: a new one with [create], otherwise the

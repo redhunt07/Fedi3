@@ -15,6 +15,7 @@ import '../../utils/mfm_codec.dart';
 import 'media_caption_field.dart';
 import 'video_progress.dart';
 import 'mention_suggestions.dart';
+import '../utils/file_error.dart';
 
 /// Shared by timeline replies and the activity reply dialog. Upload IDs stay
 /// with the draft so a failed post can be retried without uploading twice.
@@ -53,20 +54,31 @@ class _ReplyComposerState extends State<ReplyComposer> {
     super.dispose();
   }
 
+  String _readError(Object error) =>
+      fileErrorText(context, error) ??
+      context.l10n.composeErrUnableReadFile(error.toString());
+
   Future<void> _pickMedia() async {
     if (_sending || _picking) return;
-    setState(() => _picking = true);
+    setState(() {
+      _picking = true;
+      _error = null;
+    });
     try {
       final files = await openFiles();
       for (final file in files.take(8 - _media.length)) {
-        final bytes = await file.readAsBytes();
-        if (!mounted) return;
-        setState(() => _media.add(_ReplyMedia(file.name, bytes)));
+        try {
+          final bytes = await file.readAsBytes();
+          if (!mounted) return;
+          setState(() => _media.add(_ReplyMedia(file.name, bytes)));
+        } catch (e) {
+          if (!mounted) return;
+          setState(() => _error = _readError(e));
+        }
       }
     } catch (e) {
       if (mounted) {
-        setState(
-            () => _error = context.l10n.composeErrUnableReadFile(e.toString()));
+        setState(() => _error = _readError(e));
       }
     } finally {
       if (mounted) setState(() => _picking = false);
@@ -106,13 +118,12 @@ class _ReplyComposerState extends State<ReplyComposer> {
         replyToActor: widget.replyToActor,
       );
       if (mounted) widget.onSent();
-    } on MediaTooLargeException {
-      if (mounted) setState(() => _error = context.l10n.visualFileTooLarge);
     } catch (e) {
       if (mounted) {
         setState(() => _error = e is CoreApiException && e.isInteractionRefused
             ? context.l10n.interactionRefused
-            : context.l10n.composeErrGeneric(e.toString()));
+            : fileErrorText(context, e) ??
+                context.l10n.composeErrGeneric(e.toString()));
       }
     } finally {
       if (mounted) setState(() => _sending = false);

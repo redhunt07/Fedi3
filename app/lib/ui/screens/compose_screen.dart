@@ -41,6 +41,7 @@ import '../widgets/media_caption_field.dart';
 import '../widgets/poll_editor.dart';
 import 'scheduled_posts_screen.dart';
 import '../widgets/video_progress.dart';
+import '../utils/file_error.dart';
 
 /// A published post to change, as its server has it now.
 class PostToEdit {
@@ -1108,8 +1109,8 @@ class _ComposeScreenState extends State<ComposeScreen> {
       await _addFiles(files);
     } catch (e) {
       if (!mounted) return;
-      setState(
-          () => _status = context.l10n.composeErrUnableReadFile(e.toString()));
+      setState(() => _status = fileErrorText(context, e) ??
+          context.l10n.composeErrUnableReadFile(e.toString()));
     }
   }
 
@@ -1130,8 +1131,8 @@ class _ComposeScreenState extends State<ComposeScreen> {
         });
       } catch (e) {
         if (!mounted) return;
-        setState(() =>
-            _status = context.l10n.composeErrUnableReadFile(e.toString()));
+        setState(() => _status = fileErrorText(context, e) ??
+            context.l10n.composeErrUnableReadFile(e.toString()));
       }
     }
   }
@@ -1185,18 +1186,18 @@ class _ComposeScreenState extends State<ComposeScreen> {
         await _saveEdit(api, editing);
         if (mounted) Navigator.of(context).pop();
       }
-    } on MediaTooLargeException {
-      if (mounted) setState(() => _status = context.l10n.visualFileTooLarge);
     } catch (e) {
       // The author of the quoted post said no: nothing to do with the relay.
       final limited = e is CoreApiException && e.isInteractionRefused;
       final refused = !limited && await widget.appState.isRelayRefusal(e);
       if (!mounted) return;
-      setState(() => _status = limited
-          ? context.l10n.interactionRefused
-          : refused
-              ? '${context.l10n.relayRefusedTitle}. ${context.l10n.relayRefusedHint}'
-              : context.l10n.composeErrGeneric(e.toString()));
+      final file = fileErrorText(context, e);
+      setState(() => _status = file ??
+          (limited
+              ? context.l10n.interactionRefused
+              : refused
+                  ? '${context.l10n.relayRefusedTitle}. ${context.l10n.relayRefusedHint}'
+                  : context.l10n.composeErrGeneric(e.toString())));
     } finally {
       if (mounted) setState(() => _posting = false);
     }

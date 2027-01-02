@@ -11,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/core_api.dart';
 import '../../l10n/l10n_ext.dart';
+import '../../services/media_upload_service.dart';
 import '../../model/chat_models.dart';
 import '../../services/actor_repository.dart';
 import '../../services/core_event_stream.dart';
@@ -25,6 +26,7 @@ import '../widgets/network_error_card.dart';
 import '../widgets/person_tile.dart';
 import '../widgets/settings_group.dart';
 import 'private_people_screen.dart';
+import '../utils/file_error.dart';
 
 /// What the chat does after the page closed.
 enum GroupInfoResult { search, removed }
@@ -138,7 +140,9 @@ class _GroupInfoScreenState extends State<GroupInfoScreen> {
     try {
       await action();
     } catch (e) {
-      if (mounted) _say(context.l10n.err('$e'));
+      if (mounted) {
+        _say(fileErrorText(context, e) ?? context.l10n.err('$e'));
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
       await _load();
@@ -264,9 +268,11 @@ class _GroupInfoScreenState extends State<GroupInfoScreen> {
     ]);
     if (file == null) return;
     final bytes = await file.readAsBytes();
-    final sent = await _api.uploadChatMedia(
+    final sent = await MediaUploadService.uploadChat(
+      _api,
       bytes: bytes,
       filename: file.name.isEmpty ? 'photo.jpg' : file.name,
+      picture: true,
     );
     final photo = ChatAttachment.maybe(sent);
     if (photo == null || !photo.mediaType.startsWith('image/')) {

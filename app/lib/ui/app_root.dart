@@ -37,6 +37,7 @@ import 'widgets/app_lock_gate.dart';
 import 'widgets/auto_start_core.dart';
 import 'widgets/call/call_bar.dart';
 import 'widgets/call/call_layer.dart';
+import 'widgets/file_reading_bar.dart';
 
 class AppRoot extends StatefulWidget {
   const AppRoot({super.key, required this.appState});
@@ -273,6 +274,7 @@ class _AppRootState extends State<AppRoot> with WidgetsBindingObserver {
                     ),
                   ),
                   const CallLayer(),
+                  const FileReadingBar(),
                   // Closing an account takes a few seconds: say so, and keep
                   // the hands off the page that is going away.
                   if (appState.switchingAccount) const _SwitchingAccount(),

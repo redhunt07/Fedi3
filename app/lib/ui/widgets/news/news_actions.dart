@@ -17,6 +17,7 @@ import '../../../state/app_state.dart';
 import '../../../state/news_store.dart';
 import '../../screens/compose_screen.dart';
 import '../../utils/open_url.dart';
+import '../../utils/file_error.dart';
 
 /// The core follows no more feeds than this.
 const int maxNewsFeeds = 200;
@@ -30,6 +31,8 @@ void sayNews(BuildContext context, String text) {
 /// What went wrong with a feed, in words.
 String newsErrorText(BuildContext context, Object error) {
   final l = context.l10n;
+  final file = fileErrorText(context, error);
+  if (file != null) return file;
   final text = '$error';
   if (text.contains('invalid_url')) return l.newsAddInvalid;
   if (text.contains('no_feed')) return l.newsAddNoFeed;

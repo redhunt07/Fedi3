@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
-import 'package:material_ui/material_ui.dart' show GlobalMaterialLocalizations;
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:intl/intl.dart' as intl;
 
 import 'app_localizations_en.dart';
@@ -78,7 +78,8 @@ abstract class AppLocalizations {
   /// delegates.
   ///
   /// Returns a list of localizations delegates containing this delegate along with
-  /// GlobalMaterialLocalizations.delegates.
+  /// GlobalMaterialLocalizations.delegate, GlobalCupertinoLocalizations.delegate,
+  /// and GlobalWidgetsLocalizations.delegate.
   ///
   /// Additional delegates can be added by appending to this list in
   /// MaterialApp. This list does not have to be used at all if a custom list
@@ -86,7 +87,9 @@ abstract class AppLocalizations {
   static const List<LocalizationsDelegate<dynamic>> localizationsDelegates =
       <LocalizationsDelegate<dynamic>>[
     delegate,
-    ...GlobalMaterialLocalizations.delegates,
+    GlobalMaterialLocalizations.delegate,
+    GlobalCupertinoLocalizations.delegate,
+    GlobalWidgetsLocalizations.delegate,
   ];
 
   /// A list of this localizations delegate's supported locales.
@@ -118,6 +121,30 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Preparing the video… {percent}%'**
   String mediaPreparingVideo(int percent);
+
+  /// No description provided for @fileErrUnsupported.
+  ///
+  /// In en, this message translates to:
+  /// **'This file cannot be used: its format is not supported, or it is damaged.'**
+  String get fileErrUnsupported;
+
+  /// No description provided for @fileErrUnreadable.
+  ///
+  /// In en, this message translates to:
+  /// **'This file could not be read. If it is on a cloud drive, check the connection or download it to this device first.'**
+  String get fileErrUnreadable;
+
+  /// No description provided for @fileErrTooLarge.
+  ///
+  /// In en, this message translates to:
+  /// **'This file is too large.'**
+  String get fileErrTooLarge;
+
+  /// No description provided for @fileReading.
+  ///
+  /// In en, this message translates to:
+  /// **'Opening the file…'**
+  String get fileReading;
 
   /// No description provided for @visualFileTooLarge.
   ///

@@ -142,21 +142,27 @@ class _NewsSourcesScreenState extends State<NewsSourcesScreen> {
 
   Future<void> _import() async {
     final l = context.l10n;
-    final file = await openFile(acceptedTypeGroups: [
-      // Android knows these files under too many kinds to name them all.
-      if (!Platform.isAndroid)
-        XTypeGroup(
-          label: l.newsImportFileType,
-          extensions: const ['opml', 'xml'],
-          mimeTypes: const ['text/x-opml', 'text/xml', 'application/xml'],
-          uniformTypeIdentifiers: const ['public.xml'],
-        ),
-    ]);
+    XFile? file;
+    try {
+      file = await openFile(acceptedTypeGroups: [
+        // Android knows these files under too many kinds to name them all.
+        if (!Platform.isAndroid)
+          XTypeGroup(
+            label: l.newsImportFileType,
+            extensions: const ['opml', 'xml'],
+            mimeTypes: const ['text/x-opml', 'text/xml', 'application/xml'],
+            uniformTypeIdentifiers: const ['public.xml'],
+          ),
+      ]);
+    } catch (e) {
+      if (mounted) sayNews(context, newsErrorText(context, e));
+      return;
+    }
     if (file == null || !mounted) return;
     setState(() => _busy = true);
     ({int added, int skipped})? result;
     await runNewsChange(context, () async {
-      final list = decodeXmlText(await file.readAsBytes());
+      final list = decodeXmlText(await file!.readAsBytes());
       result = await _sendList(list);
     });
     if (!mounted) return;

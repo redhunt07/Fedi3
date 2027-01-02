@@ -4,6 +4,7 @@
  */
 
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:mime/mime.dart';
 
@@ -52,15 +53,43 @@ class MediaUploadService {
     return (bytes, filename);
   }
 
+  /// Throws [UnsupportedMediaException] when [bytes] are not a picture that the
+  /// app can show. Only the header is read.
+  static Future<void> _checkPicture(Uint8List bytes) async {
+    ui.ImmutableBuffer? buffer;
+    try {
+      buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
+      (await ui.ImageDescriptor.encoded(buffer)).dispose();
+    } catch (_) {
+      throw const UnsupportedMediaException();
+    } finally {
+      buffer?.dispose();
+    }
+  }
+
+  /// The core refuses pictures that it cannot decode.
+  static Future<Map<String, dynamic>> _accepted(
+      Future<Map<String, dynamic>> upload) async {
+    try {
+      return await upload;
+    } on CoreApiException catch (e) {
+      if (e.statusCode == 415) throw const UnsupportedMediaException();
+      rethrow;
+    }
+  }
+
+  /// With [picture] the file must be an image, as for the photo of a profile.
   static Future<Map<String, dynamic>> upload(
     CoreApi api, {
     required Uint8List bytes,
     required String filename,
     bool convert = true,
+    bool picture = false,
   }) async {
     if (convert) (bytes, filename) = await _prepare(bytes, filename);
-    final response = await api.uploadMedia(
-        bytes: bytes, filename: filename, quality: quality.name);
+    if (picture) await _checkPicture(bytes);
+    final response = await _accepted(api.uploadMedia(
+        bytes: bytes, filename: filename, quality: quality.name));
     final id = (response['id'] as String?)?.trim() ?? '';
     final mime = lookupMimeType(filename) ?? '';
     if (id.isNotEmpty && mime.startsWith('video/')) {
@@ -77,15 +106,18 @@ class MediaUploadService {
   }
 
   /// Uploads a chat file end-to-end encrypted, with an encrypted poster for a
-  /// video. The result is the attachment to put in the message.
+  /// video. The result is the attachment to put in the message. [picture] as in
+  /// [upload].
   static Future<Map<String, dynamic>> uploadChat(
     CoreApi api, {
     required Uint8List bytes,
     required String filename,
+    bool picture = false,
   }) async {
     (bytes, filename) = await _prepare(bytes, filename);
-    final response = await api.uploadChatMedia(
-        bytes: bytes, filename: filename, quality: quality.name);
+    if (picture) await _checkPicture(bytes);
+    final response = await _accepted(api.uploadChatMedia(
+        bytes: bytes, filename: filename, quality: quality.name));
     String? thumb = response['thumb'] as String?;
     if ((lookupMimeType(filename) ?? '').startsWith('video/')) {
       final poster = await VideoPosterService.instance.posterForBytes(bytes);
@@ -113,4 +145,12 @@ class MediaTooLargeException implements Exception {
 
   @override
   String toString() => 'File over 20 MiB';
+}
+
+/// The format of the file is not supported, or its content is damaged.
+class UnsupportedMediaException implements Exception {
+  const UnsupportedMediaException();
+
+  @override
+  String toString() => 'Unsupported or damaged file';
 }
