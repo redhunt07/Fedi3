@@ -34,7 +34,8 @@ relay keeps only its SHA-256 hash. The token is never written to the logs.
 
 ## Where are the private keys stored?
 
-In the core data directory, and never sent to the relay: signing happens locally.
+In the core data directory: signing happens locally. The relay keeps only an encrypted copy, which
+opens with your recovery key, to recover the account on a new device.
 
 On Windows, Linux and macOS the account key and the P2P keypair are encrypted
 (AES-256-GCM) with a device key that Fedi3 keeps in the system credential store

@@ -10,8 +10,8 @@
 // (site/assets/brand.css): fixed nav, one screen per section, 12-column splits,
 // cards, screenshots, FAQ grid and the closing screen.
 
-export const VERSION = '1.0.4';
-export const BUILD = '6059';
+export const VERSION = '1.0.5';
+export const BUILD = '6060';
 export const REPO = 'https://github.com/redhunt07/Fedi3';
 export const RELAY = 'https://fedi3.redhunt07.ovh';
 export const RELAY_DIRECTORY = `${REPO}/blob/main/relays/relays.json`;
@@ -453,6 +453,8 @@ export function footer(page) {
           [REPO, 'Codice su GitHub'],
           [RELEASES, 'Release e checksum'],
           [DOCS, 'Documentazione'],
+          [`${REPO}/blob/main/docs/it/code_signing_policy.md`, 'Code signing policy'],
+          [`${REPO}/blob/main/docs/it/privacy.md`, 'Privacy'],
           [RELAY, 'Relay pubblico'],
         ],
         line: `Fedi3 ${VERSION} · ${LICENSE} · progetto di RedHunt07`,
@@ -472,6 +474,8 @@ export function footer(page) {
           [REPO, 'Source on GitHub'],
           [RELEASES, 'Releases and checksums'],
           [DOCS, 'Documentation'],
+          [`${REPO}/blob/main/docs/code_signing_policy.md`, 'Code signing policy'],
+          [`${REPO}/blob/main/docs/privacy.md`, 'Privacy'],
           [RELAY, 'Public relay'],
         ],
         line: `Fedi3 ${VERSION} · ${LICENSE} · a RedHunt07 project`,

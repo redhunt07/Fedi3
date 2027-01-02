@@ -4,6 +4,10 @@ Official updates from the maintainers. This page is read directly from the Git
 repository and the client checks it periodically. The Italian counterpart is
 [ANNOUNCEMENTS.it.md](ANNOUNCEMENTS.it.md).
 
+## 2027-01-02 — Fedi3 1.0.5
+
+Fedi3 1.0.5 makes notifications and chats on Android more reliable and the app lighter everywhere. Notifications arrive again after an update installed with the phone locked, and a chat opened soon after a notification keeps showing new messages. Choosing a file from a cloud drive such as Nextcloud no longer closes the app, and a file that cannot be used is explained in plain words. Pictures already seen stay on the device and are not downloaded again at each start; those of encrypted chats are never kept there. Phones without Google or UnifiedPush, such as those with GrapheneOS, are woken less often, with an updated relay. On Linux the packages are about a third smaller. Texts, corners and colours are the same on every page. Accounts, followers, posts and chat stay the same. [Release and downloads](https://github.com/redhunt07/Fedi3/releases/tag/v1.0.5) · [Notes and limitations](docs/releases/v1.0.5.md)
+
 ## 2027-01-01 — Fedi3 1.0.4
 
 Fedi3 1.0.4 gives groups the same people, roles and name for every member. Whoever created a group is its owner again and can name administrators, and a new page holds photo, description, members and invitation link. A post of another server opens with its whole conversation, with lines that tie each reply to the post it answers, and reactions are one row of emoji. People are found with a few letters of their name, and writing @ opens a list to choose from. On Linux and Windows the number of unread notifications and chats is on the icon of the app, where the desktop supports it. On phones the chat has a camera button. In groups all the members need this version, and invitation links made before no longer work. Accounts, followers, posts and chat stay the same. [Release and downloads](https://github.com/redhunt07/Fedi3/releases/tag/v1.0.4) · [Notes and limitations](docs/releases/v1.0.4.md)
