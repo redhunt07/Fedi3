@@ -4,6 +4,10 @@ Aggiornamenti ufficiali dai maintainer. Questa pagina è letta direttamente dal
 repository Git e il client la controlla periodicamente. La controparte inglese è
 [ANNOUNCEMENTS.md](ANNOUNCEMENTS.md).
 
+## 2027-01-02 — Fedi3 1.0.6
+
+Con Fedi3 1.0.6 la pagina del profilo diventa tua: puoi scegliere uno sfondo, il colore, una cornice per l'avatar e lo stile del nome, e fissare in cima fino a 5 post pubblici. Avatar, copertina e sfondo possono essere GIF animate, che si muovono solo nella pagina del profilo per non consumare batteria. Un'etichetta dice se una persona ti segue. Nelle chat gli indirizzi web sono link da aprire, con un'anteprima preparata da chi scrive e cifrata con il messaggio, e le persone menzionate compaiono con immagine e nome breve. Con il tema chiaro i campi per commentare storie, dirette e reel si leggono di nuovo. Su Linux la finestra non diventa più nera con alcune schede NVIDIA. Per vedere anteprime in chat, cornici e stile del nome serve questa versione da entrambe le parti. Account, follower, post e chat restano gli stessi. [Release e download](https://github.com/redhunt07/Fedi3/releases/tag/v1.0.6) · [Note e limiti](docs/releases/v1.0.6.md)
+
 ## 2027-01-02 — Fedi3 1.0.5
 
 Fedi3 1.0.5 rende più affidabili notifiche e chat su Android e alleggerisce l'app ovunque. Le notifiche tornano ad arrivare dopo un aggiornamento installato con il telefono bloccato, e una chat aperta poco dopo una notifica continua a mostrare i nuovi messaggi. Scegliere un file da un cloud come Nextcloud non chiude più l'app, e un file che non si può usare viene spiegato con parole semplici. Le immagini già viste restano sul dispositivo e non si scaricano di nuovo a ogni avvio; quelle delle chat cifrate non vengono mai conservate lì. I telefoni senza Google né UnifiedPush, come quelli con GrapheneOS, vengono svegliati meno spesso, con un relay aggiornato. Su Linux i pacchetti pesano circa un terzo in meno. Testi, angoli e colori sono uguali in tutte le pagine. Account, follower, post e chat restano gli stessi. [Release e download](https://github.com/redhunt07/Fedi3/releases/tag/v1.0.5) · [Note e limiti](docs/releases/v1.0.5.md)
