@@ -49,7 +49,8 @@ sistema. Chiudi Fedi3 ed elimina la sua cartella. L'account, le sue chiavi, le i
 sono in altre tre cartelle: `%LOCALAPPDATA%\Fedi3`, `%APPDATA%\Fedi3` e
 `%APPDATA%\FEDI3 Project\fedi3`. Elimina anche quelle solo se hai la chiave di recupero o se l'account
 non ti serve più. La chiave del dispositivo in Gestione credenziali di Windows non apre nulla senza
-quelle cartelle.
+quelle cartelle. Il player di YouTube tiene i propri dati, come i cookie di quel sito, in
+`%LOCALAPPDATA%\webview_all_windows\fedi3`.
 
 ## Segnalare un problema
 

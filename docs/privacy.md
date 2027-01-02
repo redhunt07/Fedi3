@@ -23,6 +23,8 @@ analytics, and no automatic upload of logs or usage data to the project.
 | STUN servers of Cloudflare and Google, TURN of the relay | Your network address; TURN also carries the encrypted audio and video | During a call or a live. STUN also helps two devices find a direct path |
 | GitHub, and jsDelivr as a spare copy | Your network address and a plain request for the relay list, announcements, starter packs and new versions | At start, every few hours, or when you open those pages |
 | Google, or the UnifiedPush app you choose (Android) | An encrypted wakeup with no sender and no text | When something arrives and the app is closed. You can switch to the direct connection |
+| People watching the same PeerTube video, its server, and the STUN servers that it names | Your network address and the parts of the video that you already have | While you watch the video. You can turn it off in the privacy settings. On a metered mobile connection you only receive |
+| YouTube (Android, Windows, macOS, iOS) | Your network address and what its player, a web page, collects | After you tap a YouTube video in a post |
 | Sites of your news sources | Your network address, as with a browser | While the app is open, if you add sources |
 | GIF and translation services | The words you search or the text you ask to translate | Only if you set up the service with your own key or address |
 

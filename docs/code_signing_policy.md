@@ -47,7 +47,8 @@ The Windows package has no installer and does not change the system settings. Cl
 its folder. The account, its keys, the settings and the caches are in three other folders:
 `%LOCALAPPDATA%\Fedi3`, `%APPDATA%\Fedi3` and `%APPDATA%\FEDI3 Project\fedi3`. Delete them too only if
 you have your recovery key or no longer need the account. The device key in Windows Credential Manager
-opens nothing without those folders.
+opens nothing without those folders. The player of YouTube keeps its own data, such as the
+cookies of that site, in `%LOCALAPPDATA%\webview_all_windows\fedi3`.
 
 ## Report a problem
 

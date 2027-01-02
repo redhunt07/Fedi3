@@ -24,6 +24,8 @@ dell'uso, e non invia da solo al progetto log o dati di utilizzo.
 | Server STUN di Cloudflare e Google, TURN del relay | Il tuo indirizzo di rete; il TURN trasporta anche audio e video cifrati | Durante una chiamata o una diretta. Lo STUN serve anche a due dispositivi per trovare un percorso diretto |
 | GitHub, e jsDelivr come copia di riserva | Il tuo indirizzo di rete e una semplice richiesta di elenco dei relay, annunci, starter pack e nuove versioni | All'avvio, ogni poche ore o quando apri quelle pagine |
 | Google, oppure l'app UnifiedPush che scegli (Android) | Un risveglio cifrato, senza mittente e senza testo | Quando arriva qualcosa e l'app è chiusa. Puoi passare al collegamento diretto |
+| Chi guarda lo stesso video di PeerTube, il suo server e i server STUN che indica | Il tuo indirizzo di rete e le parti del video che hai già | Mentre guardi il video. Puoi disattivarlo nelle impostazioni di privacy. Con una connessione mobile a consumo ricevi soltanto |
+| YouTube (Android, Windows, macOS, iOS) | Il tuo indirizzo di rete e ciò che raccoglie il suo player, che è una pagina web | Dopo che tocchi un video di YouTube in un post |
 | I siti delle tue fonti di notizie | Il tuo indirizzo di rete, come con un browser | Mentre l'app è aperta, se aggiungi fonti |
 | Servizi di GIF e di traduzione | Le parole che cerchi o il testo che chiedi di tradurre | Solo se imposti il servizio con una tua chiave o un tuo indirizzo |
 
