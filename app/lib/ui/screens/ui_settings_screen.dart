@@ -12,6 +12,7 @@ import '../widgets/feed_video.dart';
 import '../widgets/settings_group.dart';
 import 'emoji_palette_screen.dart';
 import 'gif_settings_screen.dart';
+import '../theme/ui_tokens.dart';
 
 class UiSettingsScreen extends StatelessWidget {
   const UiSettingsScreen({super.key, required this.appState});
@@ -324,7 +325,7 @@ class _EmojiPickerSettings extends StatelessWidget {
                   decoration: BoxDecoration(
                     color:
                         Theme.of(context).colorScheme.surfaceContainerHighest,
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(UiTokens.radiusCardSm),
                   ),
                   child: Text(emoji,
                       style: TextStyle(

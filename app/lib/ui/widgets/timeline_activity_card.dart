@@ -13,6 +13,7 @@ import '../../model/note_models.dart';
 import '../../state/app_state.dart';
 import '../../state/moderation_store.dart';
 import 'note_card.dart';
+import '../theme/ui_tokens.dart';
 
 class TimelineActivityCard extends StatefulWidget {
   const TimelineActivityCard({
@@ -151,11 +152,17 @@ class _TimelineActivityCardState extends State<TimelineActivityCard> {
                       style: const TextStyle(fontWeight: FontWeight.w700),
                     ),
                     if (objType.isNotEmpty)
-                      Text(objType, style: const TextStyle(fontSize: 12)),
+                      Text(objType,
+                          style:
+                              const TextStyle(fontSize: UiTokens.textCaption)),
                     if (actor.isNotEmpty)
-                      Text(actor, style: const TextStyle(fontSize: 12)),
+                      Text(actor,
+                          style:
+                              const TextStyle(fontSize: UiTokens.textCaption)),
                     if (objId.isNotEmpty)
-                      Text(objId, style: const TextStyle(fontSize: 12)),
+                      Text(objId,
+                          style:
+                              const TextStyle(fontSize: UiTokens.textCaption)),
                     Align(
                       alignment: Alignment.centerLeft,
                       child: TextButton(

@@ -10,6 +10,7 @@ import '../../../services/voice/voice_player.dart';
 import '../../../services/voice/waveform.dart';
 import '../call/call_labels.dart';
 import 'waveform_view.dart';
+import '../../theme/ui_tokens.dart';
 
 /// A voice message, or another sound, in a chat.
 class VoiceTile extends StatelessWidget {
@@ -45,7 +46,7 @@ class VoiceTile extends StatelessWidget {
         color: isSelf
             ? Colors.white.withAlpha(28)
             : scheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(UiTokens.radiusCardSm),
       ),
       child: ListenableBuilder(
         listenable: player,
@@ -83,7 +84,7 @@ class VoiceTile extends StatelessWidget {
                           ? context.l10n.chatAudioNote
                           : callClock(current ? position : length),
                       style: TextStyle(
-                        fontSize: 11,
+                        fontSize: UiTokens.textBadge,
                         color: color.withAlpha(190),
                         fontFeatures: const [FontFeature.tabularFigures()],
                       ),

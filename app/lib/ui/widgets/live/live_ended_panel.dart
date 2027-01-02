@@ -70,7 +70,7 @@ class LiveEndedPanel extends StatelessWidget {
                       textAlign: TextAlign.center,
                       style: const TextStyle(
                         color: Colors.white,
-                        fontSize: 24,
+                        fontSize: UiTokens.textDisplay,
                         fontWeight: FontWeight.w800,
                       ),
                     ),
@@ -78,8 +78,8 @@ class LiveEndedPanel extends StatelessWidget {
                     Text(
                       message,
                       textAlign: TextAlign.center,
-                      style:
-                          const TextStyle(color: Colors.white70, fontSize: 15),
+                      style: const TextStyle(
+                          color: Colors.white70, fontSize: UiTokens.textBody),
                     ),
                     const SizedBox(height: 28),
                     FilledButton(

@@ -109,7 +109,8 @@ class _BackgroundSetupScreenState extends State<BackgroundSetupScreen> {
                           l10n.backgroundSetupTitle,
                           textAlign: TextAlign.center,
                           style: const TextStyle(
-                              fontSize: 24, fontWeight: FontWeight.w700),
+                              fontSize: UiTokens.textDisplay,
+                              fontWeight: FontWeight.w700),
                         ),
                         const SizedBox(height: 8),
                         Text(

@@ -210,7 +210,7 @@ class FeedPill extends StatelessWidget {
                         count > 99 ? '99+' : '$count',
                         style: TextStyle(
                           color: selected ? scheme.onPrimary : scheme.primary,
-                          fontSize: 11,
+                          fontSize: UiTokens.textBadge,
                           fontWeight: FontWeight.w700,
                         ),
                       ),

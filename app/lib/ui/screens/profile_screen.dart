@@ -37,6 +37,7 @@ import 'invite_screen.dart';
 import 'media_viewer_screen.dart';
 import 'profile_edit_screen.dart';
 import 'relations_screen.dart';
+import '../widgets/network_picture.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen(
@@ -1094,7 +1095,7 @@ class _MediaTile extends StatelessWidget {
             LayoutBuilder(
               builder: (context, constraints) {
                 Widget image(String address, Widget Function() onError) =>
-                    Image.network(
+                    networkPicture(
                       address,
                       fit: BoxFit.cover,
                       cacheWidth: (constraints.maxWidth *
@@ -1144,7 +1145,7 @@ class _MediaTile extends StatelessWidget {
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
                             color: Colors.white,
-                            fontSize: 13,
+                            fontSize: UiTokens.textMeta,
                             fontWeight: FontWeight.w700,
                           ),
                         ),

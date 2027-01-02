@@ -34,6 +34,8 @@ import '../widgets/create_sheet.dart';
 import '../widgets/story_viewers.dart';
 import 'live_screen.dart';
 import 'visual_feed_screen.dart';
+import '../widgets/network_picture.dart';
+import '../../services/picture_cache.dart';
 
 /// Stories of one author, oldest first, as the big apps play them.
 class StoryGroup {
@@ -409,7 +411,7 @@ class _StoriesBarState extends State<StoriesBar> {
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             decoration: BoxDecoration(
               color: scheme.primaryContainer,
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(UiTokens.radiusCardSm),
             ),
             child: Row(
               children: [
@@ -483,7 +485,7 @@ class _AuthorBubble extends StatelessWidget {
         );
         Widget image(String url, Widget fallback) => url.isEmpty
             ? fallback
-            : Image.network(
+            : networkPicture(
                 url,
                 fit: BoxFit.cover,
                 cacheWidth: (_StoryBubble.diameter *
@@ -555,7 +557,7 @@ class _StoryBubble extends StatelessWidget {
       label: label,
       excludeSemantics: onAdd == null,
       child: InkWell(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(UiTokens.radiusCardSm),
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.only(top: 8),
@@ -600,14 +602,15 @@ class _StoryBubble extends StatelessWidget {
                               horizontal: 6, vertical: 1),
                           decoration: BoxDecoration(
                             color: liveRed,
-                            borderRadius: BorderRadius.circular(6),
+                            borderRadius:
+                                BorderRadius.circular(UiTokens.radiusSm),
                             border: Border.all(color: background, width: 2),
                           ),
                           child: Text(
                             context.l10n.liveBadge,
                             style: const TextStyle(
                               color: Colors.white,
-                              fontSize: 10,
+                              fontSize: UiTokens.textBadge,
                               fontWeight: FontWeight.w800,
                               letterSpacing: 0.6,
                             ),
@@ -826,7 +829,7 @@ class _StoryViewerScreenState extends State<StoryViewerScreen>
 
   ImageProvider _photo(Note note) {
     final width = MediaQuery.sizeOf(context).width.clamp(320, 1080);
-    return networkPicture(
+    return sizedNetworkImage(
         context,
         resolveLocalMediaUrl(
             widget.appState.config, note.attachments.first.url),
@@ -846,7 +849,7 @@ class _StoryViewerScreenState extends State<StoryViewerScreen>
           resolveLocalMediaUrl(widget.appState.config, media.url));
       if (poster != null) {
         unawaited(
-            precacheImage(NetworkImage(poster), context, onError: (_, __) {}));
+            precacheImage(networkImage(poster), context, onError: (_, __) {}));
       }
     }
 
@@ -1209,7 +1212,7 @@ class _StoryViewerScreenState extends State<StoryViewerScreen>
         widget.appState.config, note.attachments.first.url);
     return ColoredBox(
       color: Colors.black,
-      child: Image.network(
+      child: networkPicture(
         thumbUrl(url),
         fit: BoxFit.contain,
         cacheWidth: (MediaQuery.sizeOf(context).width.clamp(320, 1080) *
@@ -1397,7 +1400,7 @@ class _StoryViewerScreenState extends State<StoryViewerScreen>
                                   l.liveReplayBadge,
                                   style: const TextStyle(
                                     color: Colors.white,
-                                    fontSize: 10,
+                                    fontSize: UiTokens.textBadge,
                                     fontWeight: FontWeight.w800,
                                     letterSpacing: 0.6,
                                   ),
@@ -1435,7 +1438,8 @@ class _StoryViewerScreenState extends State<StoryViewerScreen>
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
-                                  color: Colors.white70, fontSize: 12.5),
+                                  color: Colors.white70,
+                                  fontSize: UiTokens.textCaption),
                             ),
                           ),
                         ),
@@ -1469,7 +1473,7 @@ class _StoryViewerScreenState extends State<StoryViewerScreen>
                           maxLines: 5,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
-                              color: Colors.white, fontSize: 15),
+                              color: Colors.white, fontSize: UiTokens.textBody),
                         ),
                       ),
                     if (canReply) _replyBar(context, note),
@@ -1512,15 +1516,15 @@ class _StoryViewerScreenState extends State<StoryViewerScreen>
               contentPadding:
                   const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
               border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(26),
+                borderRadius: BorderRadius.circular(UiTokens.radiusCard),
                 borderSide: const BorderSide(color: Colors.white54),
               ),
               enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(26),
+                borderRadius: BorderRadius.circular(UiTokens.radiusCard),
                 borderSide: const BorderSide(color: Colors.white54),
               ),
               focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(26),
+                borderRadius: BorderRadius.circular(UiTokens.radiusCard),
                 borderSide: const BorderSide(color: Colors.white),
               ),
             ),
@@ -1546,7 +1550,7 @@ class _StoryViewerScreenState extends State<StoryViewerScreen>
               child: Icon(
                 liked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
                 key: ValueKey(liked),
-                color: liked ? const Color(0xFFFF3040) : Colors.white,
+                color: liked ? const Color(UiTokens.like) : Colors.white,
                 size: 28,
               ),
             ),
@@ -1571,7 +1575,7 @@ class _StoryAvatar extends StatelessWidget {
           radius: 15,
           backgroundColor: Colors.white24,
           backgroundImage:
-              icon.isEmpty ? null : networkPicture(context, icon, 30),
+              icon.isEmpty ? null : sizedNetworkImage(context, icon, 30),
           child: icon.isEmpty
               ? const Icon(Icons.person_rounded, size: 18, color: Colors.white)
               : null,

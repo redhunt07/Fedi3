@@ -290,7 +290,8 @@ class _CommentsPanelState extends State<CommentsPanel> {
                         isDense: true,
                         filled: true,
                         border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(22),
+                          borderRadius:
+                              BorderRadius.circular(UiTokens.radiusCard),
                           borderSide: BorderSide.none,
                         ),
                       ),

@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart';
 
 import '../../../l10n/l10n_ext.dart';
+import '../../theme/ui_tokens.dart';
 
 /// One reading of the stream's health, shown by [MediaStatsPanel].
 ///
@@ -273,12 +274,12 @@ class _MediaStatsPanelState extends State<MediaStatsPanel> {
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
         decoration: BoxDecoration(
           color: Colors.black.withAlpha(170),
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(UiTokens.radiusCardSm),
         ),
         child: DefaultTextStyle(
           style: const TextStyle(
             color: Colors.white,
-            fontSize: 12,
+            fontSize: UiTokens.textCaption,
             height: 1.45,
             fontFeatures: [FontFeature.tabularFigures()],
           ),

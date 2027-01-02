@@ -164,7 +164,8 @@ class _RelayReportsTabState extends State<RelayReportsTab> with _RelayList {
           Text(
             l.relayReportBy(report['reporter']?.toString() ?? '',
                 formatTimeAgo(context, created)),
-            style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12),
+            style: TextStyle(
+                color: scheme.onSurfaceVariant, fontSize: UiTokens.textCaption),
           ),
           if (comment.isNotEmpty) ...[
             const SizedBox(height: 10),
@@ -175,7 +176,8 @@ class _RelayReportsTabState extends State<RelayReportsTab> with _RelayList {
               Padding(
                 padding: const EdgeInsets.only(top: 6),
                 child: SelectableText(object.toString(),
-                    style: TextStyle(color: scheme.primary, fontSize: 12)),
+                    style: TextStyle(
+                        color: scheme.primary, fontSize: UiTokens.textCaption)),
               ),
           const SizedBox(height: 10),
           Wrap(

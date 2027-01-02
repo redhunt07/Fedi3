@@ -24,6 +24,7 @@ import '../widgets/chat/chat_avatar.dart';
 import '../widgets/network_error_card.dart';
 import '../widgets/settings_group.dart';
 import '../widgets/skeleton.dart';
+import '../theme/ui_tokens.dart';
 
 class RelaysScreen extends StatefulWidget {
   const RelaysScreen({super.key, required this.appState});
@@ -185,7 +186,7 @@ class _RelaysScreenState extends State<RelaysScreen> with VisiblePolling {
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
           color: scheme.error.withAlpha(22),
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(UiTokens.radiusCardSm),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -200,12 +201,15 @@ class _RelaysScreenState extends State<RelaysScreen> with VisiblePolling {
                       l10n.resilOutageTitle(_host(status.primaryBase),
                           _duration(context, status.downFor!)),
                       style: const TextStyle(
-                          fontSize: 15, fontWeight: FontWeight.w600)),
+                          fontSize: UiTokens.textBody,
+                          fontWeight: FontWeight.w600)),
                 ),
               ],
             ),
             const SizedBox(height: 8),
-            Text(text, style: const TextStyle(fontSize: 13, height: 1.4)),
+            Text(text,
+                style:
+                    const TextStyle(fontSize: UiTokens.textMeta, height: 1.4)),
             if (status.shouldOfferBackup) ...[
               const SizedBox(height: 12),
               FilledButton.icon(
@@ -393,11 +397,11 @@ class _RelaysScreenState extends State<RelaysScreen> with VisiblePolling {
               padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
               decoration: BoxDecoration(
                 color: scheme.primary.withAlpha(30),
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: BorderRadius.circular(UiTokens.radiusSm),
               ),
               child: Text(context.l10n.relaysRecommended,
                   style: TextStyle(
-                      fontSize: 12,
+                      fontSize: UiTokens.textCaption,
                       fontWeight: FontWeight.w600,
                       color: scheme.primary)),
             ),
@@ -424,7 +428,7 @@ class _RelaysScreenState extends State<RelaysScreen> with VisiblePolling {
         ].join(' · '),
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: TextStyle(fontSize: 13, color: muted),
+        style: TextStyle(fontSize: UiTokens.textMeta, color: muted),
       ),
       children: [
         for (final device in devices)
@@ -461,7 +465,7 @@ class _RelaysScreenState extends State<RelaysScreen> with VisiblePolling {
               width: 13,
               height: 13,
               decoration: BoxDecoration(
-                color: online ? const Color(0xFF3DDC97) : Colors.grey,
+                color: online ? const Color(UiTokens.online) : Colors.grey,
                 shape: BoxShape.circle,
                 border: Border.all(
                     color: Theme.of(context).colorScheme.surface, width: 2),
@@ -518,7 +522,8 @@ class _RelaysScreenState extends State<RelaysScreen> with VisiblePolling {
           SettingsBody(
             child: SelectableText(
               const JsonEncoder.withIndent('  ').convert(telemetry),
-              style: const TextStyle(fontSize: 11, height: 1.35),
+              style:
+                  const TextStyle(fontSize: UiTokens.textCaption, height: 1.35),
             ),
           ),
       ],

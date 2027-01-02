@@ -118,7 +118,8 @@ class _InviteScreenState extends State<InviteScreen> {
                       invite.webUrl,
                       textAlign: TextAlign.center,
                       style: TextStyle(
-                          color: scheme.onSurfaceVariant, fontSize: 13),
+                          color: scheme.onSurfaceVariant,
+                          fontSize: UiTokens.textMeta),
                     ),
                     if (_relayOutdated) ...[
                       const SizedBox(height: 12),

@@ -279,7 +279,8 @@ class _EditConfigScreenState extends State<EditConfigScreen> {
           Text(
             _relayDiscoveryError!,
             style: TextStyle(
-                color: Theme.of(context).colorScheme.error, fontSize: 12),
+                color: Theme.of(context).colorScheme.error,
+                fontSize: UiTokens.textCaption),
           ),
         ],
       ],

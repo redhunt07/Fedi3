@@ -24,6 +24,9 @@ class UiTokens {
   static const double radiusCard = 20;
   static const double radiusCardSm = 14;
   static const double radiusInput = 14;
+
+  /// Thumbnails, chips and what sits inside a card.
+  static const double radiusSm = 8;
   static const double radiusSheet = 28;
   static const double radiusPill = 999;
 
@@ -45,6 +48,18 @@ class UiTokens {
   static const double textBody = 15;
   static const double textMeta = 13;
   static const double textCaption = 12;
+
+  /// Numbers and one-word labels where there is no room for a caption.
+  static const double textBadge = 11;
+
+  /// Buttons, tabs and compact text.
+  static const double textLabel = 14;
+
+  /// Rows of a list, then the titles above them: section, page, full screen.
+  static const double textTitle = 16;
+  static const double textSection = 18;
+  static const double textHeading = 20;
+  static const double textDisplay = 24;
 
   // Brand accents. A user-selected accent overrides the primary color only.
   static const int brandViolet = 0xFF7C6CF6;
@@ -75,6 +90,14 @@ class UiTokens {
   static const int warning = 0xFFF59E0B;
   static const int like = 0xFFF43F5E;
   static const int boost = 0xFF10B981;
+  static const int callAnswer = 0xFF1FA463;
+  static const int callEnd = 0xFFF0384F;
+
+  // Presence of a person; [online] also marks what works.
+  static const int online = 0xFF3DDC97;
+  static const int busy = 0xFFFF5A6E;
+  static const int away = 0xFFF2A33A;
+  static const int offline = 0xFF8B93A5;
 
   /// App typeface, bundled in assets/fonts.
   static const String fontFamily = 'Inter';

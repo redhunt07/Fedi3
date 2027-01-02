@@ -45,11 +45,11 @@ class CallTile extends StatelessWidget {
       duration: const Duration(milliseconds: 160),
       decoration: BoxDecoration(
         color: const Color(UiTokens.darkSurface),
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(UiTokens.radiusCard),
       ),
       // Above the picture, so that who speaks does not make it smaller.
       foregroundDecoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(UiTokens.radiusCard),
         border: Border.all(
           color: person.speaking ? accent : const Color(UiTokens.darkBorder),
           width: person.speaking ? 3 : 1,
@@ -100,7 +100,7 @@ class CallTile extends StatelessWidget {
               name,
               textAlign: TextAlign.center,
               style: const TextStyle(
-                  fontSize: 24,
+                  fontSize: UiTokens.textDisplay,
                   fontWeight: FontWeight.w700,
                   color: Colors.white),
             ),
@@ -143,7 +143,7 @@ class CallTile extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(
         color: Colors.black54,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(UiTokens.radiusSm),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -166,7 +166,8 @@ class CallTile extends StatelessWidget {
                 text,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 12.5, color: Colors.white),
+                style: const TextStyle(
+                    fontSize: UiTokens.textCaption, color: Colors.white),
               ),
             ),
           ],

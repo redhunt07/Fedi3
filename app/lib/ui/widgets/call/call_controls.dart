@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../l10n/l10n_ext.dart';
 import '../../../services/call/call_media.dart';
 import '../../../services/call/call_session.dart';
+import '../../theme/ui_tokens.dart';
 
 /// A device that is missing or refused is told, and the call goes on.
 Future<void> tryCallAction(
@@ -42,7 +43,7 @@ class CallControls extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(8, 12, 8, 10),
         decoration: BoxDecoration(
           color: const Color(0xF0161A24),
-          borderRadius: BorderRadius.circular(30),
+          borderRadius: BorderRadius.circular(UiTokens.radiusSheet),
         ),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -143,7 +144,7 @@ class _CallButton extends StatelessWidget {
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
                     color: danger
-                        ? const Color(0xFFF0384F)
+                        ? const Color(UiTokens.callEnd)
                         : active
                             ? Colors.white
                             : const Color(0x26FFFFFF),
@@ -159,7 +160,8 @@ class _CallButton extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   textScaler: MediaQuery.textScalerOf(context)
                       .clamp(maxScaleFactor: 1.3),
-                  style: const TextStyle(fontSize: 11, color: Colors.white70),
+                  style: const TextStyle(
+                      fontSize: UiTokens.textBadge, color: Colors.white70),
                 ),
               ],
             ),

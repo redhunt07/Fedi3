@@ -26,6 +26,7 @@ import '../widgets/skeleton.dart';
 import '../widgets/status_avatar.dart';
 import 'profile_screen.dart';
 import 'starter_packs_screen.dart';
+import '../theme/ui_tokens.dart';
 
 enum SearchTab { posts, users, hashtags }
 
@@ -619,7 +620,8 @@ class _SearchScreenState extends State<SearchScreen>
                 Expanded(
                   child: Text(title,
                       style: const TextStyle(
-                          fontSize: 17, fontWeight: FontWeight.w700)),
+                          fontSize: UiTokens.textSection,
+                          fontWeight: FontWeight.w700)),
                 ),
                 if (action != null) action,
               ],
@@ -661,7 +663,7 @@ class _SearchScreenState extends State<SearchScreen>
                 child: Text('${index + 1}',
                     textAlign: TextAlign.center,
                     style: TextStyle(
-                        fontSize: 16,
+                        fontSize: UiTokens.textTitle,
                         fontWeight: FontWeight.w700,
                         color: scheme.onSurfaceVariant)),
               ),

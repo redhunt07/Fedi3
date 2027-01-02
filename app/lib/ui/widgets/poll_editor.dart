@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 
 import '../../l10n/l10n_ext.dart';
 import '../../model/poll.dart';
+import '../theme/ui_tokens.dart';
 
 /// The poll of the post being written. Tells its listeners every change.
 class PollEditorController extends ChangeNotifier {
@@ -100,7 +101,7 @@ class PollEditor extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(14, 6, 6, 12),
         decoration: BoxDecoration(
           color: scheme.surfaceContainerHighest.withAlpha(120),
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(UiTokens.radiusCardSm),
           border: Border.all(color: scheme.outlineVariant),
         ),
         child: Column(

@@ -13,6 +13,7 @@ import '../screens/compose_screen.dart';
 import '../screens/live_screen.dart';
 import '../screens/visual_feed_screen.dart';
 import '../utils/app_sheet.dart';
+import '../theme/ui_tokens.dart';
 
 /// What the "+" on the home bar can create.
 enum CreateKind { post, story, reel, live }
@@ -39,7 +40,7 @@ Future<CreateKind?> showCreateSheet(
             height: 42,
             decoration: BoxDecoration(
               color: (color ?? scheme.primary).withAlpha(36),
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(UiTokens.radiusCardSm),
             ),
             child: Icon(icon, color: color ?? scheme.primary),
           ),

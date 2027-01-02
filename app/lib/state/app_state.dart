@@ -13,6 +13,7 @@ import '../core/core_http.dart';
 import '../core/fedi3_core.dart';
 import '../model/core_config.dart';
 import '../model/profile_content.dart';
+import '../services/picture_cache.dart';
 import '../services/actor_repository.dart';
 import '../model/ui_prefs.dart';
 import '../services/app_lock.dart';
@@ -354,6 +355,7 @@ class AppState extends ChangeNotifier {
       if (closing != null && !keep) {
         ConfigStore.clear();
         await AccountStore.clearOpenAccountFiles();
+        await PictureCache.instance?.clear();
       }
       await AccountStore.swap(
         park: closing != null && keep ? AccountSummary.of(closing) : null,

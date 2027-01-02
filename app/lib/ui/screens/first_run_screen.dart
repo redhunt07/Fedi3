@@ -26,6 +26,7 @@ import '../widgets/network_error_card.dart';
 import '../widgets/relay_latency_badge.dart';
 import 'invite_input_screen.dart';
 import 'onboarding_screen.dart';
+import '../theme/ui_tokens.dart';
 
 class FirstRunScreen extends StatefulWidget {
   const FirstRunScreen({super.key, required this.appState});
@@ -232,7 +233,8 @@ class _FirstRunScreenState extends State<FirstRunScreen> {
                       onPressed: () => open(OnboardingMode.createNew),
                       style: FilledButton.styleFrom(
                         minimumSize: const Size.fromHeight(56),
-                        textStyle: text.labelLarge?.copyWith(fontSize: 16),
+                        textStyle: text.labelLarge
+                            ?.copyWith(fontSize: UiTokens.textTitle),
                       ),
                       icon: const Icon(Icons.person_add_alt_1),
                       label: Text(context.l10n.firstRunCreateTitle),
@@ -248,7 +250,8 @@ class _FirstRunScreenState extends State<FirstRunScreen> {
                       onPressed: () => open(OnboardingMode.loginExisting),
                       style: OutlinedButton.styleFrom(
                         minimumSize: const Size.fromHeight(56),
-                        textStyle: text.labelLarge?.copyWith(fontSize: 16),
+                        textStyle: text.labelLarge
+                            ?.copyWith(fontSize: UiTokens.textTitle),
                       ),
                       icon: const Icon(Icons.login),
                       label: Text(context.l10n.firstRunLoginTitle),
@@ -383,7 +386,7 @@ class _FirstRunScreenState extends State<FirstRunScreen> {
           const SizedBox(height: 2),
           Text(
             context.l10n.relayDirectoryHint,
-            style: TextStyle(color: muted, fontSize: 12),
+            style: TextStyle(color: muted, fontSize: UiTokens.textCaption),
           ),
           if (_loadingPreview && _relayLatencies.isEmpty)
             Padding(
@@ -395,7 +398,8 @@ class _FirstRunScreenState extends State<FirstRunScreen> {
                   Expanded(
                     child: Text(
                       context.l10n.relayDirectoryMeasuring,
-                      style: TextStyle(color: muted, fontSize: 12),
+                      style: TextStyle(
+                          color: muted, fontSize: UiTokens.textCaption),
                     ),
                   ),
                 ],
@@ -433,7 +437,8 @@ class _FirstRunScreenState extends State<FirstRunScreen> {
                     context.l10n.relayLatencyMeasuredAt(
                       _formatTime(_measuredAt!),
                     ),
-                    style: TextStyle(color: muted, fontSize: 11),
+                    style:
+                        TextStyle(color: muted, fontSize: UiTokens.textCaption),
                   ),
                 TextButton.icon(
                   onPressed: () => launchUrl(
@@ -471,7 +476,7 @@ class _FirstRunScreenState extends State<FirstRunScreen> {
     final scheme = Theme.of(context).colorScheme;
     final entry = latency.entry;
     return InkWell(
-      borderRadius: BorderRadius.circular(10),
+      borderRadius: BorderRadius.circular(UiTokens.radiusSm),
       onTap: () {
         Navigator.of(context).push(
           MaterialPageRoute(
@@ -493,7 +498,7 @@ class _FirstRunScreenState extends State<FirstRunScreen> {
                 '#$rank',
                 style: TextStyle(
                   color: scheme.onSurfaceVariant,
-                  fontSize: 11,
+                  fontSize: UiTokens.textCaption,
                   fontWeight: FontWeight.w700,
                 ),
               ),
@@ -514,7 +519,7 @@ class _FirstRunScreenState extends State<FirstRunScreen> {
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       color: scheme.onSurfaceVariant,
-                      fontSize: 11,
+                      fontSize: UiTokens.textCaption,
                     ),
                   ),
                 ],

@@ -6,6 +6,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../theme/ui_tokens.dart';
+import '../network_picture.dart';
 
 /// Pairs of colours for the feeds without a picture: the brand ones first.
 const List<List<int>> _gradients = [
@@ -87,7 +88,7 @@ class NewsFeedIcon extends StatelessWidget {
           height: size,
           child: iconUrl.isEmpty
               ? letter
-              : Image.network(
+              : networkPicture(
                   iconUrl,
                   fit: BoxFit.cover,
                   cacheWidth: (size * dpr).round(),

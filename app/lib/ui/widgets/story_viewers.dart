@@ -18,13 +18,14 @@ import '../utils/app_sheet.dart';
 import 'fedi3_ui.dart';
 import 'person_tile.dart';
 import 'status_avatar.dart';
+import '../theme/ui_tokens.dart';
 
 /// `1234` as `1.2K`, in the language of the app.
 String compactCount(BuildContext context, int value) => NumberFormat.compact(
         locale: Localizations.localeOf(context).toLanguageTag())
     .format(value);
 
-const _likeRed = Color(0xFFFF3040);
+const _likeRed = Color(UiTokens.like);
 
 /// Under a story of this account: the pictures of the last who watched it, and
 /// how many they are.
@@ -46,7 +47,7 @@ class StoryViewersBar extends StatelessWidget {
         button: true,
         child: InkWell(
           onTap: onTap,
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(UiTokens.radiusCard),
           child: ConstrainedBox(
             constraints: const BoxConstraints(minHeight: 48),
             child: Row(

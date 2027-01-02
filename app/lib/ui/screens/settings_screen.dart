@@ -41,6 +41,7 @@ import 'scheduled_posts_screen.dart';
 import 'security_settings_screen.dart';
 import 'translation_settings_screen.dart';
 import 'ui_settings_screen.dart';
+import '../theme/ui_tokens.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key, required this.appState});
@@ -374,7 +375,8 @@ class _SettingsScreenState extends State<SettingsScreen> with ReselectAware {
   /// Who is signed in. A tap opens the profile to change it.
   Widget _accountHeader(BuildContext context, CoreConfig cfg) {
     final scheme = Theme.of(context).colorScheme;
-    final muted = TextStyle(fontSize: 14, color: scheme.onSurfaceVariant);
+    final muted =
+        TextStyle(fontSize: UiTokens.textLabel, color: scheme.onSurfaceVariant);
     final running = widget.appState.isRunning;
     final refused = widget.appState.relayRefused;
     final name = cfg.displayName.trim();
@@ -402,7 +404,8 @@ class _SettingsScreenState extends State<SettingsScreen> with ReselectAware {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
-                            fontSize: 19, fontWeight: FontWeight.w700),
+                            fontSize: UiTokens.textHeading,
+                            fontWeight: FontWeight.w700),
                       ),
                       Text('@${cfg.username}@${cfg.domain}',
                           maxLines: 1,
@@ -413,8 +416,8 @@ class _SettingsScreenState extends State<SettingsScreen> with ReselectAware {
                         children: [
                           StatusDot(
                             color: running && !refused
-                                ? const Color(0xFF3DDC97)
-                                : const Color(0xFFF2A33A),
+                                ? const Color(UiTokens.online)
+                                : const Color(UiTokens.away),
                             size: 8,
                           ),
                           const SizedBox(width: 6),
@@ -425,7 +428,8 @@ class _SettingsScreenState extends State<SettingsScreen> with ReselectAware {
                                   : running
                                       ? context.l10n.coreOnline
                                       : context.l10n.coreOffline,
-                              style: muted.copyWith(fontSize: 13),
+                              style:
+                                  muted.copyWith(fontSize: UiTokens.textMeta),
                             ),
                           ),
                         ],

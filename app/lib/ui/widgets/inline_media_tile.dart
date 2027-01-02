@@ -13,6 +13,7 @@ import '../utils/blurhash_color.dart';
 import 'fedi_media_player.dart';
 import 'feed_video.dart';
 import 'network_preview.dart';
+import '../theme/ui_tokens.dart';
 
 class InlineMediaTile extends StatefulWidget {
   const InlineMediaTile({
@@ -196,7 +197,10 @@ class _InlineMediaTileState extends State<InlineMediaTile> {
             : const LinearGradient(
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
-                colors: [Color(0xFF1C1F28), Color(0xFF0B0C11)],
+                colors: [
+                  Color(UiTokens.darkSurfaceAlt),
+                  Color(UiTokens.darkBg)
+                ],
               ),
       ),
       child: const Center(
@@ -236,13 +240,14 @@ class _InlineMediaTileState extends State<InlineMediaTile> {
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(
                   color: Colors.black.withAlpha(150),
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius: BorderRadius.circular(UiTokens.radiusSm),
                 ),
                 child: Text(
                   caption,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: Colors.white, fontSize: 12),
+                  style: const TextStyle(
+                      color: Colors.white, fontSize: UiTokens.textCaption),
                 ),
               ),
             ),

@@ -23,6 +23,7 @@ import '../utils/post_layout.dart';
 import '../widgets/profile_header.dart';
 import '../widgets/settings_group.dart';
 import '../utils/file_error.dart';
+import '../widgets/network_picture.dart';
 
 class ProfileEditScreen extends StatefulWidget {
   const ProfileEditScreen({super.key, required this.appState});
@@ -390,7 +391,7 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
     final url = _cfg.iconUrl.trim();
     return url.isEmpty
         ? fallback
-        : Image.network(url,
+        : networkPicture(url,
             fit: BoxFit.cover,
             cacheWidth: 384,
             errorBuilder: (_, __, ___) => fallback);

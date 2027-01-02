@@ -707,7 +707,7 @@ class _ChatScreenState extends State<ChatScreen>
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
-                                    fontSize: 16,
+                                    fontSize: UiTokens.textTitle,
                                     letterSpacing: -0.2,
                                     fontWeight: isUnread
                                         ? FontWeight.w700
@@ -726,7 +726,7 @@ class _ChatScreenState extends State<ChatScreen>
                               Text(
                                 formatTimeShort(context, when),
                                 style: TextStyle(
-                                  fontSize: 12,
+                                  fontSize: UiTokens.textCaption,
                                   fontWeight: isUnread
                                       ? FontWeight.w600
                                       : FontWeight.w400,
@@ -756,7 +756,7 @@ class _ChatScreenState extends State<ChatScreen>
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
-                                      fontSize: 14,
+                                      fontSize: UiTokens.textLabel,
                                       height: 1.35,
                                       color: draft.isNotEmpty
                                           ? scheme.error
@@ -810,7 +810,7 @@ class _ChatScreenState extends State<ChatScreen>
         return TypingLine(
           names: writing.map(_writerName).toList(growable: false),
           group: thread.kind != 'dm',
-          style: const TextStyle(fontSize: 14, height: 1.35),
+          style: const TextStyle(fontSize: UiTokens.textLabel, height: 1.35),
         );
       },
       child: Row(
@@ -1051,7 +1051,7 @@ class _UnreadBadge extends StatelessWidget {
         count > 99 ? '99+' : '$count',
         textScaler: TextScaler.noScaling,
         style: TextStyle(
-          fontSize: 12,
+          fontSize: UiTokens.textCaption,
           height: 1.1,
           fontWeight: FontWeight.w700,
           color: muted ? scheme.surface : scheme.onPrimary,

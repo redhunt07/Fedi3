@@ -4,6 +4,7 @@
  */
 
 import 'package:material_ui/material_ui.dart';
+import '../theme/ui_tokens.dart';
 
 /// Lightweight Markdown renderer for in-app documents (announcements).
 /// Supports headings, quotes, lists, code fences, dividers and inline marks.
@@ -44,11 +45,12 @@ class MarkdownView extends StatelessWidget {
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
             color: Theme.of(context).colorScheme.surfaceContainerHighest,
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(UiTokens.radiusSm),
           ),
           child: Text(
             code.join('\n'),
-            style: const TextStyle(fontFamily: 'monospace', fontSize: 13),
+            style: const TextStyle(
+                fontFamily: 'monospace', fontSize: UiTokens.textMeta),
           ),
         ));
         continue;

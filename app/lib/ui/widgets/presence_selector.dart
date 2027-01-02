@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../l10n/l10n_ext.dart';
 import '../../state/peer_presence_store.dart';
 import '../theme/ui_tokens.dart';
+import '../theme/presence_color.dart';
 
 /// Shared presence control used by settings and the shell. Keeping the
 /// selector in one place prevents the status UI from drifting into a flat
@@ -85,19 +86,10 @@ class _PresencePill extends StatelessWidget {
     };
   }
 
-  Color _color() {
-    return switch (status) {
-      PresenceStatus.online => const Color(0xFF3DDC97),
-      PresenceStatus.busy => const Color(0xFFFF5A6E),
-      PresenceStatus.afk => const Color(0xFFF2A33A),
-      PresenceStatus.offline => const Color(0xFF8B93A5),
-    };
-  }
-
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final dot = _color();
+    final dot = presenceColor(status);
     final radius = BorderRadius.circular(UiTokens.radiusPill);
     final foreground = scheme.onSurface;
     return Material(
@@ -149,7 +141,7 @@ class _PresencePill extends StatelessWidget {
                 softWrap: false,
                 style: TextStyle(
                   color: foreground,
-                  fontSize: compact ? 11 : 12,
+                  fontSize: compact ? UiTokens.textBadge : UiTokens.textCaption,
                   fontWeight: FontWeight.w700,
                 ),
               ),
