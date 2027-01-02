@@ -16,6 +16,8 @@ import '../utils/open_url.dart';
 import '../utils/media_url.dart';
 import '../utils/save_media.dart';
 import '../widgets/fedi_media_player.dart';
+import '../widgets/network_picture.dart';
+import '../../services/picture_cache.dart';
 
 /// Opens the viewer over the page, which shows again while it is dragged away.
 Route<void> mediaViewerRoute(MediaViewerScreen viewer) =>
@@ -274,7 +276,7 @@ class _MediaViewerScreenState extends State<MediaViewerScreen> {
           (!mt.startsWith('video/') && !mt.startsWith('audio/'));
       if (isImage) {
         // An unreachable neighbour shows its broken image when opened.
-        precacheImage(NetworkImage(item.url), context, onError: (_, __) {});
+        precacheImage(networkImage(item.url), context, onError: (_, __) {});
       }
     }
   }
@@ -341,7 +343,7 @@ class _PhotoState extends State<_Photo> {
           fit: StackFit.expand,
           children: [
             if (cacheWidth != null)
-              Image.network(
+              networkPicture(
                 thumbUrl(widget.url),
                 excludeFromSemantics: true,
                 fit: BoxFit.contain,
@@ -350,7 +352,7 @@ class _PhotoState extends State<_Photo> {
                     child:
                         Icon(Icons.broken_image_outlined, color: Colors.white)),
               ),
-            Image.network(
+            networkPicture(
               widget.url,
               semanticLabel: widget.label,
               fit: BoxFit.contain,

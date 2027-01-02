@@ -7,6 +7,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/l10n_ext.dart';
 import '../../state/peer_presence_store.dart';
+import 'network_picture.dart';
+import '../theme/presence_color.dart';
 
 class StatusAvatar extends StatelessWidget {
   const StatusAvatar({
@@ -61,7 +63,7 @@ class StatusAvatar extends StatelessWidget {
     final cacheW = (size * dpr).round();
     return ClipRRect(
       borderRadius: BorderRadius.circular(size / 2),
-      child: Image.network(
+      child: networkPicture(
         u,
         semanticLabel: context.l10n.semanticsAvatar,
         width: size,
@@ -85,12 +87,7 @@ class _StatusDot extends StatelessWidget {
   Widget build(BuildContext context) {
     final dot = (size * 0.28).clamp(8, 12).toDouble();
     final border = Theme.of(context).colorScheme.surface;
-    final color = switch (status) {
-      PresenceStatus.online => const Color(0xFF3DDC97),
-      PresenceStatus.busy => const Color(0xFFFF5A6E),
-      PresenceStatus.afk => const Color(0xFFF2A33A),
-      PresenceStatus.offline => const Color(0xFF8B93A5),
-    };
+    final color = presenceColor(status);
     final label = switch (status) {
       PresenceStatus.online => context.l10n.presenceOnline,
       PresenceStatus.busy => context.l10n.presenceBusy,

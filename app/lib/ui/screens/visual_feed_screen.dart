@@ -23,6 +23,7 @@ import '../../utils/mfm_codec.dart';
 import '../widgets/fedi_media_player.dart';
 import '../widgets/video_progress.dart';
 import '../utils/file_error.dart';
+import '../theme/ui_tokens.dart';
 
 /// Where the app has a camera of its own.
 bool get canCapture =>
@@ -475,7 +476,7 @@ class _VisualComposerState extends State<VisualComposer>
           child: Padding(
             padding: const EdgeInsets.only(bottom: 132),
             child: ClipRRect(
-              borderRadius: BorderRadius.circular(18),
+              borderRadius: BorderRadius.circular(UiTokens.radiusCard),
               child: ColoredBox(
                 color: const Color(0xFF111111),
                 child: ready
@@ -596,7 +597,8 @@ class _VisualComposerState extends State<VisualComposer>
                   const SizedBox(height: 10),
                   Text(
                     _story ? l.visualShutterHintStory : l.visualShutterHintReel,
-                    style: const TextStyle(color: Colors.white70, fontSize: 12),
+                    style: const TextStyle(
+                        color: Colors.white70, fontSize: UiTokens.textCaption),
                   ),
                   const SizedBox(height: 10),
                   _ModeSwitch(
@@ -633,7 +635,7 @@ class _VisualComposerState extends State<VisualComposer>
           child: Padding(
             padding: const EdgeInsets.only(bottom: 132),
             child: ClipRRect(
-              borderRadius: BorderRadius.circular(18),
+              borderRadius: BorderRadius.circular(UiTokens.radiusCard),
               child: image
                   ? Image.file(File(file.path),
                       fit: fit,
@@ -715,7 +717,8 @@ class _VisualComposerState extends State<VisualComposer>
                       contentPadding: const EdgeInsets.symmetric(
                           horizontal: 18, vertical: 12),
                       border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(24),
+                        borderRadius:
+                            BorderRadius.circular(UiTokens.radiusCard),
                         borderSide: BorderSide.none,
                       ),
                     ),
@@ -733,7 +736,8 @@ class _VisualComposerState extends State<VisualComposer>
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
-                              color: Colors.white60, fontSize: 11.5),
+                              color: Colors.white60,
+                              fontSize: UiTokens.textCaption),
                         ),
                       ),
                       const SizedBox(width: 12),
@@ -857,7 +861,7 @@ class _Shutter extends StatelessWidget {
                     height: recording ? 30 : 64,
                     decoration: BoxDecoration(
                       color: recording || videoOnly
-                          ? const Color(0xFFFF3040)
+                          ? const Color(UiTokens.like)
                           : Colors.white.withValues(alpha: enabled ? 1 : 0.4),
                       borderRadius: BorderRadius.circular(recording ? 8 : 32),
                     ),
@@ -945,14 +949,14 @@ class _ModeSwitch extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
             decoration: BoxDecoration(
               color: selected ? Colors.white : Colors.transparent,
-              borderRadius: BorderRadius.circular(18),
+              borderRadius: BorderRadius.circular(UiTokens.radiusCard),
             ),
             child: Text(
               label.toUpperCase(),
               style: TextStyle(
                 color: selected ? Colors.black : Colors.white70,
                 fontWeight: FontWeight.w700,
-                fontSize: 12.5,
+                fontSize: UiTokens.textCaption,
                 letterSpacing: 0.6,
               ),
             ),
@@ -974,7 +978,7 @@ class _ModeSwitch extends StatelessWidget {
         padding: const EdgeInsets.all(3),
         decoration: BoxDecoration(
           color: Colors.white.withValues(alpha: 0.12),
-          borderRadius: BorderRadius.circular(21),
+          borderRadius: BorderRadius.circular(UiTokens.radiusPill),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -1032,8 +1036,8 @@ class _RecordingBadge extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       decoration: BoxDecoration(
-        color: const Color(0xFFFF3040),
-        borderRadius: BorderRadius.circular(12),
+        color: const Color(UiTokens.like),
+        borderRadius: BorderRadius.circular(UiTokens.radiusCardSm),
       ),
       child: Text(
         '${s ~/ 60}:${(s % 60).toString().padLeft(2, '0')}',
@@ -1086,13 +1090,14 @@ class _ErrorPill extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
       decoration: BoxDecoration(
         color: const Color(0xE6B3261E),
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(UiTokens.radiusCardSm),
       ),
       child: Text(text,
           textAlign: TextAlign.center,
           maxLines: 3,
           overflow: TextOverflow.ellipsis,
-          style: const TextStyle(color: Colors.white, fontSize: 13)),
+          style: const TextStyle(
+              color: Colors.white, fontSize: UiTokens.textMeta)),
     );
   }
 }

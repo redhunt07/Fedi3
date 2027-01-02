@@ -269,7 +269,7 @@ class _BackupRelayScreenState extends State<BackupRelayScreen> {
               padding: const EdgeInsets.fromLTRB(4, 0, 4, 18),
               child: Text(l10n.backupRelayExplain,
                   style: TextStyle(
-                      fontSize: 14,
+                      fontSize: UiTokens.textLabel,
                       height: 1.4,
                       color: scheme.onSurfaceVariant)),
             ),
@@ -344,7 +344,8 @@ class _BackupRelayScreenState extends State<BackupRelayScreen> {
                           childrenPadding: const EdgeInsets.only(bottom: 8),
                           initiallyExpanded: _relays.isEmpty,
                           title: Text(l10n.backupRelayOther,
-                              style: const TextStyle(fontSize: 14)),
+                              style: const TextStyle(
+                                  fontSize: UiTokens.textLabel)),
                           children: [
                             TextField(
                               key: const Key('backupRelayUrl'),
@@ -380,8 +381,9 @@ class _BackupRelayScreenState extends State<BackupRelayScreen> {
                         const SizedBox(height: 8),
                         Text(_error!,
                             key: const Key('backupRelayError'),
-                            style:
-                                TextStyle(color: scheme.error, fontSize: 13)),
+                            style: TextStyle(
+                                color: scheme.error,
+                                fontSize: UiTokens.textMeta)),
                       ],
                       const SizedBox(height: 12),
                       FilledButton.icon(
@@ -426,7 +428,7 @@ class _BackupRelayScreenState extends State<BackupRelayScreen> {
     final scheme = Theme.of(context).colorScheme;
     return switch (_status?.state) {
       'reserved' => const Icon(Icons.check_circle_rounded,
-          color: Color(0xFF3DDC97), size: 22),
+          color: Color(UiTokens.online), size: 22),
       'taken' ||
       'closed' =>
         Icon(Icons.error_outline_rounded, color: scheme.error, size: 22),

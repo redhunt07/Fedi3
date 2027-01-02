@@ -7,6 +7,8 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/l10n_ext.dart';
+import '../../services/picture_cache.dart';
+import '../theme/ui_tokens.dart';
 
 /// Caption of one attached media, shared by the post and reply composers.
 class MediaCaptionField extends StatelessWidget {
@@ -72,13 +74,13 @@ class MediaThumb extends StatelessWidget {
     final ImageProvider picture;
     if (bytes == null) {
       if (url == null) return fallback;
-      picture = NetworkImage(url!);
+      picture = networkImage(url!);
     } else {
       if (!_image.hasMatch(name)) return fallback;
       picture = MemoryImage(bytes);
     }
     return ClipRRect(
-      borderRadius: BorderRadius.circular(8),
+      borderRadius: BorderRadius.circular(UiTokens.radiusSm),
       child: Image(
         image: ResizeImage(picture, width: cacheWidth),
         width: size,

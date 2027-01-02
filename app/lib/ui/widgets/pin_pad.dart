@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/l10n_ext.dart';
 import '../../services/app_lock.dart';
+import '../theme/ui_tokens.dart';
 
 /// Numeric keypad for the PIN of the app.
 ///
@@ -239,7 +240,8 @@ class _PinPadState extends State<PinPad> {
   Widget _digitKey(String digit) => _key(
         label: digit,
         onTap: _enabled ? () => _digit(digit) : null,
-        child: Text(digit, style: const TextStyle(fontSize: 24)),
+        child:
+            Text(digit, style: const TextStyle(fontSize: UiTokens.textDisplay)),
       );
 
   Widget _key({

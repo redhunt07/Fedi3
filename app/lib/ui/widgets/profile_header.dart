@@ -18,6 +18,7 @@ import '../utils/html_links.dart';
 import '../utils/open_url.dart';
 import '../utils/post_layout.dart';
 import 'status_avatar.dart';
+import 'network_picture.dart';
 
 /// Cover of a profile with the picture across its edge.
 class ProfileCover extends StatelessWidget {
@@ -240,7 +241,7 @@ class ProfileInfo extends StatelessWidget {
           Tooltip(
             message: context.l10n.profileCopyHandle,
             child: InkWell(
-              borderRadius: BorderRadius.circular(6),
+              borderRadius: BorderRadius.circular(UiTokens.radiusSm),
               onTap: () => _copyHandle(context),
               child: Padding(
                 padding: const EdgeInsets.symmetric(vertical: 3),
@@ -329,7 +330,8 @@ class ProfileInfo extends StatelessWidget {
                     Expanded(
                       child: HtmlWidget(
                         ProfileContent.toHtml(field.value),
-                        textStyle: const TextStyle(fontSize: 14),
+                        textStyle:
+                            const TextStyle(fontSize: UiTokens.textLabel),
                         customStylesBuilder: (element) =>
                             element.localName == 'a'
                                 ? {
@@ -371,7 +373,7 @@ class _Counter extends StatelessWidget {
         ? NumberFormat.decimalPattern(locale).format(value)
         : NumberFormat.compact(locale: locale).format(value);
     return InkWell(
-      borderRadius: BorderRadius.circular(8),
+      borderRadius: BorderRadius.circular(UiTokens.radiusSm),
       onTap: onTap,
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 10),
@@ -424,7 +426,7 @@ class CoverImage extends StatelessWidget {
     );
     if (url.trim().isEmpty) return fallback;
     return LayoutBuilder(
-      builder: (context, constraints) => Image.network(
+      builder: (context, constraints) => networkPicture(
         url,
         width: double.infinity,
         height: double.infinity,

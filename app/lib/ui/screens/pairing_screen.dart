@@ -300,7 +300,7 @@ class _PairingScreenState extends State<PairingScreen> {
               ],
               if (_scanned) ...[
                 const Icon(Icons.check_circle_rounded,
-                    size: 72, color: Color(0xFF3DDC97)),
+                    size: 72, color: Color(UiTokens.online)),
                 const SizedBox(height: 14),
                 Text(
                   context.l10n.pairingScanned,
@@ -361,7 +361,7 @@ class _PairingScreenState extends State<PairingScreen> {
                   child: Text(
                     _relayBase!,
                     style: TextStyle(
-                      fontSize: 11,
+                      fontSize: UiTokens.textCaption,
                       color: scheme.onSurfaceVariant,
                     ),
                   ),

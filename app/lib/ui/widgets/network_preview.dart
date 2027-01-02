@@ -6,6 +6,7 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'network_picture.dart';
 
 /// A picture from the network that does not give up at the first failure.
 ///
@@ -115,7 +116,7 @@ class _NetworkPreviewState extends State<NetworkPreview> {
   }
 
   @override
-  Widget build(BuildContext context) => Image.network(
+  Widget build(BuildContext context) => networkPicture(
         _urls[_index],
         // A new key drops the failed request and starts another one.
         key: ValueKey((_urls[_index], _round)),

@@ -23,6 +23,7 @@ import '../screens/search_screen.dart';
 import '../theme/ui_tokens.dart';
 import 'fedi3_ui.dart';
 import '../utils/time_ago.dart';
+import 'network_picture.dart';
 
 class RightSidebar extends StatefulWidget {
   const RightSidebar({super.key, required this.appState});
@@ -222,7 +223,7 @@ class _RightSidebarState extends State<RightSidebar> with VisiblePolling {
                                 child: Text(
                                   context.l10n.composeDraftSaved,
                                   style: const TextStyle(
-                                      fontSize: 12,
+                                      fontSize: UiTokens.textCaption,
                                       fontWeight: FontWeight.w700),
                                 ),
                               ),
@@ -285,7 +286,7 @@ class _RightSidebarState extends State<RightSidebar> with VisiblePolling {
                                   .colorScheme
                                   .onSurface
                                   .withAlpha(179),
-                              fontSize: 12))
+                              fontSize: UiTokens.textCaption))
                     else if (_items.isEmpty)
                       Text(context.l10n.notificationsEmpty,
                           style: TextStyle(
@@ -293,7 +294,7 @@ class _RightSidebarState extends State<RightSidebar> with VisiblePolling {
                                   .colorScheme
                                   .onSurface
                                   .withAlpha(179),
-                              fontSize: 12))
+                              fontSize: UiTokens.textCaption))
                     else
                       Column(
                         children: [
@@ -332,7 +333,7 @@ class _RightSidebarState extends State<RightSidebar> with VisiblePolling {
                       Text(
                         context.l10n.trendingHint,
                         style: TextStyle(
-                          fontSize: 11.5,
+                          fontSize: UiTokens.textCaption,
                           color: Theme.of(context).colorScheme.onSurfaceVariant,
                         ),
                       ),
@@ -350,7 +351,8 @@ class _RightSidebarState extends State<RightSidebar> with VisiblePolling {
                               return ActionChip(
                                 label: Text(
                                   '#$name',
-                                  style: const TextStyle(fontSize: 12),
+                                  style: const TextStyle(
+                                      fontSize: UiTokens.textCaption),
                                 ),
                                 onPressed: () => Navigator.of(context).push(
                                   MaterialPageRoute<void>(
@@ -528,7 +530,7 @@ class _SidebarNotificationRow extends StatelessWidget {
               height: 8,
               decoration: BoxDecoration(
                   color: Theme.of(context).colorScheme.primary,
-                  borderRadius: BorderRadius.circular(99)),
+                  borderRadius: BorderRadius.circular(UiTokens.radiusPill)),
             )
           else
             const SizedBox(width: 8),
@@ -540,17 +542,20 @@ class _SidebarNotificationRow extends StatelessWidget {
               actor.isNotEmpty ? '$label · ${_shortActor(actor)}' : label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+              style: const TextStyle(
+                  fontSize: UiTokens.textCaption, fontWeight: FontWeight.w700),
             ),
           ),
-          if (when != null)
+          if (when != null) ...[
+            const SizedBox(width: UiTokens.gapSm),
             Text(
               formatTimeAgo(context, when),
               style: TextStyle(
-                  fontSize: 11,
+                  fontSize: UiTokens.textCaption,
                   color:
                       Theme.of(context).colorScheme.onSurface.withAlpha(128)),
             ),
+          ],
         ],
       ),
     );
@@ -623,7 +628,7 @@ class _SidebarAction extends StatelessWidget {
           width: 30,
           height: 30,
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(UiTokens.radiusSm),
             gradient: LinearGradient(
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
@@ -656,7 +661,7 @@ class _SidebarAction extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                         fontWeight: FontWeight.w800,
-                        fontSize: 13,
+                        fontSize: UiTokens.textMeta,
                       ),
                     ),
                     const SizedBox(height: 2),
@@ -665,7 +670,7 @@ class _SidebarAction extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 11,
+                        fontSize: UiTokens.textCaption,
                         color: scheme.onSurfaceVariant,
                       ),
                     ),
@@ -723,7 +728,7 @@ class _ComposeAvatar extends StatelessWidget {
     );
     if (iconUrl.trim().isEmpty) return fallback;
     return ClipOval(
-      child: Image.network(
+      child: networkPicture(
         iconUrl,
         cacheWidth: (size * 3).round(),
         width: size,

@@ -33,6 +33,7 @@ import 'services/desktop_badge.dart';
 import 'services/desktop_tray.dart';
 import 'services/incoming_call_notifications.dart';
 import 'services/notification_service.dart';
+import 'services/picture_cache.dart';
 import 'services/background_presence.dart';
 import 'services/background_wake.dart';
 import 'services/relay_spool_poller.dart';
@@ -67,6 +68,13 @@ Future<void> main(List<String> args) async {
       final sep = Platform.pathSeparator;
       ConfigStore.useBaseDirectory(Directory('${support.path}${sep}config'));
       coreDataDirBase = '${support.path}${sep}core';
+    }
+    try {
+      await PictureCache.open(
+          Directory('${(await getApplicationCacheDirectory()).path}'
+              '${Platform.pathSeparator}pictures'));
+    } catch (_) {
+      // Without it the pictures come from the network each time.
     }
     final appState = await AppState.load();
     appState.useCoreDataDirBase(coreDataDirBase);

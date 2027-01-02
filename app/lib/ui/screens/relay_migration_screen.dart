@@ -14,6 +14,7 @@ import '../../services/relay_directory_service.dart';
 import '../../state/app_state.dart';
 import '../widgets/relay_latency_badge.dart';
 import '../widgets/settings_group.dart';
+import '../theme/ui_tokens.dart';
 
 /// Guided "move my account to another relay" flow.
 ///
@@ -477,13 +478,15 @@ class _RelayMigrationScreenState extends State<RelayMigrationScreen> {
       title: Text(title,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w500)),
+          style: const TextStyle(
+              fontSize: UiTokens.textTitle, fontWeight: FontWeight.w500)),
       subtitle: subtitle == null
           ? null
           : Text(subtitle,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant)),
+              style: TextStyle(
+                  fontSize: UiTokens.textMeta, color: scheme.onSurfaceVariant)),
       trailing: trailing,
       selected: selected,
       onTap: onTap,
@@ -494,9 +497,9 @@ class _RelayMigrationScreenState extends State<RelayMigrationScreen> {
     final scheme = Theme.of(context).colorScheme;
     final l10n = context.l10n;
     return switch (result) {
-      _VerifyResult.ready => _banner(context, const Color(0xFF2ECC71),
+      _VerifyResult.ready => _banner(context, const Color(UiTokens.online),
           Icons.check_circle_outline_rounded, l10n.migrateVerifyReady),
-      _VerifyResult.closed => _banner(context, const Color(0xFFF5A524),
+      _VerifyResult.closed => _banner(context, const Color(UiTokens.warning),
           Icons.lock_outline_rounded, l10n.migrateVerifyClosed),
       _VerifyResult.usernameTaken => _banner(context, scheme.error,
           Icons.error_outline_rounded, l10n.migrateVerifyTaken),
@@ -517,7 +520,7 @@ class _RelayMigrationScreenState extends State<RelayMigrationScreen> {
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
           color: color.withAlpha(24),
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(UiTokens.radiusCardSm),
         ),
         child: Row(
           children: [
@@ -532,7 +535,8 @@ class _RelayMigrationScreenState extends State<RelayMigrationScreen> {
             const SizedBox(width: 10),
             Expanded(
                 child: Text(text,
-                    style: const TextStyle(fontSize: 14, height: 1.35))),
+                    style: const TextStyle(
+                        fontSize: UiTokens.textLabel, height: 1.35))),
           ],
         ),
       ),

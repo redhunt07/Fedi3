@@ -227,7 +227,8 @@ class _PanelTitle extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
-                      fontSize: 16, fontWeight: FontWeight.w700)),
+                      fontSize: UiTokens.textTitle,
+                      fontWeight: FontWeight.w700)),
             ),
             if (action != null) action!,
           ],
@@ -316,7 +317,8 @@ class _YourFeeds extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.fromLTRB(8, 0, 8, 10),
               child: Text(l.newsFollowedEmpty,
-                  style: TextStyle(color: muted, fontSize: 14, height: 1.4)),
+                  style: TextStyle(
+                      color: muted, fontSize: UiTokens.textLabel, height: 1.4)),
             )
           else
             filter(NewsFilter.all, Icons.all_inbox_rounded, l.newsFilterAll, 0),
@@ -392,9 +394,9 @@ class _PanelRow extends StatelessWidget {
       selected: selected,
       child: Material(
         color: selected ? scheme.primaryContainer : Colors.transparent,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(UiTokens.radiusCardSm),
         child: InkWell(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(UiTokens.radiusCardSm),
           onTap: onTap,
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
@@ -492,7 +494,7 @@ class _MoreFromFeedState extends State<_MoreFromFeed> {
           for (final item in _items)
             InkWell(
               key: ValueKey(item.id),
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(UiTokens.radiusCardSm),
               onTap: () => NewsStore.instance.reading.value = item,
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
@@ -503,7 +505,7 @@ class _MoreFromFeedState extends State<_MoreFromFeed> {
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
-                            fontSize: 14,
+                            fontSize: UiTokens.textLabel,
                             height: 1.3,
                             fontWeight: FontWeight.w600)),
                     const SizedBox(height: 3),

@@ -353,7 +353,7 @@ class _NewChatScreenState extends State<NewChatScreen>
               _sort == 'alpha'
                   ? context.l10n.chatNewSortAlpha
                   : context.l10n.chatNewSortInteractions,
-              style: const TextStyle(fontSize: 12),
+              style: const TextStyle(fontSize: UiTokens.textCaption),
             ),
           ],
         ),

@@ -467,7 +467,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             context.l10n.relayDirectoryHint,
             style: TextStyle(
               color: Theme.of(context).colorScheme.onSurface.withAlpha(160),
-              fontSize: 12,
+              fontSize: UiTokens.textCaption,
             ),
           ),
           if (_relayDiscoveryError != null) ...[
@@ -476,7 +476,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               _relayDiscoveryError!,
               style: TextStyle(
                 color: Theme.of(context).colorScheme.error,
-                fontSize: 12,
+                fontSize: UiTokens.textCaption,
               ),
             ),
           ],
@@ -855,7 +855,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             Row(
               children: [
                 Expanded(
-                  child: RecoveryKeyText(value, fontSize: 12),
+                  child: RecoveryKeyText(value, fontSize: UiTokens.textCaption),
                 ),
                 IconButton(
                   tooltip: context.l10n.onboardingCopy,

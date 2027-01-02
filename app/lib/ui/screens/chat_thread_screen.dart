@@ -70,6 +70,8 @@ import '../widgets/voice/voice_tile.dart';
 import '../widgets/fedi3_ui.dart';
 import '../widgets/mention_suggestions.dart';
 import '../utils/file_error.dart';
+import '../widgets/network_picture.dart';
+import '../theme/presence_color.dart';
 
 class ChatThreadScreen extends StatefulWidget {
   const ChatThreadScreen({
@@ -1772,15 +1774,6 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
     };
   }
 
-  Color _presenceColor(PresenceStatus status) {
-    return switch (status) {
-      PresenceStatus.online => const Color(0xFF3DDC97),
-      PresenceStatus.busy => const Color(0xFFFF5A6E),
-      PresenceStatus.afk => const Color(0xFFF2A33A),
-      PresenceStatus.offline => const Color(0xFF8B93A5),
-    };
-  }
-
   @override
   Widget build(BuildContext context) {
     // In a group every member has to be verified.
@@ -1822,7 +1815,8 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
                     Text(_title,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 17, height: 1.25)),
+                        style: const TextStyle(
+                            fontSize: UiTokens.textSection, height: 1.25)),
                     ListenableBuilder(
                       listenable: _typing,
                       builder: (context, line) {
@@ -1857,7 +1851,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
                                         height: 7,
                                         decoration: BoxDecoration(
                                           shape: BoxShape.circle,
-                                          color: _presenceColor(status),
+                                          color: presenceColor(status),
                                         ),
                                       ),
                                       const SizedBox(width: 4),
@@ -2318,7 +2312,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
                                 ? Colors.white
                                 : scheme.onSurface,
                         fontStyle: message.deleted ? FontStyle.italic : null,
-                        fontSize: 15.5,
+                        fontSize: UiTokens.textBody,
                         height: 1.32,
                       ),
               ),
@@ -2416,7 +2410,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            fontSize: 12.5,
+                            fontSize: UiTokens.textCaption,
                             fontWeight: FontWeight.w700,
                             color: ChatAvatar.nameColor(context, senderName),
                           ),
@@ -2447,7 +2441,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
         padding: const EdgeInsets.only(bottom: 4),
         child: _looksLikeImage(file.name)
             ? ClipRRect(
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(UiTokens.radiusCardSm),
                 child: Image.memory(
                   file.bytes,
                   width: 248,
@@ -2500,7 +2494,9 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
           Text(
             context.l10n.chatEdited,
             style: TextStyle(
-                fontSize: 11, fontStyle: FontStyle.italic, color: color),
+                fontSize: UiTokens.textCaption,
+                fontStyle: FontStyle.italic,
+                color: color),
           ),
           const SizedBox(width: 4),
         ],
@@ -2509,7 +2505,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
             TimeOfDay.fromDateTime(when),
             alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context),
           ),
-          style: TextStyle(fontSize: 11, color: color),
+          style: TextStyle(fontSize: UiTokens.textCaption, color: color),
         ),
         if (isSelf) ...[
           const SizedBox(width: 4),
@@ -2686,7 +2682,8 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
                     child: Text(
                       r.count > 1 ? '${r.reaction} ${r.count}' : r.reaction,
                       style: const TextStyle(
-                          fontSize: 13, fontWeight: FontWeight.w600),
+                          fontSize: UiTokens.textMeta,
+                          fontWeight: FontWeight.w600),
                     ),
                   ),
                 ),
@@ -2818,7 +2815,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
             padding: const EdgeInsets.fromLTRB(6, 4, 6, 4),
             decoration: BoxDecoration(
               color: Theme.of(context).colorScheme.surfaceContainerHigh,
-              borderRadius: BorderRadius.circular(28),
+              borderRadius: BorderRadius.circular(UiTokens.radiusSheet),
               border: Border.all(
                 color: Theme.of(context).colorScheme.outlineVariant,
               ),
@@ -2976,7 +2973,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
           decoration: BoxDecoration(
             color: Theme.of(context).colorScheme.surfaceContainerHigh,
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(UiTokens.radiusCardSm),
           ),
           child: Text(
             label,
@@ -3385,7 +3382,7 @@ class _ChatSendButton extends StatelessWidget {
         child: Material(
           color: Colors.transparent,
           child: InkWell(
-            borderRadius: BorderRadius.circular(999),
+            borderRadius: BorderRadius.circular(UiTokens.radiusPill),
             onTap: onPressed,
             child: Container(
               width: 40,
@@ -3643,8 +3640,9 @@ class _GifPickerState extends State<_GifPicker> {
                             return InkWell(
                               onTap: () => widget.onPick(gif),
                               child: ClipRRect(
-                                borderRadius: BorderRadius.circular(10),
-                                child: Image.network(
+                                borderRadius:
+                                    BorderRadius.circular(UiTokens.radiusSm),
+                                child: networkPicture(
                                   gif.previewUrl,
                                   cacheWidth: 320,
                                   fit: BoxFit.cover,

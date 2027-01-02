@@ -248,13 +248,16 @@ class IncomingCallDialog extends StatelessWidget {
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(
-                fontSize: 27, fontWeight: FontWeight.w700, color: Colors.white),
+                fontSize: UiTokens.textDisplay,
+                fontWeight: FontWeight.w700,
+                color: Colors.white),
           ),
           const SizedBox(height: 6),
           Text(
             call.isGroup ? '${call.caller} · $kind' : kind,
             textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 15, color: Colors.white70),
+            style: const TextStyle(
+                fontSize: UiTokens.textBody, color: Colors.white70),
           ),
         ],
       ),
@@ -265,13 +268,13 @@ class IncomingCallDialog extends StatelessWidget {
         _AnswerButton(
           icon: Icons.call_end_rounded,
           label: l10n.callDecline,
-          color: const Color(0xFFF0384F),
+          color: const Color(UiTokens.callEnd),
           onTap: () => onAnswer(false),
         ),
         _AnswerButton(
           icon: call.isVideo ? Icons.videocam_rounded : Icons.call_rounded,
           label: l10n.callAccept,
-          color: const Color(0xFF1FA463),
+          color: const Color(UiTokens.callAnswer),
           onTap: () => onAnswer(true),
         ),
       ],
@@ -333,7 +336,8 @@ class _AnswerButton extends StatelessWidget {
               ),
               const SizedBox(height: 10),
               Text(label,
-                  style: const TextStyle(fontSize: 14, color: Colors.white)),
+                  style: const TextStyle(
+                      fontSize: UiTokens.textLabel, color: Colors.white)),
             ],
           ),
         ),

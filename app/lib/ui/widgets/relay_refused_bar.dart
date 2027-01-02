@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../l10n/l10n_ext.dart';
 import '../../state/app_state.dart';
 import '../screens/edit_config_screen.dart';
+import '../theme/ui_tokens.dart';
 
 /// Shown on every section while the relay refuses the token of this device.
 class RelayRefusedBar extends StatelessWidget {
@@ -46,7 +47,8 @@ class RelayRefusedBar extends StatelessWidget {
                           Text(
                             context.l10n.relayRefusedFix,
                             style: TextStyle(
-                                fontSize: 13, color: scheme.onErrorContainer),
+                                fontSize: UiTokens.textMeta,
+                                color: scheme.onErrorContainer),
                           ),
                         ],
                       ),

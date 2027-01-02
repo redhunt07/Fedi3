@@ -11,6 +11,8 @@ import '../../state/emoji_recent_store.dart';
 import '../../state/emoji_store.dart';
 import '../../model/ui_prefs.dart';
 import '../../l10n/l10n_ext.dart';
+import 'network_picture.dart';
+import '../theme/ui_tokens.dart';
 
 class EmojiPickerResult {
   const EmojiPickerResult(this.emoji);
@@ -153,14 +155,16 @@ class _EmojiPickerState extends State<EmojiPicker> {
                   for (final e in emojis)
                     InkWell(
                       onTap: () => _pick(e),
-                      borderRadius: BorderRadius.circular(12),
+                      borderRadius:
+                          BorderRadius.circular(UiTokens.radiusCardSm),
                       child: Container(
                         width: size,
                         height: size,
                         alignment: Alignment.center,
                         decoration: BoxDecoration(
                           color: theme.colorScheme.surfaceContainerHighest,
-                          borderRadius: BorderRadius.circular(12),
+                          borderRadius:
+                              BorderRadius.circular(UiTokens.radiusCardSm),
                         ),
                         child: Text(e, style: TextStyle(fontSize: font)),
                       ),
@@ -187,13 +191,14 @@ class _EmojiPickerState extends State<EmojiPicker> {
               for (final e in emojis)
                 InkWell(
                   onTap: () => _pick(e.key),
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(UiTokens.radiusCardSm),
                   child: Container(
                     padding: const EdgeInsets.symmetric(
                         horizontal: 12, vertical: 10),
                     decoration: BoxDecoration(
                       color: theme.colorScheme.surfaceContainerHighest,
-                      borderRadius: BorderRadius.circular(12),
+                      borderRadius:
+                          BorderRadius.circular(UiTokens.radiusCardSm),
                     ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
@@ -201,7 +206,7 @@ class _EmojiPickerState extends State<EmojiPicker> {
                         if (widget.style == EmojiPickerStyle.text)
                           Text(e.key, style: const TextStyle(fontSize: 16))
                         else
-                          Image.network(
+                          networkPicture(
                             e.value,
                             cacheWidth: 66,
                             width: 22,
@@ -240,7 +245,8 @@ class _EmojiPickerState extends State<EmojiPicker> {
               Expanded(
                   child: Text(context.l10n.emojiPickerTitle,
                       style: const TextStyle(
-                          fontWeight: FontWeight.w900, fontSize: 16))),
+                          fontWeight: FontWeight.w900,
+                          fontSize: UiTokens.textTitle))),
               IconButton(
                 tooltip: context.l10n.emojiPickerClose,
                 onPressed: () => Navigator.of(context).pop(),

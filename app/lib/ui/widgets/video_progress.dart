@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/l10n_ext.dart';
 import '../../services/video_compressor.dart';
+import '../theme/ui_tokens.dart';
 
 /// Shows how far the conversion of a video is. Takes no space otherwise.
 class VideoProgress extends StatelessWidget {
@@ -28,7 +29,7 @@ class VideoProgress extends StatelessWidget {
             children: [
               Text(
                 context.l10n.mediaPreparingVideo(percent),
-                style: TextStyle(fontSize: 12, color: color),
+                style: TextStyle(fontSize: UiTokens.textCaption, color: color),
               ),
               const SizedBox(height: 4),
               LinearProgressIndicator(value: percent / 100, color: color),

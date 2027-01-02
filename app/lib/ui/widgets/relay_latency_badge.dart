@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/l10n_ext.dart';
 import '../../services/relay_directory_service.dart';
+import '../theme/ui_tokens.dart';
 
 /// Human-readable label for a relay latency probe.
 String relayLatencyLabel(BuildContext context, RelayLatency latency) {
@@ -43,9 +44,9 @@ class RelayLatencyBadge extends StatelessWidget {
     final Color color;
     if (latency.reachable) {
       if (ms! <= 120) {
-        color = const Color(0xFF2ECC71);
+        color = const Color(UiTokens.online);
       } else if (ms <= 350) {
-        color = const Color(0xFFF5A524);
+        color = const Color(UiTokens.warning);
       } else {
         color = const Color(0xFFF97316);
       }
@@ -61,14 +62,14 @@ class RelayLatencyBadge extends StatelessWidget {
           horizontal: compact ? 8 : 10, vertical: compact ? 3 : 4),
       decoration: BoxDecoration(
         color: color.withAlpha(28),
-        borderRadius: BorderRadius.circular(999),
+        borderRadius: BorderRadius.circular(UiTokens.radiusPill),
         border: Border.all(color: color.withAlpha(90)),
       ),
       child: Text(
         text,
         style: TextStyle(
           color: color,
-          fontSize: compact ? 11 : 12,
+          fontSize: compact ? UiTokens.textBadge : UiTokens.textCaption,
           fontWeight: FontWeight.w700,
         ),
       ),

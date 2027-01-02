@@ -130,7 +130,7 @@ class _QuotedPostCardState extends State<QuotedPostCard> {
           Text(
             text,
             style: TextStyle(
-              fontSize: 14,
+              fontSize: UiTokens.textLabel,
               height: 1.35,
               fontStyle: hidden ? FontStyle.italic : null,
               color: hidden ? scheme.onSurfaceVariant : null,

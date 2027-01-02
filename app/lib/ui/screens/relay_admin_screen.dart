@@ -511,7 +511,7 @@ class _RelayAdminScreenState extends State<RelayAdminScreen>
               if (lastAudit is num)
                 '${l10n.relayAdminAuditLast}: ${_time(lastAudit)}',
             ].join(' · '),
-            style: TextStyle(fontSize: 13, color: muted),
+            style: TextStyle(fontSize: UiTokens.textMeta, color: muted),
           ),
         ],
       ),
@@ -654,7 +654,7 @@ class _RelayAdminScreenState extends State<RelayAdminScreen>
             ok
                 ? Icons.check_circle_outline_rounded
                 : Icons.error_outline_rounded,
-            color: ok ? const Color(0xFF3DDC97) : scheme.error,
+            color: ok ? const Color(UiTokens.online) : scheme.error,
             semanticLabel: ok ? l10n.ok : l10n.relayAdminAuditFailed,
           ),
           title: Text('${ev['action']}',

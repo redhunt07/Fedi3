@@ -4,6 +4,7 @@
  */
 
 import 'package:material_ui/material_ui.dart';
+import 'network_picture.dart';
 
 /// Plain text where custom `:shortcode:` emoji are drawn as small inline
 /// images. Standard (unicode) emoji and unknown shortcodes stay as text, so a
@@ -66,7 +67,7 @@ class CustomEmojiText extends StatelessWidget {
         alignment: PlaceholderAlignment.middle,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 1),
-          child: Image.network(
+          child: networkPicture(
             url,
             height: size,
             width: size,

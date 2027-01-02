@@ -10,6 +10,7 @@ import '../../../services/call/call_session.dart';
 import '../../screens/call_screen.dart';
 import 'call_labels.dart';
 import 'call_layer.dart';
+import '../../theme/ui_tokens.dart';
 
 /// The call in progress while its screen is closed: a tap goes back to it.
 ///
@@ -58,7 +59,7 @@ class _CallBar extends StatelessWidget {
   Widget build(BuildContext context) {
     const color = Colors.white;
     return Material(
-      color: const Color(0xFF1E8E5A),
+      color: const Color(UiTokens.callAnswer),
       child: SafeArea(
         bottom: false,
         child: SizedBox(
@@ -95,7 +96,8 @@ class _CallBar extends StatelessWidget {
                           const SizedBox(width: 8),
                           CallStatusText(
                             session: session,
-                            style: const TextStyle(color: color, fontSize: 12),
+                            style: const TextStyle(
+                                color: color, fontSize: UiTokens.textCaption),
                           ),
                         ],
                       ),

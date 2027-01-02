@@ -6,6 +6,7 @@
 import 'package:flutter/widgets.dart';
 
 import '../../model/core_config.dart';
+import '../../services/picture_cache.dart';
 import 'chat_media_url.dart';
 
 String resolveLocalMediaUrl(CoreConfig? cfg, String url) {
@@ -47,11 +48,12 @@ String thumbUrl(String url) {
 
 /// The picture at [url] for a space [width] wide. It is decoded at that size:
 /// a photo of a phone takes 50 MB of memory at its own.
-ImageProvider networkPicture(BuildContext context, String url, double width) =>
+ImageProvider sizedNetworkImage(
+        BuildContext context, String url, double width) =>
     ResizeImage.resizeIfNeeded(
       (width * MediaQuery.devicePixelRatioOf(context)).round(),
       null,
-      NetworkImage(url),
+      networkImage(url),
     );
 
 /// First frame of a video, if its server has one: asking another server would

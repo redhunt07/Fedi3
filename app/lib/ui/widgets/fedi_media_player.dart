@@ -19,6 +19,8 @@ import '../../services/hls_seek.dart';
 import '../../services/video_player.dart';
 import '../utils/chat_media_url.dart';
 import '../utils/open_url.dart';
+import 'network_picture.dart';
+import '../theme/ui_tokens.dart';
 
 /// Inline video player used by feed, chat and the full-screen viewer.
 ///
@@ -735,7 +737,7 @@ class _FediMediaPlayerState extends State<FediMediaPlayer> {
                             '${_time(position)} / ${_time(_duration)}',
                             style: const TextStyle(
                               color: Colors.white,
-                              fontSize: 11,
+                              fontSize: UiTokens.textBadge,
                               fontFeatures: [FontFeature.tabularFigures()],
                             ),
                           ),
@@ -828,7 +830,7 @@ class _FediMediaPlayerState extends State<FediMediaPlayer> {
         ),
         if ((widget.posterUrl ?? '').trim().isNotEmpty && !_hasFrame)
           Positioned.fill(
-            child: Image.network(
+            child: networkPicture(
               widget.posterUrl!.trim(),
               fit: _fit,
               errorBuilder: (_, __, ___) => const SizedBox.shrink(),

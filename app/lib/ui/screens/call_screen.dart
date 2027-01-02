@@ -319,7 +319,7 @@ class _CallScreenState extends State<CallScreen> {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
-                                fontSize: 17,
+                                fontSize: UiTokens.textSection,
                                 fontWeight: FontWeight.w700,
                                 color: Colors.white),
                           ),
@@ -329,7 +329,8 @@ class _CallScreenState extends State<CallScreen> {
                                 child: CallStatusText(
                                   session: _session,
                                   style: const TextStyle(
-                                      fontSize: 13, color: Colors.white70),
+                                      fontSize: UiTokens.textMeta,
+                                      color: Colors.white70),
                                 ),
                               ),
                               if (_session.isConference) ...[
@@ -398,7 +399,7 @@ class _CallScreenState extends State<CallScreen> {
   Widget _preview() {
     final media = _session.media;
     return ClipRRect(
-      borderRadius: BorderRadius.circular(16),
+      borderRadius: BorderRadius.circular(UiTokens.radiusCardSm),
       child: ColoredBox(
         color: Colors.black,
         child: ValueListenableBuilder(
@@ -462,14 +463,15 @@ class _CallScreenState extends State<CallScreen> {
                   name,
                   textAlign: TextAlign.center,
                   style: const TextStyle(
-                      fontSize: 26,
+                      fontSize: UiTokens.textDisplay,
                       fontWeight: FontWeight.w700,
                       color: Colors.white),
                 ),
                 const SizedBox(height: 6),
                 CallStatusText(
                   session: _session,
-                  style: const TextStyle(fontSize: 16, color: Colors.white70),
+                  style: const TextStyle(
+                      fontSize: UiTokens.textTitle, color: Colors.white70),
                 ),
                 if (_session.failure != null)
                   Padding(
@@ -477,8 +479,8 @@ class _CallScreenState extends State<CallScreen> {
                     child: Text(
                       context.l10n.callMicrophoneHint,
                       textAlign: TextAlign.center,
-                      style:
-                          const TextStyle(color: Colors.white60, fontSize: 14),
+                      style: const TextStyle(
+                          color: Colors.white60, fontSize: UiTokens.textLabel),
                     ),
                   ),
               ],
@@ -528,7 +530,8 @@ class _ConferenceBadge extends StatelessWidget {
                 context.l10n.conferenceBadge,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 12, color: Colors.amberAccent),
+                style: const TextStyle(
+                    fontSize: UiTokens.textCaption, color: Colors.amberAccent),
               ),
             ),
           ],

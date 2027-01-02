@@ -21,6 +21,7 @@ import '../../utils/time_ago.dart';
 import 'news_actions.dart';
 import 'news_feed_icon.dart';
 import 'news_feed_view.dart';
+import '../network_picture.dart';
 
 /// Sizes of the text of an article, from the smallest.
 const List<double> newsTextScales = [0.9, 1, 1.15, 1.3];
@@ -399,7 +400,7 @@ class _NewsPage extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.only(top: 10),
             child: Text(l.newsByAuthor(article.author),
-                style: TextStyle(fontSize: 14, color: muted)),
+                style: TextStyle(fontSize: UiTokens.textLabel, color: muted)),
           ),
         const SizedBox(height: 18),
         if (images && article.imageUrl.isNotEmpty && !clean.opensWithLead)
@@ -522,7 +523,7 @@ Widget? _articleImage(BuildContext context, dynamic element, String seed) {
   }
   final colors = newsFeedColors(seed);
   final dpr = MediaQuery.devicePixelRatioOf(context);
-  Widget image = Image.network(
+  Widget image = networkPicture(
     src,
     fit: BoxFit.contain,
     cacheWidth: (UiTokens.contentMaxWidth * dpr).round(),
@@ -581,7 +582,8 @@ class _OnlyTheStart extends StatelessWidget {
         children: [
           Expanded(
             child: Text(l.newsOnlyStart,
-                style: const TextStyle(fontSize: 14, height: 1.4)),
+                style:
+                    const TextStyle(fontSize: UiTokens.textLabel, height: 1.4)),
           ),
           const SizedBox(width: 10),
           FilledButton.tonalIcon(

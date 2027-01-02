@@ -346,7 +346,7 @@ class _ComposeScreenState extends State<ComposeScreen> {
                           : Text(
                               _draftStatus!,
                               style: TextStyle(
-                                  fontSize: 13,
+                                  fontSize: UiTokens.textMeta,
                                   fontWeight: FontWeight.w400,
                                   color: Theme.of(context)
                                       .colorScheme
@@ -474,7 +474,8 @@ class _ComposeScreenState extends State<ComposeScreen> {
         const SizedBox(height: 8),
         Text(
           _draftStatus!,
-          style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12),
+          style: TextStyle(
+              color: scheme.onSurfaceVariant, fontSize: UiTokens.textCaption),
         ),
       ],
       if (_quoting case final quoted?) ...[
@@ -547,7 +548,8 @@ class _ComposeScreenState extends State<ComposeScreen> {
         const SizedBox(height: 8),
         Text(
           l10n.scheduleHint,
-          style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12),
+          style: TextStyle(
+              color: scheme.onSurfaceVariant, fontSize: UiTokens.textCaption),
         ),
       ],
       if (_keptAttachments.isNotEmpty) ...[
@@ -723,7 +725,7 @@ class _ComposeScreenState extends State<ComposeScreen> {
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: scheme.surfaceContainerHighest.withAlpha(120),
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(UiTokens.radiusCardSm),
         border: Border.all(
           color: _dragging ? scheme.primary : scheme.outlineVariant,
           width: _dragging ? 1.6 : 1,
@@ -753,13 +755,14 @@ class _ComposeScreenState extends State<ComposeScreen> {
                 Text(
                   _mediaTitle(context),
                   style: const TextStyle(
-                      fontWeight: FontWeight.w700, fontSize: 13),
+                      fontWeight: FontWeight.w700, fontSize: UiTokens.textMeta),
                 ),
                 const SizedBox(height: 2),
                 Text(
                   _mediaHint(context),
-                  style:
-                      TextStyle(fontSize: 11.5, color: scheme.onSurfaceVariant),
+                  style: TextStyle(
+                      fontSize: UiTokens.textCaption,
+                      color: scheme.onSurfaceVariant),
                 ),
               ],
             ),
@@ -796,7 +799,7 @@ class _ComposeScreenState extends State<ComposeScreen> {
           DecoratedBox(
             decoration: BoxDecoration(
               color: scheme.surfaceContainerHighest,
-              borderRadius: BorderRadius.circular(8),
+              borderRadius: BorderRadius.circular(UiTokens.radiusSm),
             ),
             child: MediaThumb(
                 bytes: media.bytes,
@@ -816,7 +819,8 @@ class _ComposeScreenState extends State<ComposeScreen> {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                              fontSize: 13, color: scheme.onSurfaceVariant)),
+                              fontSize: UiTokens.textMeta,
+                              color: scheme.onSurfaceVariant)),
                     ),
                     if (_media.length > 1) ...[
                       button(
@@ -872,7 +876,7 @@ class _ComposeScreenState extends State<ComposeScreen> {
           decoration: BoxDecoration(
             color: Color.alphaBlend(
                 scheme.primary.withAlpha(24), scheme.surface.withAlpha(235)),
-            borderRadius: BorderRadius.circular(20),
+            borderRadius: BorderRadius.circular(UiTokens.radiusCard),
             border: Border.all(color: scheme.primary, width: 2),
           ),
           child: Center(
@@ -884,7 +888,8 @@ class _ComposeScreenState extends State<ComposeScreen> {
                 const SizedBox(height: 8),
                 Text(context.l10n.composeDropMediaTitle,
                     style: const TextStyle(
-                        fontSize: 17, fontWeight: FontWeight.w700)),
+                        fontSize: UiTokens.textSection,
+                        fontWeight: FontWeight.w700)),
               ],
             ),
           ),

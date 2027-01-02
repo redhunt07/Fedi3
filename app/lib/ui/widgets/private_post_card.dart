@@ -257,7 +257,7 @@ class _PrivatePostCardState extends State<PrivatePostCard> {
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
                                     fontWeight: FontWeight.w700,
-                                    fontSize: 15.5,
+                                    fontSize: UiTokens.textBody,
                                     letterSpacing: -0.2),
                               ),
                             ),
@@ -447,7 +447,7 @@ class _AudienceBadge extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                     color: scheme.primary,
-                    fontSize: 11.5,
+                    fontSize: UiTokens.textCaption,
                     fontWeight: FontWeight.w700),
               ),
             ),
@@ -474,7 +474,7 @@ class _Warning extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
       decoration: BoxDecoration(
         color: scheme.surfaceContainerHighest.withAlpha(140),
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(UiTokens.radiusCardSm),
       ),
       child: Row(
         children: [

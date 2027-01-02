@@ -78,7 +78,7 @@ class DaySeparator extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
           decoration: BoxDecoration(
             color: scheme.surfaceContainerHigh,
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(UiTokens.radiusCardSm),
           ),
           child: Text(
             label(context, day),
@@ -119,8 +119,8 @@ class MessageBubble extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     // The corners towards the next message of the same person are tighter.
-    const round = Radius.circular(20);
-    const joined = Radius.circular(6);
+    const round = Radius.circular(UiTokens.radiusCard);
+    const joined = Radius.circular(UiTokens.radiusSm);
     return Container(
       padding: media
           ? const EdgeInsets.fromLTRB(5, 5, 5, 6)
@@ -164,7 +164,7 @@ class QuotedMessage extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(9, 5, 10, 6),
       decoration: BoxDecoration(
         color: accent.withAlpha(onDark ? 38 : 26),
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(UiTokens.radiusSm),
         border: BorderDirectional(start: BorderSide(color: accent, width: 3)),
       ),
       child: Column(
@@ -176,14 +176,16 @@ class QuotedMessage extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                  fontSize: 12, fontWeight: FontWeight.w700, color: accent),
+                  fontSize: UiTokens.textCaption,
+                  fontWeight: FontWeight.w700,
+                  color: accent),
             ),
           Text(
             preview,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
-                fontSize: 13,
+                fontSize: UiTokens.textMeta,
                 color: onDark
                     ? Colors.white.withAlpha(215)
                     : scheme.onSurfaceVariant),

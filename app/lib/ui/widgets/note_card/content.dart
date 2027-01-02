@@ -79,7 +79,7 @@ class _AttachmentsGrid extends StatelessWidget {
           tile,
           // The viewer shows the whole text of long captions.
           InkWell(
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(UiTokens.radiusSm),
             onTap: () => onOpen(attachments.indexOf(a)),
             child: Padding(
               padding: EdgeInsets.fromLTRB(edge ? 14 : 4, 8, edge ? 14 : 4, 2),
@@ -131,7 +131,7 @@ class _AttachmentsGrid extends StatelessWidget {
                     style: const TextStyle(
                         color: Colors.white,
                         fontWeight: FontWeight.w700,
-                        fontSize: 22),
+                        fontSize: UiTokens.textDisplay),
                   ),
                 ),
               ),
@@ -236,7 +236,7 @@ class _ContentWarning extends StatelessWidget {
       decoration: BoxDecoration(
         color:
             Theme.of(context).colorScheme.surfaceContainerHighest.withAlpha(90),
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(UiTokens.radiusCardSm),
       ),
       padding: const EdgeInsets.all(10),
       child: Column(
@@ -281,7 +281,7 @@ class _HashtagLink extends StatelessWidget {
       button: true,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(UiTokens.radiusSm),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
           child: Text(
@@ -289,7 +289,7 @@ class _HashtagLink extends StatelessWidget {
             style: TextStyle(
               color: scheme.primary,
               fontWeight: FontWeight.w600,
-              fontSize: 14,
+              fontSize: UiTokens.textLabel,
             ),
           ),
         ),
