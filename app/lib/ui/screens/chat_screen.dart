@@ -89,6 +89,9 @@ class _ChatScreenState extends State<ChatScreen>
   Timer? _streamDebounce;
   Timer? _streamRetry;
   Timer? _loadRetry;
+
+  /// Something changed while the list was being read.
+  bool _loadAgain = false;
   CoreConfig? _streamConfig;
   late bool _lastRunning;
   late final VoidCallback _appStateListener;
@@ -160,7 +163,12 @@ class _ChatScreenState extends State<ChatScreen>
     if (identical(_streamConfig, cfg) && _streamSub != null) return;
     _streamConfig = cfg;
     _streamSub?.cancel();
-    _streamSub = CoreEventStream(config: cfg).stream(kind: 'chat').listen((ev) {
+    _streamSub = CoreEventStream(config: cfg)
+        .stream(
+            kind: 'chat',
+            // What came while nothing was connected is not told again.
+            onOpen: () => _loadThreads(reset: true))
+        .listen((ev) {
       if (!mounted) return;
       if (ev.kind != 'chat') return;
       final ty = ev.activityType ?? '';
@@ -194,7 +202,11 @@ class _ChatScreenState extends State<ChatScreen>
   }
 
   Future<void> _loadThreads({required bool reset}) async {
-    if (!mounted || _loading) return;
+    if (!mounted) return;
+    if (_loading) {
+      _loadAgain |= reset;
+      return;
+    }
     final cfg = widget.appState.config;
     if (cfg == null || !widget.appState.isRunning) return;
     setState(() {
@@ -228,7 +240,13 @@ class _ChatScreenState extends State<ChatScreen>
       if (mounted) setState(() => _error = msg);
       _scheduleRetryIfOffline(msg);
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted) {
+        setState(() => _loading = false);
+        if (_loadAgain) {
+          _loadAgain = false;
+          unawaited(_loadThreads(reset: true));
+        }
+      }
     }
   }
 

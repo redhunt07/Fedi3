@@ -35,8 +35,17 @@ void main() {
     expect(chatEvents.map((e) => e.kind), ['chat']);
     expect(client.requestsFor('GET', '/_fedi3/stream'), hasLength(1));
 
+    // Whoever shows a state learns that it may have missed something.
+    var opened = 0;
+    final kinds = await CoreEventStream(config: cfg)
+        .stream(onOpen: () => opened++)
+        .map((e) => e.kind)
+        .toList();
+    expect(opened, 1);
+    expect(kinds, ['chat', 'notification']);
+
     // Once the shared connection ended, a new listener opens a fresh one.
     await CoreEventStream(config: cfg).stream().toList();
-    expect(client.requestsFor('GET', '/_fedi3/stream'), hasLength(2));
+    expect(client.requestsFor('GET', '/_fedi3/stream'), hasLength(3));
   });
 }

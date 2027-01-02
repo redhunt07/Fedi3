@@ -60,14 +60,24 @@ class CoreEventStream {
   /// instead of each holding its own SSE socket and heartbeat, which kept up
   /// to seven connections waking the radio and CPU. Events are filtered by
   /// [kind] on the client, exactly as the core filters them.
+  ///
+  /// The core does not repeat what happened while nobody was connected, for
+  /// example while it restarted. [onOpen] runs each time the connection is
+  /// there: whoever shows a state reads it again then.
   Stream<CoreEvent> stream({
     String? kind,
     bool background = false,
     bool reconnect = false,
+    void Function()? onOpen,
   }) {
     if (_client != null) {
       return _rawStream(
-          kind: kind, background: background, reconnect: reconnect);
+              kind: kind, background: background, reconnect: reconnect)
+          .where((event) {
+        if (event.kind != _opened) return true;
+        onOpen?.call();
+        return false;
+      });
     }
     final key = '${config.localBaseUri}|${config.internalToken}|'
         '$background|$reconnect';
@@ -85,14 +95,23 @@ class CoreEventStream {
       }
       final sub = hub.out.stream.listen(
         (event) {
-          if (wanted.isEmpty || event.kind == wanted) listener.add(event);
+          if (event.kind == _opened) {
+            onOpen?.call();
+          } else if (wanted.isEmpty || event.kind == wanted) {
+            listener.add(event);
+          }
         },
         onError: listener.addError,
         onDone: listener.close,
       );
       listener.onCancel = sub.cancel;
+      // Another screen opened the connection before.
+      if (hub.open) onOpen?.call();
     });
   }
+
+  /// Stands for the connection itself and never leaves this class.
+  static const _opened = ' opened';
 
   static final Map<String, _EventHub> _hubs = <String, _EventHub>{};
 
@@ -174,10 +193,14 @@ class CoreEventStream {
       onCancel: () async {
         cancelled = true;
         retryTimer?.cancel();
-        await subscription?.cancel();
-        await lifecycle?.cancel();
+        unawaited(lifecycle?.cancel());
+        // Closed first: a silent connection ends its subscription only at the
+        // next line. What it says about being closed concerns nobody.
         final client = activeClient;
         if (client != null) closeOwnedClient(client);
+        try {
+          await subscription?.cancel();
+        } catch (_) {}
       },
     );
     return controller.stream;
@@ -202,6 +225,7 @@ class CoreEventStream {
     if (resp.statusCode < 200 || resp.statusCode >= 300) {
       throw StateError('stream failed: ${resp.statusCode}');
     }
+    yield CoreEvent(kind: _opened, tsMs: 0);
 
     var dataBuf = '';
     await for (final line in resp.stream
@@ -251,10 +275,16 @@ class _EventHub {
   StreamSubscription<CoreEvent>? _source;
   bool closed = false;
 
+  /// The connection was made at least once.
+  bool open = false;
+
   void _start() {
     if (closed || _source != null) return;
     _source = _open().listen(
-      out.add,
+      (event) {
+        open = true;
+        out.add(event);
+      },
       onError: out.addError,
       onDone: () => _close(cancelSource: false),
     );

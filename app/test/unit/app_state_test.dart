@@ -72,6 +72,22 @@ void main() {
     app.dispose();
   });
 
+  test('a core left to the app is not stopped and is taken up again', () async {
+    final core = FakeCoreRuntime(handle: 7);
+    final service = buildTestAppState(config: buildTestConfig(), core: core);
+    await service.ensureCoreRunning();
+    service.leaveCore();
+    await service.stopCore();
+    expect(service.isRunning, isFalse);
+    expect(core.stopCalls, 0);
+
+    // The app may have started another one meanwhile.
+    core.handle = 8;
+    expect(await service.ensureCoreRunning(), isTrue);
+    await service.stopCore();
+    expect(core.stoppedHandles, [8]);
+  });
+
   test('background recovery keeps a healthy owned core', () async {
     final core = FakeCoreRuntime();
     final app = buildTestAppState(config: buildTestConfig(), core: core);

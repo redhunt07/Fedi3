@@ -129,6 +129,21 @@ void main() {
 
   int sent(String path) => client.requestsFor('POST', path).length;
 
+  testWidgets('an open chat shows what came while the core was away',
+      (tester) async {
+    await prepare(tester);
+    await open(tester);
+    expect(find.text('text of hers'), findsOneWidget);
+
+    // No event tells about it: nothing was connected when it came.
+    client.json('GET', '/_fedi3/chat/threads/t1', {
+      'items': [message('missed', bob, 3000), message('hers', bob, 1000)],
+      'next': null,
+    });
+    await nextEvents(tester);
+    expect(find.text('text of missed'), findsOneWidget);
+  });
+
   testWidgets('a direct chat says that the other writes, for a while',
       (tester) async {
     await prepare(tester);
