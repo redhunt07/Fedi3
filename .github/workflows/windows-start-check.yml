@@ -1,0 +1,38 @@
+name: Windows start check
+on:
+  push:
+    branches: ["dev/windows-start-check"]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  start:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: Fedi3-Windows
+          run-id: 53278163306
+          github-token: ${{ github.token }}
+          path: pkg
+      - shell: pwsh
+        run: |
+          $zip = Get-ChildItem pkg -Recurse -Filter *.zip | Select-Object -First 1
+          (Get-FileHash $zip.FullName -Algorithm SHA256).Hash.ToLower()
+          Expand-Archive $zip.FullName app
+          $exe = Get-ChildItem app -Recurse -Filter fedi3.exe | Select-Object -First 1
+          (Get-Item $exe.FullName).VersionInfo | Format-List FileVersion,ProductVersion
+          $p = Start-Process $exe.FullName -WorkingDirectory $exe.DirectoryName -PassThru
+          Start-Sleep 45
+          $p.Refresh()
+          if ($p.HasExited) { Write-Host "EXITED code $($p.ExitCode)"; Get-WinEvent -LogName Application -MaxEvents 10 | Format-List TimeCreated,ProviderName,Message; exit 1 }
+          Write-Host "RUNNING title='$($p.MainWindowTitle)' responding=$($p.Responding) ws=$([int]($p.WorkingSet64/1MB))MB"
+          $p.Modules | Where-Object ModuleName -match 'fedi3|flutter|mpv' | Select-Object ModuleName
+          Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+          $b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $m=New-Object System.Drawing.Bitmap $b.Width,$b.Height
+          [System.Drawing.Graphics]::FromImage($m).CopyFromScreen(0,0,0,0,$m.Size); $m.Save("$pwd\shot.png")
+          Stop-Process $p
+      - uses: actions/upload-artifact@v7
+        with:
+          name: shot
+          path: shot.png
