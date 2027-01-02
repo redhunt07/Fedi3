@@ -6,7 +6,9 @@ dell'uso, e non invia da solo al progetto log o dati di utilizzo.
 
 ## Che cosa resta sul dispositivo
 
-- Le chiavi private dell'account. Non arrivano mai a un relay.
+- Le chiavi private dell'account. Il relay che scegli ne conserva solo una copia cifrata, per
+  recuperare l'account su un nuovo dispositivo: si apre con la tua chiave di recupero, che l'app non
+  invia mai.
 - Il database con post, chat e impostazioni, e le immagini degli altri server tenute in cache.
 - I log di diagnostica. Puoi leggere, esportare o cancellare quelli dell'app; nessuno li riceve se non
   li invii tu.

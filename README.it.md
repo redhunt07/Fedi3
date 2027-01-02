@@ -181,7 +181,7 @@ sudo bash scripts/install_server.sh
 
 ## Sicurezza
 
-- Le chiavi private restano nella cartella dati del core e non arrivano mai a un relay.
+- Le chiavi private restano nella cartella dati del core. Un relay ne conserva solo una copia cifrata, che si apre con la tua chiave di recupero.
 - Ogni richiesta federata deve avere una firma HTTP valida dell'autore dichiarato.
 - Il core ascolta su loopback per impostazione predefinita e richiede un token interno.
 - Le richieste in uscita bloccano gli indirizzi privati e limitano redirect e dimensioni.

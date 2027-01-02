@@ -44,8 +44,10 @@ See [Privacy](privacy.md): what leaves the device, towards whom, and when.
 ## Remove Fedi3 from Windows
 
 The Windows package has no installer and does not change the system settings. Close Fedi3 and delete
-its folder. The account and its keys are in `%APPDATA%\FEDI3 Project\fedi3`: delete that folder too only
-if you have your recovery key or no longer need the account.
+its folder. The account, its keys, the settings and the caches are in three other folders:
+`%LOCALAPPDATA%\Fedi3`, `%APPDATA%\Fedi3` and `%APPDATA%\FEDI3 Project\fedi3`. Delete them too only if
+you have your recovery key or no longer need the account. The device key in Windows Credential Manager
+opens nothing without those folders.
 
 ## Report a problem
 

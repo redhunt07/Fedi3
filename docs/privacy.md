@@ -6,7 +6,8 @@ analytics, and no automatic upload of logs or usage data to the project.
 
 ## What stays on the device
 
-- The private keys of the account. They never reach a relay.
+- The private keys of the account. The relay you choose keeps only an encrypted copy, to recover the
+  account on a new device: it opens with your recovery key, which the app never sends.
 - The database with posts, chats and settings, and the cached pictures of other servers.
 - The diagnostic logs. You can read, export or clear those of the app; nobody receives them unless you
   send them.

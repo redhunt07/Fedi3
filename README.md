@@ -180,7 +180,7 @@ sudo bash scripts/install_server.sh
 
 ## Security
 
-- Private keys stay in the core's data directory and never reach a relay.
+- Private keys stay in the core's data directory. A relay keeps only an encrypted copy, which opens with your recovery key.
 - Every federated request needs a valid HTTP signature that belongs to the declared author.
 - The core listens on loopback by default and requires an internal token.
 - Outbound requests block private addresses and limit redirects and response sizes.

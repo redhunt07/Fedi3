@@ -45,9 +45,11 @@ Vedi [Privacy](privacy.md): che cosa esce dal dispositivo, verso chi e quando.
 ## Togliere Fedi3 da Windows
 
 Il pacchetto per Windows non ha un programma di installazione e non cambia le impostazioni del
-sistema. Chiudi Fedi3 ed elimina la sua cartella. L'account e le sue chiavi sono in
-`%APPDATA%\FEDI3 Project\fedi3`: elimina anche quella cartella solo se hai la chiave di recupero o
-se l'account non ti serve più.
+sistema. Chiudi Fedi3 ed elimina la sua cartella. L'account, le sue chiavi, le impostazioni e la cache
+sono in altre tre cartelle: `%LOCALAPPDATA%\Fedi3`, `%APPDATA%\Fedi3` e
+`%APPDATA%\FEDI3 Project\fedi3`. Elimina anche quelle solo se hai la chiave di recupero o se l'account
+non ti serve più. La chiave del dispositivo in Gestione credenziali di Windows non apre nulla senza
+quelle cartelle.
 
 ## Segnalare un problema
 
