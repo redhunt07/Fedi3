@@ -13,7 +13,7 @@ un'[edizione inglese](../README.md). Se è la prima volta, comincia dai
 | [FAQ](faq.md) | Risposte brevi su privacy, piattaforme e compatibilità |
 | [Privacy](privacy.md) | Che cosa esce dal dispositivo, verso chi e quando |
 | [Regole sui contenuti](content_rules.md) | Che cosa non si può pubblicare, come segnalarlo, chi decide |
-| [Politica di firma del codice](code_signing_policy.md) | Che cosa è firmato su Windows, da chi e come controllarlo |
+| [Politica di firma del codice](code_signing_policy.md) | Che cosa è firmato, da chi e come controllare un file |
 | [Aggiornamenti del client](updates.md) | Come gli aggiornamenti sono controllati, verificati e installati |
 | [Vecchi telefoni Android](android_legacy.md) | Dispositivi ARM a 32 bit e versioni precedenti di Android |
 | [Diagnostica](troubleshooting.md) | Problemi noti e soluzioni |
