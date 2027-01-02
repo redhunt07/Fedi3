@@ -75,8 +75,7 @@ class PictureCache {
     String url, {
     void Function(int received, int? total)? onProgress,
   }) async {
-    final file =
-        File('${_folder.path}/${sha256.convert(utf8.encode(url)).toString()}');
+    final file = _file(url);
     final generation = _generation;
     final stored = await _read(file);
     if (stored != null && _now().isBefore(stored.until)) {
@@ -119,6 +118,12 @@ class PictureCache {
     await _write(file, generation, response.headers, bytes);
     return bytes;
   }
+
+  /// Forgets the picture at [url], so that the next time it is downloaded.
+  Future<void> forget(String url) => _delete(_file(url));
+
+  File _file(String url) =>
+      File('${_folder.path}/${sha256.convert(utf8.encode(url))}');
 
   /// Forgets every picture, for an account that leaves the device.
   Future<void> clear() async {
@@ -276,7 +281,13 @@ class _CachedImage extends ImageProvider<_CachedImage> {
         final bytes = await cache.load(url,
             onProgress: (received, total) => progress.add(ImageChunkEvent(
                 cumulativeBytesLoaded: received, expectedTotalBytes: total)));
-        return await decode(await ImmutableBuffer.fromUint8List(bytes));
+        try {
+          return await decode(await ImmutableBuffer.fromUint8List(bytes));
+        } catch (_) {
+          // An error page sent as a picture, or a damaged one: do not keep it.
+          await cache.forget(url);
+          rethrow;
+        }
       } catch (_) {
         // As NetworkImage does: the next time it is asked again.
         scheduleMicrotask(() => PaintingBinding.instance.imageCache.evict(key));
