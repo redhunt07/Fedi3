@@ -229,6 +229,13 @@ write('sitemap.xml', sitemap);
 
 const feedEntries = [
   {
+    title: 'Fedi3 1.0.6: profili da personalizzare, link e menzioni più chiari in chat',
+    link: `${REPO}/releases/tag/v1.0.6`,
+    date: '2027-01-02',
+    updated: '2027-01-02T20:30:00Z',
+    summary: 'Sfondo, colore, cornice dell\'avatar, stile del nome, GIF animate e post fissati nella pagina del profilo. Nelle chat i link si aprono e mostrano un\'anteprima cifrata con il messaggio. Su Linux la finestra non diventa più nera con alcune schede NVIDIA.',
+  },
+  {
     title: 'Fedi3 1.0.5: notifiche e chat più affidabili su Android, meno dati e pacchetti più leggeri',
     link: `${REPO}/releases/tag/v1.0.5`,
     date: '2027-01-02',

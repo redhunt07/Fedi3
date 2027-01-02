@@ -4,6 +4,10 @@ Official updates from the maintainers. This page is read directly from the Git
 repository and the client checks it periodically. The Italian counterpart is
 [ANNOUNCEMENTS.it.md](ANNOUNCEMENTS.it.md).
 
+## 2027-01-02 — Fedi3 1.0.6
+
+With Fedi3 1.0.6 your profile page becomes your own: you can choose a background, the colour, a frame for the avatar and the style of your name, and pin up to 5 public posts at the top. Avatar, cover and background can be animated GIFs, which move only on the profile page to save battery. A label says whether a person follows you. In chats, web addresses are links you can open, with a preview prepared by the sender and encrypted with the message, and mentioned people show with their picture and short name. With the light theme the fields to comment on stories, lives and reels are readable again. On Linux the window no longer turns black with some NVIDIA cards. To see chat previews, frames and name styles both sides need this version. Accounts, followers, posts and chat stay the same. [Release and downloads](https://github.com/redhunt07/Fedi3/releases/tag/v1.0.6) · [Notes and limitations](docs/releases/v1.0.6.md)
+
 ## 2027-01-02 — Fedi3 1.0.5
 
 Fedi3 1.0.5 makes notifications and chats on Android more reliable and the app lighter everywhere. Notifications arrive again after an update installed with the phone locked, and a chat opened soon after a notification keeps showing new messages. Choosing a file from a cloud drive such as Nextcloud no longer closes the app, and a file that cannot be used is explained in plain words. Pictures already seen stay on the device and are not downloaded again at each start; those of encrypted chats are never kept there. Phones without Google or UnifiedPush, such as those with GrapheneOS, are woken less often, with an updated relay. On Linux the packages are about a third smaller. Texts, corners and colours are the same on every page. Accounts, followers, posts and chat stay the same. [Release and downloads](https://github.com/redhunt07/Fedi3/releases/tag/v1.0.5) · [Notes and limitations](docs/releases/v1.0.5.md)
