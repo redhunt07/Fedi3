@@ -27,6 +27,7 @@ class ActorProfile {
     required this.url,
     required this.fields,
     required this.fedi3PeerId,
+    this.backgroundUrl = '',
     this.emojis = const {},
   });
 
@@ -43,6 +44,10 @@ class ActorProfile {
   final String url;
   final List<ProfileFieldKV> fields;
   final String fedi3PeerId;
+
+  /// Picture behind the page, also from the servers that have one (Sharkey,
+  /// Akkoma).
+  final String backgroundUrl;
 
   /// The custom emoji of the name and the bio: `:shortcode:` to image URL.
   final Map<String, String> emojis;
@@ -104,6 +109,7 @@ class ActorProfile {
       summary: _text(json['summary']),
       iconUrl: _address(json['icon']),
       imageUrl: _address(json['image']),
+      backgroundUrl: _address(json['backgroundUrl']),
       inbox: _address(json['inbox']),
       outbox: _address(json['outbox']),
       followers: _address(json['followers']),

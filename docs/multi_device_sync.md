@@ -377,6 +377,11 @@ to show a saved one where its feed is gone). The articles are not replicated: ea
 device downloads them from the sites, so neither the relay nor the other devices
 carry them. Marks of read articles older than 45 days are dropped on every device.
 
+Profile fields added from now on travel as rows of `profile_extras`, the first being the
+picture behind the page (`background_url`, `background_media_type`). A device that was
+not updated stops at a field of the `profile` family that it does not know, while it
+skips a whole family.
+
 Records merge individually; profile fields merge independently. Offline removals
 are retained as tombstones, and deleted posts cannot be resurrected by a stale
 edit. A local write racing a download is captured before applying that download.

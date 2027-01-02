@@ -259,7 +259,8 @@ flutter run
 - Core start payload fields (app -> core) in `app/lib/model/core_config.dart`:
   `username`, `domain`, `public_base_url`, `relay_ws`, `relay_token`, `bind`,
   `internal_token`, plus optional `display_name`, `summary`, `icon_url`,
-  `icon_media_type`, `image_url`, `image_media_type`, `profile_fields`,
+  `icon_media_type`, `image_url`, `image_media_type`, `background_url`,
+  `background_media_type`, `profile_fields`,
   `manually_approves_followers`, `blocked_domains`, `blocked_actors`,
   `ap_relays`, `bootstrap_follow_actors`, `previous_public_base_url`,
   `previous_relay_token`, `anchor_actor_url`, `backup_relay`

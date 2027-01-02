@@ -348,6 +348,8 @@ class _ProfileScreenState extends State<ProfileScreen>
       );
     }
     final barHeight = ProfileBar.heightOf(context);
+    final collapsed = barHeight + (_blocked ? 0 : kTextTabBarHeight);
+    final backdrop = _blocked ? '' : profile.backgroundUrl.trim();
     return Scaffold(
       backgroundColor: postBackground(context),
       body: LayoutBuilder(
@@ -358,7 +360,13 @@ class _ProfileScreenState extends State<ProfileScreen>
           final column = EdgeInsets.symmetric(horizontal: side);
           return Stack(
             children: [
+              if (backdrop.isNotEmpty)
+                Positioned.fill(
+                  key: const ValueKey('backdrop'),
+                  child: ProfileBackdrop(url: backdrop, side: side),
+                ),
               RefreshIndicator(
+                key: const ValueKey('page'),
                 edgeOffset: barHeight,
                 // The lists of the tabs, not the tabs themselves.
                 notificationPredicate: (n) => n.depth == 2,
@@ -372,15 +380,17 @@ class _ProfileScreenState extends State<ProfileScreen>
                           context),
                       sliver: SliverCollapsingHeader(
                         // The tabs stay, below the bar.
-                        collapsed:
-                            barHeight + (_blocked ? 0 : kTextTabBarHeight),
+                        collapsed: collapsed,
                         // The posts can be under it: turning the phone makes
                         // the header taller than what has scrolled away.
                         child: Material(
-                          color: postBackground(context),
+                          color: backdrop.isEmpty
+                              ? postBackground(context)
+                              : Colors.transparent,
                           child: Padding(
                             padding: column,
-                            child: _header(context, profile, rounded: side > 0),
+                            child: _header(context, profile,
+                                rounded: side > 0, clear: backdrop.isNotEmpty),
                           ),
                         ),
                       ),
@@ -388,12 +398,15 @@ class _ProfileScreenState extends State<ProfileScreen>
                   ],
                   body: _blocked
                       ? const SizedBox.shrink()
-                      : TabBarView(
-                          controller: _tabs,
-                          children: [
-                            for (var tab = 0; tab < 3; tab++)
-                              _tab(context, tab, column),
-                          ],
+                      : ClipRect(
+                          clipper: BelowHeader(collapsed),
+                          child: TabBarView(
+                            controller: _tabs,
+                            children: [
+                              for (var tab = 0; tab < 3; tab++)
+                                _tab(context, tab, column),
+                            ],
+                          ),
                         ),
                 ),
               ),
@@ -415,7 +428,7 @@ class _ProfileScreenState extends State<ProfileScreen>
   }
 
   Widget _header(BuildContext context, ActorProfile profile,
-          {required bool rounded}) =>
+          {required bool rounded, required bool clear}) =>
       Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -460,7 +473,7 @@ class _ProfileScreenState extends State<ProfileScreen>
                     : context.l10n.accountMutedNotice),
           if (!_blocked)
             ColoredBox(
-              color: postBackground(context),
+              color: clear ? Colors.transparent : postBackground(context),
               child: TabBar(
                 controller: _tabs,
                 labelPadding: EdgeInsets.zero,

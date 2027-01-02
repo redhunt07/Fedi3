@@ -35,6 +35,8 @@ pub fn context() -> Value {
             "misskey": "https://misskey-hub.net/ns#",
             "_misskey_reaction": "misskey:_misskey_reaction",
             "_misskey_quote": "misskey:_misskey_quote",
+            "sharkey": "https://joinsharkey.org/ns#",
+            "backgroundUrl": "sharkey:backgroundUrl",
             "fedibird": "http://fedibird.com/ns#",
             "quoteUri": "fedibird:quoteUri",
             "quote": { "@id": "https://w3id.org/fep/044f#quote", "@type": "@id" },

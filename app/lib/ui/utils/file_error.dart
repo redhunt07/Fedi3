@@ -15,6 +15,7 @@ import '../../services/media_upload_service.dart';
 /// something else.
 String? fileErrorText(BuildContext context, Object? error) => switch (error) {
       MediaTooLargeException() => context.l10n.visualFileTooLarge,
+      AnimationTooLargeException() => context.l10n.fileErrAnimationTooLarge,
       UnsupportedMediaException() => context.l10n.fileErrUnsupported,
       PickedFileException(tooLarge: true) => context.l10n.fileErrTooLarge,
       PickedFileException() ||

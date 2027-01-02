@@ -148,6 +148,9 @@ pub struct ApConfig {
     pub icon_media_type: Option<String>,
     pub image_url: Option<String>,
     pub image_media_type: Option<String>,
+    /// Picture behind the profile page (`account_sync::EXTRAS`).
+    pub background_url: Option<String>,
+    pub background_media_type: Option<String>,
     pub profile_fields: Vec<ProfileField>,
     pub manually_approves_followers: bool,
     pub published_ms: Option<i64>,
@@ -436,7 +439,7 @@ async fn route_request(state: &ApState, req: Request<Body>) -> Response<Body> {
                 .flatten()
                 .and_then(|s| s.parse::<i64>().ok())
                 .unwrap_or(0);
-            axum::Json(serde_json::json!({"profile":crate::account_sync::current_profile(&state.social).ok().flatten(),"cursor":cursor,"last_ok":state.social.get_local_meta("account_sync_last_ok").ok().flatten(),"error":state.social.get_local_meta("account_sync_error").ok().flatten()})).into_response()
+            axum::Json(serde_json::json!({"profile":crate::account_sync::shown_profile(state),"cursor":cursor,"last_ok":state.social.get_local_meta("account_sync_last_ok").ok().flatten(),"error":state.social.get_local_meta("account_sync_error").ok().flatten()})).into_response()
         }
         ("GET", "/_fedi3/identity/export") => identity_export_get(state, req).await,
         ("POST", "/_fedi3/identity/recovery") => identity_recovery_post(state, req).await,
@@ -1331,6 +1334,8 @@ mod anchor_tests {
             icon_media_type: None,
             image_url: None,
             image_media_type: None,
+            background_url: None,
+            background_media_type: None,
             profile_fields: vec![],
             manually_approves_followers: false,
             published_ms: None,

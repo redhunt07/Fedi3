@@ -62,6 +62,9 @@ pub(super) struct Actor {
     pub(super) icon: Option<ActorImage>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) image: Option<ActorImage>,
+    /// Picture behind the profile page, as Sharkey and Akkoma write it.
+    #[serde(rename = "backgroundUrl", skip_serializing_if = "Option::is_none")]
+    pub(super) background: Option<ActorImage>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) discoverable: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -143,6 +146,17 @@ pub(super) async fn send_profile_update(state: &ApState) -> anyhow::Result<u64> 
     Ok(pending)
 }
 
+fn actor_image(url: &Option<String>, media_type: &Option<String>) -> Option<ActorImage> {
+    let url = url.as_deref().filter(|s| !s.trim().is_empty())?;
+    Some(ActorImage {
+        ty: "Image".to_string(),
+        mediaType: media_type
+            .clone()
+            .unwrap_or_else(|| "image/png".to_string()),
+        url: url.to_string(),
+    })
+}
+
 pub(super) fn build_local_actor(cfg: &ApConfig) -> Actor {
     let base = cfg.public_base_url.trim_end_matches('/');
     // Transport resources (inbox/outbox/collections) must be dereferenceable by remote
@@ -170,30 +184,9 @@ pub(super) fn build_local_actor(cfg: &ApConfig) -> Actor {
     let shared_inbox = format!("{transport}/inbox");
     let key_id = format!("{id}#main-key");
 
-    let icon = cfg
-        .icon_url
-        .as_deref()
-        .filter(|s| !s.trim().is_empty())
-        .map(|url| ActorImage {
-            ty: "Image".to_string(),
-            mediaType: cfg
-                .icon_media_type
-                .clone()
-                .unwrap_or_else(|| "image/png".to_string()),
-            url: url.to_string(),
-        });
-    let image = cfg
-        .image_url
-        .as_deref()
-        .filter(|s| !s.trim().is_empty())
-        .map(|url| ActorImage {
-            ty: "Image".to_string(),
-            mediaType: cfg
-                .image_media_type
-                .clone()
-                .unwrap_or_else(|| "image/png".to_string()),
-            url: url.to_string(),
-        });
+    let icon = actor_image(&cfg.icon_url, &cfg.icon_media_type);
+    let image = actor_image(&cfg.image_url, &cfg.image_media_type);
+    let background = actor_image(&cfg.background_url, &cfg.background_media_type);
 
     Actor {
         context: context(),
@@ -243,6 +236,7 @@ pub(super) fn build_local_actor(cfg: &ApConfig) -> Actor {
         },
         icon,
         image,
+        background,
         discoverable: Some(true),
         indexable: Some(true),
         featured: Some(format!("{transport}/collections/featured")),

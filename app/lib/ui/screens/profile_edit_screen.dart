@@ -43,10 +43,10 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
   String? _error;
 
   _MediaKind? _uploadingKind;
-  bool _draggingAvatar = false;
-  bool _draggingBanner = false;
+  _MediaKind? _draggingKind;
   String? _avatarPreviewPath;
   String? _bannerPreviewPath;
+  String? _backgroundPreviewPath;
 
   @override
   void initState() {
@@ -70,6 +70,7 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
     return saved != null &&
         (_cfg.iconUrl != saved.iconUrl ||
             _cfg.imageUrl != saved.imageUrl ||
+            _cfg.backgroundUrl != saved.backgroundUrl ||
             !identical(_cfg.profileFields, saved.profileFields) ||
             _displayName.text.trim() != saved.displayName.trim() ||
             _summary.text != ProfileContent.toPlainText(saved.summary) ||
@@ -239,6 +240,21 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
         ),
         const SizedBox(height: 24),
         SettingsGroup(
+          title: l.profileBackground,
+          hint: l.profilePicturesHint,
+          children: [
+            SizedBox(
+              height: 140,
+              child: _picture(
+                context,
+                _MediaKind.background,
+                local: _backgroundPreviewPath,
+                child: _backgroundImage(context),
+              ),
+            ),
+          ],
+        ),
+        SettingsGroup(
           title: l.profileFieldsTitle,
           children: [
             for (final entry in _cfg.profileFields)
@@ -290,7 +306,6 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
     required String? local,
     required Widget child,
   }) {
-    final avatar = kind == _MediaKind.avatar;
     final l = context.l10n;
     return DropTarget(
       onDragEntered: (_) => _dragging(kind, true),
@@ -298,7 +313,11 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
       onDragDone: (details) => _onDrop(details, kind),
       child: Semantics(
         button: true,
-        label: avatar ? l.profileAvatar : l.profileBanner,
+        label: switch (kind) {
+          _MediaKind.avatar => l.profileAvatar,
+          _MediaKind.banner => l.profileBanner,
+          _MediaKind.background => l.profileBackground,
+        },
         child: Stack(
           fit: StackFit.expand,
           children: [
@@ -310,7 +329,7 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
             else
               child,
             ColoredBox(
-              color: (avatar ? _draggingAvatar : _draggingBanner)
+              color: _draggingKind == kind
                   ? Theme.of(context).colorScheme.primary.withAlpha(120)
                   : Colors.black26,
               child: Center(
@@ -340,17 +359,35 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
     );
   }
 
-  void _dragging(_MediaKind kind, bool value) => setState(() {
-        if (kind == _MediaKind.avatar) {
-          _draggingAvatar = value;
-        } else {
-          _draggingBanner = value;
-        }
-      });
+  void _dragging(_MediaKind kind, bool value) =>
+      setState(() => _draggingKind = value ? kind : null);
+
+  void _setPreview(_MediaKind kind, String? path) {
+    switch (kind) {
+      case _MediaKind.avatar:
+        _avatarPreviewPath = path;
+      case _MediaKind.banner:
+        _bannerPreviewPath = path;
+      case _MediaKind.background:
+        _backgroundPreviewPath = path;
+    }
+  }
+
+  void _setImage(_MediaKind kind, String url, String mediaType) =>
+      _cfg = switch (kind) {
+        _MediaKind.avatar => _copyCfg(iconUrl: url, iconMediaType: mediaType),
+        _MediaKind.banner => _copyCfg(imageUrl: url, imageMediaType: mediaType),
+        _MediaKind.background =>
+          _copyCfg(backgroundUrl: url, backgroundMediaType: mediaType),
+      };
 
   Future<void> _pictureMenu(_MediaKind kind) async {
     final l = context.l10n;
-    final url = kind == _MediaKind.avatar ? _cfg.iconUrl : _cfg.imageUrl;
+    final url = switch (kind) {
+      _MediaKind.avatar => _cfg.iconUrl,
+      _MediaKind.banner => _cfg.imageUrl,
+      _MediaKind.background => _cfg.backgroundUrl,
+    };
     if (url.trim().isEmpty) {
       await _pickAndUpload(kind);
       return;
@@ -383,6 +420,18 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
     }
   }
 
+  Widget _backgroundImage(BuildContext context) {
+    final empty = ColoredBox(
+        color: Theme.of(context).colorScheme.surfaceContainerHighest);
+    final url = _cfg.backgroundUrl.trim();
+    return url.isEmpty
+        ? empty
+        : networkPicture(url,
+            fit: BoxFit.cover,
+            cacheWidth: 1200,
+            errorBuilder: (_, __, ___) => empty);
+  }
+
   Widget _avatarImage(BuildContext context) {
     final fallback = ColoredBox(
       color: Theme.of(context).colorScheme.surfaceContainerHighest,
@@ -398,13 +447,7 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
   }
 
   Future<void> _onDrop(DropDoneDetails details, _MediaKind kind) async {
-    setState(() {
-      if (kind == _MediaKind.avatar) {
-        _draggingAvatar = false;
-      } else {
-        _draggingBanner = false;
-      }
-    });
+    _dragging(kind, false);
     final file = _firstImage(details.files);
     if (file == null) {
       setState(() => _error = context.l10n.fileErrUnsupported);
@@ -464,15 +507,12 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
     setState(() {
       _uploadingKind = kind;
       _error = null;
-      if (kind == _MediaKind.avatar) {
-        _avatarPreviewPath = file.path;
-      } else {
-        _bannerPreviewPath = file.path;
-      }
+      _setPreview(kind, file.path);
     });
 
     try {
       final bytes = await file.readAsBytes();
+      await MediaUploadService.checkAnimation(bytes);
       final name = file.path.split(RegExp(r'[\\/]+')).last;
       final resp = await MediaUploadService.upload(
         CoreApi(config: _cfg),
@@ -488,21 +528,11 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
       if (url.isEmpty) throw StateError('upload missing url');
 
       if (!mounted) return;
-      setState(() {
-        if (kind == _MediaKind.avatar) {
-          _cfg = _copyCfg(iconUrl: url, iconMediaType: mediaType);
-        } else {
-          _cfg = _copyCfg(imageUrl: url, imageMediaType: mediaType);
-        }
-      });
+      setState(() => _setImage(kind, url, mediaType));
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        if (kind == _MediaKind.avatar) {
-          _avatarPreviewPath = null;
-        } else {
-          _bannerPreviewPath = null;
-        }
+        _setPreview(kind, null);
         _error = _uploadError(e);
       });
     } finally {
@@ -512,13 +542,8 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
 
   void _removeImage(_MediaKind kind) {
     setState(() {
-      if (kind == _MediaKind.avatar) {
-        _avatarPreviewPath = null;
-        _cfg = _copyCfg(iconUrl: '', iconMediaType: '');
-      } else {
-        _bannerPreviewPath = null;
-        _cfg = _copyCfg(imageUrl: '', imageMediaType: '');
-      }
+      _setPreview(kind, null);
+      _setImage(kind, '', '');
     });
   }
 
@@ -605,6 +630,8 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
     String? iconMediaType,
     String? imageUrl,
     String? imageMediaType,
+    String? backgroundUrl,
+    String? backgroundMediaType,
     List<ProfileFieldKV>? profileFields,
   }) {
     final c = _cfg;
@@ -615,6 +642,8 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
       iconMediaType: iconMediaType ?? c.iconMediaType,
       imageUrl: imageUrl ?? c.imageUrl,
       imageMediaType: imageMediaType ?? c.imageMediaType,
+      backgroundUrl: backgroundUrl ?? c.backgroundUrl,
+      backgroundMediaType: backgroundMediaType ?? c.backgroundMediaType,
       profileFields: profileFields ?? c.profileFields,
       manuallyApprovesFollowers: _locked,
     );
@@ -655,4 +684,4 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
   }
 }
 
-enum _MediaKind { avatar, banner }
+enum _MediaKind { avatar, banner, background }

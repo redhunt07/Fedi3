@@ -18,6 +18,7 @@ class StatusAvatar extends StatelessWidget {
     this.showStatus = false,
     this.statusKey,
     this.fallback,
+    this.animate = false,
   });
 
   final String imageUrl;
@@ -27,6 +28,9 @@ class StatusAvatar extends StatelessWidget {
 
   /// Shown without a picture, instead of the generic one.
   final Widget? fallback;
+
+  /// Lets an animated picture move: on the page of its account, not in lists.
+  final bool animate;
 
   @override
   Widget build(BuildContext context) {
@@ -70,6 +74,7 @@ class StatusAvatar extends StatelessWidget {
         height: size,
         fit: BoxFit.cover,
         cacheWidth: cacheW,
+        animate: animate,
         filterQuality: FilterQuality.low,
         errorBuilder: (_, __, ___) => empty,
       ),

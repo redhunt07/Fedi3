@@ -61,6 +61,8 @@ async fn main() -> anyhow::Result<()> {
         icon_media_type: None,
         image_url: None,
         image_media_type: None,
+        background_url: None,
+        background_media_type: None,
         profile_fields: Vec::new(),
         manually_approves_followers: false,
         published_ms: None,

@@ -3137,6 +3137,24 @@ abstract class AppLocalizations {
   /// **'Banner'**
   String get profileBanner;
 
+  /// No description provided for @profileBackground.
+  ///
+  /// In en, this message translates to:
+  /// **'Page background'**
+  String get profileBackground;
+
+  /// No description provided for @profilePicturesHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Whoever opens your profile sees it behind the page. Avatar, banner and background can be photos or animated GIFs.'**
+  String get profilePicturesHint;
+
+  /// No description provided for @fileErrAnimationTooLarge.
+  ///
+  /// In en, this message translates to:
+  /// **'An animated picture can be up to 10 MB. Choose a shorter or smaller one.'**
+  String get fileErrAnimationTooLarge;
+
   /// No description provided for @profileSave.
   ///
   /// In en, this message translates to:

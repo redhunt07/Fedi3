@@ -44,6 +44,8 @@ class CoreConfig {
     required this.manuallyApprovesFollowers,
     required this.blockedDomains,
     required this.blockedActors,
+    this.backgroundUrl = '',
+    this.backgroundMediaType = '',
     this.postDeliveryMode = postDeliveryP2pRelay,
     this.p2pRelayReserve = const [],
     this.p2pBootstrap = const [],
@@ -93,6 +95,10 @@ class CoreConfig {
   final String iconMediaType;
   final String imageUrl;
   final String imageMediaType;
+
+  /// Picture behind the profile page.
+  final String backgroundUrl;
+  final String backgroundMediaType;
   final List<ProfileFieldKV> profileFields;
   final bool manuallyApprovesFollowers;
   final List<String> blockedDomains;
@@ -159,6 +165,8 @@ class CoreConfig {
     String? iconMediaType,
     String? imageUrl,
     String? imageMediaType,
+    String? backgroundUrl,
+    String? backgroundMediaType,
     List<ProfileFieldKV>? profileFields,
     bool? manuallyApprovesFollowers,
     List<String>? blockedDomains,
@@ -205,6 +213,8 @@ class CoreConfig {
       iconMediaType: iconMediaType ?? this.iconMediaType,
       imageUrl: imageUrl ?? this.imageUrl,
       imageMediaType: imageMediaType ?? this.imageMediaType,
+      backgroundUrl: backgroundUrl ?? this.backgroundUrl,
+      backgroundMediaType: backgroundMediaType ?? this.backgroundMediaType,
       profileFields: profileFields ?? this.profileFields,
       manuallyApprovesFollowers:
           manuallyApprovesFollowers ?? this.manuallyApprovesFollowers,
@@ -331,6 +341,8 @@ class CoreConfig {
       iconMediaType: _str(json['iconMediaType']),
       imageUrl: _str(json['imageUrl']),
       imageMediaType: _str(json['imageMediaType']),
+      backgroundUrl: _str(json['backgroundUrl']),
+      backgroundMediaType: _str(json['backgroundMediaType']),
       profileFields: json['profileFields'] is List
           ? (json['profileFields'] as List)
               .whereType<Map>()
@@ -383,6 +395,8 @@ class CoreConfig {
         'iconMediaType': iconMediaType,
         'imageUrl': imageUrl,
         'imageMediaType': imageMediaType,
+        'backgroundUrl': backgroundUrl,
+        'backgroundMediaType': backgroundMediaType,
         'profileFields': profileFields.map((f) => f.toJson()).toList(),
         'manuallyApprovesFollowers': manuallyApprovesFollowers,
         'blockedDomains': blockedDomains,
@@ -466,6 +480,12 @@ class CoreConfig {
     if (imageUrl.trim().isNotEmpty) cfg['image_url'] = imageUrl.trim();
     if (imageMediaType.trim().isNotEmpty) {
       cfg['image_media_type'] = imageMediaType.trim();
+    }
+    if (backgroundUrl.trim().isNotEmpty) {
+      cfg['background_url'] = backgroundUrl.trim();
+    }
+    if (backgroundMediaType.trim().isNotEmpty) {
+      cfg['background_media_type'] = backgroundMediaType.trim();
     }
     if (profileFields.isNotEmpty) {
       cfg['profile_fields'] = profileFields

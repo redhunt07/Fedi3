@@ -356,6 +356,8 @@ class IdentitySync {
         'iconMediaType': config.iconMediaType,
         'imageUrl': config.imageUrl,
         'imageMediaType': config.imageMediaType,
+        'backgroundUrl': config.backgroundUrl,
+        'backgroundMediaType': config.backgroundMediaType,
         'profileFields': config.profileFields.map((f) => f.toJson()).toList(),
         'manuallyApprovesFollowers': config.manuallyApprovesFollowers,
         'blockedDomains': config.blockedDomains,
@@ -417,6 +419,8 @@ class IdentitySync {
       iconMediaType: text(config['iconMediaType']),
       imageUrl: text(config['imageUrl']),
       imageMediaType: text(config['imageMediaType']),
+      backgroundUrl: text(config['backgroundUrl']),
+      backgroundMediaType: text(config['backgroundMediaType']),
       profileFields: fields(config['profileFields']),
       manuallyApprovesFollowers: config['manuallyApprovesFollowers'] == true,
       blockedDomains: strings(config['blockedDomains']),
@@ -484,6 +488,9 @@ class IdentitySync {
       iconMediaType: value(shared['iconMediaType']) ?? config.iconMediaType,
       imageUrl: value(shared['imageUrl']) ?? config.imageUrl,
       imageMediaType: value(shared['imageMediaType']) ?? config.imageMediaType,
+      backgroundUrl: value(shared['backgroundUrl']) ?? config.backgroundUrl,
+      backgroundMediaType:
+          value(shared['backgroundMediaType']) ?? config.backgroundMediaType,
       profileFields: fields(shared['profileFields']) ?? config.profileFields,
       manuallyApprovesFollowers:
           approved is bool ? approved : config.manuallyApprovesFollowers,

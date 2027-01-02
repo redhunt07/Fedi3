@@ -1764,6 +1764,17 @@ class AppLocalizationsEn extends AppLocalizations {
   String get profileBanner => 'Banner';
 
   @override
+  String get profileBackground => 'Page background';
+
+  @override
+  String get profilePicturesHint =>
+      'Whoever opens your profile sees it behind the page. Avatar, banner and background can be photos or animated GIFs.';
+
+  @override
+  String get fileErrAnimationTooLarge =>
+      'An animated picture can be up to 10 MB. Choose a shorter or smaller one.';
+
+  @override
   String get profileSave => 'Save';
 
   @override

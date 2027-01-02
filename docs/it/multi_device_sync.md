@@ -393,6 +393,11 @@ replicati: ogni dispositivo li scarica dai siti, quindi né il relay né gli alt
 dispositivi li trasportano. I segni di lettura più vecchi di 45 giorni vengono
 tolti su ogni dispositivo.
 
+I campi del profilo aggiunti da ora in poi viaggiano come righe di `profile_extras`; il
+primo è l'immagine dietro la pagina (`background_url`, `background_media_type`). Un
+dispositivo non aggiornato si ferma a un campo della famiglia `profile` che non conosce,
+mentre una famiglia intera la salta.
+
 Le modifiche si uniscono per record e per singolo campo del profilo. Rimozioni
 offline persistono come tombstone; un vecchio post modificato non annulla una
 cancellazione. Le scritture locali concorrenti al download vengono conservate.

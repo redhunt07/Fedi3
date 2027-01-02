@@ -173,6 +173,12 @@ fn normalize_app_config(raw: Value) -> Result<Value> {
     if let Some(v) = get_str(obj, &["imageMediaType"]) {
         out.insert("image_media_type".to_string(), json!(v));
     }
+    if let Some(v) = get_str(obj, &["backgroundUrl"]) {
+        out.insert("background_url".to_string(), json!(v));
+    }
+    if let Some(v) = get_str(obj, &["backgroundMediaType"]) {
+        out.insert("background_media_type".to_string(), json!(v));
+    }
 
     if let Some(fields) = obj.get("profileFields").and_then(|v| v.as_array()) {
         let mut out_fields = Vec::new();

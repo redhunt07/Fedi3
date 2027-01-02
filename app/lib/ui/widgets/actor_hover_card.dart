@@ -223,6 +223,7 @@ class _SmallAvatar extends StatelessWidget {
     return StatusAvatar(
       imageUrl: url,
       size: size,
+      animate: true,
       showStatus: showStatus,
       statusKey: statusKey,
     );

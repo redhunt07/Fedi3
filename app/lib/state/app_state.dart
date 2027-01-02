@@ -672,6 +672,8 @@ class AppState extends ChangeNotifier {
           iconMediaType: p['icon_media_type'] as String? ?? '',
           imageUrl: p['image_url'] as String? ?? '',
           imageMediaType: p['image_media_type'] as String? ?? '',
+          backgroundUrl: p['background_url'] as String? ?? '',
+          backgroundMediaType: p['background_media_type'] as String? ?? '',
           profileFields: (p['profile_fields'] as List? ?? [])
               .whereType<Map>()
               .map((v) => ProfileFieldKV(
